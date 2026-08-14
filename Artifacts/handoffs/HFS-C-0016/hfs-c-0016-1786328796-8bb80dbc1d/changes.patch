@@ -1,0 +1,1833 @@
+diff --git a/include/harnessfs/namespace/core/client_backend.hpp b/include/harnessfs/namespace/core/client_backend.hpp
+new file mode 100644
+index 0000000..0499e00
+--- /dev/null
++++ b/include/harnessfs/namespace/core/client_backend.hpp
+@@ -0,0 +1,43 @@
++#pragma once
++
++#include <memory>
++
++#include <harnessfs/client/core/core.hpp>
++#include <harnessfs/namespace/core/core.hpp>
++
++namespace harnessfs::namespace_core {
++
++// Adapts committed namespace views to the existing low-level client
++// Dispatcher. The item does not own data publication, so this backend provides
++// read-only empty-file opens and rejects write operations with EROFS.
++class NamespaceBackend final : public client::core::FileModel {
++ public:
++  explicit NamespaceBackend(std::shared_ptr<MvccNamespace> metadata);
++  ~NamespaceBackend() override;
++
++  NamespaceBackend(const NamespaceBackend&) = delete;
++  NamespaceBackend& operator=(const NamespaceBackend&) = delete;
++
++  [[nodiscard]] client::core::Result<client::core::Inode> lookup(
++      std::uint64_t parent, std::string_view name) override;
++  [[nodiscard]] client::core::Result<client::core::Inode> getattr(
++      std::uint64_t inode) override;
++  [[nodiscard]] client::core::Result<client::core::ModelOpen> open(
++      std::uint64_t inode, std::uint64_t generation, int flags) override;
++  [[nodiscard]] client::core::Result<client::core::ModelRead> read(
++      std::uint64_t token, std::uint64_t offset, std::size_t size) override;
++  [[nodiscard]] client::core::Result<client::core::ModelWrite> write(
++      std::uint64_t token, std::uint64_t offset,
++      std::span<const std::byte> data, bool append,
++      bool synchronous) override;
++  [[nodiscard]] client::core::Result<client::core::Inode> flush(
++      std::uint64_t token, bool data_only) override;
++  [[nodiscard]] client::core::Result<client::core::Inode> close(
++      std::uint64_t token) override;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::namespace_core
+diff --git a/include/harnessfs/namespace/core/core.hpp b/include/harnessfs/namespace/core/core.hpp
+new file mode 100644
+index 0000000..12be7fe
+--- /dev/null
++++ b/include/harnessfs/namespace/core/core.hpp
+@@ -0,0 +1,242 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::namespace_core {
++
++using Bytes = std::vector<std::byte>;
++using RaftSequence = std::uint64_t;
++using RaftTerm = std::uint64_t;
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(int error) {
++    Result result;
++    result.error_ = error;
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & noexcept { return *value_; }
++  [[nodiscard]] const T& value() const& noexcept { return *value_; }
++  [[nodiscard]] T&& value() && noexcept { return std::move(*value_); }
++  [[nodiscard]] int error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  int error_{};
++};
++
++struct ClientId {
++  std::array<std::uint8_t, 16> bytes{};
++
++  [[nodiscard]] static constexpr ClientId tagged(std::uint8_t tag) noexcept {
++    ClientId result;
++    result.bytes[15] = tag;
++    return result;
++  }
++
++  friend constexpr bool operator==(const ClientId&, const ClientId&) = default;
++  friend constexpr auto operator<=>(const ClientId&, const ClientId&) = default;
++};
++
++struct RequestId {
++  ClientId client{};
++  std::uint64_t sequence{};
++  friend constexpr bool operator==(const RequestId&, const RequestId&) = default;
++  friend constexpr auto operator<=>(const RequestId&, const RequestId&) =
++      default;
++};
++
++struct InodeHandle {
++  std::uint64_t inode{};
++  std::uint64_t generation{};
++  friend constexpr bool operator==(const InodeHandle&, const InodeHandle&) =
++      default;
++};
++
++enum class InodeKind : std::uint8_t {
++  regular,
++  directory,
++};
++
++struct Inode {
++  InodeHandle handle{};
++  InodeKind kind{InodeKind::regular};
++  std::uint32_t mode{};
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::uint64_t nlink{};
++  std::uint64_t size{};
++  std::uint64_t data_generation{1};
++  std::uint64_t attribute_generation{1};
++  std::uint64_t directory_generation{};
++  RaftSequence changed_sequence{};
++  friend constexpr bool operator==(const Inode&, const Inode&) = default;
++};
++
++struct VersionedInode {
++  Inode inode{};
++  RaftSequence version_sequence{};
++  RaftSequence visible_sequence{};
++  friend constexpr bool operator==(const VersionedInode&,
++                                   const VersionedInode&) = default;
++};
++
++struct Snapshot {
++  RaftSequence sequence{};
++  friend constexpr bool operator==(const Snapshot&, const Snapshot&) = default;
++};
++
++struct CreateSpec {
++  InodeKind kind{InodeKind::regular};
++  std::uint32_t mode{};
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::uint64_t size{};
++  std::uint64_t data_generation{1};
++
++  [[nodiscard]] static constexpr CreateSpec regular(
++      std::uint32_t mode, std::uint32_t uid, std::uint32_t gid) noexcept {
++    return {InodeKind::regular, mode, uid, gid, 0, 1};
++  }
++
++  [[nodiscard]] static constexpr CreateSpec directory(
++      std::uint32_t mode, std::uint32_t uid, std::uint32_t gid) noexcept {
++    return {InodeKind::directory, mode, uid, gid, 0, 1};
++  }
++};
++
++struct CreateCommand {
++  RequestId request{};
++  InodeHandle parent{};
++  std::string name;
++  CreateSpec inode{};
++  std::optional<RaftSequence> expected_parent_version;
++};
++
++struct UpdateCommand {
++  RequestId request{};
++  InodeHandle inode{};
++  RaftSequence expected_version{};
++  std::optional<std::uint32_t> mode;
++  std::optional<std::uint32_t> uid;
++  std::optional<std::uint32_t> gid;
++  std::optional<std::uint64_t> size;
++  std::optional<std::uint64_t> data_generation;
++};
++
++// A semantic failure is itself a durable result and therefore has a nonzero
++// committed_sequence. Infrastructure, stale-leader, and conflicting-retry
++// failures have sequence zero and can be safely retried by the caller.
++template <class T>
++struct MutationResult {
++  T value{};
++  int error{};
++  RaftSequence committed_sequence{};
++  bool replayed{};
++
++  [[nodiscard]] explicit operator bool() const noexcept { return error == 0; }
++};
++
++class Storage {
++ public:
++  virtual ~Storage() = default;
++  [[nodiscard]] virtual Result<Bytes> load() const = 0;
++  // replace must atomically preserve either the old bytes or all new bytes.
++  [[nodiscard]] virtual int replace(std::span<const std::byte> bytes) = 0;
++};
++
++class MemoryStorage final : public Storage {
++ public:
++  MemoryStorage();
++  explicit MemoryStorage(Bytes bytes);
++  ~MemoryStorage() override;
++
++  [[nodiscard]] Result<Bytes> load() const override;
++  [[nodiscard]] int replace(std::span<const std::byte> bytes) override;
++  [[nodiscard]] Bytes bytes() const;
++  void fail_next_replace(int error);
++
++ private:
++  struct Impl;
++  std::shared_ptr<Impl> impl_;
++};
++
++// Durable, sequence-indexed namespace metadata. Mutations are serialized in
++// Raft apply order and stage a complete new state before the storage boundary,
++// so an inode, its dentry, the parent version, and the exact retry result are
++// published together or not at all.
++class MvccNamespace final {
++ public:
++  [[nodiscard]] static Result<std::shared_ptr<MvccNamespace>> open(
++      std::shared_ptr<Storage> storage, RaftTerm initial_term = 1);
++  ~MvccNamespace();
++
++  MvccNamespace(const MvccNamespace&) = delete;
++  MvccNamespace& operator=(const MvccNamespace&) = delete;
++
++  [[nodiscard]] InodeHandle root() const noexcept;
++  [[nodiscard]] RaftTerm leader_term() const noexcept;
++  [[nodiscard]] RaftSequence latest_sequence() const noexcept;
++  [[nodiscard]] Snapshot snapshot() const noexcept;
++
++  // A higher term is persisted before it is exposed. Equal terms are an
++  // idempotent no-op; a lower or zero term is rejected with EINVAL.
++  [[nodiscard]] int elect(RaftTerm term);
++
++  [[nodiscard]] MutationResult<VersionedInode> create(
++      RaftTerm term, const CreateCommand& command);
++  [[nodiscard]] MutationResult<VersionedInode> update(
++      RaftTerm term, const UpdateCommand& command);
++
++  // Raft state-machine integrations use these entry points so MVCC versions
++  // carry the actual committed log sequence. Gaps are valid when intervening
++  // entries belong to another metadata operation; regression is rejected.
++  [[nodiscard]] MutationResult<VersionedInode> apply_create(
++      RaftTerm term, RaftSequence committed_sequence,
++      const CreateCommand& command);
++  [[nodiscard]] MutationResult<VersionedInode> apply_update(
++      RaftTerm term, RaftSequence committed_sequence,
++      const UpdateCommand& command);
++
++  [[nodiscard]] Result<VersionedInode> lookup(
++      InodeHandle parent, std::string_view name) const;
++  [[nodiscard]] Result<VersionedInode> lookup(
++      InodeHandle parent, std::string_view name, Snapshot snapshot) const;
++  [[nodiscard]] Result<VersionedInode> getattr(InodeHandle inode) const;
++  [[nodiscard]] Result<VersionedInode> getattr(InodeHandle inode,
++                                               Snapshot snapshot) const;
++  [[nodiscard]] Result<VersionedInode> getattr(std::uint64_t inode) const;
++
++ private:
++  struct Impl;
++  explicit MvccNamespace(std::unique_ptr<Impl> impl);
++  [[nodiscard]] MutationResult<VersionedInode> create_at(
++      RaftTerm term, std::optional<RaftSequence> committed_sequence,
++      const CreateCommand& command);
++  [[nodiscard]] MutationResult<VersionedInode> update_at(
++      RaftTerm term, std::optional<RaftSequence> committed_sequence,
++      const UpdateCommand& command);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::namespace_core
+diff --git a/src/client/namespace_backend/HFS-C-0016.cc b/src/client/namespace_backend/HFS-C-0016.cc
+new file mode 100644
+index 0000000..a1de371
+--- /dev/null
++++ b/src/client/namespace_backend/HFS-C-0016.cc
+@@ -0,0 +1,149 @@
++#include <harnessfs/namespace/core/client_backend.hpp>
++
++#include <cerrno>
++#include <map>
++#include <mutex>
++
++#include <fcntl.h>
++
++namespace harnessfs::namespace_core {
++namespace {
++
++client::core::Inode client_inode(const Inode& inode) {
++  return {inode.handle.inode, inode.handle.generation, inode.data_generation,
++          inode.size, inode.mode, inode.uid, inode.gid};
++}
++
++template <class T>
++client::core::Result<T> failure(int error) {
++  return client::core::Result<T>::failure(error);
++}
++
++}  // namespace
++
++struct NamespaceBackend::Impl {
++  struct Opened {
++    InodeHandle inode{};
++  };
++
++  std::shared_ptr<MvccNamespace> metadata;
++  std::mutex mutex;
++  std::map<std::uint64_t, Opened> opened;
++  std::uint64_t next_token{1};
++};
++
++NamespaceBackend::NamespaceBackend(std::shared_ptr<MvccNamespace> metadata)
++    : impl_(std::make_unique<Impl>()) {
++  impl_->metadata = std::move(metadata);
++}
++
++NamespaceBackend::~NamespaceBackend() = default;
++
++client::core::Result<client::core::Inode> NamespaceBackend::lookup(
++    std::uint64_t parent, std::string_view name) {
++  if (!impl_->metadata) return failure<client::core::Inode>(ENODEV);
++  auto parent_inode = impl_->metadata->getattr(parent);
++  if (!parent_inode) return failure<client::core::Inode>(parent_inode.error());
++  auto result = impl_->metadata->lookup(parent_inode.value().inode.handle, name);
++  if (!result) return failure<client::core::Inode>(result.error());
++  return client::core::Result<client::core::Inode>::success(
++      client_inode(result.value().inode));
++}
++
++client::core::Result<client::core::Inode> NamespaceBackend::getattr(
++    std::uint64_t inode) {
++  if (!impl_->metadata) return failure<client::core::Inode>(ENODEV);
++  auto result = impl_->metadata->getattr(inode);
++  if (!result) return failure<client::core::Inode>(result.error());
++  return client::core::Result<client::core::Inode>::success(
++      client_inode(result.value().inode));
++}
++
++client::core::Result<client::core::ModelOpen> NamespaceBackend::open(
++    std::uint64_t inode, std::uint64_t generation, int flags) {
++  if (!impl_->metadata) return failure<client::core::ModelOpen>(ENODEV);
++  if ((flags & O_ACCMODE) != O_RDONLY) {
++    return failure<client::core::ModelOpen>(EROFS);
++  }
++  auto result = impl_->metadata->getattr(InodeHandle{inode, generation});
++  if (!result) return failure<client::core::ModelOpen>(result.error());
++  if (result.value().inode.kind != InodeKind::regular) {
++    return failure<client::core::ModelOpen>(EISDIR);
++  }
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->next_token == 0) {
++    return failure<client::core::ModelOpen>(EOVERFLOW);
++  }
++  const std::uint64_t token = impl_->next_token++;
++  impl_->opened.emplace(token, Impl::Opened{result.value().inode.handle});
++  return client::core::Result<client::core::ModelOpen>::success(
++      {token, client_inode(result.value().inode)});
++}
++
++client::core::Result<client::core::ModelRead> NamespaceBackend::read(
++    std::uint64_t token, std::uint64_t offset, std::size_t size) {
++  (void)offset;
++  (void)size;
++  InodeHandle handle;
++  {
++    std::lock_guard lock(impl_->mutex);
++    const auto found = impl_->opened.find(token);
++    if (found == impl_->opened.end()) {
++      return failure<client::core::ModelRead>(EBADF);
++    }
++    handle = found->second.inode;
++  }
++  auto result = impl_->metadata->getattr(handle);
++  if (!result) return failure<client::core::ModelRead>(result.error());
++  return client::core::Result<client::core::ModelRead>::success(
++      {{}, client_inode(result.value().inode)});
++}
++
++client::core::Result<client::core::ModelWrite> NamespaceBackend::write(
++    std::uint64_t token, std::uint64_t offset,
++    std::span<const std::byte> data, bool append, bool synchronous) {
++  (void)token;
++  (void)offset;
++  (void)data;
++  (void)append;
++  (void)synchronous;
++  return failure<client::core::ModelWrite>(EROFS);
++}
++
++client::core::Result<client::core::Inode> NamespaceBackend::flush(
++    std::uint64_t token, bool data_only) {
++  (void)data_only;
++  InodeHandle handle;
++  {
++    std::lock_guard lock(impl_->mutex);
++    const auto found = impl_->opened.find(token);
++    if (found == impl_->opened.end()) {
++      return failure<client::core::Inode>(EBADF);
++    }
++    handle = found->second.inode;
++  }
++  auto result = impl_->metadata->getattr(handle);
++  if (!result) return failure<client::core::Inode>(result.error());
++  return client::core::Result<client::core::Inode>::success(
++      client_inode(result.value().inode));
++}
++
++client::core::Result<client::core::Inode> NamespaceBackend::close(
++    std::uint64_t token) {
++  InodeHandle handle;
++  {
++    std::lock_guard lock(impl_->mutex);
++    const auto found = impl_->opened.find(token);
++    if (found == impl_->opened.end()) {
++      return failure<client::core::Inode>(EBADF);
++    }
++    handle = found->second.inode;
++    impl_->opened.erase(found);
++  }
++  auto result = impl_->metadata->getattr(handle);
++  if (!result) return failure<client::core::Inode>(result.error());
++  return client::core::Result<client::core::Inode>::success(
++      client_inode(result.value().inode));
++}
++
++}  // namespace harnessfs::namespace_core
+diff --git a/src/namespace/core/core.cc b/src/namespace/core/core.cc
+new file mode 100644
+index 0000000..bf02f2b
+--- /dev/null
++++ b/src/namespace/core/core.cc
+@@ -0,0 +1,983 @@
++#include <harnessfs/namespace/core/core.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <utility>
++
++namespace harnessfs::namespace_core {
++namespace {
++
++constexpr InodeHandle kRoot{1, 1};
++constexpr std::size_t kMaximumNameBytes = 255;
++constexpr std::size_t kMaximumCollectionEntries = 1U << 20;
++constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'N', 'M'};
++constexpr std::uint32_t kFormatVersion = 1;
++
++struct InodeVersion {
++  RaftSequence sequence{};
++  Inode inode{};
++};
++
++struct DentryKey {
++  std::uint64_t parent{};
++  std::string name;
++  friend bool operator==(const DentryKey&, const DentryKey&) = default;
++  friend auto operator<=>(const DentryKey&, const DentryKey&) = default;
++};
++
++struct DentryVersion {
++  RaftSequence sequence{};
++  std::optional<InodeHandle> child;
++};
++
++enum class StoredKind : std::uint8_t {
++  create,
++  update,
++};
++
++struct StoredResult {
++  StoredKind kind{StoredKind::create};
++  Bytes fingerprint;
++  int error{};
++  RaftSequence sequence{};
++  Inode inode{};
++};
++
++struct State {
++  RaftTerm term{1};
++  RaftSequence latest_sequence{};
++  std::uint64_t next_inode{2};
++  std::uint64_t next_generation{2};
++  std::map<std::uint64_t, std::vector<InodeVersion>> inodes;
++  std::map<DentryKey, std::vector<DentryVersion>> dentries;
++  std::map<RequestId, StoredResult> results;
++  std::map<ClientId, std::uint64_t> client_highest;
++};
++
++int validate_name(std::string_view name) {
++  if (name.size() > kMaximumNameBytes) return ENAMETOOLONG;
++  if (name.empty() || name == "." || name == ".." ||
++      name.find('/') != std::string_view::npos ||
++      name.find('\0') != std::string_view::npos) {
++    return EINVAL;
++  }
++  return 0;
++}
++
++std::uint64_t checksum(std::span<const std::byte> bytes) {
++  std::uint64_t value = 1469598103934665603ULL;
++  for (const std::byte byte : bytes) {
++    value ^= std::to_integer<std::uint8_t>(byte);
++    value *= 1099511628211ULL;
++  }
++  return value;
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) {
++    bytes_.push_back(static_cast<std::byte>(value));
++  }
++
++  void u32(std::uint32_t value) {
++    for (int shift = 24; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++
++  void u64(std::uint64_t value) {
++    for (int shift = 56; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++
++  void raw(std::span<const std::uint8_t> bytes) {
++    for (const std::uint8_t byte : bytes) u8(byte);
++  }
++
++  void bytes(std::span<const std::byte> bytes) {
++    u64(bytes.size());
++    bytes_.insert(bytes_.end(), bytes.begin(), bytes.end());
++  }
++
++  void string(std::string_view value) {
++    u64(value.size());
++    for (const unsigned char byte : value) u8(byte);
++  }
++
++  void client(ClientId value) { raw(value.bytes); }
++
++  void request(RequestId value) {
++    client(value.client);
++    u64(value.sequence);
++  }
++
++  void handle(InodeHandle value) {
++    u64(value.inode);
++    u64(value.generation);
++  }
++
++  void inode(const Inode& value) {
++    handle(value.handle);
++    u8(static_cast<std::uint8_t>(value.kind));
++    u32(value.mode);
++    u32(value.uid);
++    u32(value.gid);
++    u64(value.nlink);
++    u64(value.size);
++    u64(value.data_generation);
++    u64(value.attribute_generation);
++    u64(value.directory_generation);
++    u64(value.changed_sequence);
++  }
++
++  [[nodiscard]] const Bytes& view() const noexcept { return bytes_; }
++  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  Reader(std::span<const std::byte> bytes, std::size_t limit)
++      : bytes_(bytes), limit_(limit) {}
++
++  bool u8(std::uint8_t& value) {
++    if (position_ >= limit_) return false;
++    value = std::to_integer<std::uint8_t>(bytes_[position_++]);
++    return true;
++  }
++
++  bool u32(std::uint32_t& value) {
++    value = 0;
++    for (int index = 0; index < 4; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++
++  bool u64(std::uint64_t& value) {
++    value = 0;
++    for (int index = 0; index < 8; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++
++  bool client(ClientId& value) {
++    for (std::uint8_t& byte : value.bytes) {
++      if (!u8(byte)) return false;
++    }
++    return true;
++  }
++
++  bool request(RequestId& value) {
++    return client(value.client) && u64(value.sequence);
++  }
++
++  bool handle(InodeHandle& value) {
++    return u64(value.inode) && u64(value.generation);
++  }
++
++  bool string(std::string& value, std::size_t maximum) {
++    std::uint64_t length{};
++    if (!u64(length) || length > maximum || length > limit_ - position_) {
++      return false;
++    }
++    value.clear();
++    value.reserve(static_cast<std::size_t>(length));
++    for (std::uint64_t index = 0; index < length; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value.push_back(static_cast<char>(byte));
++    }
++    return true;
++  }
++
++  bool bytes(Bytes& value, std::size_t maximum) {
++    std::uint64_t length{};
++    if (!u64(length) || length > maximum || length > limit_ - position_) {
++      return false;
++    }
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(position_),
++                 bytes_.begin() +
++                     static_cast<std::ptrdiff_t>(position_ + length));
++    position_ += static_cast<std::size_t>(length);
++    return true;
++  }
++
++  bool inode(Inode& value) {
++    std::uint8_t kind{};
++    if (!handle(value.handle) || !u8(kind) ||
++        kind > static_cast<std::uint8_t>(InodeKind::directory) ||
++        !u32(value.mode) || !u32(value.uid) || !u32(value.gid) ||
++        !u64(value.nlink) || !u64(value.size) ||
++        !u64(value.data_generation) || !u64(value.attribute_generation) ||
++        !u64(value.directory_generation) ||
++        !u64(value.changed_sequence)) {
++      return false;
++    }
++    value.kind = static_cast<InodeKind>(kind);
++    return true;
++  }
++
++  [[nodiscard]] bool finished() const noexcept { return position_ == limit_; }
++
++ private:
++  std::span<const std::byte> bytes_;
++  std::size_t limit_{};
++  std::size_t position_{};
++};
++
++const InodeVersion* inode_at(const State& state, std::uint64_t inode,
++                             RaftSequence sequence) {
++  const auto found = state.inodes.find(inode);
++  if (found == state.inodes.end()) return nullptr;
++  const auto& versions = found->second;
++  const auto version = std::upper_bound(
++      versions.begin(), versions.end(), sequence,
++      [](RaftSequence target, const InodeVersion& candidate) {
++        return target < candidate.sequence;
++      });
++  return version == versions.begin() ? nullptr : &*std::prev(version);
++}
++
++const DentryVersion* dentry_at(const State& state, const DentryKey& key,
++                               RaftSequence sequence) {
++  const auto found = state.dentries.find(key);
++  if (found == state.dentries.end()) return nullptr;
++  const auto& versions = found->second;
++  const auto version = std::upper_bound(
++      versions.begin(), versions.end(), sequence,
++      [](RaftSequence target, const DentryVersion& candidate) {
++        return target < candidate.sequence;
++      });
++  return version == versions.begin() ? nullptr : &*std::prev(version);
++}
++
++Result<VersionedInode> getattr_at(const State& state, InodeHandle handle,
++                                  RaftSequence sequence) {
++  const InodeVersion* version = inode_at(state, handle.inode, sequence);
++  if (version == nullptr || version->inode.handle != handle) {
++    return Result<VersionedInode>::failure(ESTALE);
++  }
++  return Result<VersionedInode>::success(
++      {version->inode, version->sequence, sequence});
++}
++
++Bytes create_fingerprint(const CreateCommand& command) {
++  Writer writer;
++  writer.request(command.request);
++  writer.handle(command.parent);
++  writer.string(command.name);
++  writer.u8(static_cast<std::uint8_t>(command.inode.kind));
++  writer.u32(command.inode.mode);
++  writer.u32(command.inode.uid);
++  writer.u32(command.inode.gid);
++  writer.u64(command.inode.size);
++  writer.u64(command.inode.data_generation);
++  writer.u8(command.expected_parent_version.has_value() ? 1 : 0);
++  if (command.expected_parent_version) {
++    writer.u64(*command.expected_parent_version);
++  }
++  return std::move(writer).take();
++}
++
++Bytes update_fingerprint(const UpdateCommand& command) {
++  Writer writer;
++  writer.request(command.request);
++  writer.handle(command.inode);
++  writer.u64(command.expected_version);
++  const auto optional_u32 = [&writer](const std::optional<std::uint32_t>& value) {
++    writer.u8(value.has_value() ? 1 : 0);
++    if (value) writer.u32(*value);
++  };
++  const auto optional_u64 = [&writer](const std::optional<std::uint64_t>& value) {
++    writer.u8(value.has_value() ? 1 : 0);
++    if (value) writer.u64(*value);
++  };
++  optional_u32(command.mode);
++  optional_u32(command.uid);
++  optional_u32(command.gid);
++  optional_u64(command.size);
++  optional_u64(command.data_generation);
++  return std::move(writer).take();
++}
++
++Bytes encode_state(const State& state) {
++  Writer writer;
++  writer.raw(kMagic);
++  writer.u32(kFormatVersion);
++  writer.u64(state.term);
++  writer.u64(state.latest_sequence);
++  writer.u64(state.next_inode);
++  writer.u64(state.next_generation);
++
++  writer.u64(state.inodes.size());
++  for (const auto& [number, versions] : state.inodes) {
++    writer.u64(number);
++    writer.u64(versions.size());
++    for (const InodeVersion& version : versions) {
++      writer.u64(version.sequence);
++      writer.inode(version.inode);
++    }
++  }
++
++  writer.u64(state.dentries.size());
++  for (const auto& [key, versions] : state.dentries) {
++    writer.u64(key.parent);
++    writer.string(key.name);
++    writer.u64(versions.size());
++    for (const DentryVersion& version : versions) {
++      writer.u64(version.sequence);
++      writer.u8(version.child.has_value() ? 1 : 0);
++      if (version.child) writer.handle(*version.child);
++    }
++  }
++
++  writer.u64(state.results.size());
++  for (const auto& [request, result] : state.results) {
++    writer.request(request);
++    writer.u8(static_cast<std::uint8_t>(result.kind));
++    writer.bytes(result.fingerprint);
++    writer.u32(static_cast<std::uint32_t>(result.error));
++    writer.u64(result.sequence);
++    writer.inode(result.inode);
++  }
++
++  writer.u64(state.client_highest.size());
++  for (const auto& [client, highest] : state.client_highest) {
++    writer.client(client);
++    writer.u64(highest);
++  }
++
++  const std::uint64_t digest = checksum(writer.view());
++  writer.u64(digest);
++  return std::move(writer).take();
++}
++
++bool valid_version_order(const std::vector<InodeVersion>& versions,
++                         RaftSequence latest) {
++  RaftSequence previous{};
++  bool first = true;
++  for (const InodeVersion& version : versions) {
++    if ((!first && version.sequence <= previous) ||
++        version.sequence > latest ||
++        version.inode.changed_sequence != version.sequence ||
++        version.inode.handle.inode == 0 ||
++        version.inode.handle.generation == 0 ||
++        version.inode.data_generation == 0 ||
++        version.inode.attribute_generation == 0) {
++      return false;
++    }
++    previous = version.sequence;
++    first = false;
++  }
++  return !first;
++}
++
++Result<State> decode_state(std::span<const std::byte> bytes) {
++  if (bytes.size() < kMagic.size() + sizeof(std::uint32_t) +
++                         sizeof(std::uint64_t)) {
++    return Result<State>::failure(EIO);
++  }
++  const std::size_t payload_size = bytes.size() - sizeof(std::uint64_t);
++  std::uint64_t stored_checksum{};
++  for (std::size_t index = payload_size; index < bytes.size(); ++index) {
++    stored_checksum =
++        (stored_checksum << 8U) | std::to_integer<std::uint8_t>(bytes[index]);
++  }
++  if (checksum(bytes.first(payload_size)) != stored_checksum) {
++    return Result<State>::failure(EIO);
++  }
++
++  Reader reader(bytes, payload_size);
++  for (const std::uint8_t expected : kMagic) {
++    std::uint8_t actual{};
++    if (!reader.u8(actual) || actual != expected) {
++      return Result<State>::failure(EIO);
++    }
++  }
++  std::uint32_t version{};
++  State state;
++  if (!reader.u32(version) || version != kFormatVersion ||
++      !reader.u64(state.term) || !reader.u64(state.latest_sequence) ||
++      !reader.u64(state.next_inode) ||
++      !reader.u64(state.next_generation) || state.term == 0 ||
++      state.next_inode < 2 || state.next_generation < 2) {
++    return Result<State>::failure(EIO);
++  }
++
++  std::uint64_t count{};
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return Result<State>::failure(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    std::uint64_t number{};
++    std::uint64_t version_count{};
++    if (!reader.u64(number) || !reader.u64(version_count) ||
++        version_count == 0 || version_count > kMaximumCollectionEntries) {
++      return Result<State>::failure(EIO);
++    }
++    std::vector<InodeVersion> versions;
++    versions.reserve(static_cast<std::size_t>(version_count));
++    for (std::uint64_t item = 0; item < version_count; ++item) {
++      InodeVersion inode_version;
++      if (!reader.u64(inode_version.sequence) ||
++          !reader.inode(inode_version.inode) ||
++          inode_version.inode.handle.inode != number) {
++        return Result<State>::failure(EIO);
++      }
++      versions.push_back(inode_version);
++    }
++    if (!valid_version_order(versions, state.latest_sequence) ||
++        !state.inodes.emplace(number, std::move(versions)).second) {
++      return Result<State>::failure(EIO);
++    }
++  }
++
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return Result<State>::failure(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    DentryKey key;
++    std::uint64_t version_count{};
++    if (!reader.u64(key.parent) ||
++        !reader.string(key.name, kMaximumNameBytes) ||
++        validate_name(key.name) != 0 || !reader.u64(version_count) ||
++        version_count == 0 || version_count > kMaximumCollectionEntries) {
++      return Result<State>::failure(EIO);
++    }
++    std::vector<DentryVersion> versions;
++    versions.reserve(static_cast<std::size_t>(version_count));
++    RaftSequence previous{};
++    for (std::uint64_t item = 0; item < version_count; ++item) {
++      DentryVersion dentry_version;
++      std::uint8_t present{};
++      if (!reader.u64(dentry_version.sequence) ||
++          dentry_version.sequence > state.latest_sequence ||
++          (item != 0 && dentry_version.sequence <= previous) ||
++          !reader.u8(present) || present > 1) {
++        return Result<State>::failure(EIO);
++      }
++      if (present != 0) {
++        InodeHandle child;
++        if (!reader.handle(child) || child.inode == 0 ||
++            child.generation == 0) {
++          return Result<State>::failure(EIO);
++        }
++        dentry_version.child = child;
++      }
++      previous = dentry_version.sequence;
++      versions.push_back(dentry_version);
++    }
++    if (!state.dentries.emplace(std::move(key), std::move(versions)).second) {
++      return Result<State>::failure(EIO);
++    }
++  }
++
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return Result<State>::failure(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    RequestId request;
++    StoredResult result;
++    std::uint8_t kind{};
++    std::uint32_t error{};
++    if (!reader.request(request) || request.sequence == 0 ||
++        !reader.u8(kind) || kind > static_cast<std::uint8_t>(StoredKind::update) ||
++        !reader.bytes(result.fingerprint, 2048) ||
++        !reader.u32(error) || !reader.u64(result.sequence) ||
++        result.sequence == 0 || result.sequence > state.latest_sequence ||
++        !reader.inode(result.inode)) {
++      return Result<State>::failure(EIO);
++    }
++    result.kind = static_cast<StoredKind>(kind);
++    result.error = static_cast<int>(error);
++    if (!state.results.emplace(request, std::move(result)).second) {
++      return Result<State>::failure(EIO);
++    }
++  }
++
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return Result<State>::failure(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    ClientId client;
++    std::uint64_t highest{};
++    if (!reader.client(client) || !reader.u64(highest) || highest == 0 ||
++        !state.client_highest.emplace(client, highest).second) {
++      return Result<State>::failure(EIO);
++    }
++  }
++  if (!reader.finished()) return Result<State>::failure(EIO);
++
++  const auto root = state.inodes.find(kRoot.inode);
++  if (root == state.inodes.end() || root->second.front().sequence != 0 ||
++      root->second.front().inode.handle != kRoot ||
++      root->second.front().inode.kind != InodeKind::directory) {
++    return Result<State>::failure(EIO);
++  }
++  for (const auto& [request, result] : state.results) {
++    const auto highest = state.client_highest.find(request.client);
++    if (highest == state.client_highest.end() ||
++        highest->second < request.sequence || result.fingerprint.empty()) {
++      return Result<State>::failure(EIO);
++    }
++  }
++  return Result<State>::success(std::move(state));
++}
++
++State initial_state(RaftTerm term) {
++  State state;
++  state.term = term;
++  Inode root;
++  root.handle = kRoot;
++  root.kind = InodeKind::directory;
++  root.mode = 0755;
++  root.nlink = 2;
++  root.directory_generation = 1;
++  state.inodes.emplace(kRoot.inode,
++                       std::vector<InodeVersion>{{0, root}});
++  return state;
++}
++
++template <class T>
++MutationResult<T> transient_failure(int error) {
++  MutationResult<T> result;
++  result.error = error;
++  return result;
++}
++
++MutationResult<VersionedInode> replayed_result(const StoredResult& stored) {
++  return {{stored.inode, stored.sequence, stored.sequence}, stored.error,
++          stored.sequence, true};
++}
++
++int validate_request_sequence(const State& state, RequestId request) {
++  if (request.sequence == 0) return EINVAL;
++  const auto found = state.client_highest.find(request.client);
++  const std::uint64_t highest =
++      found == state.client_highest.end() ? 0 : found->second;
++  if (highest == std::numeric_limits<std::uint64_t>::max() ||
++      request.sequence != highest + 1) {
++    return EPROTO;
++  }
++  return 0;
++}
++
++}  // namespace
++
++struct MemoryStorage::Impl {
++  mutable std::mutex mutex;
++  Bytes bytes;
++  int next_error{};
++};
++
++MemoryStorage::MemoryStorage() : impl_(std::make_shared<Impl>()) {}
++
++MemoryStorage::MemoryStorage(Bytes bytes) : MemoryStorage() {
++  impl_->bytes = std::move(bytes);
++}
++
++MemoryStorage::~MemoryStorage() = default;
++
++Result<Bytes> MemoryStorage::load() const {
++  std::lock_guard lock(impl_->mutex);
++  return Result<Bytes>::success(impl_->bytes);
++}
++
++int MemoryStorage::replace(std::span<const std::byte> bytes) {
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->next_error != 0) {
++    const int error = impl_->next_error;
++    impl_->next_error = 0;
++    return error;
++  }
++  impl_->bytes.assign(bytes.begin(), bytes.end());
++  return 0;
++}
++
++Bytes MemoryStorage::bytes() const {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->bytes;
++}
++
++void MemoryStorage::fail_next_replace(int error) {
++  std::lock_guard lock(impl_->mutex);
++  impl_->next_error = error > 0 ? error : EIO;
++}
++
++struct MvccNamespace::Impl {
++  std::shared_ptr<Storage> storage;
++  mutable std::mutex mutex;
++  State state;
++};
++
++MvccNamespace::MvccNamespace(std::unique_ptr<Impl> impl)
++    : impl_(std::move(impl)) {}
++
++MvccNamespace::~MvccNamespace() = default;
++
++Result<std::shared_ptr<MvccNamespace>> MvccNamespace::open(
++    std::shared_ptr<Storage> storage, RaftTerm initial_term) {
++  if (!storage || initial_term == 0) {
++    return Result<std::shared_ptr<MvccNamespace>>::failure(EINVAL);
++  }
++  auto loaded = storage->load();
++  if (!loaded) {
++    return Result<std::shared_ptr<MvccNamespace>>::failure(loaded.error());
++  }
++
++  State state;
++  if (loaded.value().empty()) {
++    state = initial_state(initial_term);
++    const Bytes encoded = encode_state(state);
++    const int error = storage->replace(encoded);
++    if (error != 0) {
++      return Result<std::shared_ptr<MvccNamespace>>::failure(error);
++    }
++  } else {
++    auto decoded = decode_state(loaded.value());
++    if (!decoded) {
++      return Result<std::shared_ptr<MvccNamespace>>::failure(decoded.error());
++    }
++    state = std::move(decoded).value();
++  }
++
++  auto impl = std::make_unique<Impl>();
++  impl->storage = std::move(storage);
++  impl->state = std::move(state);
++  return Result<std::shared_ptr<MvccNamespace>>::success(
++      std::shared_ptr<MvccNamespace>(new MvccNamespace(std::move(impl))));
++}
++
++InodeHandle MvccNamespace::root() const noexcept { return kRoot; }
++
++RaftTerm MvccNamespace::leader_term() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state.term;
++}
++
++RaftSequence MvccNamespace::latest_sequence() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state.latest_sequence;
++}
++
++Snapshot MvccNamespace::snapshot() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return {impl_->state.latest_sequence};
++}
++
++int MvccNamespace::elect(RaftTerm term) {
++  std::lock_guard lock(impl_->mutex);
++  if (term == 0 || term < impl_->state.term) return EINVAL;
++  if (term == impl_->state.term) return 0;
++  State staged = impl_->state;
++  staged.term = term;
++  const Bytes encoded = encode_state(staged);
++  const int error = impl_->storage->replace(encoded);
++  if (error != 0) return error;
++  impl_->state = std::move(staged);
++  return 0;
++}
++
++MutationResult<VersionedInode> MvccNamespace::create(
++    RaftTerm term, const CreateCommand& command) {
++  return create_at(term, std::nullopt, command);
++}
++
++MutationResult<VersionedInode> MvccNamespace::apply_create(
++    RaftTerm term, RaftSequence committed_sequence,
++    const CreateCommand& command) {
++  return create_at(term, committed_sequence, command);
++}
++
++MutationResult<VersionedInode> MvccNamespace::create_at(
++    RaftTerm term, std::optional<RaftSequence> committed_sequence,
++    const CreateCommand& command) {
++  const Bytes fingerprint = create_fingerprint(command);
++  std::lock_guard lock(impl_->mutex);
++
++  const auto prior = impl_->state.results.find(command.request);
++  if (prior != impl_->state.results.end()) {
++    if (prior->second.kind != StoredKind::create ||
++        prior->second.fingerprint != fingerprint) {
++      return transient_failure<VersionedInode>(EPROTO);
++    }
++    return replayed_result(prior->second);
++  }
++  if (term != impl_->state.term) {
++    return transient_failure<VersionedInode>(EAGAIN);
++  }
++  const int request_error =
++      validate_request_sequence(impl_->state, command.request);
++  if (request_error != 0) {
++    return transient_failure<VersionedInode>(request_error);
++  }
++  if (impl_->state.latest_sequence ==
++      std::numeric_limits<RaftSequence>::max()) {
++    return transient_failure<VersionedInode>(EOVERFLOW);
++  }
++  if (committed_sequence &&
++      *committed_sequence <= impl_->state.latest_sequence) {
++    return transient_failure<VersionedInode>(ERANGE);
++  }
++
++  State staged = impl_->state;
++  const RaftSequence sequence =
++      committed_sequence.value_or(staged.latest_sequence + 1);
++  staged.latest_sequence = sequence;
++  int error = validate_name(command.name);
++  Inode created;
++  if (error == 0 && command.inode.data_generation == 0) error = EINVAL;
++  if (error == 0 && command.inode.kind != InodeKind::regular &&
++      command.inode.kind != InodeKind::directory) {
++    error = EINVAL;
++  }
++  if (error == 0 && command.inode.kind == InodeKind::directory &&
++      command.inode.size != 0) {
++    error = EINVAL;
++  }
++
++  const InodeVersion* parent_version = nullptr;
++  if (error == 0) {
++    parent_version = inode_at(staged, command.parent.inode,
++                              impl_->state.latest_sequence);
++    if (parent_version == nullptr ||
++        parent_version->inode.handle != command.parent) {
++      error = ESTALE;
++    } else if (parent_version->inode.kind != InodeKind::directory) {
++      error = ENOTDIR;
++    } else if (command.expected_parent_version &&
++               *command.expected_parent_version != parent_version->sequence) {
++      error = EAGAIN;
++    }
++  }
++
++  const DentryKey key{command.parent.inode, command.name};
++  if (error == 0) {
++    const DentryVersion* current =
++        dentry_at(staged, key, impl_->state.latest_sequence);
++    if (current != nullptr && current->child) error = EEXIST;
++  }
++
++  constexpr std::uint64_t maximum =
++      std::numeric_limits<std::uint64_t>::max();
++  if (error == 0 &&
++      (staged.next_inode == maximum || staged.next_generation == maximum ||
++       parent_version->inode.attribute_generation == maximum ||
++       parent_version->inode.directory_generation == maximum ||
++       (command.inode.kind == InodeKind::directory &&
++        parent_version->inode.nlink == maximum))) {
++    error = EOVERFLOW;
++  }
++
++  if (error == 0) {
++    created.handle = {staged.next_inode++, staged.next_generation++};
++    created.kind = command.inode.kind;
++    created.mode = command.inode.mode;
++    created.uid = command.inode.uid;
++    created.gid = command.inode.gid;
++    created.nlink = command.inode.kind == InodeKind::directory ? 2 : 1;
++    created.size = command.inode.size;
++    created.data_generation = command.inode.data_generation;
++    created.directory_generation =
++        command.inode.kind == InodeKind::directory ? 1 : 0;
++    created.changed_sequence = sequence;
++
++    Inode parent = parent_version->inode;
++    ++parent.attribute_generation;
++    ++parent.directory_generation;
++    if (created.kind == InodeKind::directory) ++parent.nlink;
++    parent.changed_sequence = sequence;
++    staged.inodes.at(parent.handle.inode).push_back({sequence, parent});
++    staged.inodes.emplace(created.handle.inode,
++                          std::vector<InodeVersion>{{sequence, created}});
++    staged.dentries[key].push_back(
++        {sequence, std::optional<InodeHandle>{created.handle}});
++  }
++
++  staged.client_highest[command.request.client] = command.request.sequence;
++  staged.results.emplace(
++      command.request,
++      StoredResult{StoredKind::create, fingerprint, error, sequence, created});
++  const Bytes encoded = encode_state(staged);
++  const int storage_error = impl_->storage->replace(encoded);
++  if (storage_error != 0) {
++    return transient_failure<VersionedInode>(storage_error);
++  }
++  impl_->state = std::move(staged);
++  return {{created, sequence, sequence}, error, sequence, false};
++}
++
++MutationResult<VersionedInode> MvccNamespace::update(
++    RaftTerm term, const UpdateCommand& command) {
++  return update_at(term, std::nullopt, command);
++}
++
++MutationResult<VersionedInode> MvccNamespace::apply_update(
++    RaftTerm term, RaftSequence committed_sequence,
++    const UpdateCommand& command) {
++  return update_at(term, committed_sequence, command);
++}
++
++MutationResult<VersionedInode> MvccNamespace::update_at(
++    RaftTerm term, std::optional<RaftSequence> committed_sequence,
++    const UpdateCommand& command) {
++  const Bytes fingerprint = update_fingerprint(command);
++  std::lock_guard lock(impl_->mutex);
++
++  const auto prior = impl_->state.results.find(command.request);
++  if (prior != impl_->state.results.end()) {
++    if (prior->second.kind != StoredKind::update ||
++        prior->second.fingerprint != fingerprint) {
++      return transient_failure<VersionedInode>(EPROTO);
++    }
++    return replayed_result(prior->second);
++  }
++  if (term != impl_->state.term) {
++    return transient_failure<VersionedInode>(EAGAIN);
++  }
++  const int request_error =
++      validate_request_sequence(impl_->state, command.request);
++  if (request_error != 0) {
++    return transient_failure<VersionedInode>(request_error);
++  }
++  if (impl_->state.latest_sequence ==
++      std::numeric_limits<RaftSequence>::max()) {
++    return transient_failure<VersionedInode>(EOVERFLOW);
++  }
++  if (committed_sequence &&
++      *committed_sequence <= impl_->state.latest_sequence) {
++    return transient_failure<VersionedInode>(ERANGE);
++  }
++
++  State staged = impl_->state;
++  const RaftSequence sequence =
++      committed_sequence.value_or(staged.latest_sequence + 1);
++  staged.latest_sequence = sequence;
++  int error = 0;
++  Inode updated;
++  const bool empty = !command.mode && !command.uid && !command.gid &&
++                     !command.size && !command.data_generation;
++  if (empty) error = EINVAL;
++  const InodeVersion* current = nullptr;
++  if (error == 0) {
++    current = inode_at(staged, command.inode.inode,
++                       impl_->state.latest_sequence);
++    if (current == nullptr || current->inode.handle != command.inode) {
++      error = ESTALE;
++    } else if (current->sequence != command.expected_version) {
++      error = EAGAIN;
++    } else if (command.data_generation &&
++               (*command.data_generation == 0 ||
++                *command.data_generation < current->inode.data_generation)) {
++      error = EINVAL;
++    } else if (current->inode.attribute_generation ==
++               std::numeric_limits<std::uint64_t>::max()) {
++      error = EOVERFLOW;
++    }
++  }
++
++  if (error == 0) {
++    updated = current->inode;
++    if (command.mode) updated.mode = *command.mode;
++    if (command.uid) updated.uid = *command.uid;
++    if (command.gid) updated.gid = *command.gid;
++    if (command.size) updated.size = *command.size;
++    if (command.data_generation) {
++      updated.data_generation = *command.data_generation;
++    }
++    ++updated.attribute_generation;
++    updated.changed_sequence = sequence;
++    staged.inodes.at(updated.handle.inode).push_back({sequence, updated});
++  }
++
++  staged.client_highest[command.request.client] = command.request.sequence;
++  staged.results.emplace(
++      command.request,
++      StoredResult{StoredKind::update, fingerprint, error, sequence, updated});
++  const Bytes encoded = encode_state(staged);
++  const int storage_error = impl_->storage->replace(encoded);
++  if (storage_error != 0) {
++    return transient_failure<VersionedInode>(storage_error);
++  }
++  impl_->state = std::move(staged);
++  return {{updated, sequence, sequence}, error, sequence, false};
++}
++
++Result<VersionedInode> MvccNamespace::lookup(InodeHandle parent,
++                                             std::string_view name) const {
++  std::lock_guard lock(impl_->mutex);
++  const RaftSequence sequence = impl_->state.latest_sequence;
++  const int name_error = validate_name(name);
++  if (name_error != 0) return Result<VersionedInode>::failure(name_error);
++  auto parent_result = getattr_at(impl_->state, parent, sequence);
++  if (!parent_result) return parent_result;
++  if (parent_result.value().inode.kind != InodeKind::directory) {
++    return Result<VersionedInode>::failure(ENOTDIR);
++  }
++  const DentryVersion* dentry =
++      dentry_at(impl_->state, {parent.inode, std::string(name)}, sequence);
++  if (dentry == nullptr || !dentry->child) {
++    return Result<VersionedInode>::failure(ENOENT);
++  }
++  return getattr_at(impl_->state, *dentry->child, sequence);
++}
++
++Result<VersionedInode> MvccNamespace::lookup(InodeHandle parent,
++                                             std::string_view name,
++                                             Snapshot snapshot_value) const {
++  std::lock_guard lock(impl_->mutex);
++  if (snapshot_value.sequence > impl_->state.latest_sequence) {
++    return Result<VersionedInode>::failure(EINVAL);
++  }
++  const int name_error = validate_name(name);
++  if (name_error != 0) return Result<VersionedInode>::failure(name_error);
++  auto parent_result =
++      getattr_at(impl_->state, parent, snapshot_value.sequence);
++  if (!parent_result) return parent_result;
++  if (parent_result.value().inode.kind != InodeKind::directory) {
++    return Result<VersionedInode>::failure(ENOTDIR);
++  }
++  const DentryVersion* dentry = dentry_at(
++      impl_->state, {parent.inode, std::string(name)}, snapshot_value.sequence);
++  if (dentry == nullptr || !dentry->child) {
++    return Result<VersionedInode>::failure(ENOENT);
++  }
++  return getattr_at(impl_->state, *dentry->child, snapshot_value.sequence);
++}
++
++Result<VersionedInode> MvccNamespace::getattr(InodeHandle inode) const {
++  std::lock_guard lock(impl_->mutex);
++  return getattr_at(impl_->state, inode, impl_->state.latest_sequence);
++}
++
++Result<VersionedInode> MvccNamespace::getattr(
++    InodeHandle inode, Snapshot snapshot_value) const {
++  std::lock_guard lock(impl_->mutex);
++  if (snapshot_value.sequence > impl_->state.latest_sequence) {
++    return Result<VersionedInode>::failure(EINVAL);
++  }
++  return getattr_at(impl_->state, inode, snapshot_value.sequence);
++}
++
++Result<VersionedInode> MvccNamespace::getattr(std::uint64_t inode) const {
++  std::lock_guard lock(impl_->mutex);
++  const InodeVersion* version =
++      inode_at(impl_->state, inode, impl_->state.latest_sequence);
++  if (version == nullptr) return Result<VersionedInode>::failure(ENOENT);
++  return Result<VersionedInode>::success(
++      {version->inode, version->sequence, impl_->state.latest_sequence});
++}
++
++}  // namespace harnessfs::namespace_core
+diff --git a/src/namespace/core/hfs-module.cmake b/src/namespace/core/hfs-module.cmake
+new file mode 100644
+index 0000000..77aa27b
+--- /dev/null
++++ b/src/namespace/core/hfs-module.cmake
+@@ -0,0 +1,23 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME namespace_core
++    TYPE STATIC_LIBRARY
++    SOURCES core.cc
++  )
++  target_include_directories(
++    hfs_namespace_core
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++
++  hfs_add_cpp_module(
++    NAME client_namespace_backend
++    TYPE STATIC_LIBRARY
++    ROOT_RELATIVE
++    SOURCES src/client/namespace_backend/HFS-C-0016.cc
++    MODULE_DEPENDENCIES namespace_core client_core
++  )
++  target_include_directories(
++    hfs_client_namespace_backend
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/namespace/core/hfs-module.cmake b/tests/cpp/namespace/core/hfs-module.cmake
+new file mode 100644
+index 0000000..640c823
+--- /dev/null
++++ b/tests/cpp/namespace/core/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME namespace_core_contract
++  TYPE TEST
++  SOURCES namespace_core_contract_test.cc
++  MODULE_DEPENDENCIES namespace_core client_namespace_backend client_core
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.namespace_core_contract
++    PROPERTIES LABELS "cpp;unit;namespace;mvcc;raft" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/namespace/core/namespace_core_contract_test.cc b/tests/cpp/namespace/core/namespace_core_contract_test.cc
+new file mode 100644
+index 0000000..75a2472
+--- /dev/null
++++ b/tests/cpp/namespace/core/namespace_core_contract_test.cc
+@@ -0,0 +1,338 @@
++#include <harnessfs/namespace/core/client_backend.hpp>
++#include <harnessfs/namespace/core/core.hpp>
++
++#include <cerrno>
++#include <iostream>
++#include <memory>
++#include <span>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include <fcntl.h>
++
++namespace metadata = harnessfs::namespace_core;
++namespace client = harnessfs::client::core;
++
++namespace {
++
++int failures{};
++
++void expect(bool condition, const char* message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++template <class T>
++void expect_error(const metadata::Result<T>& result, int error,
++                  const char* message) {
++  expect(!result && result.error() == error, message);
++}
++
++std::shared_ptr<metadata::MvccNamespace> open(
++    const std::shared_ptr<metadata::Storage>& storage) {
++  auto result = metadata::MvccNamespace::open(storage);
++  expect(static_cast<bool>(result), "namespace storage opens");
++  return result ? result.value() : nullptr;
++}
++
++metadata::CreateCommand create_command(std::uint8_t client_tag,
++                                       std::uint64_t request_sequence,
++                                       metadata::InodeHandle parent,
++                                       std::string name,
++                                       std::uint32_t mode = 0644) {
++  return {{metadata::ClientId::tagged(client_tag), request_sequence},
++          parent,
++          std::move(name),
++          metadata::CreateSpec::regular(mode, 1000, 1000),
++          std::nullopt};
++}
++
++void create_lookup_and_mvcc_visibility_are_one_atomic_sequence() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto root = model->root();
++  const metadata::Snapshot before = model->snapshot();
++  const auto parent_before = model->getattr(root, before);
++  expect(parent_before && parent_before.value().inode.directory_generation == 1,
++         "root begins at directory generation one");
++  expect_error(model->lookup(root, "alpha", before), ENOENT,
++               "pre-create snapshot has no dentry");
++
++  auto command = create_command(1, 1, root, "alpha", 0640);
++  command.expected_parent_version = 0;
++  const auto created = model->create(1, command);
++  expect(created && !created.replayed && created.committed_sequence == 1 &&
++             created.value.version_sequence == 1 &&
++             created.value.inode.handle.inode == 2,
++         "create binds its inode to exactly Raft sequence one");
++  const auto found = model->lookup(root, "alpha");
++  expect(found && found.value().inode == created.value.inode &&
++             found.value().version_sequence == created.committed_sequence,
++         "latest lookup exposes the atomically created inode");
++  expect_error(model->lookup(root, "alpha", before), ENOENT,
++               "old snapshot never observes a partial create");
++  const auto parent_after = model->getattr(root);
++  expect(parent_after && parent_after.value().version_sequence == 1 &&
++             parent_after.value().inode.directory_generation == 2,
++         "parent inode and dentry change at the same Raft sequence");
++}
++
++void raft_apply_uses_the_supplied_commit_sequence() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto command =
++      create_command(10, 1, model->root(), "raft-indexed", 0644);
++  const auto applied = model->apply_create(1, 41, command);
++  expect(applied && applied.committed_sequence == 41 &&
++             applied.value.version_sequence == 41 &&
++             model->latest_sequence() == 41,
++         "Raft apply binds every created version to its supplied index");
++  expect_error(model->lookup(model->root(), "raft-indexed",
++                             metadata::Snapshot{40}),
++               ENOENT, "pre-index view cannot observe the applied mutation");
++  const auto replay = model->apply_create(1, 41, command);
++  expect(replay && replay.replayed && replay.committed_sequence == 41 &&
++             model->latest_sequence() == 41,
++         "replayed apply index recovers its sole committed result");
++  const auto regressed = model->apply_create(
++      1, 40, create_command(10, 2, model->root(), "regressed"));
++  expect(!regressed && regressed.error == ERANGE &&
++             regressed.committed_sequence == 0,
++         "a new request cannot regress the applied Raft sequence");
++}
++
++void concurrent_compare_and_swap_has_one_winner_and_stable_history() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto created = model->create(
++      1, create_command(2, 1, model->root(), "contended", 0600));
++  expect(static_cast<bool>(created), "concurrent fixture is created");
++  if (!created) return;
++
++  metadata::UpdateCommand left;
++  left.request = {metadata::ClientId::tagged(3), 1};
++  left.inode = created.value.inode.handle;
++  left.expected_version = created.value.version_sequence;
++  left.mode = 0640;
++  metadata::UpdateCommand right = left;
++  right.request.client = metadata::ClientId::tagged(4);
++  right.mode = 0660;
++
++  metadata::MutationResult<metadata::VersionedInode> left_result;
++  metadata::MutationResult<metadata::VersionedInode> right_result;
++  std::thread first([&] { left_result = model->update(1, left); });
++  std::thread second([&] { right_result = model->update(1, right); });
++  first.join();
++  second.join();
++
++  const int winners = static_cast<int>(static_cast<bool>(left_result)) +
++                      static_cast<int>(static_cast<bool>(right_result));
++  const auto& winner = left_result ? left_result : right_result;
++  const auto& loser = left_result ? right_result : left_result;
++  expect(winners == 1 && winner.committed_sequence == 2 &&
++             loser.error == EAGAIN && loser.committed_sequence == 3,
++         "two concurrent updates commit one value and one CAS rejection");
++  const auto current = model->getattr(created.value.inode.handle);
++  expect(current && current.value().version_sequence == 2 &&
++             current.value().inode.mode == winner.value.inode.mode,
++         "failed concurrent update creates no inode version");
++  const auto historical = model->getattr(created.value.inode.handle,
++                                         metadata::Snapshot{1});
++  expect(historical && historical.value().inode.mode == 0600 &&
++             historical.value().version_sequence == 1,
++         "snapshot visibility retains the pre-update inode");
++  expect(model->latest_sequence() == 3,
++         "semantic rejection still has one durable Raft result sequence");
++}
++
++void lost_reply_and_leader_change_never_double_commit() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto command = create_command(5, 1, model->root(), "once");
++  const auto first = model->create(1, command);
++  expect(first && first.committed_sequence == 1,
++         "lost-reply fixture commits once");
++  expect(model->elect(7) == 0 && model->leader_term() == 7,
++         "higher leader term is durably installed");
++
++  const auto retry = model->create(1, command);
++  expect(retry && retry.replayed &&
++             retry.committed_sequence == first.committed_sequence &&
++             retry.value.inode == first.value.inode &&
++             model->latest_sequence() == 1,
++         "old-term retry recovers the exact result without a second commit");
++  auto conflicting = command;
++  conflicting.name = "different";
++  const auto conflict = model->create(7, conflicting);
++  expect(!conflict && conflict.error == EPROTO &&
++             conflict.committed_sequence == 0 &&
++             model->latest_sequence() == 1,
++         "same request identity with different bytes fails uncommitted");
++
++  const auto next = create_command(5, 2, model->root(), "new-leader");
++  const auto stale = model->create(1, next);
++  expect(!stale && stale.error == EAGAIN && stale.committed_sequence == 0,
++         "stale leader cannot allocate a namespace sequence");
++  const auto current = model->create(7, next);
++  expect(current && current.committed_sequence == 2 &&
++             model->latest_sequence() == 2,
++         "current leader commits the request exactly once");
++}
++
++void stale_generations_and_failed_storage_do_not_publish() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto root = model->root();
++  expect_error(model->lookup({root.inode, root.generation + 1}, "x"), ESTALE,
++               "lookup rejects a stale parent generation");
++  auto stale_parent = create_command(6, 1,
++                                     {root.inode, root.generation + 1}, "x");
++  const auto rejected = model->create(1, stale_parent);
++  expect(!rejected && rejected.error == ESTALE &&
++             rejected.committed_sequence == 1,
++         "stale generation rejection is a durable retry result");
++  const auto rejected_retry = model->create(1, stale_parent);
++  expect(!rejected_retry && rejected_retry.replayed &&
++             rejected_retry.committed_sequence == 1,
++         "stale result retry preserves its single committed sequence");
++
++  const auto command = create_command(7, 1, root, "durable");
++  storage->fail_next_replace(EIO);
++  const auto failed = model->create(1, command);
++  expect(!failed && failed.error == EIO && failed.committed_sequence == 0 &&
++             model->latest_sequence() == 1,
++         "storage failure exposes no in-memory namespace commit");
++  expect_error(model->lookup(root, "durable"), ENOENT,
++               "failed durable replacement leaks no dentry");
++  const auto retried = model->create(1, command);
++  expect(retried && retried.committed_sequence == 2,
++         "request safely retries after an uncommitted storage failure");
++}
++
++void restart_recovers_versions_term_dedup_and_monotonic_identity() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto first = open(storage);
++  if (!first) return;
++  const auto initial =
++      first->create(1, create_command(8, 1, first->root(), "before"));
++  expect(static_cast<bool>(initial), "restart fixture commits");
++  expect(first->elect(9) == 0, "restart fixture elects a new leader");
++
++  first.reset();
++  auto recovered = open(storage);
++  if (!recovered) return;
++  expect(recovered->leader_term() == 9 && recovered->latest_sequence() == 1,
++         "restart restores durable term and applied sequence");
++  const auto found = recovered->lookup(recovered->root(), "before");
++  expect(found && found.value().inode == initial.value.inode,
++         "restart restores inode and dentry versions");
++  const auto replay = recovered->create(
++      1, create_command(8, 1, recovered->root(), "before"));
++  expect(replay && replay.replayed && replay.committed_sequence == 1,
++         "restart restores exact lost-reply result before term validation");
++  const auto after = recovered->create(
++      9, create_command(8, 2, recovered->root(), "after"));
++  expect(after && after.value.inode.handle.inode > initial.value.inode.handle.inode &&
++             after.value.inode.handle.generation >
++                 initial.value.inode.handle.generation,
++         "restart preserves monotonic inode and generation allocation");
++
++  metadata::Bytes corrupt = storage->bytes();
++  corrupt[corrupt.size() / 2] ^= std::byte{1};
++  auto corrupt_storage =
++      std::make_shared<metadata::MemoryStorage>(std::move(corrupt));
++  auto refused = metadata::MvccNamespace::open(corrupt_storage);
++  expect(!refused && refused.error() == EIO,
++         "restart fails closed on noncanonical or corrupt state");
++}
++
++struct ReplyState {
++  int error{};
++  std::vector<client::Inode> entries;
++  std::vector<client::Inode> attributes;
++};
++
++class Reply final : public client::ReplySink {
++ public:
++  explicit Reply(std::shared_ptr<ReplyState> state) : state_(std::move(state)) {}
++  void error(int number) noexcept override { state_->error = number; }
++  void entry(const client::Inode& inode) noexcept override {
++    state_->entries.push_back(inode);
++  }
++  void attributes(const client::Inode& inode) noexcept override {
++    state_->attributes.push_back(inode);
++  }
++  void opened(const client::OpenReply&) noexcept override { state_->error = EIO; }
++  void data(std::span<const std::byte>) noexcept override { state_->error = EIO; }
++  void written(std::size_t) noexcept override { state_->error = EIO; }
++  void empty() noexcept override { state_->error = EIO; }
++
++ private:
++  std::shared_ptr<ReplyState> state_;
++};
++
++void client_dispatcher_reads_the_committed_namespace_backend() {
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto model = open(storage);
++  if (!model) return;
++  const auto created = model->create(
++      1, create_command(9, 1, model->root(), "dispatch", 0604));
++  expect(static_cast<bool>(created), "dispatch fixture commits");
++  auto backend = std::make_shared<metadata::NamespaceBackend>(model);
++  client::Dispatcher dispatcher(backend);
++
++  auto lookup_state = std::make_shared<ReplyState>();
++  dispatcher.lookup(client::Request(1, std::make_unique<Reply>(lookup_state)),
++                    model->root().inode, "dispatch");
++  expect(lookup_state->error == 0 && lookup_state->entries.size() == 1 &&
++             lookup_state->entries.front().number ==
++                 created.value.inode.handle.inode &&
++             lookup_state->entries.front().generation ==
++                 created.value.inode.handle.generation,
++         "low-level dispatcher receives the committed inode identity");
++
++  auto getattr_state = std::make_shared<ReplyState>();
++  dispatcher.getattr(
++      client::Request(2, std::make_unique<Reply>(getattr_state)),
++      created.value.inode.handle.inode);
++  expect(getattr_state->error == 0 && getattr_state->attributes.size() == 1 &&
++             getattr_state->attributes.front().mode == 0604,
++         "client getattr dispatches to the latest MVCC inode version");
++
++  const auto stale_open = backend->open(created.value.inode.handle.inode,
++                                        created.value.inode.handle.generation + 1,
++                                        O_RDONLY);
++  expect(!stale_open && stale_open.error().number == ESTALE,
++         "client backend preserves generation fencing");
++  const auto write_open = backend->open(created.value.inode.handle.inode,
++                                        created.value.inode.handle.generation,
++                                        O_WRONLY);
++  expect(!write_open && write_open.error().number == EROFS,
++         "metadata-only backend cannot bypass publication ownership");
++}
++
++}  // namespace
++
++int main() {
++  create_lookup_and_mvcc_visibility_are_one_atomic_sequence();
++  raft_apply_uses_the_supplied_commit_sequence();
++  concurrent_compare_and_swap_has_one_winner_and_stable_history();
++  lost_reply_and_leader_change_never_double_commit();
++  stale_generations_and_failed_storage_do_not_publish();
++  restart_recovers_versions_term_dedup_and_monotonic_identity();
++  client_dispatcher_reads_the_committed_namespace_backend();
++  if (failures != 0) {
++    std::cerr << failures << " namespace core contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "namespace MVCC core contract passed\n";
++  return 0;
++}

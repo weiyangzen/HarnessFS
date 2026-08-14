@@ -1,0 +1,251 @@
+{
+  "acceptance": "the exact append-only generation-4 WAL bytes remain immutable and the validation worker changes no canonical source; an isolated regression proves every positive `process_integrations` result persists the fully closed state exactly once while a zero result performs no redundant write, the full canonical controller suite and `validate-authority` pass, and a same-tick accepted-generation-gate fixture can materialize its next dependency only after disk authority observes the accepted gate",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "blueprint_structural_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "claim_id": "hfs-c-0099-1786303681-2e569a5e99",
+  "codex_home": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/codex-home",
+  "created_at": "2026-08-09T19:28:01+00:00",
+  "deadline_epoch": 1786325281,
+  "deliverable": "crash-recoverable post-acceptance persistence barrier that closes claim, integration, and generation-gate state on disk before any later authority validation, integration selection, or worker admission",
+  "dependencies": [
+    "HFS-C-0101"
+  ],
+  "dependency_evidence": {
+    "HFS-C-0101": "sha256:232c7c24379ae7f697c703a749aef153e49cf1cd501479608a48369dd5c07414@Artifacts/evidence/HFS-C-0101/acceptance.yaml"
+  },
+  "design_input": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0099",
+  "loc_auditor_report_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/loc_auditor.json",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 2400
+  },
+  "loc_lineage_origin": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "materialized_read_only_files": [
+    "Docs/decisions/build_system.md",
+    "include/harnessfs/codec/codec.hpp",
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "src/build_smoke.cc",
+    "src/codec/codec.cc",
+    "src/codec/hfs-module.cmake",
+    "src/codec/internal.hpp",
+    "src/codec/isa_l.cc",
+    "src/codec/portable.cc",
+    "tests/cpp/build_smoke.cc",
+    "tests/cpp/codec/HFS-C-0098/codec_profile_isolation_test.cmake",
+    "tests/cpp/codec/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/codec/codec_contract_test.cc",
+    "tests/cpp/codec/hfs-module.cmake",
+    "tests/cpp/codec/mock_isa_l.cc",
+    "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json",
+    "tools/harnessfs_loc_auditor.py"
+  ],
+  "materialized_writable_files": [
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "migration_seed": null,
+  "mode": "validation_only",
+  "owned_paths": [
+    "tools/harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tests/test_harnessfs_execution_controller.py"
+  ],
+  "patch_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/changes.patch",
+  "pre_origin_loc_events": [
+    {
+      "additions": 909,
+      "attempt": -1,
+      "deletions": 15,
+      "files": [
+        {
+          "additions": 828,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 12,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 55,
+          "deletions": 11,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 14,
+          "deletions": 2,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "609a38504bb6d71570296f078997a1ecef026450a81549e3187dbd605f18f312",
+      "structural_generation": 4,
+      "total": 924
+    },
+    {
+      "additions": 605,
+      "attempt": -1,
+      "deletions": 71,
+      "files": [
+        {
+          "additions": 576,
+          "deletions": 70,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 25,
+          "deletions": 1,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "c4fbf8704fb6a340581e7f5f637789d726062967d449083805dda03e0caa7b41",
+      "structural_generation": 4,
+      "total": 676
+    },
+    {
+      "additions": 537,
+      "attempt": -1,
+      "deletions": 15,
+      "files": [
+        {
+          "additions": 493,
+          "deletions": 12,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 40,
+          "deletions": 3,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "b4a82c989689333004fb558a21a12c4f98b5df7fa88f2753ee7bf9c5f06f2917",
+      "structural_generation": 4,
+      "total": 552
+    },
+    {
+      "additions": 110,
+      "attempt": -1,
+      "deletions": 31,
+      "files": [
+        {
+          "additions": 82,
+          "deletions": 29,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 9,
+          "deletions": 2,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 19,
+          "deletions": 0,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "8e0098ae70b7a2e7a6983f6b82970e2f4e9a6a753c89c015e3369c8d267fd55f",
+      "structural_generation": 4,
+      "total": 141
+    }
+  ],
+  "pre_origin_loc_paths": [
+    "Docs/HarnessFS_Community_Blueprint.md",
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "registers_profiles": [],
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "repair_turns": 0,
+  "result_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786303681-2e569a5e99",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99",
+  "technology": {
+    "allowed": [
+      "python"
+    ],
+    "artifact_role": "Execution-controller, authority, and regression code only; never linked into or shipped with the HarnessFS product",
+    "ffi": "none",
+    "primary": "python"
+  },
+  "title": "Fence accepted controller state before downstream admission.",
+  "validation_commands": [],
+  "validation_profiles": [
+    "item-loc-budget"
+  ],
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f",
+  "work_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/work",
+  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0099/1786303681-2e569a5e99/worker_commands.json"
+}

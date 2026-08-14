@@ -1,0 +1,1520 @@
+diff --git a/include/harnessfs/distributed/cold/cold.hpp b/include/harnessfs/distributed/cold/cold.hpp
+new file mode 100644
+index 0000000..ae8efe8
+--- /dev/null
++++ b/include/harnessfs/distributed/cold/cold.hpp
+@@ -0,0 +1,338 @@
++#pragma once
++
++#include <harnessfs/codec/codec.hpp>
++#include <harnessfs/format/formats.hpp>
++#include <harnessfs/placement/planner.hpp>
++
++#include <compare>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::distributed::cold {
++
++using Byte = format::Byte;
++using Bytes = format::Bytes;
++using Digest256 = format::Digest256;
++using DurableReceipt = format::DurableReceipt;
++using PlacementMap = format::PlacementMap;
++using Uuid = format::Uuid;
++
++enum class GeometryId : std::uint8_t {
++  cold_2_1 = 1,
++  cold_3_1 = 2,
++  cold_2_2 = 3,
++};
++
++struct Geometry {
++  GeometryId id{GeometryId::cold_2_1};
++  codec::MatrixId matrix_id{codec::MatrixId::xor_2_1_v1};
++  std::uint8_t k{2};
++  std::uint8_t m{1};
++
++  [[nodiscard]] constexpr std::size_t width() const noexcept {
++    return static_cast<std::size_t>(k) + m;
++  }
++  [[nodiscard]] constexpr bool readable_with(
++      std::size_t verified_shards) const noexcept {
++    return verified_shards >= k;
++  }
++  [[nodiscard]] constexpr bool writable_with(
++      std::size_t eligible_distinct_nodes) const noexcept {
++    return eligible_distinct_nodes >= width();
++  }
++
++  friend constexpr bool operator==(const Geometry&, const Geometry&) = default;
++};
++
++inline constexpr Geometry kCold2Plus1{GeometryId::cold_2_1,
++                                      codec::MatrixId::xor_2_1_v1, 2, 1};
++inline constexpr Geometry kCold3Plus1{GeometryId::cold_3_1,
++                                      codec::MatrixId::xor_3_1_v1, 3, 1};
++inline constexpr Geometry kCold2Plus2{GeometryId::cold_2_2,
++                                      codec::MatrixId::pq_2_2_v1, 2, 2};
++
++enum class ColdErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_placement_map,
++  unsupported_topology,
++  cold_geometry_unavailable,
++  under_policy,
++  target_unavailable,
++  invalid_argument,
++  resource_limit,
++  immutable_conflict,
++  unknown_stage,
++  invalid_receipt,
++  receipt_mismatch,
++  receipt_conflict,
++  stale_layout_epoch,
++  placement_epoch_not_increasing,
++  incomplete_receipts,
++  no_published_record,
++  shard_count_mismatch,
++  insufficient_verified_shards,
++  reconstruction_failed,
++  checksum_mismatch,
++  counter_exhausted,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(ColdErrc error) noexcept {
++  switch (error) {
++    case ColdErrc::none: return "none";
++    case ColdErrc::invalid_config: return "invalid_config";
++    case ColdErrc::invalid_placement_map: return "invalid_placement_map";
++    case ColdErrc::unsupported_topology: return "unsupported_topology";
++    case ColdErrc::cold_geometry_unavailable:
++      return "cold_geometry_unavailable";
++    case ColdErrc::under_policy: return "under_policy";
++    case ColdErrc::target_unavailable: return "target_unavailable";
++    case ColdErrc::invalid_argument: return "invalid_argument";
++    case ColdErrc::resource_limit: return "resource_limit";
++    case ColdErrc::immutable_conflict: return "immutable_conflict";
++    case ColdErrc::unknown_stage: return "unknown_stage";
++    case ColdErrc::invalid_receipt: return "invalid_receipt";
++    case ColdErrc::receipt_mismatch: return "receipt_mismatch";
++    case ColdErrc::receipt_conflict: return "receipt_conflict";
++    case ColdErrc::stale_layout_epoch: return "stale_layout_epoch";
++    case ColdErrc::placement_epoch_not_increasing:
++      return "placement_epoch_not_increasing";
++    case ColdErrc::incomplete_receipts: return "incomplete_receipts";
++    case ColdErrc::no_published_record: return "no_published_record";
++    case ColdErrc::shard_count_mismatch: return "shard_count_mismatch";
++    case ColdErrc::insufficient_verified_shards:
++      return "insufficient_verified_shards";
++    case ColdErrc::reconstruction_failed: return "reconstruction_failed";
++    case ColdErrc::checksum_mismatch: return "checksum_mismatch";
++    case ColdErrc::counter_exhausted: return "counter_exhausted";
++  }
++  return "unknown";
++}
++
++struct RecordKey {
++  Digest256 object_id{};
++  std::uint64_t data_generation{};
++  std::uint64_t extent_index{};
++
++  friend constexpr bool operator==(const RecordKey&, const RecordKey&) =
++      default;
++  friend constexpr auto operator<=>(const RecordKey&, const RecordKey&) =
++      default;
++};
++
++struct ShardTarget {
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++
++  friend constexpr bool operator==(const ShardTarget&, const ShardTarget&) =
++      default;
++  friend constexpr auto operator<=>(const ShardTarget&, const ShardTarget&) =
++      default;
++};
++
++struct ColdError {
++  ColdErrc code{ColdErrc::none};
++  RecordKey record{};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  std::vector<std::uint8_t> missing_shards;
++
++  friend bool operator==(const ColdError&, const ColdError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(ColdErrc code, RecordKey record = {},
++                        std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        std::vector<std::uint8_t> missing = {}) {
++    Result result;
++    result.error_ = {code, record, expected, actual, std::move(missing)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const ColdError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  ColdError error_{};
++};
++
++struct Status {
++  ColdError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == ColdErrc::none;
++  }
++};
++
++// Returns only the three fixed Community COLD records. Two-node raid5 and
++// three-node raid6 use HOT replication, while two-node raid6 is unavailable;
++// all three therefore fail explicitly instead of fabricating degenerate EC.
++[[nodiscard]] Result<Geometry> community_geometry(
++    placement::Policy policy, std::size_t storage_nodes);
++
++struct ColdConfig {
++  placement::Policy policy{placement::Policy::raid6};
++  PlacementMap placement;
++  std::size_t maximum_staged_records{65'536};
++  std::size_t maximum_published_records{4'000'000};
++};
++
++struct ColdLayout {
++  std::uint32_t pg_index{};
++  std::uint64_t layout_epoch{};
++  Geometry geometry{};
++  std::vector<ShardTarget> targets;
++
++  [[nodiscard]] std::size_t width() const noexcept { return targets.size(); }
++
++  friend bool operator==(const ColdLayout&, const ColdLayout&) = default;
++};
++
++struct StageRequest {
++  RecordKey key;
++  std::uint32_t pg_index{};
++  Bytes payload;
++
++  friend bool operator==(const StageRequest&, const StageRequest&) = default;
++};
++
++struct PreparedShard {
++  ShardTarget target;
++  Bytes payload;
++  Digest256 payload_blake3{};
++  std::optional<DurableReceipt> receipt;
++
++  friend bool operator==(const PreparedShard&, const PreparedShard&) = default;
++};
++
++struct PreparedRecord {
++  std::uint64_t stage{};
++  RecordKey key;
++  ColdLayout layout;
++  std::uint32_t logical_length{};
++  Digest256 logical_blake3{};
++  std::vector<PreparedShard> shards;
++
++  [[nodiscard]] bool fully_protected() const noexcept;
++  [[nodiscard]] std::vector<std::uint8_t> missing_shards() const;
++
++  friend bool operator==(const PreparedRecord&, const PreparedRecord&) =
++      default;
++};
++
++struct PublishedShard {
++  ShardTarget target;
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++
++  friend bool operator==(const PublishedShard&, const PublishedShard&) =
++      default;
++};
++
++struct PublishedRecord {
++  RecordKey key;
++  ColdLayout layout;
++  std::uint32_t logical_length{};
++  Digest256 logical_blake3{};
++  std::vector<PublishedShard> shards;
++  std::uint64_t published_at_sequence{};
++
++  [[nodiscard]] bool readable_with(std::size_t verified_shards) const noexcept {
++    return layout.geometry.readable_with(verified_shards);
++  }
++  [[nodiscard]] bool fully_writable_with(
++      std::size_t eligible_distinct_nodes) const noexcept {
++    return layout.geometry.writable_with(eligible_distinct_nodes);
++  }
++
++  friend bool operator==(const PublishedRecord&, const PublishedRecord&) =
++      default;
++};
++
++// A read candidate carries its sealed receipt beside the bytes. This prevents
++// positional shard substitution: epoch, geometry, object generation, target,
++// payload length, and digest must all bind to the published record before the
++// candidate is counted toward k.
++struct ReadShard {
++  DurableReceipt receipt;
++  Bytes payload;
++
++  friend bool operator==(const ReadShard&, const ReadShard&) = default;
++};
++
++// Thread-safe Community COLD admission and verified-read gate. A stage always
++// uses the topology's frozen k+m geometry on distinct nodes/failure domains.
++// Publication requires exact durable receipts for every shard at the current
++// layout epoch. Reads checksum every supplied shard before the codec sees it
++// and return bytes only after the reconstructed logical checksum also matches.
++class ColdRecordStore {
++ public:
++  ColdRecordStore() noexcept;
++  ~ColdRecordStore();
++  ColdRecordStore(ColdRecordStore&&) noexcept;
++  ColdRecordStore& operator=(ColdRecordStore&&) noexcept;
++  ColdRecordStore(const ColdRecordStore&) = delete;
++  ColdRecordStore& operator=(const ColdRecordStore&) = delete;
++
++  [[nodiscard]] static Result<ColdRecordStore> create(ColdConfig config);
++
++  [[nodiscard]] Geometry geometry() const noexcept;
++  [[nodiscard]] std::uint64_t layout_epoch() const noexcept;
++  [[nodiscard]] Result<ColdLayout> layout_for(
++      std::uint32_t pg_index, std::uint32_t shard_bytes = 1) const;
++
++  [[nodiscard]] Result<PreparedRecord> stage(StageRequest request);
++  [[nodiscard]] Result<PreparedRecord> stage_on(
++      StageRequest request, std::span<const ShardTarget> targets);
++  [[nodiscard]] Result<bool> record_receipt(
++      std::uint64_t stage, const DurableReceipt& receipt);
++  [[nodiscard]] Result<bool> record_receipt(
++      std::uint64_t stage, std::span<const Byte> encoded_receipt);
++  [[nodiscard]] Result<PublishedRecord> publish(
++      std::uint64_t stage, std::uint64_t expected_layout_epoch);
++  [[nodiscard]] Result<PreparedRecord> discard(std::uint64_t stage);
++
++  [[nodiscard]] std::optional<PreparedRecord> stage_state(
++      std::uint64_t stage) const;
++  [[nodiscard]] std::optional<PublishedRecord> published(
++      const RecordKey& key) const;
++
++  [[nodiscard]] Result<Bytes> read(
++      const RecordKey& key,
++      std::span<const std::uint8_t> unavailable_shards = {}) const;
++  [[nodiscard]] Result<Bytes> read_from(
++      const RecordKey& key,
++      std::span<const std::optional<ReadShard>> candidate_shards) const;
++
++  [[nodiscard]] Status install_placement(PlacementMap placement);
++  [[nodiscard]] std::uint64_t publication_sequence() const noexcept;
++
++ private:
++  struct Impl;
++  explicit ColdRecordStore(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::distributed::cold
+diff --git a/src/distributed/cold/cold.cc b/src/distributed/cold/cold.cc
+new file mode 100644
+index 0000000..2fc36d7
+--- /dev/null
++++ b/src/distributed/cold/cold.cc
+@@ -0,0 +1,653 @@
++#include <harnessfs/distributed/cold/cold.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <shared_mutex>
++
++namespace harnessfs::distributed::cold {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++struct MapValidation {
++  ColdErrc error{ColdErrc::none};
++  std::size_t node_count{};
++  Geometry geometry{};
++};
++
++MapValidation validate_map(const PlacementMap& map,
++                           placement::Policy policy) {
++  if (policy != placement::Policy::raid5 &&
++      policy != placement::Policy::raid6) {
++    return {ColdErrc::invalid_config, 0, {}};
++  }
++  if (!format::encode_placement_map(map)) {
++    return {ColdErrc::invalid_placement_map, 0, {}};
++  }
++  std::set<Uuid> nodes;
++  std::map<Uuid, Uuid> node_domains;
++  for (const auto& entry : map.entries) {
++    nodes.insert(entry.node_uuid);
++    const auto [position, inserted] =
++        node_domains.emplace(entry.node_uuid, entry.failure_domain_uuid);
++    if (!inserted && position->second != entry.failure_domain_uuid) {
++      return {ColdErrc::invalid_placement_map, nodes.size(), {}};
++    }
++  }
++  auto selected = community_geometry(policy, nodes.size());
++  if (!selected) {
++    return {selected.error().code, nodes.size(), {}};
++  }
++  return {ColdErrc::none, nodes.size(), selected.value()};
++}
++
++Status status_failure(ColdErrc code, std::uint64_t expected = 0,
++                      std::uint64_t actual = 0) {
++  return {{code, {}, expected, actual, {}}};
++}
++
++}  // namespace
++
++Result<Geometry> community_geometry(placement::Policy policy,
++                                    std::size_t storage_nodes) {
++  if (policy != placement::Policy::raid5 &&
++      policy != placement::Policy::raid6) {
++    return Result<Geometry>::failure(ColdErrc::invalid_config);
++  }
++  if (storage_nodes < 2 || storage_nodes > 4) {
++    return Result<Geometry>::failure(ColdErrc::unsupported_topology, {}, 4,
++                                     storage_nodes);
++  }
++  if (policy == placement::Policy::raid5 && storage_nodes == 3) {
++    return Result<Geometry>::success(kCold2Plus1);
++  }
++  if (policy == placement::Policy::raid5 && storage_nodes == 4) {
++    return Result<Geometry>::success(kCold3Plus1);
++  }
++  if (policy == placement::Policy::raid6 && storage_nodes == 4) {
++    return Result<Geometry>::success(kCold2Plus2);
++  }
++  return Result<Geometry>::failure(ColdErrc::cold_geometry_unavailable, {}, 0,
++                                   storage_nodes);
++}
++
++bool PreparedRecord::fully_protected() const noexcept {
++  return !shards.empty() && shards.size() == layout.geometry.width() &&
++         std::all_of(shards.begin(), shards.end(),
++                     [](const auto& shard) { return shard.receipt.has_value(); });
++}
++
++std::vector<std::uint8_t> PreparedRecord::missing_shards() const {
++  std::vector<std::uint8_t> missing;
++  for (std::size_t index = 0; index != shards.size(); ++index) {
++    if (!shards[index].receipt) {
++      missing.push_back(static_cast<std::uint8_t>(index));
++    }
++  }
++  return missing;
++}
++
++struct ColdRecordStore::Impl {
++  struct Stored {
++    PublishedRecord record;
++    std::vector<Bytes> shards;
++    std::vector<DurableReceipt> receipts;
++  };
++
++  explicit Impl(ColdConfig initial_config, Geometry selected_geometry)
++      : policy(initial_config.policy),
++        geometry(selected_geometry),
++        placement(std::move(initial_config.placement)),
++        maximum_staged_records(initial_config.maximum_staged_records),
++        maximum_published_records(initial_config.maximum_published_records) {}
++
++  placement::Policy policy;
++  Geometry geometry;
++  PlacementMap placement;
++  std::size_t maximum_staged_records;
++  std::size_t maximum_published_records;
++  mutable std::shared_mutex mutex;
++  std::uint64_t next_stage{1};
++  std::uint64_t publication_sequence{};
++  std::map<std::uint64_t, PreparedRecord> staging;
++  std::map<RecordKey, std::uint64_t> staged_keys;
++  std::map<RecordKey, Stored> published;
++
++  [[nodiscard]] Result<ColdLayout> select_layout(
++      std::uint32_t pg_index, std::uint32_t shard_bytes) const {
++    if (shard_bytes == 0 || shard_bytes > format::kMaximumLogicalRecord) {
++      return Result<ColdLayout>::failure(
++          ColdErrc::invalid_argument, {}, format::kMaximumLogicalRecord,
++          shard_bytes);
++    }
++    struct EligibleNode {
++      Uuid failure_domain{};
++      std::vector<const format::PlacementEntry*> devices;
++    };
++    std::map<Uuid, EligibleNode> eligible;
++    for (const auto& entry : placement.entries) {
++      if (entry.state == format::PlacementState::eligible &&
++          entry.available_bytes >= shard_bytes) {
++        auto& node = eligible[entry.node_uuid];
++        node.failure_domain = entry.failure_domain_uuid;
++        node.devices.push_back(&entry);
++      }
++    }
++    if (!geometry.writable_with(eligible.size())) {
++      return Result<ColdLayout>::failure(ColdErrc::under_policy, {},
++                                         geometry.width(), eligible.size());
++    }
++
++    std::vector<const EligibleNode*> nodes;
++    std::set<Uuid> domains;
++    for (const auto& [node_id, node] : eligible) {
++      static_cast<void>(node_id);
++      nodes.push_back(&node);
++      domains.insert(node.failure_domain);
++    }
++    if (!geometry.writable_with(domains.size())) {
++      return Result<ColdLayout>::failure(ColdErrc::under_policy, {},
++                                         geometry.width(), domains.size());
++    }
++
++    ColdLayout result{pg_index, placement.placement_epoch, geometry, {}};
++    result.targets.reserve(geometry.width());
++    const std::size_t first = pg_index % nodes.size();
++    const std::size_t device_rotation = pg_index / nodes.size();
++    std::set<Uuid> selected_domains;
++    for (std::size_t offset = 0;
++         offset != nodes.size() && result.targets.size() != geometry.width();
++         ++offset) {
++      const auto& node = *nodes[(first + offset) % nodes.size()];
++      if (!selected_domains.insert(node.failure_domain).second) continue;
++      const auto shard = result.targets.size();
++      const auto* selected =
++          node.devices[(device_rotation + shard) % node.devices.size()];
++      result.targets.push_back(
++          {selected->node_uuid, selected->device_uuid});
++    }
++    return Result<ColdLayout>::success(std::move(result));
++  }
++
++  [[nodiscard]] Result<ColdLayout> validate_targets(
++      std::uint32_t pg_index, std::uint32_t shard_bytes,
++      std::span<const ShardTarget> targets) const {
++    if (targets.size() != geometry.width()) {
++      return Result<ColdLayout>::failure(ColdErrc::under_policy, {},
++                                         geometry.width(), targets.size());
++    }
++    std::set<Uuid> nodes;
++    std::set<Uuid> devices;
++    std::set<Uuid> domains;
++    for (const auto& target : targets) {
++      if (all_zero(target.storage_node_uuid) || all_zero(target.device_uuid)) {
++        return Result<ColdLayout>::failure(ColdErrc::invalid_argument);
++      }
++      nodes.insert(target.storage_node_uuid);
++      devices.insert(target.device_uuid);
++      const auto found = std::find_if(
++          placement.entries.begin(), placement.entries.end(),
++          [&](const auto& entry) {
++            return entry.node_uuid == target.storage_node_uuid &&
++                   entry.device_uuid == target.device_uuid;
++          });
++      if (found == placement.entries.end() ||
++          found->state != format::PlacementState::eligible ||
++          found->available_bytes < shard_bytes) {
++        return Result<ColdLayout>::failure(
++            ColdErrc::target_unavailable, {}, shard_bytes,
++            found == placement.entries.end() ? 0 : found->available_bytes);
++      }
++      domains.insert(found->failure_domain_uuid);
++    }
++    if (nodes.size() != geometry.width() ||
++        devices.size() != geometry.width() ||
++        domains.size() != geometry.width()) {
++      return Result<ColdLayout>::failure(
++          ColdErrc::under_policy, {}, geometry.width(),
++          std::min({nodes.size(), devices.size(), domains.size()}));
++    }
++    return Result<ColdLayout>::success(
++        {pg_index, placement.placement_epoch, geometry,
++         {targets.begin(), targets.end()}});
++  }
++
++  [[nodiscard]] Result<PreparedRecord> insert_stage(
++      StageRequest request, ColdLayout layout, codec::EncodedStripe stripe) {
++    if (published.contains(request.key)) {
++      return Result<PreparedRecord>::failure(ColdErrc::immutable_conflict,
++                                             request.key);
++    }
++    if (const auto existing = staged_keys.find(request.key);
++        existing != staged_keys.end()) {
++      const auto& prepared = staging.at(existing->second);
++      bool same_payload = prepared.layout == layout &&
++                          prepared.logical_length == request.payload.size() &&
++                          prepared.logical_blake3 ==
++                              manifest::blake3_256(request.payload);
++      if (same_payload) {
++        return Result<PreparedRecord>::success(prepared);
++      }
++      return Result<PreparedRecord>::failure(ColdErrc::immutable_conflict,
++                                             request.key);
++    }
++    if (staging.size() >= maximum_staged_records) {
++      return Result<PreparedRecord>::failure(
++          ColdErrc::resource_limit, request.key, maximum_staged_records,
++          staging.size());
++    }
++    if (next_stage == std::numeric_limits<std::uint64_t>::max()) {
++      return Result<PreparedRecord>::failure(ColdErrc::counter_exhausted,
++                                             request.key);
++    }
++
++    PreparedRecord prepared;
++    prepared.stage = next_stage++;
++    prepared.key = request.key;
++    prepared.layout = std::move(layout);
++    prepared.logical_length = static_cast<std::uint32_t>(request.payload.size());
++    prepared.logical_blake3 = manifest::blake3_256(request.payload);
++    prepared.shards.reserve(stripe.shards.size());
++    for (std::size_t index = 0; index != stripe.shards.size(); ++index) {
++      auto payload = std::move(stripe.shards[index]);
++      prepared.shards.push_back({prepared.layout.targets[index],
++                                 std::move(payload), {}, std::nullopt});
++      prepared.shards.back().payload_blake3 =
++          manifest::blake3_256(prepared.shards.back().payload);
++    }
++    staged_keys.emplace(prepared.key, prepared.stage);
++    staging.emplace(prepared.stage, prepared);
++    return Result<PreparedRecord>::success(std::move(prepared));
++  }
++
++  [[nodiscard]] Result<Bytes> verified_read(
++      const Stored& stored,
++      std::span<const std::optional<ReadShard>> candidates) const {
++    const auto& record = stored.record;
++    if (candidates.size() != record.shards.size()) {
++      return Result<Bytes>::failure(ColdErrc::shard_count_mismatch, record.key,
++                                    record.shards.size(), candidates.size());
++    }
++    std::vector<std::optional<codec::Shard>> verified(record.shards.size());
++    std::vector<std::uint8_t> missing;
++    std::size_t verified_count = 0;
++    for (std::size_t index = 0; index != candidates.size(); ++index) {
++      const auto& candidate = candidates[index];
++      const auto& expected = record.shards[index];
++      if (candidate &&
++          candidate->receipt == stored.receipts[index] &&
++          candidate->payload.size() == expected.payload_length &&
++          manifest::blake3_256(candidate->payload) ==
++              candidate->receipt.payload_blake3) {
++        verified[index] = candidate->payload;
++        ++verified_count;
++      } else {
++        missing.push_back(static_cast<std::uint8_t>(index));
++      }
++    }
++    if (!record.readable_with(verified_count)) {
++      return Result<Bytes>::failure(
++          ColdErrc::insufficient_verified_shards, record.key,
++          record.layout.geometry.k, verified_count, std::move(missing));
++    }
++    auto decoded = codec::decode(record.layout.geometry.matrix_id,
++                                 record.logical_length, verified);
++    if (!decoded) {
++      return Result<Bytes>::failure(
++          ColdErrc::reconstruction_failed, record.key, 0,
++          static_cast<std::uint64_t>(decoded.error().code));
++    }
++    if (manifest::blake3_256(decoded.value()) != record.logical_blake3) {
++      return Result<Bytes>::failure(ColdErrc::checksum_mismatch, record.key);
++    }
++    return Result<Bytes>::success(
++        Bytes(decoded.value().begin(), decoded.value().end()));
++  }
++};
++
++ColdRecordStore::ColdRecordStore() noexcept = default;
++ColdRecordStore::~ColdRecordStore() = default;
++ColdRecordStore::ColdRecordStore(ColdRecordStore&&) noexcept = default;
++ColdRecordStore& ColdRecordStore::operator=(ColdRecordStore&&) noexcept =
++    default;
++
++ColdRecordStore::ColdRecordStore(
++    std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<ColdRecordStore> ColdRecordStore::create(ColdConfig config) {
++  if (config.maximum_staged_records == 0 ||
++      config.maximum_published_records == 0) {
++    return Result<ColdRecordStore>::failure(ColdErrc::invalid_config);
++  }
++  const auto validation = validate_map(config.placement, config.policy);
++  if (validation.error != ColdErrc::none) {
++    return Result<ColdRecordStore>::failure(validation.error, {}, 0,
++                                            validation.node_count);
++  }
++  return Result<ColdRecordStore>::success(ColdRecordStore(
++      std::make_unique<Impl>(std::move(config), validation.geometry)));
++}
++
++Geometry ColdRecordStore::geometry() const noexcept {
++  return impl_ ? impl_->geometry : Geometry{};
++}
++
++std::uint64_t ColdRecordStore::layout_epoch() const noexcept {
++  if (!impl_) return 0;
++  std::shared_lock lock(impl_->mutex);
++  return impl_->placement.placement_epoch;
++}
++
++Result<ColdLayout> ColdRecordStore::layout_for(
++    std::uint32_t pg_index, std::uint32_t shard_bytes) const {
++  if (!impl_) return Result<ColdLayout>::failure(ColdErrc::invalid_config);
++  std::shared_lock lock(impl_->mutex);
++  return impl_->select_layout(pg_index, shard_bytes);
++}
++
++Result<PreparedRecord> ColdRecordStore::stage(StageRequest request) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(ColdErrc::invalid_config,
++                                           request.key);
++  }
++  if (all_zero(request.key.object_id) || request.key.data_generation == 0 ||
++      request.payload.empty() ||
++      request.payload.size() > format::kMaximumLogicalRecord) {
++    return Result<PreparedRecord>::failure(
++        ColdErrc::invalid_argument, request.key,
++        format::kMaximumLogicalRecord, request.payload.size());
++  }
++  auto encoded = codec::encode(impl_->geometry.matrix_id, request.payload);
++  if (!encoded) {
++    return Result<PreparedRecord>::failure(
++        ColdErrc::reconstruction_failed, request.key, 0,
++        static_cast<std::uint64_t>(encoded.error().code));
++  }
++  std::unique_lock lock(impl_->mutex);
++  auto layout = impl_->select_layout(
++      request.pg_index, static_cast<std::uint32_t>(encoded.value().shard_size));
++  if (!layout) {
++    return Result<PreparedRecord>::failure(
++        layout.error().code, request.key, layout.error().expected,
++        layout.error().actual, layout.error().missing_shards);
++  }
++  return impl_->insert_stage(std::move(request), std::move(layout).value(),
++                             std::move(encoded).value());
++}
++
++Result<PreparedRecord> ColdRecordStore::stage_on(
++    StageRequest request, std::span<const ShardTarget> targets) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(ColdErrc::invalid_config,
++                                           request.key);
++  }
++  if (all_zero(request.key.object_id) || request.key.data_generation == 0 ||
++      request.payload.empty() ||
++      request.payload.size() > format::kMaximumLogicalRecord) {
++    return Result<PreparedRecord>::failure(
++        ColdErrc::invalid_argument, request.key,
++        format::kMaximumLogicalRecord, request.payload.size());
++  }
++  auto encoded = codec::encode(impl_->geometry.matrix_id, request.payload);
++  if (!encoded) {
++    return Result<PreparedRecord>::failure(
++        ColdErrc::reconstruction_failed, request.key, 0,
++        static_cast<std::uint64_t>(encoded.error().code));
++  }
++  std::unique_lock lock(impl_->mutex);
++  auto layout = impl_->validate_targets(
++      request.pg_index, static_cast<std::uint32_t>(encoded.value().shard_size),
++      targets);
++  if (!layout) {
++    return Result<PreparedRecord>::failure(
++        layout.error().code, request.key, layout.error().expected,
++        layout.error().actual, layout.error().missing_shards);
++  }
++  return impl_->insert_stage(std::move(request), std::move(layout).value(),
++                             std::move(encoded).value());
++}
++
++Result<bool> ColdRecordStore::record_receipt(
++    std::uint64_t stage, const DurableReceipt& receipt) {
++  const auto encoded = format::encode_receipt(receipt);
++  if (!encoded) {
++    return Result<bool>::failure(
++        ColdErrc::invalid_receipt, {}, 0,
++        static_cast<std::uint64_t>(encoded.error().code));
++  }
++  return record_receipt(stage, encoded.value());
++}
++
++Result<bool> ColdRecordStore::record_receipt(
++    std::uint64_t stage, std::span<const Byte> encoded_receipt) {
++  if (!impl_) return Result<bool>::failure(ColdErrc::invalid_config);
++  const auto decoded = format::decode_receipt(encoded_receipt);
++  if (!decoded) {
++    return Result<bool>::failure(
++        ColdErrc::invalid_receipt, {}, 0,
++        static_cast<std::uint64_t>(decoded.error().code));
++  }
++  const auto& receipt = decoded.value();
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<bool>::failure(ColdErrc::unknown_stage);
++  }
++  auto& prepared = found->second;
++  const auto current_epoch = impl_->placement.placement_epoch;
++  if (prepared.layout.layout_epoch != current_epoch ||
++      receipt.layout_epoch != current_epoch) {
++    return Result<bool>::failure(ColdErrc::stale_layout_epoch, prepared.key,
++                                 current_epoch, receipt.layout_epoch);
++  }
++  const std::size_t shard = receipt.shard_index;
++  if (receipt.cluster_uuid != impl_->placement.cluster_uuid ||
++      receipt.object_id != prepared.key.object_id ||
++      receipt.data_generation != prepared.key.data_generation ||
++      receipt.extent_index != prepared.key.extent_index ||
++      receipt.k != prepared.layout.geometry.k ||
++      receipt.m != prepared.layout.geometry.m || shard >= prepared.shards.size() ||
++      receipt.payload_length !=
++          (shard < prepared.shards.size()
++               ? prepared.shards[shard].payload.size()
++               : 0) ||
++      (shard < prepared.shards.size() &&
++       (receipt.storage_node_uuid !=
++            prepared.shards[shard].target.storage_node_uuid ||
++        receipt.device_uuid != prepared.shards[shard].target.device_uuid ||
++        receipt.payload_blake3 != prepared.shards[shard].payload_blake3))) {
++    return Result<bool>::failure(ColdErrc::receipt_mismatch, prepared.key,
++                                 prepared.layout.geometry.width(), shard);
++  }
++  auto& slot = prepared.shards[shard].receipt;
++  if (!slot) {
++    slot = receipt;
++    return Result<bool>::success(true);
++  }
++  if (*slot == receipt) return Result<bool>::success(false);
++  return Result<bool>::failure(ColdErrc::receipt_conflict, prepared.key,
++                               slot->seal_sequence, receipt.seal_sequence);
++}
++
++Result<PublishedRecord> ColdRecordStore::publish(
++    std::uint64_t stage, std::uint64_t expected_layout_epoch) {
++  if (!impl_) {
++    return Result<PublishedRecord>::failure(ColdErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<PublishedRecord>::failure(ColdErrc::unknown_stage);
++  }
++  const auto& prepared = found->second;
++  const auto current_epoch = impl_->placement.placement_epoch;
++  if (expected_layout_epoch != current_epoch ||
++      prepared.layout.layout_epoch != current_epoch) {
++    return Result<PublishedRecord>::failure(
++        ColdErrc::stale_layout_epoch, prepared.key, current_epoch,
++        expected_layout_epoch != current_epoch
++            ? expected_layout_epoch
++            : prepared.layout.layout_epoch);
++  }
++  if (!prepared.fully_protected()) {
++    const auto missing = prepared.missing_shards();
++    return Result<PublishedRecord>::failure(
++        ColdErrc::incomplete_receipts, prepared.key,
++        prepared.layout.geometry.width(),
++        prepared.layout.geometry.width() - missing.size(), missing);
++  }
++  if (impl_->published.size() >= impl_->maximum_published_records) {
++    return Result<PublishedRecord>::failure(
++        ColdErrc::resource_limit, prepared.key,
++        impl_->maximum_published_records, impl_->published.size());
++  }
++  if (impl_->publication_sequence ==
++      std::numeric_limits<std::uint64_t>::max()) {
++    return Result<PublishedRecord>::failure(ColdErrc::counter_exhausted,
++                                            prepared.key);
++  }
++  if (impl_->published.contains(prepared.key)) {
++    return Result<PublishedRecord>::failure(ColdErrc::immutable_conflict,
++                                            prepared.key);
++  }
++
++  PublishedRecord published;
++  published.key = prepared.key;
++  published.layout = prepared.layout;
++  published.logical_length = prepared.logical_length;
++  published.logical_blake3 = prepared.logical_blake3;
++  published.published_at_sequence = impl_->publication_sequence + 1;
++  std::vector<Bytes> shard_payloads;
++  std::vector<DurableReceipt> receipts;
++  published.shards.reserve(prepared.shards.size());
++  shard_payloads.reserve(prepared.shards.size());
++  receipts.reserve(prepared.shards.size());
++  for (const auto& shard : prepared.shards) {
++    published.shards.push_back(
++        {shard.target, static_cast<std::uint32_t>(shard.payload.size()),
++         shard.payload_blake3});
++    shard_payloads.push_back(shard.payload);
++    receipts.push_back(*shard.receipt);
++  }
++  impl_->published.emplace(
++      prepared.key,
++      Impl::Stored{published, std::move(shard_payloads), std::move(receipts)});
++  impl_->staged_keys.erase(prepared.key);
++  impl_->staging.erase(found);
++  ++impl_->publication_sequence;
++  return Result<PublishedRecord>::success(std::move(published));
++}
++
++Result<PreparedRecord> ColdRecordStore::discard(std::uint64_t stage) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(ColdErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<PreparedRecord>::failure(ColdErrc::unknown_stage);
++  }
++  auto prepared = std::move(found->second);
++  impl_->staged_keys.erase(prepared.key);
++  impl_->staging.erase(found);
++  return Result<PreparedRecord>::success(std::move(prepared));
++}
++
++std::optional<PreparedRecord> ColdRecordStore::stage_state(
++    std::uint64_t stage) const {
++  if (!impl_) return std::nullopt;
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  return found == impl_->staging.end()
++             ? std::nullopt
++             : std::optional<PreparedRecord>(found->second);
++}
++
++std::optional<PublishedRecord> ColdRecordStore::published(
++    const RecordKey& key) const {
++  if (!impl_) return std::nullopt;
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->published.find(key);
++  return found == impl_->published.end()
++             ? std::nullopt
++             : std::optional<PublishedRecord>(found->second.record);
++}
++
++Result<Bytes> ColdRecordStore::read(
++    const RecordKey& key,
++    std::span<const std::uint8_t> unavailable_shards) const {
++  if (!impl_) return Result<Bytes>::failure(ColdErrc::invalid_config, key);
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->published.find(key);
++  if (found == impl_->published.end()) {
++    return Result<Bytes>::failure(ColdErrc::no_published_record, key);
++  }
++  std::vector<std::optional<ReadShard>> candidates;
++  candidates.reserve(found->second.shards.size());
++  for (std::size_t index = 0; index != found->second.shards.size(); ++index) {
++    candidates.emplace_back(ReadShard{found->second.receipts[index],
++                                      found->second.shards[index]});
++  }
++  std::set<std::uint8_t> unique;
++  for (const auto index : unavailable_shards) {
++    if (index >= candidates.size() || !unique.insert(index).second) {
++      return Result<Bytes>::failure(ColdErrc::invalid_argument, key,
++                                    candidates.size(), index);
++    }
++    candidates[index].reset();
++  }
++  return impl_->verified_read(found->second, candidates);
++}
++
++Result<Bytes> ColdRecordStore::read_from(
++    const RecordKey& key,
++    std::span<const std::optional<ReadShard>> candidate_shards) const {
++  if (!impl_) return Result<Bytes>::failure(ColdErrc::invalid_config, key);
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->published.find(key);
++  if (found == impl_->published.end()) {
++    return Result<Bytes>::failure(ColdErrc::no_published_record, key);
++  }
++  return impl_->verified_read(found->second, candidate_shards);
++}
++
++Status ColdRecordStore::install_placement(PlacementMap placement) {
++  if (!impl_) return status_failure(ColdErrc::invalid_config);
++  const auto validation = validate_map(placement, impl_->policy);
++  if (validation.error != ColdErrc::none) {
++    return status_failure(validation.error, 0, validation.node_count);
++  }
++  if (validation.geometry != impl_->geometry) {
++    return status_failure(ColdErrc::under_policy, impl_->geometry.width(),
++                          validation.geometry.width());
++  }
++  std::unique_lock lock(impl_->mutex);
++  if (placement.cluster_uuid != impl_->placement.cluster_uuid) {
++    return status_failure(ColdErrc::invalid_placement_map);
++  }
++  if (placement.placement_epoch <= impl_->placement.placement_epoch) {
++    return status_failure(ColdErrc::placement_epoch_not_increasing,
++                          impl_->placement.placement_epoch + 1,
++                          placement.placement_epoch);
++  }
++  impl_->placement = std::move(placement);
++  return {};
++}
++
++std::uint64_t ColdRecordStore::publication_sequence() const noexcept {
++  if (!impl_) return 0;
++  std::shared_lock lock(impl_->mutex);
++  return impl_->publication_sequence;
++}
++
++}  // namespace harnessfs::distributed::cold
+diff --git a/src/distributed/cold/hfs-module.cmake b/src/distributed/cold/hfs-module.cmake
+new file mode 100644
+index 0000000..6680e6e
+--- /dev/null
++++ b/src/distributed/cold/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME distributed_cold
++    TYPE STATIC_LIBRARY
++    SOURCES cold.cc
++    MODULE_DEPENDENCIES codec format manifest placement
++  )
++  target_include_directories(
++    hfs_distributed_cold
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/distributed/cold/cold_contract_test.cc b/tests/cpp/distributed/cold/cold_contract_test.cc
+new file mode 100644
+index 0000000..ae8e2a3
+--- /dev/null
++++ b/tests/cpp/distributed/cold/cold_contract_test.cc
+@@ -0,0 +1,316 @@
++#include <harnessfs/distributed/cold/cold.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <iostream>
++#include <optional>
++#include <set>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace {
++
++namespace cold = harnessfs::distributed::cold;
++namespace format = harnessfs::format;
++namespace placement = harnessfs::placement;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++cold::Uuid uuid(std::uint8_t value) {
++  cold::Uuid result{};
++  result.back() = value;
++  return result;
++}
++
++cold::Digest256 digest(std::uint8_t value) {
++  cold::Digest256 result{};
++  result.fill(value);
++  return result;
++}
++
++cold::Bytes bytes(std::string_view value) {
++  return {value.begin(), value.end()};
++}
++
++cold::PlacementMap placement_map(std::size_t nodes, std::uint64_t epoch = 7,
++                                 std::size_t devices_per_node = 1) {
++  cold::PlacementMap map;
++  map.cluster_uuid = uuid(1);
++  map.placement_epoch = epoch;
++  map.committed_raft_index = epoch * 10;
++  map.signer_uuid = uuid(2);
++  map.signature.fill(0x5a);
++  for (std::size_t node = 0; node != nodes; ++node) {
++    for (std::size_t device = 0; device != devices_per_node; ++device) {
++      format::PlacementEntry entry;
++      entry.node_uuid = uuid(static_cast<std::uint8_t>(10 + node));
++      entry.device_uuid = uuid(
++          static_cast<std::uint8_t>(40 + node * devices_per_node + device));
++      entry.failure_domain_uuid =
++          uuid(static_cast<std::uint8_t>(80 + node));
++      entry.capacity_bytes = 1'000'000;
++      entry.available_bytes = 900'000;
++      entry.weight = 1;
++      entry.state = format::PlacementState::eligible;
++      map.entries.push_back(entry);
++    }
++  }
++  return map;
++}
++
++cold::RecordKey key(std::uint8_t identity, std::uint64_t generation = 1) {
++  return {digest(identity), generation, 0};
++}
++
++cold::StageRequest request(cold::RecordKey record, std::uint32_t pg,
++                           std::string_view payload) {
++  return {record, pg, bytes(payload)};
++}
++
++cold::DurableReceipt receipt_for(const cold::PlacementMap& map,
++                                 const cold::PreparedRecord& prepared,
++                                 std::size_t shard) {
++  cold::DurableReceipt receipt;
++  receipt.cluster_uuid = map.cluster_uuid;
++  receipt.object_id = prepared.key.object_id;
++  receipt.data_generation = prepared.key.data_generation;
++  receipt.extent_index = prepared.key.extent_index;
++  receipt.layout_epoch = prepared.layout.layout_epoch;
++  receipt.storage_node_uuid =
++      prepared.shards[shard].target.storage_node_uuid;
++  receipt.device_uuid = prepared.shards[shard].target.device_uuid;
++  receipt.shard_index = static_cast<std::uint8_t>(shard);
++  receipt.k = prepared.layout.geometry.k;
++  receipt.m = prepared.layout.geometry.m;
++  receipt.payload_length =
++      static_cast<std::uint32_t>(prepared.shards[shard].payload.size());
++  receipt.payload_blake3 = prepared.shards[shard].payload_blake3;
++  receipt.seal_sequence = 100 + shard;
++  return receipt;
++}
++
++void protect(cold::ColdRecordStore& store, const cold::PlacementMap& map,
++             const cold::PreparedRecord& prepared) {
++  for (std::size_t shard = 0; shard != prepared.shards.size(); ++shard) {
++    auto receipt = receipt_for(map, prepared, shard);
++    auto recorded = shard == 0
++                        ? store.record_receipt(
++                              prepared.stage,
++                              format::encode_receipt(receipt).value())
++                        : store.record_receipt(prepared.stage, receipt);
++    CHECK(recorded);
++  }
++}
++
++void frozen_geometry_table_is_exact_and_unavailable_is_explicit() {
++  auto two_one = cold::community_geometry(placement::Policy::raid5, 3);
++  auto three_one = cold::community_geometry(placement::Policy::raid5, 4);
++  auto two_two = cold::community_geometry(placement::Policy::raid6, 4);
++  CHECK(two_one && two_one.value() == cold::kCold2Plus1);
++  CHECK(three_one && three_one.value() == cold::kCold3Plus1);
++  CHECK(two_two && two_two.value() == cold::kCold2Plus2);
++  for (const auto& unavailable : {
++           cold::community_geometry(placement::Policy::raid5, 2),
++           cold::community_geometry(placement::Policy::raid6, 2),
++           cold::community_geometry(placement::Policy::raid6, 3)}) {
++    CHECK(!unavailable);
++    CHECK(unavailable.error().code ==
++          cold::ColdErrc::cold_geometry_unavailable);
++  }
++  CHECK(cold::community_geometry(placement::Policy::raid5, 1).error().code ==
++        cold::ColdErrc::unsupported_topology);
++  CHECK(cold::community_geometry(placement::Policy::raid6, 5).error().code ==
++        cold::ColdErrc::unsupported_topology);
++
++  for (const auto& config : {
++           cold::ColdConfig{placement::Policy::raid5, placement_map(2)},
++           cold::ColdConfig{placement::Policy::raid6, placement_map(2)},
++           cold::ColdConfig{placement::Policy::raid6, placement_map(3)}}) {
++    auto created = cold::ColdRecordStore::create(config);
++    CHECK(!created);
++    CHECK(created.error().code == cold::ColdErrc::cold_geometry_unavailable);
++  }
++}
++
++void every_geometry_requires_exact_placement_and_all_receipts() {
++  struct Case {
++    placement::Policy policy;
++    std::size_t nodes;
++    cold::Geometry expected;
++  };
++  std::uint8_t identity = 10;
++  for (const auto& test :
++       std::array{Case{placement::Policy::raid5, 3, cold::kCold2Plus1},
++                  Case{placement::Policy::raid5, 4, cold::kCold3Plus1},
++                  Case{placement::Policy::raid6, 4, cold::kCold2Plus2}}) {
++    auto map = placement_map(test.nodes);
++    auto created = cold::ColdRecordStore::create({test.policy, map});
++    CHECK(created);
++    if (!created) continue;
++    auto store = std::move(created).value();
++    CHECK(store.geometry() == test.expected);
++    const std::string payload =
++        "nonempty-cold-" + std::to_string(test.expected.k) + "+" +
++        std::to_string(test.expected.m);
++    const auto record = key(identity++);
++    auto staged = store.stage(request(record, 13, payload));
++    CHECK(staged);
++    if (!staged) continue;
++    CHECK(staged.value().layout.geometry == test.expected);
++    CHECK(staged.value().shards.size() == test.expected.width());
++    CHECK(!staged.value().fully_protected());
++    CHECK(!store.read(record));
++    std::set<cold::Uuid> nodes;
++    std::set<cold::Uuid> devices;
++    for (const auto& shard : staged.value().shards) {
++      nodes.insert(shard.target.storage_node_uuid);
++      devices.insert(shard.target.device_uuid);
++      CHECK(!shard.payload.empty());
++    }
++    CHECK(nodes.size() == test.expected.width());
++    CHECK(devices.size() == test.expected.width());
++
++    for (std::size_t shard = 0; shard != test.expected.width(); ++shard) {
++      auto early = store.publish(staged.value().stage, map.placement_epoch);
++      CHECK(!early);
++      CHECK(early.error().code == cold::ColdErrc::incomplete_receipts);
++      CHECK(early.error().actual == shard);
++      CHECK(store.record_receipt(staged.value().stage,
++                                 receipt_for(map, staged.value(), shard)));
++    }
++    auto published = store.publish(staged.value().stage, map.placement_epoch);
++    CHECK(published);
++    CHECK(!store.stage_state(staged.value().stage));
++    CHECK(published.value().readable_with(test.expected.k));
++    CHECK(!published.value().readable_with(test.expected.k - 1));
++    CHECK(published.value().fully_writable_with(test.expected.width()));
++    CHECK(!published.value().fully_writable_with(test.expected.width() - 1));
++    auto read = store.read(record);
++    CHECK(read && read.value() == bytes(payload));
++  }
++}
++
++void under_policy_parity_and_epoch_substitutions_fail_closed() {
++  auto map = placement_map(4, 20);
++  auto created = cold::ColdRecordStore::create(
++      {placement::Policy::raid6, map});
++  CHECK(created);
++  if (!created) return;
++  auto store = std::move(created).value();
++  auto layout = store.layout_for(1, 4);
++  CHECK(layout);
++  if (!layout) return;
++
++  auto narrow_targets = layout.value().targets;
++  narrow_targets.pop_back();
++  auto narrow = store.stage_on(request(key(30), 1, "narrow"), narrow_targets);
++  CHECK(!narrow && narrow.error().code == cold::ColdErrc::under_policy);
++  auto duplicate_targets = layout.value().targets;
++  duplicate_targets.back() = duplicate_targets.front();
++  auto collapsed =
++      store.stage_on(request(key(31), 1, "duplicate"), duplicate_targets);
++  CHECK(!collapsed && collapsed.error().code == cold::ColdErrc::under_policy);
++
++  auto staged = store.stage(request(key(32), 1, "protected"));
++  CHECK(staged);
++  if (!staged) return;
++  auto lowered = receipt_for(map, staged.value(), 0);
++  lowered.m = 1;
++  auto lowered_result = store.record_receipt(staged.value().stage, lowered);
++  CHECK(!lowered_result);
++  CHECK(lowered_result.error().code == cold::ColdErrc::receipt_mismatch);
++  auto stale = receipt_for(map, staged.value(), 0);
++  stale.layout_epoch = 19;
++  auto stale_result = store.record_receipt(staged.value().stage, stale);
++  CHECK(!stale_result);
++  CHECK(stale_result.error().code == cold::ColdErrc::stale_layout_epoch);
++  CHECK(!store.publish(staged.value().stage, 19));
++
++  protect(store, map, staged.value());
++  auto advanced = map;
++  advanced.placement_epoch = 21;
++  advanced.committed_raft_index = 210;
++  CHECK(store.install_placement(advanced));
++  auto fenced = store.publish(staged.value().stage, 21);
++  CHECK(!fenced &&
++        fenced.error().code == cold::ColdErrc::stale_layout_epoch);
++  CHECK(!store.read(staged.value().key));
++  CHECK(store.discard(staged.value().stage));
++
++  advanced.entries.back().state = format::PlacementState::unavailable;
++  auto next = advanced;
++  next.placement_epoch = 22;
++  next.committed_raft_index = 220;
++  CHECK(store.install_placement(next));
++  auto under_policy = store.stage(request(key(33), 1, "blocked"));
++  CHECK(!under_policy);
++  CHECK(under_policy.error().code == cold::ColdErrc::under_policy);
++  CHECK(under_policy.error().expected == 4 && under_policy.error().actual == 3);
++}
++
++void only_verified_shards_reach_reconstruction() {
++  auto map = placement_map(4);
++  auto created = cold::ColdRecordStore::create(
++      {placement::Policy::raid6, map});
++  CHECK(created);
++  if (!created) return;
++  auto store = std::move(created).value();
++  auto staged = store.stage(request(key(40), 0, "verified-read-payload"));
++  CHECK(staged);
++  if (!staged) return;
++  protect(store, map, staged.value());
++  CHECK(store.publish(staged.value().stage, map.placement_epoch));
++
++  std::vector<std::optional<cold::ReadShard>> candidates;
++  for (std::size_t index = 0; index != staged.value().shards.size(); ++index) {
++    candidates.emplace_back(cold::ReadShard{
++        receipt_for(map, staged.value(), index),
++        staged.value().shards[index].payload});
++  }
++  candidates[0]->payload[0] ^= 0xffU;
++  auto one_corrupt = store.read_from(staged.value().key, candidates);
++  CHECK(one_corrupt && one_corrupt.value() == bytes("verified-read-payload"));
++  candidates[1]->receipt.layout_epoch = map.placement_epoch - 1;
++  auto two_corrupt = store.read_from(staged.value().key, candidates);
++  // Two valid shards remain in 2+2, so this is still readable.
++  CHECK(two_corrupt &&
++        two_corrupt.value() == bytes("verified-read-payload"));
++
++  candidates[2]->receipt.m = 1;
++  auto three_corrupt = store.read_from(staged.value().key, candidates);
++  CHECK(!three_corrupt);
++  CHECK(three_corrupt.error().code ==
++        cold::ColdErrc::insufficient_verified_shards);
++  CHECK(three_corrupt.error().expected == 2 && three_corrupt.error().actual == 1);
++  candidates.pop_back();
++  auto wrong_width = store.read_from(staged.value().key, candidates);
++  CHECK(!wrong_width &&
++        wrong_width.error().code == cold::ColdErrc::shard_count_mismatch);
++}
++
++}  // namespace
++
++int main() {
++  frozen_geometry_table_is_exact_and_unavailable_is_explicit();
++  every_geometry_requires_exact_placement_and_all_receipts();
++  under_policy_parity_and_epoch_substitutions_fail_closed();
++  only_verified_shards_reach_reconstruction();
++  if (failures != 0) {
++    std::cerr << failures << " COLD record contract checks failed\n";
++    return 1;
++  }
++  std::cout << "COLD record contract checks passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/distributed/cold/hfs-module.cmake b/tests/cpp/distributed/cold/hfs-module.cmake
+new file mode 100644
+index 0000000..abcca6f
+--- /dev/null
++++ b/tests/cpp/distributed/cold/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME distributed_cold_contract
++  TYPE TEST
++  SOURCES cold_contract_test.cc
++  MODULE_DEPENDENCIES distributed_cold
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.distributed_cold_contract
++    PROPERTIES LABELS "cpp;unit;distributed-layout" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/fault/distributed_layout/cold_loss_matrix_test.cc b/tests/fault/distributed_layout/cold_loss_matrix_test.cc
+new file mode 100644
+index 0000000..0ebaa4c
+--- /dev/null
++++ b/tests/fault/distributed_layout/cold_loss_matrix_test.cc
+@@ -0,0 +1,133 @@
++#include <harnessfs/distributed/cold/cold.hpp>
++
++#include <bit>
++#include <cstdint>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace {
++
++namespace cold = harnessfs::distributed::cold;
++namespace format = harnessfs::format;
++namespace placement = harnessfs::placement;
++
++int failures = 0;
++
++void expect(bool condition, std::string_view description) {
++  if (!condition) {
++    std::cerr << "failed: " << description << '\n';
++    ++failures;
++  }
++}
++
++cold::Uuid uuid(std::uint8_t value) {
++  cold::Uuid result{};
++  result.back() = value;
++  return result;
++}
++
++cold::PlacementMap map_for(std::size_t nodes, std::uint64_t epoch) {
++  cold::PlacementMap map;
++  map.cluster_uuid = uuid(1);
++  map.placement_epoch = epoch;
++  map.committed_raft_index = epoch * 10;
++  map.signer_uuid = uuid(2);
++  map.signature.fill(0xa5);
++  for (std::size_t node = 0; node != nodes; ++node) {
++    format::PlacementEntry entry;
++    entry.node_uuid = uuid(static_cast<std::uint8_t>(10 + node));
++    entry.device_uuid = uuid(static_cast<std::uint8_t>(30 + node));
++    entry.failure_domain_uuid = uuid(static_cast<std::uint8_t>(50 + node));
++    entry.capacity_bytes = 1'000'000;
++    entry.available_bytes = 900'000;
++    entry.weight = 1;
++    entry.state = format::PlacementState::eligible;
++    map.entries.push_back(entry);
++  }
++  return map;
++}
++
++cold::DurableReceipt receipt(const cold::PlacementMap& map,
++                             const cold::PreparedRecord& prepared,
++                             std::size_t shard) {
++  cold::DurableReceipt result;
++  result.cluster_uuid = map.cluster_uuid;
++  result.object_id = prepared.key.object_id;
++  result.data_generation = prepared.key.data_generation;
++  result.extent_index = prepared.key.extent_index;
++  result.layout_epoch = prepared.layout.layout_epoch;
++  result.storage_node_uuid =
++      prepared.shards[shard].target.storage_node_uuid;
++  result.device_uuid = prepared.shards[shard].target.device_uuid;
++  result.shard_index = static_cast<std::uint8_t>(shard);
++  result.k = prepared.layout.geometry.k;
++  result.m = prepared.layout.geometry.m;
++  result.payload_length =
++      static_cast<std::uint32_t>(prepared.shards[shard].payload.size());
++  result.payload_blake3 = prepared.shards[shard].payload_blake3;
++  result.seal_sequence = 1 + shard;
++  return result;
++}
++
++void exhaust_loss_matrix(placement::Policy policy, std::size_t nodes,
++                         std::uint8_t identity) {
++  const auto map = map_for(nodes, identity);
++  auto created = cold::ColdRecordStore::create({policy, map});
++  expect(static_cast<bool>(created), "applicable geometry creates");
++  if (!created) return;
++  auto store = std::move(created).value();
++  cold::Digest256 object{};
++  object.fill(identity);
++  const std::string source = "loss-matrix-" + std::to_string(identity);
++  auto staged = store.stage({{object, 1, 0}, 17,
++                             cold::Bytes(source.begin(), source.end())});
++  expect(static_cast<bool>(staged), "nonempty record stages");
++  if (!staged) return;
++  for (std::size_t shard = 0; shard != staged.value().shards.size(); ++shard) {
++    expect(static_cast<bool>(store.record_receipt(
++               staged.value().stage, receipt(map, staged.value(), shard))),
++           "all durable receipts record");
++  }
++  expect(static_cast<bool>(
++             store.publish(staged.value().stage, map.placement_epoch)),
++         "fully protected record publishes");
++
++  const auto geometry = store.geometry();
++  const std::uint32_t combinations = 1U << geometry.width();
++  for (std::uint32_t mask = 0; mask != combinations; ++mask) {
++    std::vector<std::uint8_t> losses;
++    for (std::size_t shard = 0; shard != geometry.width(); ++shard) {
++      if ((mask & (1U << shard)) != 0) {
++        losses.push_back(static_cast<std::uint8_t>(shard));
++      }
++    }
++    const auto read = store.read(staged.value().key, losses);
++    const bool must_read = std::popcount(mask) <= geometry.m;
++    expect(static_cast<bool>(read) == must_read,
++           "each declared loss combination has the exact outcome");
++    if (must_read && read) {
++      expect(std::string(read.value().begin(), read.value().end()) == source,
++             "survivor reconstruction returns verified source bytes");
++    } else if (!must_read && !read) {
++      expect(read.error().code ==
++                 cold::ColdErrc::insufficient_verified_shards,
++             "beyond-tolerance loss is explicit EIO-class failure");
++    }
++  }
++}
++
++}  // namespace
++
++int main() {
++  exhaust_loss_matrix(placement::Policy::raid5, 3, 21);
++  exhaust_loss_matrix(placement::Policy::raid5, 4, 31);
++  exhaust_loss_matrix(placement::Policy::raid6, 4, 42);
++  if (failures != 0) {
++    std::cerr << failures << " distributed COLD loss checks failed\n";
++    return 1;
++  }
++  std::cout << "all Community COLD loss matrices passed\n";
++  return 0;
++}
+diff --git a/tests/fault/distributed_layout/hfs-module.cmake b/tests/fault/distributed_layout/hfs-module.cmake
+new file mode 100644
+index 0000000..8d172d3
+--- /dev/null
++++ b/tests/fault/distributed_layout/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME distributed_cold_loss_matrix
++  TYPE TEST
++  SOURCES cold_loss_matrix_test.cc
++  MODULE_DEPENDENCIES distributed_cold
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.distributed_cold_loss_matrix
++    PROPERTIES LABELS "cpp;fault;distributed-layout" TIMEOUT 30
++  )
++endif()

@@ -1,0 +1,294 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "compatibility/community-upgrade-v1.json",
+    "compatibility/community_upgrade.hpp",
+    "src/cli/extensions/HFS-C-0037/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0037/upgrade_command.cc",
+    "src/control/extensions/HFS-C-0037/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0037/upgrade_contract.cc",
+    "src/upgrade/community_upgrade.cc",
+    "src/upgrade/hfs-module.cmake",
+    "tests/upgrade/community_upgrade_contract_test.cc",
+    "tests/upgrade/community_upgrade_fault_matrix_test.cc",
+    "tests/upgrade/hfs-module.cmake",
+    "tests/upgrade/test_support.hpp",
+    "tests/upgrade/upgrade_cli_contract_test.cmake"
+  ],
+  "claim_id": "hfs-c-0037-1786430812-7f0ac96b57",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault"
+    }
+  ],
+  "completed_at_epoch": 1786432032,
+  "item_id": "HFS-C-0037",
+  "loc_report": {
+    "additions": 1802,
+    "current_patch": {
+      "additions": 1802,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 26,
+          "deletions": 0,
+          "path": "compatibility/community-upgrade-v1.json"
+        },
+        {
+          "additions": 261,
+          "deletions": 0,
+          "path": "compatibility/community_upgrade.hpp"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0037/hfs-module.cmake"
+        },
+        {
+          "additions": 60,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0037/upgrade_command.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0037/hfs-module.cmake"
+        },
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0037/upgrade_contract.cc"
+        },
+        {
+          "additions": 670,
+          "deletions": 0,
+          "path": "src/upgrade/community_upgrade.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/upgrade/hfs-module.cmake"
+        },
+        {
+          "additions": 216,
+          "deletions": 0,
+          "path": "tests/upgrade/community_upgrade_contract_test.cc"
+        },
+        {
+          "additions": 230,
+          "deletions": 0,
+          "path": "tests/upgrade/community_upgrade_fault_matrix_test.cc"
+        },
+        {
+          "additions": 44,
+          "deletions": 0,
+          "path": "tests/upgrade/hfs-module.cmake"
+        },
+        {
+          "additions": 207,
+          "deletions": 0,
+          "path": "tests/upgrade/test_support.hpp"
+        },
+        {
+          "additions": 38,
+          "deletions": 0,
+          "path": "tests/upgrade/upgrade_cli_contract_test.cmake"
+        }
+      ],
+      "patch_sha256": "fc104c9fab624eb6529f552de83932df7d8dc06f91035f39316bbcae55dc64cb"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1802,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 26,
+            "deletions": 0,
+            "path": "compatibility/community-upgrade-v1.json"
+          },
+          {
+            "additions": 261,
+            "deletions": 0,
+            "path": "compatibility/community_upgrade.hpp"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0037/hfs-module.cmake"
+          },
+          {
+            "additions": 60,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0037/upgrade_command.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0037/hfs-module.cmake"
+          },
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0037/upgrade_contract.cc"
+          },
+          {
+            "additions": 670,
+            "deletions": 0,
+            "path": "src/upgrade/community_upgrade.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/upgrade/hfs-module.cmake"
+          },
+          {
+            "additions": 216,
+            "deletions": 0,
+            "path": "tests/upgrade/community_upgrade_contract_test.cc"
+          },
+          {
+            "additions": 230,
+            "deletions": 0,
+            "path": "tests/upgrade/community_upgrade_fault_matrix_test.cc"
+          },
+          {
+            "additions": 44,
+            "deletions": 0,
+            "path": "tests/upgrade/hfs-module.cmake"
+          },
+          {
+            "additions": 207,
+            "deletions": 0,
+            "path": "tests/upgrade/test_support.hpp"
+          },
+          {
+            "additions": 38,
+            "deletions": 0,
+            "path": "tests/upgrade/upgrade_cli_contract_test.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "fc104c9fab624eb6529f552de83932df7d8dc06f91035f39316bbcae55dc64cb",
+        "total": 1802
+      }
+    ],
+    "files": [
+      {
+        "additions": 26,
+        "deletions": 0,
+        "path": "compatibility/community-upgrade-v1.json"
+      },
+      {
+        "additions": 261,
+        "deletions": 0,
+        "path": "compatibility/community_upgrade.hpp"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0037/hfs-module.cmake"
+      },
+      {
+        "additions": 60,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0037/upgrade_command.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0037/hfs-module.cmake"
+      },
+      {
+        "additions": 15,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0037/upgrade_contract.cc"
+      },
+      {
+        "additions": 670,
+        "deletions": 0,
+        "path": "src/upgrade/community_upgrade.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/upgrade/hfs-module.cmake"
+      },
+      {
+        "additions": 216,
+        "deletions": 0,
+        "path": "tests/upgrade/community_upgrade_contract_test.cc"
+      },
+      {
+        "additions": 230,
+        "deletions": 0,
+        "path": "tests/upgrade/community_upgrade_fault_matrix_test.cc"
+      },
+      {
+        "additions": 44,
+        "deletions": 0,
+        "path": "tests/upgrade/hfs-module.cmake"
+      },
+      {
+        "additions": 207,
+        "deletions": 0,
+        "path": "tests/upgrade/test_support.hpp"
+      },
+      {
+        "additions": 38,
+        "deletions": 0,
+        "path": "tests/upgrade/upgrade_cli_contract_test.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 4750,
+    "total": 1802
+  },
+  "patch_sha256": "fc104c9fab624eb6529f552de83932df7d8dc06f91035f39316bbcae55dc64cb",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786430812-7f0ac96b57",
+  "schema_version": 2,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "self_tested",
+  "validation_registry_digest": "de771006a4e69766832baab9a892a9990e6daa0cf164b2db6952b9e5e1ab6fe2"
+}

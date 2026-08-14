@@ -1,0 +1,338 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "changed_paths": [
+    "model/core/Cargo.lock",
+    "model/core/Cargo.toml",
+    "model/core/README.md",
+    "model/core/src/codec.rs",
+    "model/core/src/identity.rs",
+    "model/core/src/kernel.rs",
+    "model/core/src/lib.rs",
+    "model/core/src/value.rs",
+    "model/core/tests/kernel_contract.rs",
+    "tests/fixtures/model/core/empty_state_v1.hex",
+    "tests/fixtures/model/core/put_command_v1.hex",
+    "tests/model/core/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0008-1786304297-68b1147084",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c-0008-final-rust-build.xGFa3w"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c-0008-final-rust-unit.dmZl8J"
+    }
+  ],
+  "completed_at_epoch": 1786304447,
+  "item_id": "HFS-C-0008",
+  "loc_report": {
+    "additions": 2134,
+    "current_patch": {
+      "additions": 2129,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "model/core/Cargo.lock"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "model/core/Cargo.toml"
+        },
+        {
+          "additions": 48,
+          "deletions": 0,
+          "path": "model/core/README.md"
+        },
+        {
+          "additions": 334,
+          "deletions": 0,
+          "path": "model/core/src/codec.rs"
+        },
+        {
+          "additions": 123,
+          "deletions": 0,
+          "path": "model/core/src/identity.rs"
+        },
+        {
+          "additions": 911,
+          "deletions": 0,
+          "path": "model/core/src/kernel.rs"
+        },
+        {
+          "additions": 21,
+          "deletions": 0,
+          "path": "model/core/src/lib.rs"
+        },
+        {
+          "additions": 193,
+          "deletions": 0,
+          "path": "model/core/src/value.rs"
+        },
+        {
+          "additions": 471,
+          "deletions": 0,
+          "path": "model/core/tests/kernel_contract.rs"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tests/fixtures/model/core/empty_state_v1.hex"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tests/fixtures/model/core/put_command_v1.hex"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/model/core/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "8bada66450c6d708eb775cf0db09570c22bb5d0bb2282cc5daef89be44b186c8"
+    },
+    "deletions": 5,
+    "events": [
+      {
+        "additions": 2133,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 8,
+            "deletions": 0,
+            "path": "model/core/Cargo.lock"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "model/core/Cargo.toml"
+          },
+          {
+            "additions": 48,
+            "deletions": 0,
+            "path": "model/core/README.md"
+          },
+          {
+            "additions": 334,
+            "deletions": 0,
+            "path": "model/core/src/codec.rs"
+          },
+          {
+            "additions": 124,
+            "deletions": 0,
+            "path": "model/core/src/identity.rs"
+          },
+          {
+            "additions": 911,
+            "deletions": 0,
+            "path": "model/core/src/kernel.rs"
+          },
+          {
+            "additions": 21,
+            "deletions": 0,
+            "path": "model/core/src/lib.rs"
+          },
+          {
+            "additions": 194,
+            "deletions": 0,
+            "path": "model/core/src/value.rs"
+          },
+          {
+            "additions": 471,
+            "deletions": 0,
+            "path": "model/core/tests/kernel_contract.rs"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tests/fixtures/model/core/empty_state_v1.hex"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tests/fixtures/model/core/put_command_v1.hex"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/model/core/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "4e0e427cca06eecbeb7861ef623045843e49568aa24684238ff8ee4554717de5",
+        "total": 2133
+      },
+      {
+        "additions": 0,
+        "attempt": 1,
+        "deletions": 4,
+        "files": [
+          {
+            "additions": 0,
+            "deletions": 1,
+            "path": "model/core/Cargo.lock"
+          },
+          {
+            "additions": 0,
+            "deletions": 1,
+            "path": "model/core/Cargo.toml"
+          },
+          {
+            "additions": 0,
+            "deletions": 1,
+            "path": "model/core/src/identity.rs"
+          },
+          {
+            "additions": 0,
+            "deletions": 1,
+            "path": "model/core/src/value.rs"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "8bada66450c6d708eb775cf0db09570c22bb5d0bb2282cc5daef89be44b186c8",
+        "total": 4
+      },
+      {
+        "additions": 1,
+        "attempt": -1,
+        "deletions": 1,
+        "files": [
+          {
+            "additions": 1,
+            "deletions": 1,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+        "structural_generation": 3,
+        "total": 2
+      },
+      {
+        "additions": 0,
+        "attempt": 1,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "8bada66450c6d708eb775cf0db09570c22bb5d0bb2282cc5daef89be44b186c8",
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 1,
+        "deletions": 1,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      },
+      {
+        "additions": 8,
+        "deletions": 1,
+        "path": "model/core/Cargo.lock"
+      },
+      {
+        "additions": 13,
+        "deletions": 1,
+        "path": "model/core/Cargo.toml"
+      },
+      {
+        "additions": 48,
+        "deletions": 0,
+        "path": "model/core/README.md"
+      },
+      {
+        "additions": 334,
+        "deletions": 0,
+        "path": "model/core/src/codec.rs"
+      },
+      {
+        "additions": 124,
+        "deletions": 1,
+        "path": "model/core/src/identity.rs"
+      },
+      {
+        "additions": 911,
+        "deletions": 0,
+        "path": "model/core/src/kernel.rs"
+      },
+      {
+        "additions": 21,
+        "deletions": 0,
+        "path": "model/core/src/lib.rs"
+      },
+      {
+        "additions": 194,
+        "deletions": 1,
+        "path": "model/core/src/value.rs"
+      },
+      {
+        "additions": 471,
+        "deletions": 0,
+        "path": "model/core/tests/kernel_contract.rs"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tests/fixtures/model/core/empty_state_v1.hex"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tests/fixtures/model/core/put_command_v1.hex"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/model/core/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+    "planned_max": 3250,
+    "total": 2139
+  },
+  "patch_sha256": "8bada66450c6d708eb775cf0db09570c22bb5d0bb2282cc5daef89be44b186c8",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786304297-68b1147084",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "self_tested",
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f"
+}

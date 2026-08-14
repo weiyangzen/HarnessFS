@@ -1,0 +1,1896 @@
+diff --git a/include/harnessfs/repair/replacement/replacement.hpp b/include/harnessfs/repair/replacement/replacement.hpp
+new file mode 100644
+index 0000000..7dca700
+--- /dev/null
++++ b/include/harnessfs/repair/replacement/replacement.hpp
+@@ -0,0 +1,289 @@
++#pragma once
++
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::repair::replacement {
++
++using Digest256 = reconstruction::Digest256;
++using OperationId = reconstruction::OperationId;
++using Uuid = reconstruction::Uuid;
++
++struct DeviceIdentity {
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++  std::uint64_t incarnation{};
++
++  friend constexpr bool operator==(const DeviceIdentity&,
++                                   const DeviceIdentity&) = default;
++};
++
++struct DeviceState {
++  DeviceIdentity identity;
++  bool present{};
++  bool frozen{};
++  bool eligible{};
++  std::uint64_t free_bytes{};
++  std::uint64_t urgent_repair_bytes{};
++
++  friend constexpr bool operator==(const DeviceState&, const DeviceState&) =
++      default;
++};
++
++// The inventory is authoritative: a positive plan must account for every
++// shard that still names the frozen identity. This prevents a partial device
++// evacuation from being mistaken for policy restoration.
++struct AffectedShard {
++  verify::RecordId record;
++  std::uint64_t layout_epoch{};
++  codec::MatrixId matrix_id{codec::MatrixId::rep2_v1};
++  std::uint8_t shard_index{};
++  std::uint32_t payload_length{};
++
++  friend constexpr bool operator==(const AffectedShard&,
++                                   const AffectedShard&) = default;
++};
++
++struct TopologySnapshot {
++  Uuid cluster_uuid{};
++  std::uint64_t topology_epoch{};
++  std::vector<DeviceState> devices;
++  std::vector<AffectedShard> affected_shards;
++
++  friend bool operator==(const TopologySnapshot&,
++                         const TopologySnapshot&) = default;
++};
++
++struct Plan {
++  Digest256 plan_id{};
++  Digest256 topology_fingerprint{};
++  Uuid cluster_uuid{};
++  std::uint64_t topology_epoch{};
++  DeviceIdentity old_identity;
++  DeviceIdentity new_identity;
++  std::vector<reconstruction::RepairTask> tasks;
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_snapshot,
++  invalid_plan,
++  stale_topology,
++  cluster_mismatch,
++  old_identity_mismatch,
++  old_identity_not_frozen,
++  new_identity_mismatch,
++  identity_reuse,
++  target_ineligible,
++  affected_set_mismatch,
++  duplicate_operation,
++  task_mismatch,
++  policy_mismatch,
++  failure_domain_conflict,
++  source_verification_failed,
++  insufficient_capacity,
++  insufficient_repair_reserve,
++  insufficient_execution_resources,
++  replayed_plan,
++  plan_conflict,
++  ledger_failure,
++  reconstruction_failure,
++  reconstruction_stopped,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_snapshot: return "invalid_snapshot";
++    case Errc::invalid_plan: return "invalid_plan";
++    case Errc::stale_topology: return "stale_topology";
++    case Errc::cluster_mismatch: return "cluster_mismatch";
++    case Errc::old_identity_mismatch: return "old_identity_mismatch";
++    case Errc::old_identity_not_frozen: return "old_identity_not_frozen";
++    case Errc::new_identity_mismatch: return "new_identity_mismatch";
++    case Errc::identity_reuse: return "identity_reuse";
++    case Errc::target_ineligible: return "target_ineligible";
++    case Errc::affected_set_mismatch: return "affected_set_mismatch";
++    case Errc::duplicate_operation: return "duplicate_operation";
++    case Errc::task_mismatch: return "task_mismatch";
++    case Errc::policy_mismatch: return "policy_mismatch";
++    case Errc::failure_domain_conflict:
++      return "failure_domain_conflict";
++    case Errc::source_verification_failed:
++      return "source_verification_failed";
++    case Errc::insufficient_capacity: return "insufficient_capacity";
++    case Errc::insufficient_repair_reserve:
++      return "insufficient_repair_reserve";
++    case Errc::insufficient_execution_resources:
++      return "insufficient_execution_resources";
++    case Errc::replayed_plan: return "replayed_plan";
++    case Errc::plan_conflict: return "plan_conflict";
++    case Errc::ledger_failure: return "ledger_failure";
++    case Errc::reconstruction_failure: return "reconstruction_failure";
++    case Errc::reconstruction_stopped: return "reconstruction_stopped";
++  }
++  return "unknown";
++}
++
++struct Validation {
++  Errc error{Errc::none};
++  std::uint64_t required_bytes{};
++  std::size_t affected_records{};
++
++  [[nodiscard]] constexpr explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++};
++
++[[nodiscard]] Digest256 fingerprint(const TopologySnapshot& snapshot);
++[[nodiscard]] Digest256 action_fingerprint(const Plan& plan);
++[[nodiscard]] Digest256 fingerprint(const Plan& plan);
++[[nodiscard]] Validation validate(const Plan& plan,
++                                  const TopologySnapshot& snapshot);
++
++enum class BeginState : std::uint8_t {
++  started = 1,
++  resumed,
++  already_complete,
++  replayed,
++  conflict,
++};
++
++enum class LedgerErrc : std::uint8_t {
++  none = 0,
++  io_error,
++  corrupt_state,
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(LedgerErrc error) {
++    Result result;
++    result.error_ = error;
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] LedgerErrc error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  LedgerErrc error_{LedgerErrc::none};
++};
++
++class PlanLedger {
++ public:
++  virtual ~PlanLedger() = default;
++  // begin atomically binds both identifiers. The same plan is a resume, while
++  // a different plan for an already-bound action is a rejected replay.
++  [[nodiscard]] virtual Result<BeginState> begin(
++      const Digest256& plan_id, const Digest256& plan_fingerprint,
++      const Digest256& action_fingerprint) = 0;
++  [[nodiscard]] virtual LedgerErrc complete(
++      const Digest256& plan_id, const Digest256& plan_fingerprint) = 0;
++};
++
++class MemoryPlanLedger final : public PlanLedger {
++ public:
++  MemoryPlanLedger();
++  ~MemoryPlanLedger() override;
++  MemoryPlanLedger(MemoryPlanLedger&&) noexcept;
++  MemoryPlanLedger& operator=(MemoryPlanLedger&&) noexcept;
++  MemoryPlanLedger(const MemoryPlanLedger&) = delete;
++  MemoryPlanLedger& operator=(const MemoryPlanLedger&) = delete;
++
++  [[nodiscard]] Result<BeginState> begin(
++      const Digest256& plan_id, const Digest256& plan_fingerprint,
++      const Digest256& action_fingerprint) override;
++  [[nodiscard]] LedgerErrc complete(
++      const Digest256& plan_id,
++      const Digest256& plan_fingerprint) override;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++class FilePlanLedger final : public PlanLedger {
++ public:
++  ~FilePlanLedger() override;
++  FilePlanLedger(FilePlanLedger&&) noexcept;
++  FilePlanLedger& operator=(FilePlanLedger&&) noexcept;
++  FilePlanLedger(const FilePlanLedger&) = delete;
++  FilePlanLedger& operator=(const FilePlanLedger&) = delete;
++
++  [[nodiscard]] static Result<std::unique_ptr<FilePlanLedger>> open(
++      std::filesystem::path directory);
++  [[nodiscard]] Result<BeginState> begin(
++      const Digest256& plan_id, const Digest256& plan_fingerprint,
++      const Digest256& action_fingerprint) override;
++  [[nodiscard]] LedgerErrc complete(
++      const Digest256& plan_id,
++      const Digest256& plan_fingerprint) override;
++
++ private:
++  struct Impl;
++  explicit FilePlanLedger(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++enum class Outcome : std::uint8_t {
++  rejected = 1,
++  progressed,
++  completed,
++  already_complete,
++};
++
++struct AdvanceReport {
++  Outcome outcome{Outcome::rejected};
++  Errc error{Errc::none};
++  OperationId operation_id{};
++  reconstruction::Phase phase{reconstruction::Phase::pending};
++  reconstruction::StopCause stop_cause{reconstruction::StopCause::none};
++  std::size_t completed_tasks{};
++  std::size_t total_tasks{};
++  bool exact_policy_restored{};
++  bool locator_advanced{};
++
++  [[nodiscard]] constexpr explicit operator bool() const noexcept {
++    return error == Errc::none && outcome != Outcome::rejected;
++  }
++};
++
++// One call performs at most one reconstruction side effect. Recreating this
++// object with the same durable ledgers is a supported daemon/leader restart.
++class Coordinator {
++ public:
++  Coordinator(PlanLedger& plan_ledger,
++              reconstruction::Executor& executor) noexcept;
++
++  [[nodiscard]] AdvanceReport advance(
++      const Plan& plan, const TopologySnapshot& snapshot,
++      const reconstruction::ResourceGrant& grant);
++
++ private:
++  PlanLedger* plan_ledger_;
++  reconstruction::Executor* executor_;
++};
++
++}  // namespace harnessfs::repair::replacement
+diff --git a/src/repair/replacement/hfs-module.cmake b/src/repair/replacement/hfs-module.cmake
+new file mode 100644
+index 0000000..efcc68d
+--- /dev/null
++++ b/src/repair/replacement/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_replacement
++    TYPE STATIC_LIBRARY
++    SOURCES replacement.cc
++    MODULE_DEPENDENCIES repair_reconstruction repair_verify manifest codec
++  )
++  target_include_directories(
++    hfs_repair_replacement
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/replacement/replacement.cc b/src/repair/replacement/replacement.cc
+new file mode 100644
+index 0000000..ffa8129
+--- /dev/null
++++ b/src/repair/replacement/replacement.cc
+@@ -0,0 +1,820 @@
++#include <harnessfs/repair/replacement/replacement.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cerrno>
++#include <fcntl.h>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <string>
++#include <sys/stat.h>
++#include <tuple>
++#include <unistd.h>
++
++namespace harnessfs::repair::replacement {
++namespace {
++
++using Bytes = verify::Bytes;
++
++template <std::size_t Size>
++bool all_zero(const std::array<verify::Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](verify::Byte byte) { return byte == 0; });
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++  void u32(std::uint32_t value) {
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<verify::Byte, Size>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void text(std::string_view value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
++  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const verify::Byte> bytes) : bytes_(bytes) {}
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) return false;
++    value = bytes_[offset_++];
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    if (remaining() < 4) return false;
++    value = 0;
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      value |= static_cast<std::uint32_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++  template <std::size_t Size>
++  bool fixed(std::array<verify::Byte, Size>& value) {
++    if (remaining() < Size) return false;
++    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_), Size,
++                value.begin());
++    offset_ += Size;
++    return true;
++  }
++  bool text(std::string_view expected) {
++    if (remaining() < expected.size()) return false;
++    const auto begin = bytes_.begin() + static_cast<std::ptrdiff_t>(offset_);
++    if (!std::equal(expected.begin(), expected.end(), begin)) return false;
++    offset_ += expected.size();
++    return true;
++  }
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return bytes_.size() - offset_;
++  }
++
++ private:
++  std::span<const verify::Byte> bytes_;
++  std::size_t offset_{};
++};
++
++void append_identity(Writer& output, const DeviceIdentity& identity) {
++  output.fixed(identity.storage_node_uuid);
++  output.fixed(identity.device_uuid);
++  output.u64(identity.incarnation);
++}
++
++void append_record(Writer& output, const verify::RecordId& record) {
++  output.fixed(record.object_id);
++  output.u64(record.data_generation);
++  output.u64(record.extent_index);
++}
++
++void append_affected(Writer& output, const AffectedShard& affected) {
++  append_record(output, affected.record);
++  output.u64(affected.layout_epoch);
++  output.u32(static_cast<std::uint32_t>(affected.matrix_id));
++  output.u8(affected.shard_index);
++  output.u32(affected.payload_length);
++}
++
++void append_expectation(Writer& output,
++                        const verify::RecordExpectation& expected) {
++  output.fixed(expected.cluster_uuid);
++  append_record(output, expected.record);
++  output.u64(expected.layout_epoch);
++  output.u32(static_cast<std::uint32_t>(expected.matrix_id));
++  output.u32(expected.logical_length);
++  output.fixed(expected.content_root);
++  output.u32(static_cast<std::uint32_t>(expected.shards.size()));
++  for (const auto& shard : expected.shards) {
++    output.u8(shard.shard_index);
++    output.fixed(shard.storage_node_uuid);
++    output.fixed(shard.device_uuid);
++    output.u32(shard.payload_length);
++    output.fixed(shard.payload_blake3);
++  }
++}
++
++using IdentityKey = std::tuple<Uuid, Uuid, std::uint64_t>;
++using AffectedKey =
++    std::tuple<Digest256, std::uint64_t, std::uint64_t, std::uint64_t,
++               std::uint32_t, std::uint8_t, std::uint32_t>;
++
++IdentityKey key(const DeviceIdentity& identity) {
++  return {identity.storage_node_uuid, identity.device_uuid,
++          identity.incarnation};
++}
++
++AffectedKey key(const AffectedShard& affected) {
++  return {affected.record.object_id,
++          affected.record.data_generation,
++          affected.record.extent_index,
++          affected.layout_epoch,
++          static_cast<std::uint32_t>(affected.matrix_id),
++          affected.shard_index,
++          affected.payload_length};
++}
++
++AffectedKey key(const reconstruction::RepairTask& task) {
++  std::uint32_t payload_length = 0;
++  if (task.repair_shard < task.expected.shards.size()) {
++    payload_length = task.expected.shards[task.repair_shard].payload_length;
++  }
++  return {task.expected.record.object_id,
++          task.expected.record.data_generation,
++          task.expected.record.extent_index,
++          task.expected.layout_epoch,
++          static_cast<std::uint32_t>(task.expected.matrix_id),
++          task.repair_shard,
++          payload_length};
++}
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) noexcept {
++  return right > std::numeric_limits<std::uint64_t>::max() - left;
++}
++
++bool has_cost(const reconstruction::ResourceCost& cost) noexcept {
++  return cost.bytes != 0 || cost.read_ios != 0 || cost.write_ios != 0 ||
++         cost.concurrency != 0 || cost.inflight_bytes != 0;
++}
++
++bool grant_covers(const reconstruction::ResourceGrant& grant,
++                  const reconstruction::ResourceCost& cost) noexcept {
++  return grant.bytes >= cost.bytes && grant.read_ios >= cost.read_ios &&
++         grant.write_ios >= cost.write_ios &&
++         grant.concurrency >= cost.concurrency &&
++         grant.inflight_bytes >= cost.inflight_bytes &&
++         grant.urgent_reserve_bytes >= cost.write_bytes;
++}
++
++Errc map_executor_error(reconstruction::Errc error) noexcept {
++  switch (error) {
++    case reconstruction::Errc::none: return Errc::none;
++    case reconstruction::Errc::insufficient_grant:
++      return Errc::insufficient_execution_resources;
++    case reconstruction::Errc::operation_conflict: return Errc::plan_conflict;
++    case reconstruction::Errc::invalid_task:
++      return Errc::task_mismatch;
++    case reconstruction::Errc::journal_failure:
++    case reconstruction::Errc::storage_unavailable:
++    case reconstruction::Errc::locator_unavailable:
++    case reconstruction::Errc::corrupt_progress:
++      return Errc::reconstruction_failure;
++  }
++  return Errc::reconstruction_failure;
++}
++
++struct LedgerEntry {
++  Digest256 plan_id{};
++  Digest256 plan_fingerprint{};
++  Digest256 action_fingerprint{};
++  bool complete{};
++};
++
++Result<BeginState> begin_entry(std::map<Digest256, LedgerEntry>& entries,
++                               std::map<Digest256, Digest256>& actions,
++                               const Digest256& plan_id,
++                               const Digest256& plan_fingerprint_value,
++                               const Digest256& action_fingerprint_value,
++                               bool& inserted) {
++  inserted = false;
++  const auto found = entries.find(plan_id);
++  if (found != entries.end()) {
++    if (found->second.plan_fingerprint != plan_fingerprint_value ||
++        found->second.action_fingerprint != action_fingerprint_value) {
++      return Result<BeginState>::success(BeginState::conflict);
++    }
++    return Result<BeginState>::success(found->second.complete
++                                           ? BeginState::already_complete
++                                           : BeginState::resumed);
++  }
++  const auto action = actions.find(action_fingerprint_value);
++  if (action != actions.end() && action->second != plan_id) {
++    return Result<BeginState>::success(BeginState::replayed);
++  }
++  entries.emplace(plan_id,
++                  LedgerEntry{plan_id, plan_fingerprint_value,
++                              action_fingerprint_value, false});
++  actions.emplace(action_fingerprint_value, plan_id);
++  inserted = true;
++  return Result<BeginState>::success(BeginState::started);
++}
++
++Bytes encode_entry(const LedgerEntry& entry) {
++  Writer output;
++  output.text("HFSRPLN1");
++  output.u32(1);
++  output.fixed(entry.plan_id);
++  output.fixed(entry.plan_fingerprint);
++  output.fixed(entry.action_fingerprint);
++  output.u8(entry.complete ? 1 : 0);
++  const auto checksum = manifest::blake3_256(output.bytes());
++  output.fixed(checksum);
++  return std::move(output).take();
++}
++
++std::optional<LedgerEntry> decode_entry(std::span<const verify::Byte> bytes) {
++  Reader input(bytes);
++  LedgerEntry entry;
++  std::uint32_t version = 0;
++  std::uint8_t complete = 0;
++  Digest256 checksum{};
++  constexpr std::size_t kChecksumSize = 32;
++  if (bytes.size() < kChecksumSize || !input.text("HFSRPLN1") ||
++      !input.u32(version) || version != 1 || !input.fixed(entry.plan_id) ||
++      !input.fixed(entry.plan_fingerprint) ||
++      !input.fixed(entry.action_fingerprint) || !input.u8(complete) ||
++      complete > 1 || !input.fixed(checksum) || input.remaining() != 0 ||
++      checksum != manifest::blake3_256(bytes.first(bytes.size() -
++                                                   kChecksumSize)) ||
++      all_zero(entry.plan_id) || all_zero(entry.plan_fingerprint) ||
++      all_zero(entry.action_fingerprint)) {
++    return std::nullopt;
++  }
++  entry.complete = complete != 0;
++  return entry;
++}
++
++std::string hex(const Digest256& value) {
++  constexpr char digits[] = "0123456789abcdef";
++  std::string result;
++  result.reserve(value.size() * 2);
++  for (const auto byte : value) {
++    result.push_back(digits[byte >> 4]);
++    result.push_back(digits[byte & 0x0f]);
++  }
++  return result;
++}
++
++std::string entry_name(const Digest256& plan_id) {
++  return "replacement-plan-" + hex(plan_id) + ".state";
++}
++
++LedgerErrc read_file(const std::filesystem::path& path, Bytes& bytes) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC |
++                                                  O_NOFOLLOW);
++  if (descriptor < 0) return LedgerErrc::io_error;
++  struct stat metadata {};
++  if (::fstat(descriptor, &metadata) != 0 ||
++      !S_ISREG(metadata.st_mode) || metadata.st_size < 0 ||
++      metadata.st_size > 4096) {
++    ::close(descriptor);
++    return LedgerErrc::corrupt_state;
++  }
++  bytes.resize(static_cast<std::size_t>(metadata.st_size));
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const auto count = ::read(descriptor, bytes.data() + offset,
++                              bytes.size() - offset);
++    if (count <= 0) {
++      ::close(descriptor);
++      return LedgerErrc::io_error;
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  if (::close(descriptor) != 0) return LedgerErrc::io_error;
++  return LedgerErrc::none;
++}
++
++LedgerErrc write_atomic(const std::filesystem::path& directory,
++                        const std::string& name,
++                        std::span<const verify::Byte> bytes) {
++  static std::atomic<std::uint64_t> serial{1};
++  const auto temporary =
++      directory /
++      (".replacement-plan.tmp-" + std::to_string(::getpid()) + "-" +
++       std::to_string(serial.fetch_add(1, std::memory_order_relaxed)));
++  const int descriptor = ::open(temporary.c_str(), O_WRONLY | O_CREAT |
++                                                        O_EXCL | O_CLOEXEC |
++                                                        O_NOFOLLOW,
++                                0600);
++  if (descriptor < 0) return LedgerErrc::io_error;
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const auto count = ::write(descriptor, bytes.data() + offset,
++                               bytes.size() - offset);
++    if (count <= 0) {
++      ::close(descriptor);
++      ::unlink(temporary.c_str());
++      return LedgerErrc::io_error;
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  if (::fdatasync(descriptor) != 0 || ::close(descriptor) != 0) {
++    ::unlink(temporary.c_str());
++    return LedgerErrc::io_error;
++  }
++  if (::rename(temporary.c_str(), (directory / name).c_str()) != 0) {
++    ::unlink(temporary.c_str());
++    return LedgerErrc::io_error;
++  }
++  const int directory_fd =
++      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC |
++                                      O_NOFOLLOW);
++  if (directory_fd < 0) return LedgerErrc::io_error;
++  const bool synced = ::fsync(directory_fd) == 0;
++  const bool closed = ::close(directory_fd) == 0;
++  return synced && closed ? LedgerErrc::none : LedgerErrc::io_error;
++}
++
++}  // namespace
++
++Digest256 fingerprint(const TopologySnapshot& snapshot) {
++  Writer output;
++  output.text("hfs-replacement-topology-v1");
++  output.fixed(snapshot.cluster_uuid);
++  output.u64(snapshot.topology_epoch);
++  std::vector<const DeviceState*> devices;
++  devices.reserve(snapshot.devices.size());
++  for (const auto& device : snapshot.devices) devices.push_back(&device);
++  std::sort(devices.begin(), devices.end(), [](const auto* left,
++                                                const auto* right) {
++    return key(left->identity) < key(right->identity);
++  });
++  output.u32(static_cast<std::uint32_t>(devices.size()));
++  for (const auto* device : devices) {
++    append_identity(output, device->identity);
++    output.u8(device->present ? 1 : 0);
++    output.u8(device->frozen ? 1 : 0);
++    output.u8(device->eligible ? 1 : 0);
++    output.u64(device->free_bytes);
++    output.u64(device->urgent_repair_bytes);
++  }
++  std::vector<const AffectedShard*> affected;
++  affected.reserve(snapshot.affected_shards.size());
++  for (const auto& shard : snapshot.affected_shards) {
++    affected.push_back(&shard);
++  }
++  std::sort(affected.begin(), affected.end(), [](const auto* left,
++                                                  const auto* right) {
++    return key(*left) < key(*right);
++  });
++  output.u32(static_cast<std::uint32_t>(affected.size()));
++  for (const auto* shard : affected) {
++    append_affected(output, *shard);
++  }
++  return manifest::blake3_256(output.bytes());
++}
++
++Digest256 action_fingerprint(const Plan& plan) {
++  Writer output;
++  output.text("hfs-replacement-action-v1");
++  output.fixed(plan.topology_fingerprint);
++  output.fixed(plan.cluster_uuid);
++  output.u64(plan.topology_epoch);
++  append_identity(output, plan.old_identity);
++  append_identity(output, plan.new_identity);
++  std::vector<const reconstruction::RepairTask*> tasks;
++  tasks.reserve(plan.tasks.size());
++  for (const auto& task : plan.tasks) tasks.push_back(&task);
++  std::sort(tasks.begin(), tasks.end(), [](const auto* left,
++                                           const auto* right) {
++    return key(*left) < key(*right);
++  });
++  output.u32(static_cast<std::uint32_t>(tasks.size()));
++  for (const auto* task : tasks) {
++    append_expectation(output, task->expected);
++    output.u8(task->repair_shard);
++    output.fixed(task->target.storage_node_uuid);
++    output.fixed(task->target.device_uuid);
++    output.u64(task->target.layout_epoch);
++  }
++  return manifest::blake3_256(output.bytes());
++}
++
++Digest256 fingerprint(const Plan& plan) {
++  Writer output;
++  output.text("hfs-replacement-plan-v1");
++  output.fixed(plan.plan_id);
++  output.fixed(action_fingerprint(plan));
++  output.u32(static_cast<std::uint32_t>(plan.tasks.size()));
++  for (const auto& task : plan.tasks) {
++    output.u64(task.operation_id);
++    output.fixed(reconstruction::fingerprint(task));
++  }
++  return manifest::blake3_256(output.bytes());
++}
++
++Validation validate(const Plan& plan, const TopologySnapshot& snapshot) {
++  Validation result;
++  if (all_zero(snapshot.cluster_uuid) || snapshot.topology_epoch == 0 ||
++      snapshot.devices.empty() || snapshot.affected_shards.empty()) {
++    result.error = Errc::invalid_snapshot;
++    return result;
++  }
++  std::set<IdentityKey> identities;
++  for (const auto& device : snapshot.devices) {
++    if (all_zero(device.identity.storage_node_uuid) ||
++        all_zero(device.identity.device_uuid) ||
++        device.identity.incarnation == 0 ||
++        !identities.insert(key(device.identity)).second) {
++      result.error = Errc::invalid_snapshot;
++      return result;
++    }
++  }
++  std::set<AffectedKey> affected;
++  for (const auto& shard : snapshot.affected_shards) {
++    if (all_zero(shard.record.object_id) || shard.layout_epoch == 0 ||
++        shard.payload_length == 0 || !affected.insert(key(shard)).second) {
++      result.error = Errc::invalid_snapshot;
++      return result;
++    }
++  }
++  if (all_zero(plan.plan_id) || plan.topology_epoch == 0 ||
++      plan.tasks.empty()) {
++    result.error = Errc::invalid_plan;
++    return result;
++  }
++  if (plan.topology_fingerprint != fingerprint(snapshot) ||
++      plan.topology_epoch != snapshot.topology_epoch) {
++    result.error = Errc::stale_topology;
++    return result;
++  }
++  if (plan.cluster_uuid != snapshot.cluster_uuid) {
++    result.error = Errc::cluster_mismatch;
++    return result;
++  }
++  if (plan.old_identity == plan.new_identity ||
++      plan.old_identity.device_uuid == plan.new_identity.device_uuid) {
++    result.error = Errc::identity_reuse;
++    return result;
++  }
++  const DeviceState* old_state = nullptr;
++  const DeviceState* new_state = nullptr;
++  for (const auto& device : snapshot.devices) {
++    if (device.identity == plan.old_identity) old_state = &device;
++    if (device.identity == plan.new_identity) new_state = &device;
++  }
++  if (old_state == nullptr || !old_state->present) {
++    result.error = Errc::old_identity_mismatch;
++    return result;
++  }
++  if (!old_state->frozen) {
++    result.error = Errc::old_identity_not_frozen;
++    return result;
++  }
++  if (new_state == nullptr || !new_state->present) {
++    result.error = Errc::new_identity_mismatch;
++    return result;
++  }
++  if (!new_state->eligible || new_state->frozen) {
++    result.error = Errc::target_ineligible;
++    return result;
++  }
++  if (plan.tasks.size() != affected.size()) {
++    result.error = Errc::affected_set_mismatch;
++    return result;
++  }
++
++  std::set<OperationId> operations;
++  std::set<AffectedKey> planned;
++  for (const auto& task : plan.tasks) {
++    if (task.operation_id == 0 ||
++        !operations.insert(task.operation_id).second) {
++      result.error = Errc::duplicate_operation;
++      return result;
++    }
++    if (verify::validate_expectation(task.expected) !=
++            verify::VerificationErrc::none ||
++        task.expected.cluster_uuid != plan.cluster_uuid ||
++        task.candidates.size() != task.expected.shards.size() ||
++        task.repair_shard >= task.expected.shards.size()) {
++      result.error = Errc::task_mismatch;
++      return result;
++    }
++    const auto& lost = task.expected.shards[task.repair_shard];
++    if (lost.storage_node_uuid != plan.old_identity.storage_node_uuid ||
++        lost.device_uuid != plan.old_identity.device_uuid ||
++        task.candidates[task.repair_shard].has_value() ||
++        task.target.storage_node_uuid !=
++            plan.new_identity.storage_node_uuid ||
++        task.target.device_uuid != plan.new_identity.device_uuid ||
++        !task.target.eligible ||
++        task.expected.layout_epoch ==
++            std::numeric_limits<std::uint64_t>::max() ||
++        task.target.layout_epoch != task.expected.layout_epoch + 1) {
++      result.error = Errc::task_mismatch;
++      return result;
++    }
++    const auto geometry = codec::geometry(task.expected.matrix_id);
++    if (!geometry ||
++        task.expected.shards.size() != geometry->total_shards()) {
++      result.error = Errc::policy_mismatch;
++      return result;
++    }
++    for (std::size_t index = 0; index != task.expected.shards.size(); ++index) {
++      if (index == task.repair_shard) continue;
++      const auto& survivor = task.expected.shards[index];
++      if (survivor.storage_node_uuid ==
++              plan.new_identity.storage_node_uuid ||
++          survivor.device_uuid == plan.new_identity.device_uuid) {
++        result.error = Errc::failure_domain_conflict;
++        return result;
++      }
++    }
++    const auto sources = verify::select_repair_sources(
++        task.expected, task.candidates, task.repair_shard);
++    if (!sources) {
++      result.error = Errc::source_verification_failed;
++      return result;
++    }
++    const AffectedShard item{task.expected.record,
++                             task.expected.layout_epoch,
++                             task.expected.matrix_id,
++                             task.repair_shard,
++                             lost.payload_length};
++    if (!affected.contains(key(item)) || !planned.insert(key(item)).second) {
++      result.error = Errc::affected_set_mismatch;
++      return result;
++    }
++    if (add_overflows(result.required_bytes, lost.payload_length)) {
++      result.error = Errc::invalid_plan;
++      return result;
++    }
++    result.required_bytes += lost.payload_length;
++  }
++  if (planned != affected) {
++    result.error = Errc::affected_set_mismatch;
++    return result;
++  }
++  result.affected_records = planned.size();
++  if (new_state->free_bytes < result.required_bytes) {
++    result.error = Errc::insufficient_capacity;
++    return result;
++  }
++  if (new_state->urgent_repair_bytes < result.required_bytes) {
++    result.error = Errc::insufficient_repair_reserve;
++    return result;
++  }
++  return result;
++}
++
++struct MemoryPlanLedger::Impl {
++  std::mutex mutex;
++  std::map<Digest256, LedgerEntry> entries;
++  std::map<Digest256, Digest256> actions;
++};
++
++MemoryPlanLedger::MemoryPlanLedger() : impl_(std::make_unique<Impl>()) {}
++MemoryPlanLedger::~MemoryPlanLedger() = default;
++MemoryPlanLedger::MemoryPlanLedger(MemoryPlanLedger&&) noexcept = default;
++MemoryPlanLedger& MemoryPlanLedger::operator=(MemoryPlanLedger&&) noexcept =
++    default;
++
++Result<BeginState> MemoryPlanLedger::begin(
++    const Digest256& plan_id, const Digest256& plan_fingerprint_value,
++    const Digest256& action_fingerprint_value) {
++  std::lock_guard lock(impl_->mutex);
++  bool inserted = false;
++  return begin_entry(impl_->entries, impl_->actions, plan_id,
++                     plan_fingerprint_value, action_fingerprint_value,
++                     inserted);
++}
++
++LedgerErrc MemoryPlanLedger::complete(
++    const Digest256& plan_id, const Digest256& plan_fingerprint_value) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->entries.find(plan_id);
++  if (found == impl_->entries.end() ||
++      found->second.plan_fingerprint != plan_fingerprint_value) {
++    return LedgerErrc::corrupt_state;
++  }
++  found->second.complete = true;
++  return LedgerErrc::none;
++}
++
++struct FilePlanLedger::Impl {
++  explicit Impl(std::filesystem::path value) : directory(std::move(value)) {}
++  std::filesystem::path directory;
++  std::mutex mutex;
++  std::map<Digest256, LedgerEntry> entries;
++  std::map<Digest256, Digest256> actions;
++};
++
++FilePlanLedger::FilePlanLedger(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++FilePlanLedger::~FilePlanLedger() = default;
++FilePlanLedger::FilePlanLedger(FilePlanLedger&&) noexcept = default;
++FilePlanLedger& FilePlanLedger::operator=(FilePlanLedger&&) noexcept = default;
++
++Result<std::unique_ptr<FilePlanLedger>> FilePlanLedger::open(
++    std::filesystem::path directory) {
++  if (directory.empty()) {
++    return Result<std::unique_ptr<FilePlanLedger>>::failure(
++        LedgerErrc::io_error);
++  }
++  std::error_code error;
++  std::filesystem::create_directories(directory, error);
++  if (error || !std::filesystem::is_directory(directory, error) || error) {
++    return Result<std::unique_ptr<FilePlanLedger>>::failure(
++        LedgerErrc::io_error);
++  }
++  auto implementation = std::make_unique<Impl>(std::move(directory));
++  for (std::filesystem::directory_iterator iterator(implementation->directory,
++                                                     error),
++       end;
++       !error && iterator != end; iterator.increment(error)) {
++    const auto name = iterator->path().filename().string();
++    if (!name.starts_with("replacement-plan-") ||
++        !name.ends_with(".state")) {
++      continue;
++    }
++    Bytes bytes;
++    if (read_file(iterator->path(), bytes) != LedgerErrc::none) {
++      return Result<std::unique_ptr<FilePlanLedger>>::failure(
++          LedgerErrc::io_error);
++    }
++    const auto entry = decode_entry(bytes);
++    if (!entry || implementation->entries.contains(entry->plan_id) ||
++        (implementation->actions.contains(entry->action_fingerprint) &&
++         implementation->actions.at(entry->action_fingerprint) !=
++             entry->plan_id)) {
++      return Result<std::unique_ptr<FilePlanLedger>>::failure(
++          LedgerErrc::corrupt_state);
++    }
++    implementation->entries.emplace(entry->plan_id, *entry);
++    implementation->actions.emplace(entry->action_fingerprint,
++                                    entry->plan_id);
++  }
++  if (error) {
++    return Result<std::unique_ptr<FilePlanLedger>>::failure(
++        LedgerErrc::io_error);
++  }
++  return Result<std::unique_ptr<FilePlanLedger>>::success(
++      std::unique_ptr<FilePlanLedger>(
++          new FilePlanLedger(std::move(implementation))));
++}
++
++Result<BeginState> FilePlanLedger::begin(
++    const Digest256& plan_id, const Digest256& plan_fingerprint_value,
++    const Digest256& action_fingerprint_value) {
++  std::lock_guard lock(impl_->mutex);
++  bool inserted = false;
++  auto result = begin_entry(impl_->entries, impl_->actions, plan_id,
++                            plan_fingerprint_value, action_fingerprint_value,
++                            inserted);
++  if (!result || !inserted) return result;
++  const auto& entry = impl_->entries.at(plan_id);
++  const auto status = write_atomic(impl_->directory, entry_name(plan_id),
++                                   encode_entry(entry));
++  if (status != LedgerErrc::none) {
++    impl_->entries.erase(plan_id);
++    impl_->actions.erase(action_fingerprint_value);
++    return Result<BeginState>::failure(status);
++  }
++  return result;
++}
++
++LedgerErrc FilePlanLedger::complete(
++    const Digest256& plan_id, const Digest256& plan_fingerprint_value) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->entries.find(plan_id);
++  if (found == impl_->entries.end() ||
++      found->second.plan_fingerprint != plan_fingerprint_value) {
++    return LedgerErrc::corrupt_state;
++  }
++  if (found->second.complete) return LedgerErrc::none;
++  auto replacement = found->second;
++  replacement.complete = true;
++  const auto status = write_atomic(impl_->directory, entry_name(plan_id),
++                                   encode_entry(replacement));
++  if (status == LedgerErrc::none) found->second = replacement;
++  return status;
++}
++
++Coordinator::Coordinator(PlanLedger& plan_ledger,
++                         reconstruction::Executor& executor) noexcept
++    : plan_ledger_(&plan_ledger), executor_(&executor) {}
++
++AdvanceReport Coordinator::advance(
++    const Plan& plan, const TopologySnapshot& snapshot,
++    const reconstruction::ResourceGrant& grant) {
++  AdvanceReport report;
++  report.total_tasks = plan.tasks.size();
++  const auto validation = validate(plan, snapshot);
++  if (!validation) {
++    report.error = validation.error;
++    return report;
++  }
++  const auto plan_identity = fingerprint(plan);
++  const auto action_identity = action_fingerprint(plan);
++  auto begun = plan_ledger_->begin(plan.plan_id, plan_identity,
++                                   action_identity);
++  if (!begun) {
++    report.error = Errc::ledger_failure;
++    return report;
++  }
++  if (begun.value() == BeginState::replayed) {
++    report.error = Errc::replayed_plan;
++    return report;
++  }
++  if (begun.value() == BeginState::conflict) {
++    report.error = Errc::plan_conflict;
++    return report;
++  }
++  if (begun.value() == BeginState::already_complete) {
++    report.outcome = Outcome::already_complete;
++    report.completed_tasks = plan.tasks.size();
++    report.exact_policy_restored = true;
++    return report;
++  }
++
++  for (const auto& task : plan.tasks) {
++    auto cost = executor_->next_cost(task);
++    if (!cost) {
++      report.error = map_executor_error(cost.error());
++      return report;
++    }
++    if (!has_cost(cost.value())) {
++      auto current = executor_->advance(task, {});
++      if (!current) {
++        report.error = map_executor_error(current.error());
++        return report;
++      }
++      if (current.value().outcome ==
++          reconstruction::Outcome::already_stopped) {
++        report.error = Errc::reconstruction_stopped;
++        report.operation_id = task.operation_id;
++        report.phase = current.value().phase;
++        report.stop_cause = current.value().stop_cause;
++        return report;
++      }
++      ++report.completed_tasks;
++      continue;
++    }
++    if (!grant_covers(grant, cost.value())) {
++      report.error = Errc::insufficient_execution_resources;
++      report.operation_id = task.operation_id;
++      return report;
++    }
++    auto advanced = executor_->advance(task, grant);
++    if (!advanced) {
++      report.error = map_executor_error(advanced.error());
++      report.operation_id = task.operation_id;
++      return report;
++    }
++    report.operation_id = task.operation_id;
++    report.phase = advanced.value().phase;
++    report.stop_cause = advanced.value().stop_cause;
++    if (advanced.value().outcome == reconstruction::Outcome::stopped ||
++        advanced.value().outcome ==
++            reconstruction::Outcome::already_stopped) {
++      report.error = Errc::reconstruction_stopped;
++      return report;
++    }
++    report.outcome = Outcome::progressed;
++    report.locator_advanced =
++        advanced.value().phase == reconstruction::Phase::committed;
++    if (report.locator_advanced) ++report.completed_tasks;
++    return report;
++  }
++
++  if (plan_ledger_->complete(plan.plan_id, plan_identity) !=
++      LedgerErrc::none) {
++    report.error = Errc::ledger_failure;
++    return report;
++  }
++  report.outcome = Outcome::completed;
++  report.completed_tasks = plan.tasks.size();
++  report.exact_policy_restored = true;
++  return report;
++}
++
++}  // namespace harnessfs::repair::replacement
+diff --git a/tests/cpp/repair/replacement/hfs-module.cmake b/tests/cpp/repair/replacement/hfs-module.cmake
+new file mode 100644
+index 0000000..b8ada0b
+--- /dev/null
++++ b/tests/cpp/repair/replacement/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME repair_replacement_contract
++  TYPE TEST
++  SOURCES replacement_contract_test.cc
++  MODULE_DEPENDENCIES repair_replacement repair_reconstruction repair_verify codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_replacement_contract
++    PROPERTIES LABELS "cpp;unit;repair;replacement;plan-first;restart"
++               TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/repair/replacement/replacement_contract_test.cc b/tests/cpp/repair/replacement/replacement_contract_test.cc
+new file mode 100644
+index 0000000..2489994
+--- /dev/null
++++ b/tests/cpp/repair/replacement/replacement_contract_test.cc
+@@ -0,0 +1,314 @@
++#include <harnessfs/repair/replacement/replacement.hpp>
++
++#include "test_support.hpp"
++
++#include <algorithm>
++#include <filesystem>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <unistd.h>
++
++namespace replacement = harnessfs::repair::replacement;
++namespace support = harnessfs::repair::replacement::test_support;
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace reconstruction_support =
++    harnessfs::repair::reconstruction::test_support;
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++void positive_plan_binds_identities_and_restores_exact_policy() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::pq_3_2_v1,
++                                  20, 1, 100);
++  const auto checked = replacement::validate(fixture.plan, fixture.snapshot);
++  CHECK(checked);
++  CHECK(checked.required_bytes ==
++        fixture.plan.tasks[0].expected.shards[0].payload_length);
++
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++
++  auto reconstructed = coordinator.advance(
++      fixture.plan, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(reconstructed && reconstructed.phase ==
++                             reconstruction::Phase::reconstructed);
++  CHECK(store.calls == 0 && locator.calls == 0);
++  auto sealed = coordinator.advance(fixture.plan, fixture.snapshot,
++                                    reconstruction_support::unlimited_grant());
++  CHECK(sealed && sealed.phase == reconstruction::Phase::sealed);
++  CHECK(store.physical_mutations == 1 && locator.calls == 0);
++  CHECK(store.receipts.at(100).storage_node_uuid ==
++        fixture.plan.new_identity.storage_node_uuid);
++  CHECK(store.receipts.at(100).device_uuid ==
++        fixture.plan.new_identity.device_uuid);
++  auto committed = coordinator.advance(
++      fixture.plan, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(committed && committed.locator_advanced);
++  CHECK(locator.logical_mutations == 1 && !locator.policy_mismatch);
++  auto complete = coordinator.advance(
++      fixture.plan, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(complete && complete.outcome == replacement::Outcome::completed);
++  CHECK(complete.exact_policy_restored && complete.completed_tasks == 1);
++  auto replay = coordinator.advance(fixture.plan, fixture.snapshot, {});
++  CHECK(replay &&
++        replay.outcome == replacement::Outcome::already_complete);
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++}
++
++template <class Mutation>
++void rejected_before_physical_mutation(replacement::Errc expected,
++                                       Mutation mutation,
++                                       std::uint8_t plan_seed) {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::xor_2_1_v1,
++                                  static_cast<std::uint8_t>(30 + plan_seed),
++                                  plan_seed,
++                                  200 + plan_seed);
++  mutation(fixture);
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  const auto report = coordinator.advance(
++      fixture.plan, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(!report);
++  CHECK(report.error == expected);
++  CHECK(store.calls == 0 && store.physical_mutations == 0);
++  CHECK(locator.calls == 0 && locator.logical_mutations == 0);
++}
++
++void stale_mismatched_and_under_resourced_plans_fail_closed() {
++  rejected_before_physical_mutation(
++      replacement::Errc::stale_topology,
++      [](auto& fixture) { ++fixture.plan.topology_epoch; }, 2);
++  rejected_before_physical_mutation(
++      replacement::Errc::old_identity_not_frozen,
++      [](auto& fixture) {
++        fixture.snapshot.devices[0].frozen = false;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      3);
++  rejected_before_physical_mutation(
++      replacement::Errc::target_ineligible,
++      [](auto& fixture) {
++        fixture.snapshot.devices[1].eligible = false;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      4);
++  rejected_before_physical_mutation(
++      replacement::Errc::insufficient_capacity,
++      [](auto& fixture) {
++        fixture.snapshot.devices[1].free_bytes = 0;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      5);
++  rejected_before_physical_mutation(
++      replacement::Errc::insufficient_repair_reserve,
++      [](auto& fixture) {
++        fixture.snapshot.devices[1].urgent_repair_bytes = 0;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      6);
++  rejected_before_physical_mutation(
++      replacement::Errc::failure_domain_conflict,
++      [](auto& fixture) {
++        const auto& survivor = fixture.plan.tasks[0].expected.shards[1];
++        fixture.plan.new_identity.storage_node_uuid =
++            survivor.storage_node_uuid;
++        fixture.plan.tasks[0].target.storage_node_uuid =
++            survivor.storage_node_uuid;
++        fixture.snapshot.devices[1].identity = fixture.plan.new_identity;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      7);
++  rejected_before_physical_mutation(
++      replacement::Errc::source_verification_failed,
++      [](auto& fixture) {
++        fixture.plan.tasks[0].candidates[1]->payload[0] ^= 0x80U;
++      },
++      8);
++
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep2_v1,
++                                  39, 9, 209);
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  const auto report = coordinator.advance(fixture.plan, fixture.snapshot, {});
++  CHECK(!report);
++  CHECK(report.error ==
++        replacement::Errc::insufficient_execution_resources);
++  CHECK(store.calls == 0 && locator.calls == 0);
++}
++
++void completed_actions_reject_replay_and_plan_id_rebinding() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep3_v1,
++                                  50, 10, 300);
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  CHECK(support::drive(coordinator, fixture.plan, fixture.snapshot));
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++
++  auto replay = fixture.plan;
++  replay.plan_id = verify_support::digest(11);
++  replay.tasks[0].operation_id = 301;
++  locator.register_plan(replay);
++  auto rejected = coordinator.advance(
++      replay, fixture.snapshot, reconstruction_support::unlimited_grant());
++  CHECK(!rejected && rejected.error == replacement::Errc::replayed_plan);
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++
++  auto rebound = fixture.plan;
++  rebound.tasks[0].operation_id = 302;
++  locator.register_plan(rebound);
++  rejected = coordinator.advance(
++      rebound, fixture.snapshot, reconstruction_support::unlimited_grant());
++  CHECK(!rejected && rejected.error == replacement::Errc::plan_conflict);
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++}
++
++void complete_inventory_restores_mixed_record_policies() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep2_v1,
++                                  70, 13, 500);
++  auto second = support::fixture(harnessfs::codec::MatrixId::xor_2_1_v1,
++                                 71, 13, 501);
++  fixture.plan.tasks.push_back(second.plan.tasks[0]);
++  fixture.snapshot.affected_shards.push_back(
++      second.snapshot.affected_shards[0]);
++  for (const auto& device : second.snapshot.devices) {
++    const bool already_present = std::any_of(
++        fixture.snapshot.devices.begin(), fixture.snapshot.devices.end(),
++        [&](const auto& current) {
++          return current.identity == device.identity;
++        });
++    if (!already_present) fixture.snapshot.devices.push_back(device);
++  }
++  fixture.plan.topology_fingerprint =
++      replacement::fingerprint(fixture.snapshot);
++  const auto validation = replacement::validate(fixture.plan,
++                                                fixture.snapshot);
++  CHECK(validation && validation.affected_records == 2);
++
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  const auto completed =
++      support::drive(coordinator, fixture.plan, fixture.snapshot);
++  CHECK(completed && completed.exact_policy_restored);
++  CHECK(completed.completed_tasks == 2);
++  CHECK(store.physical_mutations == 2 && locator.logical_mutations == 2);
++  CHECK(!locator.policy_mismatch);
++
++  auto reordered_replay = fixture.plan;
++  reordered_replay.plan_id = verify_support::digest(14);
++  std::reverse(reordered_replay.tasks.begin(), reordered_replay.tasks.end());
++  reordered_replay.tasks[0].operation_id = 502;
++  reordered_replay.tasks[1].operation_id = 503;
++  locator.register_plan(reordered_replay);
++  const auto rejected = coordinator.advance(
++      reordered_replay, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(!rejected && rejected.error == replacement::Errc::replayed_plan);
++  CHECK(store.physical_mutations == 2 && locator.logical_mutations == 2);
++}
++
++void daemon_and_leader_restart_resume_durable_plan() {
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-replacement-contract-" +
++                     std::to_string(static_cast<unsigned long>(::getpid())));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::pq_2_2_v1,
++                                  60, 12, 400, 2, true);
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++
++  replacement::AdvanceReport report;
++  for (int restart = 0; restart != 4; ++restart) {
++    auto repair_journal =
++        reconstruction::FileJournal::open(root / "repair-journal");
++    auto plan_ledger =
++        replacement::FilePlanLedger::open(root / "plan-ledger");
++    CHECK(repair_journal && plan_ledger);
++    if (!repair_journal || !plan_ledger) break;
++    reconstruction::Executor executor(*repair_journal.value(), store, locator);
++    replacement::Coordinator coordinator(*plan_ledger.value(), executor);
++    report = coordinator.advance(
++        fixture.plan, fixture.snapshot,
++        reconstruction_support::unlimited_grant());
++    CHECK(report);
++  }
++  CHECK(report.outcome == replacement::Outcome::completed);
++  CHECK(report.exact_policy_restored);
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++  {
++    auto repair_journal =
++        reconstruction::FileJournal::open(root / "repair-journal");
++    auto plan_ledger =
++        replacement::FilePlanLedger::open(root / "plan-ledger");
++    CHECK(repair_journal && plan_ledger);
++    if (repair_journal && plan_ledger) {
++      reconstruction::Executor executor(*repair_journal.value(), store,
++                                        locator);
++      replacement::Coordinator coordinator(*plan_ledger.value(), executor);
++      const auto idempotent = coordinator.advance(fixture.plan,
++                                                  fixture.snapshot, {});
++      CHECK(idempotent && idempotent.outcome ==
++                              replacement::Outcome::already_complete);
++    }
++  }
++  std::filesystem::remove_all(root, ignored);
++}
++
++}  // namespace
++
++int main() {
++  positive_plan_binds_identities_and_restores_exact_policy();
++  stale_mismatched_and_under_resourced_plans_fail_closed();
++  completed_actions_reject_replay_and_plan_id_rebinding();
++  complete_inventory_restores_mixed_record_policies();
++  daemon_and_leader_restart_resume_durable_plan();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/repair/replacement/test_support.hpp b/tests/cpp/repair/replacement/test_support.hpp
+new file mode 100644
+index 0000000..5e77e50
+--- /dev/null
++++ b/tests/cpp/repair/replacement/test_support.hpp
+@@ -0,0 +1,140 @@
++#pragma once
++
++#include <harnessfs/repair/replacement/replacement.hpp>
++
++#include "../reconstruction/test_support.hpp"
++
++#include <map>
++#include <string_view>
++
++namespace harnessfs::repair::replacement::test_support {
++
++namespace reconstruction_support =
++    harnessfs::repair::reconstruction::test_support;
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++struct Fixture {
++  TopologySnapshot snapshot;
++  Plan plan;
++  codec::EncodedStripe original_stripe;
++};
++
++inline Fixture fixture(codec::MatrixId matrix, std::uint8_t seed,
++                       std::uint8_t plan_seed, OperationId operation_id,
++                       std::uint8_t lost_shard = 0,
++                       bool replace_node = false,
++                       std::string_view payload =
++                           "identity-safe-replacement-payload") {
++  auto source = verify_support::fixture(matrix, seed, payload);
++  Fixture result;
++  auto& task = result.plan.tasks.emplace_back();
++  task.operation_id = operation_id;
++  task.expected = source.expected;
++  task.candidates = source.candidates;
++  task.repair_shard = lost_shard;
++  task.candidates[lost_shard].reset();
++
++  const auto& lost = source.expected.shards[lost_shard];
++  result.plan.old_identity =
++      {lost.storage_node_uuid, lost.device_uuid, 7};
++  result.plan.new_identity = {
++      replace_node
++          ? verify_support::uuid(static_cast<std::uint8_t>(180 + plan_seed))
++          : lost.storage_node_uuid,
++      verify_support::uuid(static_cast<std::uint8_t>(210 + plan_seed)), 8};
++  task.target = {result.plan.new_identity.storage_node_uuid,
++                 result.plan.new_identity.device_uuid,
++                 source.expected.layout_epoch + 1, true};
++
++  result.snapshot.cluster_uuid = source.expected.cluster_uuid;
++  result.snapshot.topology_epoch = 1'000 + plan_seed;
++  result.snapshot.devices.push_back(
++      {result.plan.old_identity, true, true, false, 0, 0});
++  result.snapshot.devices.push_back({result.plan.new_identity, true, false,
++                                     true, 1'000'000, 1'000'000});
++  for (std::size_t index = 0; index != source.expected.shards.size(); ++index) {
++    if (index == lost_shard) continue;
++    const auto& shard = source.expected.shards[index];
++    result.snapshot.devices.push_back(
++        {{shard.storage_node_uuid, shard.device_uuid, 3}, true, false, true,
++         1'000'000, 1'000'000});
++  }
++  result.snapshot.affected_shards.push_back(
++      {source.expected.record, source.expected.layout_epoch, matrix, lost_shard,
++       lost.payload_length});
++
++  result.plan.plan_id = verify_support::digest(plan_seed);
++  result.plan.cluster_uuid = result.snapshot.cluster_uuid;
++  result.plan.topology_epoch = result.snapshot.topology_epoch;
++  result.plan.topology_fingerprint = fingerprint(result.snapshot);
++  result.original_stripe = std::move(source.stripe);
++  return result;
++}
++
++class PolicyLocator final : public reconstruction::LocatorCommitter {
++ public:
++  struct Expected {
++    verify::RecordId record;
++    std::uint64_t old_layout_epoch{};
++    std::uint8_t data_shards{};
++    std::uint8_t parity_shards{};
++  };
++
++  std::size_t calls{};
++  std::size_t logical_mutations{};
++  bool policy_mismatch{};
++  std::map<OperationId, Expected> expected;
++  std::map<OperationId, verify::DurableReceipt> committed;
++
++  void register_plan(const Plan& plan) {
++    for (const auto& task : plan.tasks) {
++      const auto geometry = codec::geometry(task.expected.matrix_id).value();
++      expected.emplace(task.operation_id,
++                       Expected{task.expected.record,
++                                task.expected.layout_epoch,
++                                geometry.data_shards,
++                                geometry.parity_shards});
++    }
++  }
++
++  reconstruction::Status commit_repair(
++      OperationId operation_id, const verify::RecordId& record,
++      std::uint64_t replaced_layout_epoch,
++      const verify::DurableReceipt& receipt) override {
++    ++calls;
++    const auto contract = expected.find(operation_id);
++    if (contract == expected.end() || contract->second.record != record ||
++        contract->second.old_layout_epoch != replaced_layout_epoch ||
++        contract->second.data_shards != receipt.k ||
++        contract->second.parity_shards != receipt.m ||
++        receipt.layout_epoch != replaced_layout_epoch + 1) {
++      policy_mismatch = true;
++      return reconstruction::Status::failure(
++          reconstruction::Errc::locator_unavailable);
++    }
++    const auto [found, inserted] = committed.emplace(operation_id, receipt);
++    if (!inserted && found->second != receipt) {
++      return reconstruction::Status::failure(
++          reconstruction::Errc::locator_unavailable);
++    }
++    if (inserted) ++logical_mutations;
++    return reconstruction::Status::success();
++  }
++};
++
++inline AdvanceReport drive(Coordinator& coordinator, const Plan& plan,
++                           const TopologySnapshot& snapshot,
++                           std::size_t maximum_steps = 32) {
++  AdvanceReport report;
++  for (std::size_t step = 0; step != maximum_steps; ++step) {
++    report = coordinator.advance(
++        plan, snapshot, reconstruction_support::unlimited_grant());
++    if (!report || report.outcome == Outcome::completed ||
++        report.outcome == Outcome::already_complete) {
++      return report;
++    }
++  }
++  return report;
++}
++
++}  // namespace harnessfs::repair::replacement::test_support
+diff --git a/tests/fault/distributed_repair/distributed_repair_conformance_test.cc b/tests/fault/distributed_repair/distributed_repair_conformance_test.cc
+new file mode 100644
+index 0000000..b1fcd20
+--- /dev/null
++++ b/tests/fault/distributed_repair/distributed_repair_conformance_test.cc
+@@ -0,0 +1,245 @@
++#include <harnessfs/repair/replacement/replacement.hpp>
++
++#include "../../cpp/repair/replacement/test_support.hpp"
++
++#include <array>
++#include <iostream>
++#include <set>
++#include <string_view>
++
++namespace replacement = harnessfs::repair::replacement;
++namespace support = harnessfs::repair::replacement::test_support;
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace reconstruction_support =
++    harnessfs::repair::reconstruction::test_support;
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++enum class LayoutRole : std::uint8_t { hot = 1, cold = 2 };
++enum class Policy : std::uint8_t { raid5 = 1, raid6 = 2 };
++
++struct CommunityCase {
++  std::uint8_t nodes{};
++  Policy policy{Policy::raid5};
++  LayoutRole role{LayoutRole::hot};
++  harnessfs::codec::MatrixId matrix{harnessfs::codec::MatrixId::rep2_v1};
++};
++
++constexpr std::array kCommunityMatrix{
++    CommunityCase{2, Policy::raid5, LayoutRole::hot,
++                  harnessfs::codec::MatrixId::rep2_v1},
++    CommunityCase{2, Policy::raid5, LayoutRole::cold,
++                  harnessfs::codec::MatrixId::rep2_v1},
++    CommunityCase{3, Policy::raid5, LayoutRole::hot,
++                  harnessfs::codec::MatrixId::rep2_v1},
++    CommunityCase{3, Policy::raid5, LayoutRole::cold,
++                  harnessfs::codec::MatrixId::xor_2_1_v1},
++    CommunityCase{3, Policy::raid6, LayoutRole::hot,
++                  harnessfs::codec::MatrixId::rep3_v1},
++    CommunityCase{3, Policy::raid6, LayoutRole::cold,
++                  harnessfs::codec::MatrixId::rep3_v1},
++    CommunityCase{4, Policy::raid5, LayoutRole::hot,
++                  harnessfs::codec::MatrixId::rep2_v1},
++    CommunityCase{4, Policy::raid5, LayoutRole::cold,
++                  harnessfs::codec::MatrixId::xor_3_1_v1},
++    CommunityCase{4, Policy::raid6, LayoutRole::hot,
++                  harnessfs::codec::MatrixId::rep3_v1},
++    CommunityCase{4, Policy::raid6, LayoutRole::cold,
++                  harnessfs::codec::MatrixId::pq_2_2_v1},
++};
++
++void add_idle_community_domains(support::Fixture& fixture,
++                                std::uint8_t nodes,
++                                std::uint8_t seed) {
++  std::set<harnessfs::repair::verify::Uuid> active_nodes;
++  active_nodes.insert(fixture.plan.new_identity.storage_node_uuid);
++  for (const auto& shard : fixture.plan.tasks[0].expected.shards) {
++    if (shard.shard_index != fixture.plan.tasks[0].repair_shard) {
++      active_nodes.insert(shard.storage_node_uuid);
++    }
++  }
++  for (std::uint8_t index = 0; active_nodes.size() < nodes; ++index) {
++    const auto node = verify_support::uuid(
++        static_cast<std::uint8_t>(100 + seed + index));
++    if (!active_nodes.insert(node).second) continue;
++    fixture.snapshot.devices.push_back(
++        {{node,
++          verify_support::uuid(
++              static_cast<std::uint8_t>(140 + seed + index)),
++          1},
++         true, false, true, 1'000'000, 1'000'000});
++  }
++  fixture.plan.topology_fingerprint =
++      replacement::fingerprint(fixture.snapshot);
++}
++
++void every_community_policy_and_target_loss_conforms() {
++  std::uint64_t operation = 1'000;
++  std::size_t scenario = 0;
++  for (const auto& item : kCommunityMatrix) {
++    const auto geometry = harnessfs::codec::geometry(item.matrix).value();
++    const auto parity = item.policy == Policy::raid5 ? 1U : 2U;
++    CHECK(geometry.parity_shards == parity);
++    CHECK(item.role == LayoutRole::hot
++              ? geometry.data_shards == 1
++              : geometry.total_shards() <= item.nodes);
++    for (std::uint8_t lost = 0; lost != geometry.total_shards(); ++lost) {
++      for (const bool replace_node : {false, true}) {
++        const auto seed = static_cast<std::uint8_t>(1 + scenario % 30);
++        auto fixture = support::fixture(
++            item.matrix, static_cast<std::uint8_t>(70 + scenario % 30), seed,
++            operation++, lost, replace_node,
++            item.role == LayoutRole::hot ? "community-hot-repair"
++                                         : "community-cold-repair");
++        add_idle_community_domains(fixture, item.nodes, seed);
++        const auto validation =
++            replacement::validate(fixture.plan, fixture.snapshot);
++        CHECK(validation && validation.affected_records == 1);
++
++        reconstruction::MemoryJournal repair_journal;
++        replacement::MemoryPlanLedger plan_ledger;
++        reconstruction_support::IdempotentShardStore store;
++        support::PolicyLocator locator;
++        locator.register_plan(fixture.plan);
++
++        replacement::AdvanceReport report;
++        for (int restart = 0; restart != 4; ++restart) {
++          reconstruction::Executor executor(repair_journal, store, locator);
++          replacement::Coordinator restarted(plan_ledger, executor);
++          report = restarted.advance(
++              fixture.plan, fixture.snapshot,
++              reconstruction_support::unlimited_grant());
++          CHECK(report);
++          if (restart == 0) {
++            CHECK(report.phase == reconstruction::Phase::reconstructed);
++            CHECK(store.calls == 0 && locator.calls == 0);
++          } else if (restart == 1) {
++            CHECK(report.phase == reconstruction::Phase::sealed);
++            CHECK(store.physical_mutations == 1 && locator.calls == 0);
++          } else if (restart == 2) {
++            CHECK(report.locator_advanced);
++            CHECK(locator.logical_mutations == 1);
++          }
++        }
++        CHECK(report.outcome == replacement::Outcome::completed);
++        CHECK(report.exact_policy_restored && !locator.policy_mismatch);
++        CHECK(store.payloads.at(fixture.plan.tasks[0].operation_id) ==
++              fixture.original_stripe.shards[lost]);
++        ++scenario;
++      }
++    }
++  }
++  CHECK(scenario != 0);
++}
++
++template <class Mutation>
++void fault_is_rejected_without_data_mutation(replacement::Errc expected,
++                                             Mutation mutation,
++                                             std::uint8_t seed) {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::pq_2_2_v1,
++                                  static_cast<std::uint8_t>(100 + seed), seed,
++                                  5'000 + seed, 1, true);
++  mutation(fixture);
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  const auto report = coordinator.advance(
++      fixture.plan, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(!report && report.error == expected);
++  CHECK(store.physical_mutations == 0 && locator.logical_mutations == 0);
++}
++
++void stale_mismatch_and_resource_fault_matrix_fails_before_mutation() {
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::stale_topology,
++      [](auto& fixture) { fixture.plan.topology_fingerprint[0] ^= 0x80U; },
++      20);
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::old_identity_mismatch,
++      [](auto& fixture) {
++        fixture.plan.old_identity.incarnation += 1;
++      },
++      21);
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::task_mismatch,
++      [](auto& fixture) {
++        fixture.plan.tasks[0].target.layout_epoch += 1;
++      },
++      22);
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::source_verification_failed,
++      [](auto& fixture) {
++        for (auto& candidate : fixture.plan.tasks[0].candidates) {
++          if (candidate) candidate->receipt.seal_sequence = 0;
++        }
++      },
++      23);
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::insufficient_capacity,
++      [](auto& fixture) {
++        fixture.snapshot.devices[1].free_bytes = 0;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      24);
++  fault_is_rejected_without_data_mutation(
++      replacement::Errc::insufficient_repair_reserve,
++      [](auto& fixture) {
++        fixture.snapshot.devices[1].urgent_repair_bytes = 0;
++        fixture.plan.topology_fingerprint =
++            replacement::fingerprint(fixture.snapshot);
++      },
++      25);
++}
++
++void a_second_positive_plan_for_the_same_action_is_a_replay() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::xor_3_1_v1,
++                                  130, 26, 6'000, 3, true);
++  reconstruction::MemoryJournal repair_journal;
++  replacement::MemoryPlanLedger plan_ledger;
++  reconstruction_support::IdempotentShardStore store;
++  support::PolicyLocator locator;
++  locator.register_plan(fixture.plan);
++  reconstruction::Executor executor(repair_journal, store, locator);
++  replacement::Coordinator coordinator(plan_ledger, executor);
++  const auto completed =
++      support::drive(coordinator, fixture.plan, fixture.snapshot);
++  CHECK(completed && completed.exact_policy_restored);
++
++  auto replay = fixture.plan;
++  replay.plan_id = verify_support::digest(27);
++  replay.tasks[0].operation_id = 6'001;
++  locator.register_plan(replay);
++  const auto rejected = coordinator.advance(
++      replay, fixture.snapshot,
++      reconstruction_support::unlimited_grant());
++  CHECK(!rejected && rejected.error == replacement::Errc::replayed_plan);
++  CHECK(store.physical_mutations == 1 && locator.logical_mutations == 1);
++}
++
++}  // namespace
++
++int main() {
++  every_community_policy_and_target_loss_conforms();
++  stale_mismatch_and_resource_fault_matrix_fails_before_mutation();
++  a_second_positive_plan_for_the_same_action_is_a_replay();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/fault/distributed_repair/hfs-module.cmake b/tests/fault/distributed_repair/hfs-module.cmake
+new file mode 100644
+index 0000000..147db45
+--- /dev/null
++++ b/tests/fault/distributed_repair/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME distributed_repair_conformance
++  TYPE TEST
++  SOURCES distributed_repair_conformance_test.cc
++  MODULE_DEPENDENCIES repair_replacement repair_reconstruction repair_verify codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.distributed_repair_conformance
++    PROPERTIES LABELS "cpp;fault;repair;replacement;distributed-repair"
++               TIMEOUT 120
++  )
++endif()

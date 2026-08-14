@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "name": "cpp-build",
+      "description": "Configure and build all registered C++20 product targets.",
+      "language": "cpp20",
+      "kind": "build",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=ON",
+            "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=OFF"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_cpp_build"]
+        }
+      ]
+    },
+    {
+      "name": "cpp-unit",
+      "description": "Configure, build, and execute all registered C++20 unit tests.",
+      "language": "cpp20",
+      "kind": "unit",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Debug", "-DHFS_ENABLE_CPP=ON",
+            "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=ON"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_cpp_build", "hfs_cpp_tests"]
+        },
+        {
+          "name": "unit",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
+        }
+      ]
+    },
+    {
+      "name": "rust-build",
+      "description": "Configure and build every independently locked Rust tool offline.",
+      "language": "rust",
+      "kind": "build",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=OFF",
+            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=OFF"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_rust_build"]
+        }
+      ]
+    },
+    {
+      "name": "rust-unit",
+      "description": "Configure, build, and test every independently locked Rust tool offline.",
+      "language": "rust",
+      "kind": "unit",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Debug", "-DHFS_ENABLE_CPP=OFF",
+            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=ON"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_rust_build"]
+        },
+        {
+          "name": "unit",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
+        }
+      ]
+    }
+  ]
+}

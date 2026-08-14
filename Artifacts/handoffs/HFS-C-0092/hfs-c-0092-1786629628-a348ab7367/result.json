@@ -1,0 +1,581 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Docs/releases/community/reproduction/README.md",
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tests/release/correspondence/README.md",
+    "tests/release/reproducibility/hfs-module.cmake",
+    "tests/release/reproducibility/normalizer_test.cc",
+    "tools/release/correspondence/Cargo.lock",
+    "tools/release/correspondence/Cargo.toml",
+    "tools/release/correspondence/hfs-module.cmake",
+    "tools/release/correspondence/src/hash.rs",
+    "tools/release/correspondence/src/lib.rs",
+    "tools/release/correspondence/src/main.rs",
+    "tools/release/reproduce/Cargo.lock",
+    "tools/release/reproduce/Cargo.toml",
+    "tools/release/reproduce/hfs-module.cmake",
+    "tools/release/reproduce/main.cc",
+    "tools/release/reproduce/normalizer.cc",
+    "tools/release/reproduce/normalizer.hpp",
+    "tools/release/reproduce/src/lib.rs",
+    "tools/release/reproduce/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0092-1786629628-a348ab7367",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: clean Release configure and all registered C++20 product targets built",
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0092-validation.NRuEM8/cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: clean Debug configure/build and all 110/110 registered C++ tests passed, including package metadata and reproducibility tests",
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0092-cpp-unit-final.dr2t7j"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: all 19 registered locked Rust tools built offline",
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0092-validation.NRuEM8/rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: all 21/21 registered Rust, package, release, reproducibility, and build-contract tests passed",
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0092-validation.NRuEM8/rust-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: package label selector passed all 6/6 tests, including DEB correspondence, metadata, and normalizer contracts",
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0092-cpp-unit-final.dr2t7j"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: upgrade label selector passed all 4/4 tests",
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c0092-cpp-unit-final.dr2t7j"
+    }
+  ],
+  "completed_at_epoch": 1786631070,
+  "item_id": "HFS-C-0092",
+  "loc_report": {
+    "additions": 1954,
+    "current_patch": {
+      "additions": 3569,
+      "deletions": 1535,
+      "files": [
+        {
+          "additions": 120,
+          "deletions": 0,
+          "path": "Docs/releases/community/reproduction/README.md"
+        },
+        {
+          "additions": 3,
+          "deletions": 3,
+          "path": "provenance/harnessfs-community.source.intoto.json"
+        },
+        {
+          "additions": 1624,
+          "deletions": 1532,
+          "path": "sbom/harnessfs-community.spdx.json"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "tests/release/correspondence/README.md"
+        },
+        {
+          "additions": 10,
+          "deletions": 0,
+          "path": "tests/release/reproducibility/hfs-module.cmake"
+        },
+        {
+          "additions": 95,
+          "deletions": 0,
+          "path": "tests/release/reproducibility/normalizer_test.cc"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tools/release/correspondence/Cargo.lock"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "tools/release/correspondence/Cargo.toml"
+        },
+        {
+          "additions": 9,
+          "deletions": 0,
+          "path": "tools/release/correspondence/hfs-module.cmake"
+        },
+        {
+          "additions": 222,
+          "deletions": 0,
+          "path": "tools/release/correspondence/src/hash.rs"
+        },
+        {
+          "additions": 370,
+          "deletions": 0,
+          "path": "tools/release/correspondence/src/lib.rs"
+        },
+        {
+          "additions": 37,
+          "deletions": 0,
+          "path": "tools/release/correspondence/src/main.rs"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tools/release/reproduce/Cargo.lock"
+        },
+        {
+          "additions": 18,
+          "deletions": 0,
+          "path": "tools/release/reproduce/Cargo.toml"
+        },
+        {
+          "additions": 44,
+          "deletions": 0,
+          "path": "tools/release/reproduce/hfs-module.cmake"
+        },
+        {
+          "additions": 54,
+          "deletions": 0,
+          "path": "tools/release/reproduce/main.cc"
+        },
+        {
+          "additions": 130,
+          "deletions": 0,
+          "path": "tools/release/reproduce/normalizer.cc"
+        },
+        {
+          "additions": 21,
+          "deletions": 0,
+          "path": "tools/release/reproduce/normalizer.hpp"
+        },
+        {
+          "additions": 706,
+          "deletions": 0,
+          "path": "tools/release/reproduce/src/lib.rs"
+        },
+        {
+          "additions": 51,
+          "deletions": 0,
+          "path": "tools/release/reproduce/src/main.rs"
+        }
+      ],
+      "patch_sha256": "01805bca9e005c2e78b4a4c5ca274d3c88e13d09d5a203de9d2a793a705728f7"
+    },
+    "deletions": 12,
+    "events": [
+      {
+        "additions": 1868,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 114,
+            "deletions": 0,
+            "path": "Docs/releases/community/reproduction/README.md"
+          },
+          {
+            "additions": 10,
+            "deletions": 0,
+            "path": "tests/release/reproducibility/hfs-module.cmake"
+          },
+          {
+            "additions": 95,
+            "deletions": 0,
+            "path": "tests/release/reproducibility/normalizer_test.cc"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tools/release/correspondence/Cargo.lock"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tools/release/correspondence/Cargo.toml"
+          },
+          {
+            "additions": 9,
+            "deletions": 0,
+            "path": "tools/release/correspondence/hfs-module.cmake"
+          },
+          {
+            "additions": 222,
+            "deletions": 0,
+            "path": "tools/release/correspondence/src/hash.rs"
+          },
+          {
+            "additions": 347,
+            "deletions": 0,
+            "path": "tools/release/correspondence/src/lib.rs"
+          },
+          {
+            "additions": 37,
+            "deletions": 0,
+            "path": "tools/release/correspondence/src/main.rs"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tools/release/reproduce/Cargo.lock"
+          },
+          {
+            "additions": 18,
+            "deletions": 0,
+            "path": "tools/release/reproduce/Cargo.toml"
+          },
+          {
+            "additions": 27,
+            "deletions": 0,
+            "path": "tools/release/reproduce/hfs-module.cmake"
+          },
+          {
+            "additions": 54,
+            "deletions": 0,
+            "path": "tools/release/reproduce/main.cc"
+          },
+          {
+            "additions": 130,
+            "deletions": 0,
+            "path": "tools/release/reproduce/normalizer.cc"
+          },
+          {
+            "additions": 21,
+            "deletions": 0,
+            "path": "tools/release/reproduce/normalizer.hpp"
+          },
+          {
+            "additions": 695,
+            "deletions": 0,
+            "path": "tools/release/reproduce/src/lib.rs"
+          },
+          {
+            "additions": 51,
+            "deletions": 0,
+            "path": "tools/release/reproduce/src/main.rs"
+          }
+        ],
+        "generated_outputs": [],
+        "kind": "worker_initial",
+        "patch_sha256": "239ce1080e69097982dfb7bf86f38a795c2a2b308d59f84edc4a9ff67196142f",
+        "total": 1868
+      },
+      {
+        "additions": 0,
+        "attempt": 1,
+        "deletions": 0,
+        "files": [],
+        "generated_outputs": [],
+        "kind": "worker_repair",
+        "patch_sha256": "239ce1080e69097982dfb7bf86f38a795c2a2b308d59f84edc4a9ff67196142f",
+        "total": 0
+      },
+      {
+        "additions": 69,
+        "attempt": 1,
+        "deletions": 12,
+        "files": [
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "Docs/releases/community/reproduction/README.md"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tests/release/correspondence/README.md"
+          },
+          {
+            "additions": 27,
+            "deletions": 4,
+            "path": "tools/release/correspondence/src/lib.rs"
+          },
+          {
+            "additions": 19,
+            "deletions": 8,
+            "path": "tools/release/reproduce/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [],
+        "kind": "worker_repair",
+        "patch_sha256": "09a9504a968997d4238369ee0ac6b1d7657e83c36028217236cc00900588b44f",
+        "total": 81
+      },
+      {
+        "additions": 0,
+        "attempt": 2,
+        "deletions": 0,
+        "files": [],
+        "generated_outputs": [],
+        "kind": "worker_repair",
+        "patch_sha256": "44f1444185f15d4adcb3b20197c7f665dcba1a26bb22b3939c70bb778dad96b7",
+        "total": 0
+      },
+      {
+        "additions": 17,
+        "attempt": 3,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tools/release/reproduce/hfs-module.cmake"
+          }
+        ],
+        "generated_outputs": [],
+        "kind": "worker_repair",
+        "patch_sha256": "390208a1de796f08f2bf178ef2c3baf840e97c59b4fbd2d4ff06754a9f4d73ad",
+        "total": 17
+      },
+      {
+        "additions": 0,
+        "attempt": 1,
+        "deletions": 0,
+        "files": [],
+        "generated_outputs": [
+          {
+            "additions": 15,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 0,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "bcdb2b9cd96d0035476237008bc5536e3dd79c8c55d56b5c67cc102e99511e5c"
+            },
+            "output_sha256": "285296d1847dea09b81f05b3394e3feab42d273f877399c882a5c2aa532b5079",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 3549,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 0,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "bcdb2b9cd96d0035476237008bc5536e3dd79c8c55d56b5c67cc102e99511e5c"
+            },
+            "output_sha256": "e855d3cc0acbf8561adc7631660963babe8f1405ed323386637d2b884deea472",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "01805bca9e005c2e78b4a4c5ca274d3c88e13d09d5a203de9d2a793a705728f7",
+        "physical_additions": 3564,
+        "physical_deletions": 0,
+        "physical_total": 3564,
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 120,
+        "deletions": 0,
+        "path": "Docs/releases/community/reproduction/README.md"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "tests/release/correspondence/README.md"
+      },
+      {
+        "additions": 10,
+        "deletions": 0,
+        "path": "tests/release/reproducibility/hfs-module.cmake"
+      },
+      {
+        "additions": 95,
+        "deletions": 0,
+        "path": "tests/release/reproducibility/normalizer_test.cc"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tools/release/correspondence/Cargo.lock"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "tools/release/correspondence/Cargo.toml"
+      },
+      {
+        "additions": 9,
+        "deletions": 0,
+        "path": "tools/release/correspondence/hfs-module.cmake"
+      },
+      {
+        "additions": 222,
+        "deletions": 0,
+        "path": "tools/release/correspondence/src/hash.rs"
+      },
+      {
+        "additions": 374,
+        "deletions": 4,
+        "path": "tools/release/correspondence/src/lib.rs"
+      },
+      {
+        "additions": 37,
+        "deletions": 0,
+        "path": "tools/release/correspondence/src/main.rs"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tools/release/reproduce/Cargo.lock"
+      },
+      {
+        "additions": 18,
+        "deletions": 0,
+        "path": "tools/release/reproduce/Cargo.toml"
+      },
+      {
+        "additions": 44,
+        "deletions": 0,
+        "path": "tools/release/reproduce/hfs-module.cmake"
+      },
+      {
+        "additions": 54,
+        "deletions": 0,
+        "path": "tools/release/reproduce/main.cc"
+      },
+      {
+        "additions": 130,
+        "deletions": 0,
+        "path": "tools/release/reproduce/normalizer.cc"
+      },
+      {
+        "additions": 21,
+        "deletions": 0,
+        "path": "tools/release/reproduce/normalizer.hpp"
+      },
+      {
+        "additions": 714,
+        "deletions": 8,
+        "path": "tools/release/reproduce/src/lib.rs"
+      },
+      {
+        "additions": 51,
+        "deletions": 0,
+        "path": "tools/release/reproduce/src/main.rs"
+      }
+    ],
+    "generated_output_loc_policy": {
+      "classification": "deterministic_generated_output_v1",
+      "generator_paths": [
+        "tools/release/sbom/src/lib.rs"
+      ],
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ],
+      "required_validation_profiles": [
+        "rust-unit"
+      ],
+      "schema_version": 1
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4400,
+    "total": 1966
+  },
+  "patch_sha256": "01805bca9e005c2e78b4a4c5ca274d3c88e13d09d5a203de9d2a793a705728f7",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786629628-a348ab7367",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

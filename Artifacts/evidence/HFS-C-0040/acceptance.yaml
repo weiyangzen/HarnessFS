@@ -1,0 +1,524 @@
+{
+  "acceptance": "from a clean signed-package installation, a new operator follows only the public quickstart to complete `init -> join -> mount -> durable verified file` on a two-node cluster within ten measured minutes excluding download time and without editing configuration or deploying an external database/orchestrator; the same binaries expand through nodes three and four, reject node five before mutation, keep `hfs status` within a 120x30 terminal with one actionable next step, and pass snapshot, backup/empty-cluster restore, upgrade/rollback, scrub/repair, rebalance/GC, security fencing, repair-flow, and representative/adversarial Community fault loads under the configured p99 admission threshold",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "32f082e9698622a973c5ceedc2aa8a9d7b058e0a5e5adfc0a2e731405b3ded56",
+  "changed_canonical_product_paths": [
+    "Docs/quickstart/community.md",
+    "README.md",
+    "include/harnessfs/control/control.hpp",
+    "packaging/CMakeLists.txt",
+    "packaging/debian/harnessfs.service",
+    "src/cli/commands.cc",
+    "src/cli/extensions/HFS-C-0039/join_command.cc",
+    "src/control/control.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.hpp",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint.hpp",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint_daemon.cc",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/acceptance/m3/community_production_contract.cmake",
+    "tests/acceptance/m3/daemon_supervisor.sh",
+    "tests/acceptance/m3/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "Docs/quickstart/community.md",
+    "README.md",
+    "include/harnessfs/control/control.hpp",
+    "packaging/CMakeLists.txt",
+    "packaging/debian/harnessfs.service",
+    "src/cli/commands.cc",
+    "src/cli/extensions/HFS-C-0039/join_command.cc",
+    "src/control/control.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.hpp",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint.hpp",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint_daemon.cc",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/acceptance/m3/community_production_contract.cmake",
+    "tests/acceptance/m3/daemon_supervisor.sh",
+    "tests/acceptance/m3/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0040-1786443979-b426a98888",
+  "commands": [
+    {
+      "argv": [
+        "/bin/bash",
+        "-eu",
+        "<immutable card, handoff, authority-pin, ownership, preimage, dependency-evidence, and patch-applicability audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 8d161b95cdcdaa6c005c61417ff65471824fe32272a83594459f324845f5aad0. Handoff, claim, worker result, binary patch, and LOC auditor matched every recursive digest, identity, and authority pin; all 17 unique patch paths matched the declared changed_paths and ownership grant; every canonical preimage and all 12 dependency evidence files matched their pinned digests; HFS-C-0040 remained [_], community-production and final evidence/candidate remained absent, protected blueprint/registry bytes matched their card preimages, and git apply --check --binary passed before application."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "Fresh offline Release configuration built the complete registered HarnessFS C++20 product graph to 100%, including hfs, hfsd, hfs_community_bootstrap, and the aggregate hfs_cpp_build target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "Fresh Debug configuration built all product and test targets and passed 99/99 C++ tests in 67.49 seconds, including the installed Community production flow in 25.31 seconds."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^coldifier-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "coldifier-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed cpp.coldifier_contract (1/1) in 10.62 seconds."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "placement-property",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed cpp.placement_contract (1/1) in 3.02 seconds."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed all five Community edition, checkpoint, membership, Raft fault-matrix, and durable bootstrap contracts (5/5)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^snapshot-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "snapshot-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed cpp.snapshot_fault (1/1)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^rebalance-GC-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rebalance-GC-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed cpp.rebalance_gc_fault (1/1)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed backup export, backup chain/sink, empty-cluster restore, and restore CLI contracts (4/4)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^edition-membership$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "edition-membership",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed Community edition, C11 ABI, and CLI membership contracts (3/3)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-control-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-control-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed the C++ and C11 control extension contracts (2/2)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-io-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-io-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed the C++ and C11 I/O extension contracts (2/2)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-repair-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed the C++ and C11 repair extension contracts (2/2)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact serialized selector passed deterministic signed packaging plus upgrade, rollback, fault, and CLI contracts (4/4)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^metrics-integration$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "metrics-integration",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed all four control/repair/metrics integration tests, including pre-admission p99 backoff (4/4)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact selector passed rust.publication_crash_matrix (1/1) in 19.91 seconds, covering all 396 publication/checkpoint/cleaner crash cells."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The exact serialized selector passed durable bootstrap, join CLI, and reproducible signed-package install contracts (3/3)."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit-prerequisite",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "The fresh offline Rust prerequisite built every registered locked Rust target and passed 9/9 tests, including the 396-cell publication crash matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c0040-master.FdVBRy/build",
+      "result": "Exactly acceptance.community_production passed (1/1) in 25.61 seconds. From the clean signed-package alternate-root installation, the public quickstart contract completed guarded init, authenticated two-node join, bounded status, mounted durable file write/sync/unmount/remount/checksum verification, nodes-three-and-four expansion, and pre-mutation node-five denial; its integrated release selector also passed snapshot, backup/empty-cluster restore, upgrade/rollback, scrub/repair, rebalance/GC, fencing, repair-flow, Community fault, and p99 admission oracles."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0040/hfs-c-0040-1786443979-b426a98888/attempt-002/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0040/hfs-c-0040-1786443979-b426a98888/attempt-002/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0040/hfs-c-0040-1786443979-b426a98888/attempt-002/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 3b6336e1db37c43f8888e3f43c55c72a36696224cb22deb21dfc44f9d12c3fc5: additions=1728, deletions=38, total=1766, total<=2350, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/bin/bash",
+        "-eu",
+        "<exact postimage, executable-mode, reverse-patch, protected-surface, pending-item, profile-absence, and unrelated-tree audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "All 17 canonical postimages matched a fresh application of the immutable binary patch byte-for-byte and executable-mode-for-executable-mode; git apply --reverse --check --binary passed. Blueprint sha256 6b4743ee0944a72a69c2c1a131442859ceb688ef312d13c0192611ad4fe06fd9 and registry sha256 5ba540e4bde79c5b8344086064c2f1c2cf7ae269c2427a45299bbabaa3b4c302 retained their exact card preimages; HFS-C-0040 remained [_], community-production remained absent, final evidence and the controller-generated candidate remained absent, Git HEAD stayed cf74c55552df5fdec8fd51a3b9b6eba870f72030, and all unrelated repository paths retained the identical fingerprint 4984db457510abdbde436917f415b1590b84f3443cb5d01ba77df2bb86ad1a21."
+    }
+  ],
+  "deliverable": "integrated Community production, safety, recovery, and operator-experience evidence",
+  "handoff_digest": "22009700d96b6f0d216a2d994e4bd3c2bfefacc9002e7904aedb3e986d1dde19",
+  "integration_card_sha256": "8d161b95cdcdaa6c005c61417ff65471824fe32272a83594459f324845f5aad0",
+  "integration_id": "master-hfs-c-0040-1786457996-d6d38263",
+  "item_id": "HFS-C-0040",
+  "loc_report": {
+    "additions": 1728,
+    "deletions": 38,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "32f082e9698622a973c5ceedc2aa8a9d7b058e0a5e5adfc0a2e731405b3ded56",
+    "planned_max": 2350,
+    "total": 1766,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0040/1786457996-d6d38263/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "community-production": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build, declared source fixtures, and host tools; writes only CTest logs, reproducible package/signature and clean alternate-root install artifacts, sparse test devices, bootstrap state, mutation receipts, transient authenticated endpoint state, and a cleaned FUSE mount beneath <fresh-build-root>/cpp-unit/tree; source bytes, the host package database, the validation registry, and controller-owned evidence remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "README.md and Docs/quickstart/community.md",
+        "packaging/** and the signed-package contract output at <fresh-build-root>/cpp-unit/tree/package-contract",
+        "include/harnessfs/control/**, src/control/**, src/cli/commands.cc, and src/cli/extensions/HFS-C-0039/**",
+        "tests/acceptance/m3/** plus the registered package, snapshot, backup/restore, upgrade/rollback, scrub/repair, rebalance/GC, fencing, repair-flow, Community fault, and metrics contracts",
+        "hfs and hfsd from the clean alternate-root signed-package installation",
+        "host cmake, ctest, cpack, dpkg, dpkg-deb, dpkg-query, openssl, truncate, fusermount3, flock, mountpoint, sha256sum, and /dev/fuse"
+      ],
+      "oracle": "exit 0; exactly acceptance.community_production passes within its 600-second timeout, proving that a clean reproducibly signed Community package and only the public quickstart complete guarded init, authenticated join, mount, sync, unmount/remount, and durable checksum verification on a two-node cluster in under ten measured minutes without configuration edits or an external database/orchestrator; the same installed hfs/hfsd binaries admit storage nodes three and four, reject node five with enterprise_required and NO_CHANGES_APPLIED before token or durable roster mutation, and keep status within 120x30 with exactly one actionable NEXT command; the integrated selector also passes snapshot, backup and empty-cluster restore, upgrade and rollback, scrub and repair, rebalance and proof-gated GC, security fencing, repair-flow, representative/adversarial Community fault, and pre-admission p99 contracts",
+      "producer": "HFS-C-0040"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "775bf36f1136121c7b89d8edc9b4d20abf69ead5833fdb5aa10ac390dbeb69b3",
+  "validated_at": "2026-08-11T14:36:50Z",
+  "validation_registry_digest": "d48ea01f4df18284c2daf2f83cec770a2306c4793c3bfee408346ce6ed57b1c5",
+  "worker_claim_sha256": "2615b017584922c1cb3ff0ee3241c90b3c916b88cf1d534af71ee1449f2a2572",
+  "worker_loc_auditor_sha256": "3b6336e1db37c43f8888e3f43c55c72a36696224cb22deb21dfc44f9d12c3fc5",
+  "worker_patch_sha256": "a509939b415d86bd5fe5ec344254a005898dc9ee3a91479543090bc132197d15",
+  "worker_result_sha256": "6ebaefbf6c62b185b9340a3f28589848be36b6d448aa13c0b7b9674985fedc7d"
+}

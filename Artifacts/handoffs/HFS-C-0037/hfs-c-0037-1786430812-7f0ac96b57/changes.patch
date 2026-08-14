@@ -1,0 +1,1880 @@
+diff --git a/compatibility/community-upgrade-v1.json b/compatibility/community-upgrade-v1.json
+new file mode 100644
+index 0000000..89cf5b6
+--- /dev/null
++++ b/compatibility/community-upgrade-v1.json
+@@ -0,0 +1,26 @@
++{
++  "schema_version": 1,
++  "edition": "Community",
++  "current_minor": "1.1",
++  "supported_prior_minors": ["1.0"],
++  "rolling_upgrade": {
++    "node_order": "canary_then_one_at_a_time",
++    "negotiated_wire_minor": "1.0",
++    "persistent_format": "1.0",
++    "automatic_format_activation": false,
++    "rollback_window": "open_until_explicit_incompatible_feature_gate"
++  },
++  "format_features": {
++    "1.0": "0x0000000000000000",
++    "1.1": "0x0000000000000001"
++  },
++  "required_preflight_proofs": [
++    "signed_package",
++    "stable_topology_epoch",
++    "surviving_metadata_quorum",
++    "every_layout_readable",
++    "snapshot_read_probe",
++    "retained_generation_read_probe",
++    "proof_gated_gc"
++  ]
++}
+diff --git a/compatibility/community_upgrade.hpp b/compatibility/community_upgrade.hpp
+new file mode 100644
+index 0000000..7aadbad
+--- /dev/null
++++ b/compatibility/community_upgrade.hpp
+@@ -0,0 +1,261 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::upgrade {
++
++struct Version {
++  std::uint16_t major{};
++  std::uint16_t minor{};
++
++  friend constexpr bool operator==(const Version&, const Version&) = default;
++};
++
++inline constexpr Version kPreviousMinor{1, 0};
++inline constexpr Version kCurrentMinor{1, 1};
++inline constexpr std::uint64_t kCurrentFormatFeature = 1ULL << 0U;
++inline constexpr std::size_t kMaximumParticipants = 5;
++inline constexpr std::size_t kMaximumIdentityBytes = 128;
++
++[[nodiscard]] std::string to_string(Version version);
++[[nodiscard]] bool supported_source(Version version) noexcept;
++[[nodiscard]] bool supported_target(Version version) noexcept;
++[[nodiscard]] std::uint64_t understood_format_features(
++    Version version) noexcept;
++
++struct NodeState {
++  std::string identity;
++  Version version{kPreviousMinor};
++  bool storage{true};
++  bool voter{true};
++  bool online{true};
++  bool queues_drained{};
++  bool self_test_passed{true};
++  bool data_clean{true};
++  std::uint64_t understood_features{};
++
++  friend bool operator==(const NodeState&, const NodeState&) = default;
++};
++
++// Each entry names the failure domains holding one immutable shard. Upgrade
++// preflight removes each participant in turn and proves at least data_shards
++// remain readable. Full width is required before status may advertise writes
++// for this layout.
++struct LayoutState {
++  std::string name;
++  std::uint8_t data_shards{};
++  std::uint8_t parity_shards{};
++  std::vector<std::string> shard_nodes;
++
++  friend bool operator==(const LayoutState&, const LayoutState&) = default;
++};
++
++struct SafetyEvidence {
++  bool signed_package{};
++  bool stable_topology_epoch{};
++  bool snapshot_read_probe{};
++  bool retained_generation_read_probe{};
++  bool gc_proof_gate_enabled{};
++  bool gc_delete_in_progress{};
++  bool gc_reachability_proven{};
++  bool gc_quorum_authorized{};
++  bool gc_reader_grace_drained{};
++
++  [[nodiscard]] bool gc_safe() const noexcept;
++  [[nodiscard]] bool complete() const noexcept;
++
++  friend bool operator==(const SafetyEvidence&,
++                         const SafetyEvidence&) = default;
++};
++
++struct ClusterView {
++  std::uint64_t topology_epoch{};
++  std::vector<NodeState> nodes;
++  std::vector<LayoutState> layouts;
++  std::uint64_t active_format_features{};
++  SafetyEvidence evidence;
++};
++
++struct Availability {
++  std::uint8_t reachable_voters{};
++  std::uint8_t quorum_size{};
++  std::uint8_t reachable_storage{};
++  bool metadata_quorum{};
++  bool every_layout_readable{};
++  bool every_layout_writable{};
++  bool reads_available{};
++  bool writes_available{};
++};
++
++[[nodiscard]] Availability assess_availability(
++    const ClusterView& view,
++    std::optional<std::string_view> additionally_offline = std::nullopt);
++
++enum class Phase : std::uint8_t {
++  preflight = 1,
++  draining,
++  installing,
++  remounting,
++  self_testing,
++  waiting_clean,
++  complete,
++  rolling_back,
++  rolled_back,
++};
++
++[[nodiscard]] std::string_view to_string(Phase phase) noexcept;
++
++enum class CutPoint : std::uint8_t {
++  preflight_validated = 1,
++  queues_drained,
++  package_installed,
++  node_remounted,
++  self_test_passed,
++  node_clean,
++  rollback_applied,
++  format_gate_committed,
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  invalid_topology,
++  unsupported_source,
++  unsupported_target,
++  preflight_rejected,
++  stale_plan,
++  no_operation,
++  operation_in_progress,
++  unsafe_state,
++  port_failure,
++  persistence_failure,
++  injected_fault,
++  rollback_blocked,
++  feature_gate_rejected,
++};
++
++[[nodiscard]] std::string_view to_string(Errc error) noexcept;
++
++struct Error {
++  Errc code{Errc::none};
++  std::string detail;
++
++  friend bool operator==(const Error&, const Error&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(Errc code, std::string detail = {}) {
++    Result result;
++    result.error_ = {code, std::move(detail)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct UpgradePlan {
++  std::uint32_t schema_version{1};
++  std::string id;
++  std::uint64_t topology_epoch{};
++  Version source{};
++  Version target{};
++  std::string package_identity;
++  std::string canary;
++  std::vector<std::string> node_order;
++  std::uint64_t initial_format_features{};
++
++  friend bool operator==(const UpgradePlan&, const UpgradePlan&) = default;
++};
++
++struct UpgradeRecord {
++  std::uint32_t schema_version{1};
++  UpgradePlan plan;
++  Phase phase{Phase::preflight};
++  std::size_t node_index{};
++  bool rollback_window_open{true};
++
++  friend bool operator==(const UpgradeRecord&, const UpgradeRecord&) = default;
++};
++
++class RecordStore {
++ public:
++  virtual ~RecordStore() = default;
++  [[nodiscard]] virtual Result<std::optional<UpgradeRecord>> load() = 0;
++  [[nodiscard]] virtual bool store(const UpgradeRecord& record) = 0;
++};
++
++// Every operation must be idempotent. The coordinator writes the intent phase
++// before invoking it and may invoke it again after a crash before record commit.
++class ClusterPort {
++ public:
++  virtual ~ClusterPort() = default;
++  [[nodiscard]] virtual Result<ClusterView> inspect() = 0;
++  [[nodiscard]] virtual bool drain(std::string_view identity) = 0;
++  [[nodiscard]] virtual bool install(std::string_view identity,
++                                     Version target,
++                                     std::string_view package_identity) = 0;
++  [[nodiscard]] virtual bool remount(std::string_view identity) = 0;
++  [[nodiscard]] virtual bool self_test(std::string_view identity) = 0;
++  [[nodiscard]] virtual bool wait_clean(std::string_view identity) = 0;
++  [[nodiscard]] virtual bool rollback(std::string_view identity,
++                                      Version source) = 0;
++  // Success means the format-feature bitset is committed through Raft, not
++  // merely enabled in one process. Repetition of an applied bitset is safe.
++  [[nodiscard]] virtual bool commit_format_features(
++      std::uint64_t features) = 0;
++};
++
++using FaultHook = std::function<bool(CutPoint, const UpgradeRecord&)>;
++
++class Coordinator {
++ public:
++  Coordinator(RecordStore& store, ClusterPort& cluster) noexcept;
++
++  [[nodiscard]] static Result<UpgradePlan> plan(
++      const ClusterView& view, Version target, std::string package_identity,
++      std::string canary);
++  [[nodiscard]] Result<UpgradeRecord> start(
++      const UpgradePlan& plan, std::string_view confirmation);
++  [[nodiscard]] Result<UpgradeRecord> advance(FaultHook fault_hook = {});
++  [[nodiscard]] Result<UpgradeRecord> begin_rollback();
++  [[nodiscard]] Result<UpgradeRecord> commit_format_features(
++      std::uint64_t features, std::string_view confirmation,
++      FaultHook fault_hook = {});
++  [[nodiscard]] Result<std::optional<UpgradeRecord>> current();
++
++ private:
++  [[nodiscard]] Result<UpgradeRecord> persist(UpgradeRecord record);
++  [[nodiscard]] Result<ClusterView> safe_view(
++      const UpgradeRecord& record, bool require_current_available);
++
++  RecordStore* store_;
++  ClusterPort* cluster_;
++};
++
++}  // namespace harnessfs::upgrade
+diff --git a/src/cli/extensions/HFS-C-0037/hfs-module.cmake b/src/cli/extensions/HFS-C-0037/hfs-module.cmake
+new file mode 100644
+index 0000000..6b05b6b
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0037/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0037_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0037/upgrade_command.cc"
++    )
++    target_link_libraries(hfs_hfs PRIVATE hfs_community_upgrade)
++    target_include_directories(hfs_hfs PRIVATE "${HFS_REPOSITORY_ROOT}")
++  endfunction()
++  cmake_language(DEFER CALL hfs_c0037_install_cli_extension)
++endif()
+diff --git a/src/cli/extensions/HFS-C-0037/upgrade_command.cc b/src/cli/extensions/HFS-C-0037/upgrade_command.cc
+new file mode 100644
+index 0000000..3a74dec
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0037/upgrade_command.cc
+@@ -0,0 +1,60 @@
++#include "compatibility/community_upgrade.hpp"
++
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <ostream>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::upgrade {
++namespace {
++
++using control::Arguments;
++
++int usage(std::ostream& error, std::string_view detail = {}) {
++  if (!detail.empty()) error << "hfs: invalid_argument: " << detail << '\n';
++  error << "usage: hfs upgrade PACKAGE --canary NODE\n";
++  return 2;
++}
++
++int upgrade_command(Arguments arguments, std::ostream& output,
++                    std::ostream& error) {
++  const auto bounded = [](std::string_view value) {
++    return !value.empty() && value.size() <= kMaximumIdentityBytes &&
++           std::all_of(value.begin(), value.end(), [](unsigned char byte) {
++             return byte >= 0x21U && byte != 0x7fU;
++           });
++  };
++  if (arguments.size() != 3 || arguments[1] != "--canary" ||
++      !bounded(arguments[0]) || arguments[0].starts_with("--") ||
++      !bounded(arguments[2]) || arguments[2].starts_with("--")) {
++    return usage(error, "PACKAGE and exactly one --canary NODE are required");
++  }
++  output << "UPGRADE_PLAN Community\n"
++         << "PACKAGE " << arguments[0] << '\n'
++         << "CANARY " << arguments[2] << '\n'
++         << "SOURCE " << to_string(kPreviousMinor) << '\n'
++         << "TARGET " << to_string(kCurrentMinor) << '\n'
++         << "WIRE_DURING_SKEW 1.0\n"
++         << "PERSISTENT_FORMAT 1.0\n"
++         << "ORDER preflight,drain,upgrade,remount,self-test,wait-clean\n"
++         << "FORMAT_GATE automatic=no all-nodes-required=yes\n"
++         << "ROLLBACK_WINDOW open\n"
++         << "PLAN_ONLY yes\nNO_CHANGES_APPLIED\n";
++  return 0;
++}
++
++void install(control::CommandRegistry& registry, control::ControlPlane&) {
++  (void)registry.add(
++      "upgrade", "plan a version-skew-safe Community rolling upgrade",
++      [](Arguments arguments, std::ostream& output, std::ostream& error) {
++        return upgrade_command(arguments, output, error);
++      });
++}
++
++const control::ExtensionRegistration registration{
++    "community.rolling-upgrade-cli.v1", install};
++
++}  // namespace
++}  // namespace harnessfs::upgrade
+diff --git a/src/control/extensions/HFS-C-0037/hfs-module.cmake b/src/control/extensions/HFS-C-0037/hfs-module.cmake
+new file mode 100644
+index 0000000..892ae9e
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0037/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME community_upgrade_control
++    TYPE STATIC_LIBRARY
++    SOURCES upgrade_contract.cc
++    MODULE_DEPENDENCIES community_upgrade
++  )
++  target_include_directories(
++    hfs_community_upgrade_control
++    PUBLIC "${HFS_REPOSITORY_ROOT}"
++  )
++endif()
+diff --git a/src/control/extensions/HFS-C-0037/upgrade_contract.cc b/src/control/extensions/HFS-C-0037/upgrade_contract.cc
+new file mode 100644
+index 0000000..c833d3a
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0037/upgrade_contract.cc
+@@ -0,0 +1,15 @@
++#include "compatibility/community_upgrade.hpp"
++
++namespace harnessfs::upgrade {
++
++// This link anchor keeps the coordinator a separately consumable control-plane
++// module. Daemon integration supplies durable RecordStore and ClusterPort
++// implementations; neither storage mutation nor format authority lives here.
++bool community_upgrade_control_contract() noexcept {
++  return supported_source(kPreviousMinor) &&
++         supported_target(kCurrentMinor) &&
++         understood_format_features(kPreviousMinor) == 0 &&
++         understood_format_features(kCurrentMinor) == kCurrentFormatFeature;
++}
++
++}  // namespace harnessfs::upgrade
+diff --git a/src/upgrade/community_upgrade.cc b/src/upgrade/community_upgrade.cc
+new file mode 100644
+index 0000000..08702c8
+--- /dev/null
++++ b/src/upgrade/community_upgrade.cc
+@@ -0,0 +1,670 @@
++#include "compatibility/community_upgrade.hpp"
++
++#include <algorithm>
++#include <iomanip>
++#include <limits>
++#include <set>
++#include <sstream>
++
++namespace harnessfs::upgrade {
++namespace {
++
++template <class T>
++Result<T> fail(Errc code, std::string detail) {
++  return Result<T>::failure(code, std::move(detail));
++}
++
++const NodeState* find_node(const ClusterView& view, std::string_view identity) {
++  const auto found = std::find_if(
++      view.nodes.begin(), view.nodes.end(), [&](const NodeState& node) {
++        return node.identity == identity;
++      });
++  return found == view.nodes.end() ? nullptr : &*found;
++}
++
++bool bounded_identity(std::string_view value) {
++  return !value.empty() && value.size() <= kMaximumIdentityBytes &&
++         std::none_of(value.begin(), value.end(), [](unsigned char byte) {
++           return byte < 0x21U || byte == 0x7fU;
++         });
++}
++
++std::uint8_t quorum_size(const ClusterView& view) {
++  const auto voters = static_cast<std::uint8_t>(std::count_if(
++      view.nodes.begin(), view.nodes.end(),
++      [](const NodeState& node) { return node.voter; }));
++  return static_cast<std::uint8_t>(voters / 2U + 1U);
++}
++
++bool valid_layout(const ClusterView& view, const LayoutState& layout) {
++  const auto width = static_cast<std::size_t>(layout.data_shards) +
++                     static_cast<std::size_t>(layout.parity_shards);
++  if (layout.name.empty() || layout.data_shards == 0 ||
++      layout.parity_shards == 0 || width != layout.shard_nodes.size()) {
++    return false;
++  }
++  std::set<std::string_view> domains;
++  for (const auto& identity : layout.shard_nodes) {
++    const auto* node = find_node(view, identity);
++    if (node == nullptr || !node->storage || !domains.emplace(identity).second) {
++      return false;
++    }
++  }
++  return true;
++}
++
++Result<Version> homogeneous_source(const ClusterView& view) {
++  if (view.nodes.empty()) {
++    return fail<Version>(Errc::invalid_topology, "no upgrade participants");
++  }
++  const auto source = view.nodes.front().version;
++  if (std::any_of(view.nodes.begin(), view.nodes.end(),
++                  [&](const NodeState& node) {
++                    return node.version != source;
++                  })) {
++    return fail<Version>(Errc::operation_in_progress,
++                         "a new plan requires a homogeneous cluster");
++  }
++  return Result<Version>::success(source);
++}
++
++Result<bool> validate_topology(const ClusterView& view) {
++  const auto storage = std::count_if(
++      view.nodes.begin(), view.nodes.end(),
++      [](const NodeState& node) { return node.storage; });
++  const auto voters = std::count_if(
++      view.nodes.begin(), view.nodes.end(),
++      [](const NodeState& node) { return node.voter; });
++  if (view.topology_epoch == 0 || storage < 2 || storage > 4 || voters < 2 ||
++      view.nodes.size() > kMaximumParticipants) {
++    return fail<bool>(Errc::invalid_topology,
++                      "Community requires 2-4 storage nodes and a bounded voter set");
++  }
++  std::set<std::string_view> identities;
++  for (const auto& node : view.nodes) {
++    if (!bounded_identity(node.identity) ||
++        !identities.emplace(node.identity).second ||
++        (node.understood_features &
++         ~understood_format_features(node.version)) != 0) {
++      return fail<bool>(Errc::invalid_topology,
++                        "invalid identity or release feature declaration");
++    }
++  }
++  if (view.layouts.empty() ||
++      std::any_of(view.layouts.begin(), view.layouts.end(),
++                  [&](const LayoutState& layout) {
++                    return !valid_layout(view, layout);
++                  })) {
++    return fail<bool>(Errc::invalid_topology,
++                      "every committed layout needs a valid shard map");
++  }
++  return Result<bool>::success(true);
++}
++
++std::string plan_id(const UpgradePlan& plan) {
++  // Length framing gives an unambiguous stable plan binding. The identifier is
++  // not an artifact signature; signed-package verification is separate proof.
++  std::ostringstream canonical;
++  canonical << "community-upgrade-plan-v1\n" << plan.topology_epoch << '\n'
++            << plan.source.major << '.' << plan.source.minor << '\n'
++            << plan.target.major << '.' << plan.target.minor << '\n'
++            << plan.package_identity.size() << ':' << plan.package_identity
++            << '\n' << plan.canary.size() << ':' << plan.canary << '\n'
++            << plan.initial_format_features << '\n';
++  for (const auto& identity : plan.node_order) {
++    canonical << identity.size() << ':' << identity << '\n';
++  }
++  const auto bytes = std::move(canonical).str();
++  std::ostringstream encoded;
++  encoded << "community-upgrade-v1:" << std::hex << std::setfill('0');
++  for (const unsigned char byte : bytes) {
++    encoded << std::setw(2) << static_cast<unsigned>(byte);
++  }
++  return std::move(encoded).str();
++}
++
++bool valid_record(const UpgradeRecord& record) {
++  const auto phase = static_cast<std::uint8_t>(record.phase);
++  if (record.schema_version != 1 || record.plan.schema_version != 1 ||
++      record.plan.id != plan_id(record.plan) ||
++      !supported_source(record.plan.source) ||
++      !supported_target(record.plan.target) ||
++      record.plan.node_order.empty() ||
++      record.plan.node_order.size() > kMaximumParticipants ||
++      record.node_index >= record.plan.node_order.size() ||
++      record.plan.node_order.front() != record.plan.canary ||
++      !bounded_identity(record.plan.package_identity) ||
++      phase < static_cast<std::uint8_t>(Phase::preflight) ||
++      phase > static_cast<std::uint8_t>(Phase::rolled_back) ||
++      (record.plan.initial_format_features &
++       ~understood_format_features(record.plan.source)) != 0) {
++    return false;
++  }
++  std::set<std::string_view> identities;
++  return std::all_of(
++      record.plan.node_order.begin(), record.plan.node_order.end(),
++      [&](const std::string& identity) {
++        return bounded_identity(identity) && identities.emplace(identity).second;
++      });
++}
++
++bool same_participants(const ClusterView& view, const UpgradePlan& plan) {
++  if (view.nodes.size() != plan.node_order.size()) return false;
++  std::set<std::string_view> expected(plan.node_order.begin(),
++                                      plan.node_order.end());
++  return std::all_of(view.nodes.begin(), view.nodes.end(),
++                     [&](const NodeState& node) {
++                       return expected.erase(node.identity) == 1;
++                     }) && expected.empty();
++}
++
++bool injected(const FaultHook& hook, CutPoint point,
++              const UpgradeRecord& record) {
++  return hook && hook(point, record);
++}
++
++Result<UpgradeRecord> hook_failure(CutPoint, const UpgradeRecord& record) {
++  return fail<UpgradeRecord>(
++      Errc::injected_fault,
++      "injected process fault at node " +
++          record.plan.node_order.at(record.node_index));
++}
++
++}  // namespace
++
++std::string to_string(Version version) {
++  return std::to_string(version.major) + "." + std::to_string(version.minor);
++}
++
++bool supported_source(Version version) noexcept {
++  return version == kPreviousMinor;
++}
++
++bool supported_target(Version version) noexcept {
++  return version == kCurrentMinor;
++}
++
++std::uint64_t understood_format_features(Version version) noexcept {
++  if (version == kPreviousMinor) return 0;
++  if (version == kCurrentMinor) return kCurrentFormatFeature;
++  return 0;
++}
++
++bool SafetyEvidence::gc_safe() const noexcept {
++  return gc_proof_gate_enabled &&
++         (!gc_delete_in_progress ||
++          (gc_reachability_proven && gc_quorum_authorized &&
++           gc_reader_grace_drained));
++}
++
++bool SafetyEvidence::complete() const noexcept {
++  return signed_package && stable_topology_epoch && snapshot_read_probe &&
++         retained_generation_read_probe && gc_safe();
++}
++
++Availability assess_availability(
++    const ClusterView& view,
++    std::optional<std::string_view> additionally_offline) {
++  const auto reachable = [&](const NodeState& node) {
++    return node.online &&
++           (!additionally_offline || node.identity != *additionally_offline);
++  };
++  Availability result;
++  result.quorum_size = quorum_size(view);
++  result.reachable_voters = static_cast<std::uint8_t>(std::count_if(
++      view.nodes.begin(), view.nodes.end(), [&](const NodeState& node) {
++        return node.voter && reachable(node);
++      }));
++  result.reachable_storage = static_cast<std::uint8_t>(std::count_if(
++      view.nodes.begin(), view.nodes.end(), [&](const NodeState& node) {
++        return node.storage && reachable(node);
++      }));
++  result.metadata_quorum = result.reachable_voters >= result.quorum_size;
++  result.every_layout_readable = !view.layouts.empty();
++  result.every_layout_writable = !view.layouts.empty();
++  for (const auto& layout : view.layouts) {
++    const auto shards = static_cast<std::size_t>(std::count_if(
++        layout.shard_nodes.begin(), layout.shard_nodes.end(),
++        [&](const std::string& identity) {
++          const auto* node = find_node(view, identity);
++          return node != nullptr && reachable(*node);
++        }));
++    result.every_layout_readable &=
++        shards >= static_cast<std::size_t>(layout.data_shards);
++    result.every_layout_writable &= shards == layout.shard_nodes.size();
++  }
++  result.reads_available =
++      result.metadata_quorum && result.every_layout_readable;
++  result.writes_available =
++      result.metadata_quorum && result.every_layout_writable;
++  return result;
++}
++
++std::string_view to_string(Phase phase) noexcept {
++  switch (phase) {
++    case Phase::preflight: return "preflight";
++    case Phase::draining: return "draining";
++    case Phase::installing: return "installing";
++    case Phase::remounting: return "remounting";
++    case Phase::self_testing: return "self_testing";
++    case Phase::waiting_clean: return "waiting_clean";
++    case Phase::complete: return "complete";
++    case Phase::rolling_back: return "rolling_back";
++    case Phase::rolled_back: return "rolled_back";
++  }
++  return "unknown";
++}
++
++std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::invalid_topology: return "invalid_topology";
++    case Errc::unsupported_source: return "unsupported_source";
++    case Errc::unsupported_target: return "unsupported_target";
++    case Errc::preflight_rejected: return "preflight_rejected";
++    case Errc::stale_plan: return "stale_plan";
++    case Errc::no_operation: return "no_operation";
++    case Errc::operation_in_progress: return "operation_in_progress";
++    case Errc::unsafe_state: return "unsafe_state";
++    case Errc::port_failure: return "port_failure";
++    case Errc::persistence_failure: return "persistence_failure";
++    case Errc::injected_fault: return "injected_fault";
++    case Errc::rollback_blocked: return "rollback_blocked";
++    case Errc::feature_gate_rejected: return "feature_gate_rejected";
++  }
++  return "unknown";
++}
++
++Coordinator::Coordinator(RecordStore& store, ClusterPort& cluster) noexcept
++    : store_(&store), cluster_(&cluster) {}
++
++Result<UpgradePlan> Coordinator::plan(
++    const ClusterView& view, Version target, std::string package_identity,
++    std::string canary) {
++  const auto topology = validate_topology(view);
++  if (!topology) {
++    return fail<UpgradePlan>(topology.error().code, topology.error().detail);
++  }
++  if (!supported_target(target)) {
++    return fail<UpgradePlan>(Errc::unsupported_target,
++                             "target is not this Community release");
++  }
++  const auto source = homogeneous_source(view);
++  if (!source) {
++    return fail<UpgradePlan>(source.error().code, source.error().detail);
++  }
++  if (!supported_source(source.value())) {
++    return fail<UpgradePlan>(Errc::unsupported_source,
++                             "only the declared previous minor is supported");
++  }
++  if (!bounded_identity(package_identity) || !bounded_identity(canary) ||
++      find_node(view, canary) == nullptr) {
++    return fail<UpgradePlan>(Errc::invalid_argument,
++                             "package identity and canary must be bounded participants");
++  }
++  if (!view.evidence.complete()) {
++    return fail<UpgradePlan>(Errc::preflight_rejected,
++                             "package, snapshot, retained-generation, and GC proofs are required");
++  }
++  if ((view.active_format_features &
++       ~understood_format_features(source.value())) != 0) {
++    return fail<UpgradePlan>(Errc::rollback_blocked,
++                             "the source minor cannot read active format features");
++  }
++  for (const auto& node : view.nodes) {
++    if (!node.online || node.queues_drained || !node.self_test_passed ||
++        !node.data_clean) {
++      return fail<UpgradePlan>(Errc::preflight_rejected,
++                               "all participants must begin online and clean");
++    }
++    const auto outage = assess_availability(view, node.identity);
++    if (!outage.metadata_quorum || !outage.every_layout_readable) {
++      return fail<UpgradePlan>(
++          Errc::preflight_rejected,
++          "remaining voters and layouts cannot tolerate node " + node.identity);
++    }
++  }
++
++  UpgradePlan result;
++  result.topology_epoch = view.topology_epoch;
++  result.source = source.value();
++  result.target = target;
++  result.package_identity = std::move(package_identity);
++  result.canary = std::move(canary);
++  result.initial_format_features = view.active_format_features;
++  result.node_order.push_back(result.canary);
++  std::vector<std::string> remaining;
++  for (const auto& node : view.nodes) {
++    if (node.identity != result.canary) remaining.push_back(node.identity);
++  }
++  std::sort(remaining.begin(), remaining.end());
++  result.node_order.insert(result.node_order.end(), remaining.begin(),
++                           remaining.end());
++  result.id = plan_id(result);
++  return Result<UpgradePlan>::success(std::move(result));
++}
++
++Result<UpgradeRecord> Coordinator::start(
++    const UpgradePlan& plan, std::string_view confirmation) {
++  const auto existing = store_->load();
++  if (!existing) {
++    return fail<UpgradeRecord>(existing.error().code, existing.error().detail);
++  }
++  if (existing.value()) {
++    if (!valid_record(*existing.value())) {
++      return fail<UpgradeRecord>(Errc::unsafe_state,
++                                 "the durable upgrade record is invalid");
++    }
++    if (existing.value()->phase != Phase::rolled_back) {
++      return fail<UpgradeRecord>(Errc::operation_in_progress,
++                                 "an upgrade record already exists");
++    }
++  }
++  if (plan.schema_version != 1 || plan.id != plan_id(plan) ||
++      confirmation != plan.id || plan.node_order.empty()) {
++    return fail<UpgradeRecord>(Errc::stale_plan,
++                               "confirmation does not bind this upgrade plan");
++  }
++  const auto inspected = cluster_->inspect();
++  if (!inspected) {
++    return fail<UpgradeRecord>(Errc::port_failure,
++                               "cluster inspection failed");
++  }
++  const auto fresh = Coordinator::plan(inspected.value(), plan.target,
++                                       plan.package_identity, plan.canary);
++  if (!fresh || fresh.value() != plan) {
++    return fail<UpgradeRecord>(Errc::stale_plan,
++                               "topology or safety evidence changed since planning");
++  }
++  UpgradeRecord record;
++  record.plan = plan;
++  return persist(std::move(record));
++}
++
++Result<std::optional<UpgradeRecord>> Coordinator::current() {
++  auto loaded = store_->load();
++  if (loaded && loaded.value() && !valid_record(*loaded.value())) {
++    return Result<std::optional<UpgradeRecord>>::failure(
++        Errc::unsafe_state, "the durable upgrade record is invalid");
++  }
++  return loaded;
++}
++
++Result<UpgradeRecord> Coordinator::persist(UpgradeRecord record) {
++  if (!store_->store(record)) {
++    return fail<UpgradeRecord>(Errc::persistence_failure,
++                               "upgrade record was not durably committed");
++  }
++  return Result<UpgradeRecord>::success(std::move(record));
++}
++
++Result<ClusterView> Coordinator::safe_view(
++    const UpgradeRecord& record, bool require_current_available) {
++  const auto inspected = cluster_->inspect();
++  if (!inspected) {
++    return fail<ClusterView>(Errc::port_failure, "cluster inspection failed");
++  }
++  const auto& view = inspected.value();
++  const auto topology = validate_topology(view);
++  if (!topology || view.topology_epoch != record.plan.topology_epoch ||
++      !same_participants(view, record.plan) ||
++      view.active_format_features != record.plan.initial_format_features ||
++      !view.evidence.complete()) {
++    return fail<ClusterView>(Errc::unsafe_state,
++                             "topology, format, retained-data, or GC proof changed");
++  }
++  if (record.node_index >= record.plan.node_order.size()) {
++    return fail<ClusterView>(Errc::unsafe_state, "invalid node cursor");
++  }
++  const auto current = record.plan.node_order[record.node_index];
++  for (const auto& node : view.nodes) {
++    if (node.identity != current &&
++        (!node.online || node.queues_drained || !node.self_test_passed ||
++         !node.data_clean)) {
++      return fail<ClusterView>(Errc::unsafe_state,
++                               "more than the current node is unavailable");
++    }
++    if (node.version != record.plan.source &&
++        node.version != record.plan.target) {
++      return fail<ClusterView>(Errc::unsafe_state,
++                               "participant version escaped the plan");
++    }
++  }
++  const auto availability = assess_availability(view);
++  if (require_current_available &&
++      (!availability.metadata_quorum ||
++       !availability.every_layout_readable)) {
++    return fail<ClusterView>(Errc::unsafe_state,
++                             "documented quorum or layout readability is unavailable");
++  }
++  const auto outage = assess_availability(view, current);
++  if (!outage.metadata_quorum || !outage.every_layout_readable) {
++    return fail<ClusterView>(Errc::unsafe_state,
++                             "remaining nodes no longer satisfy upgrade preflight");
++  }
++  return inspected;
++}
++
++Result<UpgradeRecord> Coordinator::advance(FaultHook fault_hook) {
++  const auto loaded = store_->load();
++  if (!loaded) {
++    return fail<UpgradeRecord>(loaded.error().code, loaded.error().detail);
++  }
++  if (!loaded.value()) {
++    return fail<UpgradeRecord>(Errc::no_operation, "no upgrade record");
++  }
++  auto record = *loaded.value();
++  if (!valid_record(record)) {
++    return fail<UpgradeRecord>(Errc::unsafe_state,
++                               "the durable upgrade record is invalid");
++  }
++  if (record.phase == Phase::complete || record.phase == Phase::rolled_back) {
++    return Result<UpgradeRecord>::success(std::move(record));
++  }
++  if (record.phase == Phase::rolling_back) {
++    const auto view = safe_view(record, false);
++    if (!view) {
++      return fail<UpgradeRecord>(view.error().code, view.error().detail);
++    }
++    const auto& identity = record.plan.node_order[record.node_index];
++    if (!cluster_->rollback(identity, record.plan.source)) {
++      return fail<UpgradeRecord>(Errc::port_failure,
++                                 "node rollback failed");
++    }
++    const auto verified = cluster_->inspect();
++    const auto* node = verified ? find_node(verified.value(), identity) : nullptr;
++    if (node == nullptr || node->version != record.plan.source ||
++        !node->online || node->queues_drained || !node->self_test_passed ||
++        !node->data_clean) {
++      return fail<UpgradeRecord>(Errc::unsafe_state,
++                                 "rollback did not restore a clean source node");
++    }
++    if (injected(fault_hook, CutPoint::rollback_applied, record)) {
++      return hook_failure(CutPoint::rollback_applied, record);
++    }
++    std::optional<std::size_t> prior;
++    for (std::size_t index = record.node_index + 1; index-- > 0;) {
++      const auto* candidate = find_node(verified.value(),
++                                        record.plan.node_order[index]);
++      if (candidate != nullptr && candidate->version == record.plan.target) {
++        prior = index;
++        break;
++      }
++      if (index == 0) break;
++    }
++    if (prior) {
++      record.node_index = *prior;
++    } else {
++      record.node_index = 0;
++      record.phase = Phase::rolled_back;
++    }
++    return persist(std::move(record));
++  }
++
++  const bool current_may_be_offline =
++      record.phase == Phase::installing || record.phase == Phase::remounting;
++  const auto view = safe_view(record, !current_may_be_offline);
++  if (!view) {
++    return fail<UpgradeRecord>(view.error().code, view.error().detail);
++  }
++  const auto& identity = record.plan.node_order[record.node_index];
++  CutPoint cut = CutPoint::preflight_validated;
++  switch (record.phase) {
++    case Phase::preflight:
++      record.phase = Phase::draining;
++      cut = CutPoint::preflight_validated;
++      break;
++    case Phase::draining:
++      if (!cluster_->drain(identity)) {
++        return fail<UpgradeRecord>(Errc::port_failure, "queue drain failed");
++      }
++      record.phase = Phase::installing;
++      cut = CutPoint::queues_drained;
++      break;
++    case Phase::installing:
++      if (!cluster_->install(identity, record.plan.target,
++                             record.plan.package_identity)) {
++        return fail<UpgradeRecord>(Errc::port_failure, "package install failed");
++      }
++      record.phase = Phase::remounting;
++      cut = CutPoint::package_installed;
++      break;
++    case Phase::remounting:
++      if (!cluster_->remount(identity)) {
++        return fail<UpgradeRecord>(Errc::port_failure, "node remount failed");
++      }
++      record.phase = Phase::self_testing;
++      cut = CutPoint::node_remounted;
++      break;
++    case Phase::self_testing:
++      if (!cluster_->self_test(identity)) {
++        return fail<UpgradeRecord>(Errc::port_failure, "node self-test failed");
++      }
++      record.phase = Phase::waiting_clean;
++      cut = CutPoint::self_test_passed;
++      break;
++    case Phase::waiting_clean:
++      if (!cluster_->wait_clean(identity)) {
++        return fail<UpgradeRecord>(Errc::port_failure,
++                                   "cluster did not return clean");
++      }
++      cut = CutPoint::node_clean;
++      if (record.node_index + 1 == record.plan.node_order.size()) {
++        record.phase = Phase::complete;
++      } else {
++        ++record.node_index;
++        record.phase = Phase::preflight;
++      }
++      break;
++    case Phase::complete:
++    case Phase::rolling_back:
++    case Phase::rolled_back:
++      break;
++  }
++  if (injected(fault_hook, cut, record)) return hook_failure(cut, record);
++  return persist(std::move(record));
++}
++
++Result<UpgradeRecord> Coordinator::begin_rollback() {
++  const auto loaded = store_->load();
++  if (!loaded || !loaded.value()) {
++    return fail<UpgradeRecord>(Errc::no_operation, "no upgrade record");
++  }
++  auto record = *loaded.value();
++  if (!valid_record(record)) {
++    return fail<UpgradeRecord>(Errc::unsafe_state,
++                               "the durable upgrade record is invalid");
++  }
++  if (record.phase == Phase::rolled_back) {
++    return Result<UpgradeRecord>::success(std::move(record));
++  }
++  if (!record.rollback_window_open) {
++    return fail<UpgradeRecord>(Errc::rollback_blocked,
++                               "an incompatible format feature is active");
++  }
++  const auto inspected = cluster_->inspect();
++  const auto topology = inspected ? validate_topology(inspected.value())
++                                  : fail<bool>(Errc::port_failure, "inspect");
++  if (!inspected || !topology ||
++      inspected.value().topology_epoch != record.plan.topology_epoch ||
++      !same_participants(inspected.value(), record.plan) ||
++      (inspected.value().active_format_features &
++       ~understood_format_features(record.plan.source)) != 0 ||
++      !inspected.value().evidence.complete()) {
++    return fail<UpgradeRecord>(Errc::rollback_blocked,
++                               "source readability or safety proof is absent");
++  }
++  std::optional<std::size_t> last_upgraded;
++  for (std::size_t index = 0; index != record.plan.node_order.size(); ++index) {
++    const auto* node = find_node(inspected.value(), record.plan.node_order[index]);
++    if (node != nullptr &&
++        (node->version == record.plan.target || !node->online ||
++         node->queues_drained || !node->self_test_passed ||
++         !node->data_clean)) {
++      last_upgraded = index;
++    }
++  }
++  if (!last_upgraded) {
++    record.node_index = 0;
++    record.phase = Phase::rolled_back;
++  } else {
++    record.node_index = *last_upgraded;
++    record.phase = Phase::rolling_back;
++  }
++  return persist(std::move(record));
++}
++
++Result<UpgradeRecord> Coordinator::commit_format_features(
++    std::uint64_t features, std::string_view confirmation,
++    FaultHook fault_hook) {
++  const auto loaded = store_->load();
++  if (!loaded || !loaded.value()) {
++    return fail<UpgradeRecord>(Errc::no_operation, "no upgrade record");
++  }
++  auto record = *loaded.value();
++  if (!valid_record(record)) {
++    return fail<UpgradeRecord>(Errc::unsafe_state,
++                               "the durable upgrade record is invalid");
++  }
++  if (record.phase != Phase::complete || confirmation != record.plan.id ||
++      features == 0 || (features & ~kCurrentFormatFeature) != 0) {
++    return fail<UpgradeRecord>(Errc::feature_gate_rejected,
++                               "feature activation needs a completed confirmed upgrade");
++  }
++  const auto inspected = cluster_->inspect();
++  const auto topology = inspected ? validate_topology(inspected.value())
++                                  : fail<bool>(Errc::port_failure, "inspect");
++  const auto desired_features = record.plan.initial_format_features | features;
++  if (!inspected || !topology || !inspected.value().evidence.complete() ||
++      inspected.value().topology_epoch != record.plan.topology_epoch ||
++      !same_participants(inspected.value(), record.plan) ||
++      (inspected.value().active_format_features !=
++           record.plan.initial_format_features &&
++       inspected.value().active_format_features != desired_features)) {
++    return fail<UpgradeRecord>(Errc::feature_gate_rejected,
++                               "feature activation safety evidence changed");
++  }
++  for (const auto& node : inspected.value().nodes) {
++    if (node.version != record.plan.target || !node.online ||
++        (node.understood_features & features) != features) {
++      return fail<UpgradeRecord>(
++          Errc::feature_gate_rejected,
++          "every node must run and understand the target format feature");
++    }
++  }
++  if (inspected.value().active_format_features != desired_features &&
++      !cluster_->commit_format_features(features)) {
++    return fail<UpgradeRecord>(Errc::port_failure,
++                               "Raft format-feature commit failed");
++  }
++  record.rollback_window_open =
++      (desired_features &
++       ~understood_format_features(record.plan.source)) == 0;
++  if (injected(fault_hook, CutPoint::format_gate_committed, record)) {
++    return hook_failure(CutPoint::format_gate_committed, record);
++  }
++  return persist(std::move(record));
++}
++
++}  // namespace harnessfs::upgrade
+diff --git a/src/upgrade/hfs-module.cmake b/src/upgrade/hfs-module.cmake
+new file mode 100644
+index 0000000..898e238
+--- /dev/null
++++ b/src/upgrade/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME community_upgrade
++    TYPE STATIC_LIBRARY
++    SOURCES community_upgrade.cc
++  )
++  target_include_directories(
++    hfs_community_upgrade
++    PUBLIC "${HFS_REPOSITORY_ROOT}"
++  )
++endif()
+diff --git a/tests/upgrade/community_upgrade_contract_test.cc b/tests/upgrade/community_upgrade_contract_test.cc
+new file mode 100644
+index 0000000..b86f49b
+--- /dev/null
++++ b/tests/upgrade/community_upgrade_contract_test.cc
+@@ -0,0 +1,216 @@
++#include "compatibility/community_upgrade.hpp"
++#include "tests/upgrade/test_support.hpp"
++
++#include <harnessfs/format/formats.hpp>
++#include <harnessfs/rpc/version/version.hpp>
++
++#include <filesystem>
++#include <fstream>
++#include <iostream>
++#include <iterator>
++#include <string>
++#include <string_view>
++
++namespace {
++
++using namespace harnessfs::upgrade;
++using namespace harnessfs::upgrade::test;
++
++constexpr harnessfs::format::Byte kPersistentV10[] = {
++#include "../fixtures/formats/persistent_v1.inc"
++};
++constexpr harnessfs::format::Byte kWireV10[] = {
++#include "../fixtures/formats/wire_v1_0.inc"
++};
++constexpr harnessfs::format::Byte kWireV11[] = {
++#include "../fixtures/formats/wire_v1_1.inc"
++};
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
++
++void test_declared_compatibility_matrix() {
++  CHECK(to_string(kPreviousMinor) == "1.0");
++  CHECK(to_string(kCurrentMinor) == "1.1");
++  CHECK(supported_source({1, 0}));
++  CHECK(!supported_source({0, 9}));
++  CHECK(!supported_source({1, 1}));
++  CHECK(supported_target({1, 1}));
++  CHECK(understood_format_features(kPreviousMinor) == 0);
++  CHECK(understood_format_features(kCurrentMinor) == kCurrentFormatFeature);
++
++  const auto root = std::filesystem::path(__FILE__).parent_path()
++                        .parent_path()
++                        .parent_path();
++  std::ifstream input(root / "compatibility/community-upgrade-v1.json");
++  const std::string manifest(std::istreambuf_iterator<char>(input), {});
++  CHECK(input.good() || input.eof());
++  CHECK(manifest.find("\"current_minor\": \"1.1\"") != std::string::npos);
++  CHECK(manifest.find("\"supported_prior_minors\": [\"1.0\"]") !=
++        std::string::npos);
++  CHECK(manifest.find("\"automatic_format_activation\": false") !=
++        std::string::npos);
++}
++
++void test_real_wire_and_persistent_codecs_span_the_skew() {
++  namespace format = harnessfs::format;
++  namespace rpc_version = harnessfs::rpc::version;
++  CHECK((format::kPersistentVersion == format::SchemaVersion{1, 0}));
++  CHECK((format::kWireVersion == format::SchemaVersion{1, 1}));
++  const auto negotiated = rpc_version::negotiate(
++      rpc_version::kSupported, {{1, 0}, {1, 0}});
++  CHECK(negotiated);
++  CHECK((negotiated.selected == rpc_version::Version{1, 0}));
++
++  const auto persistent = format::decode_persistent(kPersistentV10);
++  CHECK(persistent);
++  CHECK(format::encode_persistent(persistent.value()).value() ==
++        format::Bytes(std::begin(kPersistentV10), std::end(kPersistentV10)));
++  const auto old_wire = format::decode_wire(kWireV10);
++  CHECK(old_wire);
++  CHECK((old_wire.value().version == format::SchemaVersion{1, 0}));
++  const auto current_wire =
++      format::decode_wire(kWireV11, kCurrentFormatFeature | 2U | 4U);
++  CHECK(current_wire);
++  CHECK((current_wire.value().version == format::SchemaVersion{1, 1}));
++}
++
++void test_availability_is_separate_from_writability() {
++  for (std::size_t storage = 2; storage <= 4; ++storage) {
++    auto view = community_topology(storage);
++    for (const auto& node : view.nodes) {
++      const auto status = assess_availability(view, node.identity);
++      CHECK(status.metadata_quorum);
++      CHECK(status.every_layout_readable);
++      CHECK(status.reads_available);
++      if (node.storage) CHECK(!status.every_layout_writable);
++    }
++  }
++}
++
++void test_plan_is_canary_first_and_stale_safe() {
++  auto view = community_topology(4);
++  auto plan = make_plan(view);
++  CHECK(plan);
++  CHECK(plan.value().node_order.front() == "node-2");
++  CHECK(plan.value().node_order.size() == view.nodes.size());
++  CHECK(plan.value().initial_format_features == 0);
++  CHECK(plan.value().id.starts_with("community-upgrade-v1:"));
++
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  const auto stale = coordinator.start(plan.value(), "wrong-confirmation");
++  CHECK(!stale);
++  CHECK(stale.error().code == Errc::stale_plan);
++  auto changed = plan.value();
++  changed.topology_epoch++;
++  const auto changed_start = coordinator.start(changed, changed.id);
++  CHECK(!changed_start);
++  CHECK(changed_start.error().code == Errc::stale_plan);
++
++  const auto started = coordinator.start(plan.value(), plan.value().id);
++  CHECK(started);
++  CHECK(started.value().phase == Phase::preflight);
++}
++
++void test_full_upgrade_and_explicit_feature_gate() {
++  auto view = community_topology(3);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  auto plan = make_plan(view);
++  CHECK(plan);
++  CHECK(coordinator.start(plan.value(), plan.value().id));
++  const auto complete = finish(coordinator);
++  CHECK(complete);
++  CHECK(complete.value().phase == Phase::complete);
++  CHECK(port.view.active_format_features == 0);
++  CHECK(port.installs == port.view.nodes.size());
++  CHECK(std::all_of(port.view.nodes.begin(), port.view.nodes.end(),
++                    [](const NodeState& node) {
++                      return node.version == kCurrentMinor && node.online &&
++                             !node.queues_drained && node.self_test_passed &&
++                             node.data_clean;
++                    }));
++
++  const auto wrong_confirmation = coordinator.commit_format_features(
++      kCurrentFormatFeature, "wrong");
++  CHECK(!wrong_confirmation);
++  CHECK(wrong_confirmation.error().code == Errc::feature_gate_rejected);
++  const auto activated = coordinator.commit_format_features(
++      kCurrentFormatFeature, plan.value().id);
++  CHECK(activated);
++  CHECK(!activated.value().rollback_window_open);
++  CHECK(port.view.active_format_features == kCurrentFormatFeature);
++  const auto rollback = coordinator.begin_rollback();
++  CHECK(!rollback);
++  CHECK(rollback.error().code == Errc::rollback_blocked);
++}
++
++void test_preflight_rejects_unsafe_inputs() {
++  auto unsupported = community_topology(3);
++  for (auto& node : unsupported.nodes) node.version = {0, 9};
++  auto plan = make_plan(unsupported);
++  CHECK(!plan);
++  CHECK(plan.error().code == Errc::unsupported_source);
++
++  auto snapshot_missing = community_topology(3);
++  snapshot_missing.evidence.snapshot_read_probe = false;
++  plan = make_plan(snapshot_missing);
++  CHECK(!plan);
++  CHECK(plan.error().code == Errc::preflight_rejected);
++
++  auto unsafe_gc = community_topology(3);
++  unsafe_gc.evidence.gc_delete_in_progress = true;
++  plan = make_plan(unsafe_gc);
++  CHECK(!plan);
++  CHECK(plan.error().code == Errc::preflight_rejected);
++
++  auto two_without_witness = community_topology(2);
++  two_without_witness.nodes.pop_back();
++  plan = make_plan(two_without_witness);
++  CHECK(!plan);
++  CHECK(plan.error().code == Errc::preflight_rejected);
++
++  auto active_new_format = community_topology(3);
++  active_new_format.active_format_features = kCurrentFormatFeature;
++  plan = make_plan(active_new_format);
++  CHECK(!plan);
++  CHECK(plan.error().code == Errc::rollback_blocked);
++}
++
++void test_gc_proof_allows_only_fully_authorized_delete() {
++  auto view = community_topology(3);
++  view.evidence.gc_delete_in_progress = true;
++  view.evidence.gc_reachability_proven = true;
++  view.evidence.gc_quorum_authorized = true;
++  view.evidence.gc_reader_grace_drained = true;
++  CHECK(view.evidence.gc_safe());
++  CHECK(view.evidence.complete());
++  CHECK(make_plan(view));
++  view.evidence.gc_reader_grace_drained = false;
++  CHECK(!view.evidence.gc_safe());
++  CHECK(!make_plan(view));
++}
++
++}  // namespace
++
++int main() {
++  test_declared_compatibility_matrix();
++  test_real_wire_and_persistent_codecs_span_the_skew();
++  test_availability_is_separate_from_writability();
++  test_plan_is_canary_first_and_stale_safe();
++  test_full_upgrade_and_explicit_feature_gate();
++  test_preflight_rejects_unsafe_inputs();
++  test_gc_proof_allows_only_fully_authorized_delete();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/upgrade/community_upgrade_fault_matrix_test.cc b/tests/upgrade/community_upgrade_fault_matrix_test.cc
+new file mode 100644
+index 0000000..6a3544a
+--- /dev/null
++++ b/tests/upgrade/community_upgrade_fault_matrix_test.cc
+@@ -0,0 +1,230 @@
++#include "compatibility/community_upgrade.hpp"
++#include "tests/upgrade/test_support.hpp"
++
++#include <array>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++
++namespace {
++
++using namespace harnessfs::upgrade;
++using namespace harnessfs::upgrade::test;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++constexpr std::array kUpgradeCuts{
++    CutPoint::preflight_validated, CutPoint::queues_drained,
++    CutPoint::package_installed, CutPoint::node_remounted,
++    CutPoint::self_test_passed, CutPoint::node_clean,
++};
++
++constexpr std::array kRollbackPhases{
++    Phase::preflight,     Phase::draining,     Phase::installing,
++    Phase::remounting,    Phase::self_testing, Phase::waiting_clean,
++    Phase::complete,
++};
++
++UpgradePlan start_upgrade(Coordinator& coordinator, const ClusterView& view) {
++  auto plan = make_plan(view);
++  REQUIRE(plan);
++  REQUIRE(coordinator.start(plan.value(), plan.value().id));
++  return plan.value();
++}
++
++void assert_retained_data_safe(const MemoryPort& port) {
++  REQUIRE(port.view.evidence.snapshot_read_probe);
++  REQUIRE(port.view.evidence.retained_generation_read_probe);
++  REQUIRE(port.view.evidence.gc_safe());
++  REQUIRE(port.view.active_format_features == 0);
++}
++
++void run_process_fault_matrix(std::size_t storage, CutPoint cut) {
++  auto view = community_topology(storage);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  start_upgrade(coordinator, view);
++  bool fired = false;
++  for (std::size_t step = 0; step != 128; ++step) {
++    const auto result = coordinator.advance(
++        [&](CutPoint observed, const UpgradeRecord&) {
++          if (!fired && observed == cut) {
++            fired = true;
++            return true;
++          }
++          return false;
++        });
++    assert_retained_data_safe(port);
++    if (!result) {
++      REQUIRE(result.error().code == Errc::injected_fault);
++      Coordinator restarted(store, port);
++      const auto completed = finish(restarted);
++      REQUIRE(completed);
++      REQUIRE(completed.value().phase == Phase::complete);
++      REQUIRE(fired);
++      assert_retained_data_safe(port);
++      return;
++    }
++    if (result.value().phase == Phase::complete) break;
++  }
++  REQUIRE(false);
++}
++
++void reach_phase(Coordinator& coordinator, Phase phase) {
++  const auto initial = coordinator.current();
++  REQUIRE(initial && initial.value());
++  if (initial.value()->phase == phase) return;
++  for (std::size_t step = 0; step != 64; ++step) {
++    const auto result = coordinator.advance();
++    REQUIRE(result);
++    if (result.value().phase == phase) return;
++  }
++  REQUIRE(false);
++}
++
++void run_rollback_matrix(std::size_t storage, Phase phase) {
++  auto view = community_topology(storage);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  start_upgrade(coordinator, view);
++  reach_phase(coordinator, phase);
++  assert_retained_data_safe(port);
++
++  auto rollback = coordinator.begin_rollback();
++  REQUIRE(rollback);
++  bool crashed = false;
++  while (rollback.value().phase == Phase::rolling_back) {
++    rollback = coordinator.advance(
++        [&](CutPoint cut, const UpgradeRecord&) {
++          if (!crashed && cut == CutPoint::rollback_applied) {
++            crashed = true;
++            return true;
++          }
++          return false;
++        });
++    if (!rollback) {
++      REQUIRE(rollback.error().code == Errc::injected_fault);
++      Coordinator restarted(store, port);
++      rollback = restarted.advance();
++      REQUIRE(rollback);
++    }
++  }
++  REQUIRE(rollback.value().phase == Phase::rolled_back);
++  for (const auto& node : port.view.nodes) {
++    REQUIRE(node.version == kPreviousMinor);
++    REQUIRE(node.online);
++    REQUIRE(!node.queues_drained);
++    REQUIRE(node.self_test_passed);
++    REQUIRE(node.data_clean);
++  }
++  assert_retained_data_safe(port);
++}
++
++void run_peer_fault_pause_matrix(std::size_t storage, Phase phase) {
++  auto view = community_topology(storage);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  start_upgrade(coordinator, view);
++  reach_phase(coordinator, phase);
++  const auto record = coordinator.current();
++  REQUIRE(record && record.value());
++  const auto current =
++      record.value()->plan.node_order[record.value()->node_index];
++  auto peer = std::find_if(
++      port.view.nodes.begin(), port.view.nodes.end(),
++      [&](const NodeState& node) { return node.identity != current; });
++  REQUIRE(peer != port.view.nodes.end());
++  peer->online = false;
++  const auto before = *record.value();
++  const auto paused = coordinator.advance();
++  REQUIRE(!paused);
++  REQUIRE(paused.error().code == Errc::unsafe_state);
++  const auto unchanged = coordinator.current();
++  REQUIRE(unchanged && unchanged.value() && *unchanged.value() == before);
++  peer->online = true;
++  const auto completed = finish(coordinator);
++  REQUIRE(completed);
++  REQUIRE(completed.value().phase == Phase::complete);
++  assert_retained_data_safe(port);
++}
++
++void run_proof_loss_pause(std::size_t storage) {
++  auto view = community_topology(storage);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  start_upgrade(coordinator, view);
++  reach_phase(coordinator, Phase::installing);
++  port.view.evidence.snapshot_read_probe = false;
++  auto paused = coordinator.advance();
++  REQUIRE(!paused && paused.error().code == Errc::unsafe_state);
++  port.view.evidence.snapshot_read_probe = true;
++  port.view.evidence.gc_delete_in_progress = true;
++  paused = coordinator.advance();
++  REQUIRE(!paused && paused.error().code == Errc::unsafe_state);
++  port.view.evidence.gc_reachability_proven = true;
++  port.view.evidence.gc_quorum_authorized = true;
++  port.view.evidence.gc_reader_grace_drained = true;
++  const auto completed = finish(coordinator);
++  REQUIRE(completed && completed.value().phase == Phase::complete);
++  assert_retained_data_safe(port);
++}
++
++void run_format_gate_crash() {
++  auto view = community_topology(4);
++  MemoryStore store;
++  MemoryPort port(view);
++  Coordinator coordinator(store, port);
++  const auto plan = start_upgrade(coordinator, view);
++  REQUIRE(finish(coordinator));
++  auto result = coordinator.commit_format_features(
++      kCurrentFormatFeature, plan.id,
++      [](CutPoint cut, const UpgradeRecord&) {
++        return cut == CutPoint::format_gate_committed;
++      });
++  REQUIRE(!result && result.error().code == Errc::injected_fault);
++  REQUIRE(port.view.active_format_features == kCurrentFormatFeature);
++  Coordinator restarted(store, port);
++  result = restarted.commit_format_features(kCurrentFormatFeature, plan.id);
++  REQUIRE(result);
++  REQUIRE(!result.value().rollback_window_open);
++  const auto rollback = restarted.begin_rollback();
++  REQUIRE(!rollback && rollback.error().code == Errc::rollback_blocked);
++}
++
++}  // namespace
++
++int main() {
++  try {
++    for (std::size_t storage = 2; storage <= 4; ++storage) {
++      for (const auto cut : kUpgradeCuts) {
++        run_process_fault_matrix(storage, cut);
++      }
++      for (const auto phase : kRollbackPhases) {
++        run_rollback_matrix(storage, phase);
++      }
++      for (const auto phase : kRollbackPhases) {
++        if (phase != Phase::complete) {
++          run_peer_fault_pause_matrix(storage, phase);
++        }
++      }
++      run_proof_loss_pause(storage);
++    }
++    run_format_gate_crash();
++  } catch (const std::exception& error) {
++    std::cerr << error.what() << '\n';
++    return 1;
++  }
++  return 0;
++}
+diff --git a/tests/upgrade/hfs-module.cmake b/tests/upgrade/hfs-module.cmake
+new file mode 100644
+index 0000000..4a2c4e2
+--- /dev/null
++++ b/tests/upgrade/hfs-module.cmake
+@@ -0,0 +1,44 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  hfs_add_cpp_module(
++    NAME community_upgrade_contract
++    TYPE TEST
++    SOURCES community_upgrade_contract_test.cc
++    MODULE_DEPENDENCIES community_upgrade format rpc_version
++  )
++  target_include_directories(
++    hfs_community_upgrade_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}"
++  )
++
++  hfs_add_cpp_module(
++    NAME community_upgrade_fault_matrix
++    TYPE TEST
++    SOURCES community_upgrade_fault_matrix_test.cc
++    MODULE_DEPENDENCIES community_upgrade
++  )
++  target_include_directories(
++    hfs_community_upgrade_fault_matrix
++    PRIVATE "${HFS_REPOSITORY_ROOT}"
++  )
++
++  set_tests_properties(
++    cpp.community_upgrade_contract
++    PROPERTIES LABELS "cpp;upgrade;compatibility;rollback" TIMEOUT 30
++  )
++  set_tests_properties(
++    cpp.community_upgrade_fault_matrix
++    PROPERTIES
++      LABELS "cpp;fault;upgrade;version-skew;rollback;snapshot;gc"
++      TIMEOUT 60
++  )
++  add_test(
++    NAME cpp.community_upgrade_cli_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/upgrade_cli_contract_test.cmake"
++  )
++  set_tests_properties(
++    cpp.community_upgrade_cli_contract
++    PROPERTIES LABELS "cpp;upgrade;cli" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/upgrade/test_support.hpp b/tests/upgrade/test_support.hpp
+new file mode 100644
+index 0000000..428fbac
+--- /dev/null
++++ b/tests/upgrade/test_support.hpp
+@@ -0,0 +1,207 @@
++#pragma once
++
++#include "compatibility/community_upgrade.hpp"
++
++#include <algorithm>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++
++namespace harnessfs::upgrade::test {
++
++class MemoryStore final : public RecordStore {
++ public:
++  Result<std::optional<UpgradeRecord>> load() override {
++    if (fail_load) {
++      return Result<std::optional<UpgradeRecord>>::failure(
++          Errc::persistence_failure, "injected load failure");
++    }
++    return Result<std::optional<UpgradeRecord>>::success(record);
++  }
++
++  bool store(const UpgradeRecord& value) override {
++    if (fail_store) return false;
++    record = value;
++    ++stores;
++    return true;
++  }
++
++  std::optional<UpgradeRecord> record;
++  bool fail_load{};
++  bool fail_store{};
++  std::size_t stores{};
++};
++
++class MemoryPort final : public ClusterPort {
++ public:
++  explicit MemoryPort(ClusterView initial) : view(std::move(initial)) {}
++
++  Result<ClusterView> inspect() override {
++    ++inspections;
++    if (fail_inspect) {
++      return Result<ClusterView>::failure(Errc::port_failure,
++                                          "injected inspection failure");
++    }
++    return Result<ClusterView>::success(view);
++  }
++
++  bool drain(std::string_view identity) override {
++    ++drains;
++    auto* node = find(identity);
++    if (node == nullptr || !node->online || fail_operations) return false;
++    node->queues_drained = true;
++    node->data_clean = false;
++    return true;
++  }
++
++  bool install(std::string_view identity, Version target,
++               std::string_view package_identity) override {
++    ++installs;
++    auto* node = find(identity);
++    if (node == nullptr || package_identity != "community-1.1-signed" ||
++        fail_operations) {
++      return false;
++    }
++    node->version = target;
++    node->understood_features = understood_format_features(target);
++    node->online = false;
++    node->self_test_passed = false;
++    node->data_clean = false;
++    return true;
++  }
++
++  bool remount(std::string_view identity) override {
++    ++remounts;
++    auto* node = find(identity);
++    if (node == nullptr || fail_operations) return false;
++    node->online = true;
++    return true;
++  }
++
++  bool self_test(std::string_view identity) override {
++    ++self_tests;
++    auto* node = find(identity);
++    if (node == nullptr || !node->online || fail_operations) return false;
++    node->self_test_passed = true;
++    return true;
++  }
++
++  bool wait_clean(std::string_view identity) override {
++    ++clean_waits;
++    auto* node = find(identity);
++    if (node == nullptr || !node->online || !node->self_test_passed ||
++        fail_operations) {
++      return false;
++    }
++    node->queues_drained = false;
++    node->data_clean = true;
++    return true;
++  }
++
++  bool rollback(std::string_view identity, Version source) override {
++    ++rollbacks;
++    auto* node = find(identity);
++    if (node == nullptr || fail_operations) return false;
++    node->version = source;
++    node->understood_features = understood_format_features(source);
++    node->online = true;
++    node->queues_drained = false;
++    node->self_test_passed = true;
++    node->data_clean = true;
++    return true;
++  }
++
++  bool commit_format_features(std::uint64_t features) override {
++    ++format_commits;
++    if (fail_operations) return false;
++    view.active_format_features |= features;
++    return true;
++  }
++
++  NodeState* find(std::string_view identity) {
++    const auto found = std::find_if(
++        view.nodes.begin(), view.nodes.end(), [&](const NodeState& node) {
++          return node.identity == identity;
++        });
++    return found == view.nodes.end() ? nullptr : &*found;
++  }
++
++  ClusterView view;
++  bool fail_inspect{};
++  bool fail_operations{};
++  std::size_t inspections{};
++  std::size_t drains{};
++  std::size_t installs{};
++  std::size_t remounts{};
++  std::size_t self_tests{};
++  std::size_t clean_waits{};
++  std::size_t rollbacks{};
++  std::size_t format_commits{};
++};
++
++inline ClusterView community_topology(std::size_t storage_nodes) {
++  ClusterView view;
++  view.topology_epoch = 41 + storage_nodes;
++  for (std::size_t index = 0; index != storage_nodes; ++index) {
++    NodeState node;
++    node.identity = "node-" + std::to_string(index + 1);
++    node.storage = true;
++    node.voter = storage_nodes == 2 || index < 3;
++    node.understood_features = understood_format_features(node.version);
++    view.nodes.push_back(std::move(node));
++  }
++  if (storage_nodes == 2) {
++    NodeState witness;
++    witness.identity = "witness";
++    witness.storage = false;
++    witness.voter = true;
++    witness.understood_features = understood_format_features(witness.version);
++    view.nodes.push_back(std::move(witness));
++  }
++  view.layouts.push_back({"rep2", 1, 1, {"node-1", "node-2"}});
++  if (storage_nodes >= 3) {
++    view.layouts.push_back(
++        {"rep3", 1, 2, {"node-1", "node-2", "node-3"}});
++    view.layouts.push_back(
++        {"cold-2+1", 2, 1, {"node-1", "node-2", "node-3"}});
++  }
++  if (storage_nodes == 4) {
++    view.layouts.push_back({"cold-2+2", 2, 2,
++                            {"node-1", "node-2", "node-3", "node-4"}});
++  }
++  view.evidence = {
++      .signed_package = true,
++      .stable_topology_epoch = true,
++      .snapshot_read_probe = true,
++      .retained_generation_read_probe = true,
++      .gc_proof_gate_enabled = true,
++      .gc_delete_in_progress = false,
++      .gc_reachability_proven = false,
++      .gc_quorum_authorized = false,
++      .gc_reader_grace_drained = false,
++  };
++  return view;
++}
++
++inline Result<UpgradePlan> make_plan(const ClusterView& view) {
++  return Coordinator::plan(view, kCurrentMinor, "community-1.1-signed",
++                           "node-2");
++}
++
++inline Result<UpgradeRecord> finish(Coordinator& coordinator,
++                                    std::size_t maximum_steps = 128) {
++  Result<UpgradeRecord> result = Result<UpgradeRecord>::failure(
++      Errc::no_operation, "not started");
++  for (std::size_t step = 0; step != maximum_steps; ++step) {
++    result = coordinator.advance();
++    if (!result || result.value().phase == Phase::complete ||
++        result.value().phase == Phase::rolled_back) {
++      return result;
++    }
++  }
++  return Result<UpgradeRecord>::failure(Errc::unsafe_state,
++                                        "step bound exceeded");
++}
++
++}  // namespace harnessfs::upgrade::test
+diff --git a/tests/upgrade/upgrade_cli_contract_test.cmake b/tests/upgrade/upgrade_cli_contract_test.cmake
+new file mode 100644
+index 0000000..2a5f8db
+--- /dev/null
++++ b/tests/upgrade/upgrade_cli_contract_test.cmake
+@@ -0,0 +1,38 @@
++if(NOT EXISTS "${HFS_CLI}")
++  message(FATAL_ERROR "hfs CLI is missing: ${HFS_CLI}")
++endif()
++
++execute_process(
++  COMMAND "${HFS_CLI}" upgrade ./harnessfs-community.deb --canary node-3
++  RESULT_VARIABLE result
++  OUTPUT_VARIABLE output
++  ERROR_VARIABLE error
++)
++if(NOT result EQUAL 0)
++  message(FATAL_ERROR "upgrade plan failed (${result}): ${error}")
++endif()
++foreach(required
++    "UPGRADE_PLAN Community"
++    "SOURCE 1.0"
++    "TARGET 1.1"
++    "WIRE_DURING_SKEW 1.0"
++    "FORMAT_GATE automatic=no all-nodes-required=yes"
++    "ROLLBACK_WINDOW open"
++    "PLAN_ONLY yes"
++    "NO_CHANGES_APPLIED")
++  string(FIND "${output}" "${required}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "upgrade output omitted '${required}': ${output}")
++  endif()
++endforeach()
++
++execute_process(
++  COMMAND "${HFS_CLI}" upgrade ./harnessfs-community.deb node-3
++  RESULT_VARIABLE invalid_result
++  OUTPUT_VARIABLE invalid_output
++  ERROR_VARIABLE invalid_error
++)
++if(NOT invalid_result EQUAL 2 OR NOT invalid_error MATCHES "usage: hfs upgrade")
++  message(FATAL_ERROR
++          "malformed upgrade request did not fail closed: ${invalid_result} ${invalid_output} ${invalid_error}")
++endif()

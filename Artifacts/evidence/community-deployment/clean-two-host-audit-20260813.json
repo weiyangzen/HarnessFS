@@ -1,0 +1,43 @@
+{
+  "audit_sha256": "cd6e2b309ec3f54d443a068ccc647e9eaeb77e63fa7ca3e3f1b27f2ff5ddd46d",
+  "authority": {
+    "blueprint": "Docs/HarnessFS_Community_Blueprint.md",
+    "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+    "blueprint_generation": 10,
+    "controller_validate_only": "passed"
+  },
+  "join": {
+    "cross_host_namespace_visibility": "not_proven",
+    "local_probe_file_visible_on_remote": false,
+    "note": "The CLI join mutation updates the bootstrap host projection and formats the remote device, but the installed one-host FUSE implementation does not expose a shared namespace across the two mounts. No unified-namespace success claim is made.",
+    "remote_probe_file_visible_on_local": false,
+    "result": "JOIN_APPLIED changed=yes token_consumed=yes membership=committed device=formatted placement=enabled topology_epoch=2 nodes=2",
+    "transport": "SSH reverse tunnel to local user-owned hfsd endpoint"
+  },
+  "local": {
+    "cluster_id": "2ad002283a36b6d302c1b06649913591",
+    "device": "/home/sansha/.local/share/harnessfs-community/storage/node-clean-local-20260813.img",
+    "device_bytes": 1099511627776,
+    "final_mount": "cleanly unmounted",
+    "host": "192.168.50.206",
+    "mount_probe": "/home/sansha/.local/share/harnessfs-community/mount-test-local-20260813",
+    "state": "/home/sansha/.local/share/harnessfs-community/clean-local-state-20260813",
+    "status_after_join": "HEALTH OK NODES 2/2 EDITION Community VALIDATED 2-4 META 2/2"
+  },
+  "remote": {
+    "cluster_id": "f0a48c9c224cf2d65e548562eb081428",
+    "device": "/home/sansha/.local/share/harnessfs-community/storage/node-clean-remote-join-20260813.img",
+    "device_bytes": 1099511627776,
+    "final_mount": "cleanly unmounted",
+    "host": "192.168.50.220",
+    "mount_probe": "/home/sansha/.local/share/harnessfs-community/mount-test-remote-20260813",
+    "state": "/home/sansha/.local/share/harnessfs-community/clean-remote-state-20260813",
+    "status_after_join": "HEALTH OK NODES 1/1 EDITION Community VALIDATED 2-4 META 1/1"
+  },
+  "schema_version": 1,
+  "scope": "Community two-host clean deployment audit",
+  "test_only_constraints": [
+    "HFS_ALLOW_FILE_DEVICE=1 was required for sparse regular-file backing images",
+    "regular-file backing is not production hardware proof"
+  ]
+}

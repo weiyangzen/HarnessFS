@@ -1,0 +1,297 @@
+{
+  "acceptance": "extensions cannot consume publication reserve, forge progress, skip verification, starve an eligible repair, exceed resource/p99 limits, or weaken restart idempotence; missing, failed, stale, and adversarial implementations fall back safely, and ABI lifetime, cancellation, concurrent callback, and mixed-version tests pass without another process",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/extensions/repair/dispatcher.hpp",
+    "include/harnessfs/extensions/repair/extension.h",
+    "include/harnessfs/extensions/repair/extension.hpp",
+    "src/extensions/repair/HFS-C-0096/extension.cc",
+    "src/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc",
+    "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c",
+    "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/extensions/repair/dispatcher.hpp",
+    "include/harnessfs/extensions/repair/extension.h",
+    "include/harnessfs/extensions/repair/extension.hpp",
+    "src/extensions/repair/HFS-C-0096/extension.cc",
+    "src/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc",
+    "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c",
+    "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0096-1786431603-7f891aa6e3",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, patch-applicability, and controller-authentication verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 f5969cf308e5689ac000b0f75804cbaf4f46d4b01e581d443f871e04a3bd2143. Handoff, claim, worker result, patch, and LOC auditor matched every recursive digest and authority pin; all ten unique patch paths were absent in their frozen preimages and covered by the exact ownership grant. HFS-C-0036, HFS-C-0038, HFS-C-0081, and HFS-C-0084 evidence matched their pinned digests. Blueprint and registry bytes matched their card preimages, HFS-C-0096 remained [_], final evidence and controller-generated candidate were absent, git apply --check --binary passed, and authenticated_integration_supersessions returned changed=set(), errors=[] before application."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "A fresh offline C++20 production configure and aggregate build passed to 100%, including hfs_repair_extension_abi, hfs_repair_scheduler_extension, and every registered production target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "All 92 freshly configured and built C++ unit, strict-C-ABI, property, model, fault, integration, upgrade, and build-contract tests passed, including cpp.repair_extension_contract and repair_extension.abi_c11_contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-repair$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-repair",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "Exactly 3/3 cpp.repair_extension_contract, repair_extension.abi_c11_contract, and cpp.distributed_repair_conformance passed, preserving Community repair verification, replacement, and distributed-repair behavior."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^metrics-integration$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "metrics-integration",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "Exactly 4/4 extension-control, repair-extension C++ and C11, and established metrics integration tests passed, proving the repair feedback surface coexists with Community metrics and backoff behavior."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-repair-spi",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "Exactly 2/2 cpp.repair_extension_contract and repair_extension.abi_c11_contract passed. The strict C11 fixture compiled with -std=c11 -Wall -Wextra -Werror -pedantic-errors; the C++20 fixture covered publication-reserve isolation, bounded priority/resource/p99 advice, eligible-head fairness, absent/failed/stale/malformed fallback, cancellation, copied-descriptor retain/release lifetime, serialized concurrent callbacks, Community-derived non-forgeable verification progress, restart idempotence, and incompatible or untrusted candidates."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$",
+        "--repeat",
+        "until-fail:200"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-repair-spi-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0096-master-build.RIAUJj",
+      "result": "Both exact extension-repair-spi tests passed 200 consecutive executions each, repeatedly exercising four-thread callback serialization, cancellation, failure and adversarial fallback, resource and p99 bounds, verification-derived progress, five restart replays, future-sized compatible descriptors, incompatible-version rejection, and the strict public C11 ABI without another executable service or process."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0096/hfs-c-0096-1786431603-7f891aa6e3/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0096/hfs-c-0096-1786431603-7f891aa6e3/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0096/hfs-c-0096-1786431603-7f891aa6e3/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 a0a646b62b33fec2affd485f500c4e29ceeb0993ffb46dfed200beceb7bc4942: additions=1642, deletions=0, total=1642, total<=3700, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; the pinned generation-10 selector matched and Enterprise remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline controller exact-postimage, reverse-check, pending-item, profile-absence, protected-surface, and unrelated-path audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch and authenticated_integration_supersessions authenticated exactly the ten declared postimages with errors=[], and git apply --reverse --check --binary passed. Blueprint sha256 7026d2754f89ab079613fa2491201fdd858b52c92ef4724a41d5e3dbb0e62eaa and registry sha256 2c1f28fcbce2637bf5edf3237efb9a74f0304816eccd887743855dca07203491 retained their exact card preimages; HFS-C-0096 remained [_], extension-repair-spi remained absent from live profiles, and final evidence plus controller-generated candidate remained absent. The only broad-tree movement during validation was the controller's scheduled 15:52 refresh of community_controller_state.json, status.yaml, and the derived Gantt; Master neither targeted nor edited those paths, and no unrelated canonical product source changed."
+    }
+  ],
+  "deliverable": "stable repair-priority, resource-lease, progress, and foreground-p99 feedback hooks with a mandatory safe Community scheduler fallback",
+  "handoff_digest": "e3850c0df9ca6401f9f99d7da9b8a19e8fa9340720c004439c761e6e95f73349",
+  "integration_card_sha256": "f5969cf308e5689ac000b0f75804cbaf4f46d4b01e581d443f871e04a3bd2143",
+  "integration_id": "master-hfs-c-0096-1786434243-7ba0ff52",
+  "item_id": "HFS-C-0096",
+  "loc_report": {
+    "additions": 1642,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 3700,
+    "total": 1642,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0096/1786434243-7ba0ff52/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "extension-repair-spi": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and the strict C11 ABI compile artifact beneath that build tree; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/extensions/repair/extension.h",
+        "include/harnessfs/extensions/repair/extension.hpp",
+        "include/harnessfs/extensions/repair/dispatcher.hpp",
+        "include/harnessfs/metrics/repair_throttle.hpp",
+        "include/harnessfs/repair/reconstruction/reconstruction.hpp",
+        "include/harnessfs/repair/scheduler/scheduler.hpp",
+        "src/extensions/repair/HFS-C-0096/**",
+        "src/repair/scheduler_extensions/HFS-C-0096/**",
+        "tests/cpp/extensions/repair/HFS-C-0096/**"
+      ],
+      "oracle": "exit 0; exactly cpp.repair_extension_contract and repair_extension.abi_c11_contract pass, proving a strict C11-compatible versioned advisory ABI with copied descriptor and retained borrowed-context lifetime plus one serialized in-process C++20 dispatcher; publication reserve is never exposed or leased, priority cannot displace the Community fair eligible head, resource and foreground-p99 advice can only reduce Community-safe limits, and progress is output-free and derived only from Community executor and verification results; absent, untrusted, incompatible, missing-hook, retain-failed, callback-failed, stale, malformed, over-limit, cancellation, and adversarial candidates deterministically fall back before repair mutation, while concurrent calls are race-safe and restart replay remains idempotent without an extension-facing allocator, executor, journal, verifier, receipt, process, file descriptor, key, socket, endpoint, or independent authority",
+      "producer": "HFS-C-0096"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "validated_at": "2026-08-11T07:54:38Z",
+  "validation_registry_digest": "2bd77b7fa0dd9737ade843d9238a33bc9e0bcb48f219b04feec277264afed684",
+  "worker_claim_sha256": "1d88bf1abd9a2234f33e1d5b2bc4c9a2346ab1447112caed5c987c83dcb9db29",
+  "worker_loc_auditor_sha256": "a0a646b62b33fec2affd485f500c4e29ceeb0993ffb46dfed200beceb7bc4942",
+  "worker_patch_sha256": "e2265b3c1528514bb28964d082a73486eb2607b2edd3f4eaab3cdbdaa6468a93",
+  "worker_result_sha256": "1308997da5c9ae0b92ee87eaf43a9a0e79942dfcd6d729bc9fe84befea91cdeb"
+}

@@ -1,0 +1,78 @@
+#!/bin/sh
+
+set -eu
+
+usage() {
+    cat <<'EOF'
+usage: tools/build/run-profile [--build-root PATH] PROFILE
+       tools/build/run-profile --list
+
+Run one profile from tools/build/validation_registry.v1.json. Build output is
+written below PATH (default: .hfs-build); source files are never modified.
+EOF
+}
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+source_root=$(CDPATH= cd -- "${script_dir}/../.." && pwd)
+build_root="${source_root}/.hfs-build"
+profile=
+list_only=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --build-root)
+            if [ "$#" -lt 2 ]; then
+                echo "run-profile: --build-root requires a path" >&2
+                usage >&2
+                exit 2
+            fi
+            build_root=$2
+            shift 2
+            ;;
+        --list)
+            list_only=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --*)
+            echo "run-profile: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            if [ -n "$profile" ]; then
+                echo "run-profile: exactly one profile is required" >&2
+                usage >&2
+                exit 2
+            fi
+            profile=$1
+            shift
+            ;;
+    esac
+done
+
+if [ "$list_only" -eq 1 ]; then
+    if [ -n "$profile" ]; then
+        echo "run-profile: --list does not accept a profile" >&2
+        exit 2
+    fi
+    exec cmake \
+        "-DHFS_SOURCE_ROOT=${source_root}" \
+        -DHFS_LIST_PROFILES=ON \
+        -P "${script_dir}/run_profile.cmake"
+fi
+
+if [ -z "$profile" ]; then
+    echo "run-profile: a profile is required" >&2
+    usage >&2
+    exit 2
+fi
+
+exec cmake \
+    "-DHFS_SOURCE_ROOT=${source_root}" \
+    "-DHFS_BUILD_ROOT=${build_root}" \
+    "-DHFS_PROFILE=${profile}" \
+    -P "${script_dir}/run_profile.cmake"

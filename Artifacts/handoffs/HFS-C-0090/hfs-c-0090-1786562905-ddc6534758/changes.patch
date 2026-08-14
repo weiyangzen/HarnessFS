@@ -1,0 +1,122 @@
+diff --git a/benchmarks/analysis/src/lib.rs b/benchmarks/analysis/src/lib.rs
+index fccd919..a82b463 100644
+--- a/benchmarks/analysis/src/lib.rs
++++ b/benchmarks/analysis/src/lib.rs
+@@ -391,6 +391,7 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     if manifest.bootstrap_seed == 0 { issue(issues, "invalid_oracle", "bootstrap_seed", "bootstrap seed must be non-zero"); }
+     if manifest.repetitions == 0 { issue(issues, "incomplete", "repetitions", "at least one independently reset block is required"); }
+     if manifest.practical_margin_ppm != 50_000 { issue(issues, "protocol_changed", "practical_margin", "practical margin must remain the sealed 0.05"); }
++    if manifest.cells.is_empty() { issue(issues, "incomplete", "cells", "the evidence matrix must contain at least one cell"); }
+     if manifest.systems.len() != expected_systems().len() { issue(issues, "altered_systems", "systems", "the sealed five-system order is required"); }
+     for (index, (id, role)) in expected_systems().iter().enumerate() {
+         match manifest.systems.get(index) {
+@@ -402,6 +403,10 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     for cell in &manifest.cells {
+         if !cell_ids.insert(cell.id) { issue(issues, "duplicate_cell", cell.id.to_hex(), "cell identity occurs more than once"); }
+         if cell.id != cell.derived_id() { issue(issues, "altered_cell", cell.id.to_hex(), "cell id does not match its canonical axes"); }
++        let expected_count = match cell.topology.as_str() { "community-2-storage" => Some(2), "community-3-storage" => Some(3), "community-4-storage" => Some(4), _ => None };
++        if expected_count != Some(cell.storage_count) { issue(issues, "altered_cell", cell.id.to_hex(), "topology and storage count do not match the sealed topology set"); }
++        if !matches!(cell.cache_state.as_str(), "cold" | "warm") { issue(issues, "altered_cell", cell.id.to_hex(), "cache state is not a sealed axis"); }
++        if !matches!(cell.condition.as_str(), "healthy" | "one-storage-failure" | "repair" | "scrub") { issue(issues, "altered_cell", cell.id.to_hex(), "condition is not a sealed axis"); }
+         if !REQUIRED_METRICS.contains(&cell.primary_metric.as_str()) { issue(issues, "unsupported_claim", cell.id.to_hex(), "primary metric is not in the sealed metric set"); }
+     }
+     if manifest.cells.windows(2).any(|pair| pair[0].id > pair[1].id) { issue(issues, "altered_cells", "order", "cells must use canonical digest order"); }
+@@ -452,6 +457,10 @@ fn ci_bounds(values: &mut [f64]) -> (f64, f64) { values.sort_by(|a,b| a.partial_
+ /// index is applied to both systems; no unpaired or analytic interval is used.
+ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Direction, seed: u64, margin: f64) -> Result<(f64, f64, f64, String), AnalysisError> {
+     if harnessfs.len() != competitor.len() || harnessfs.is_empty() { return Err(invalid("paired bootstrap requires equal non-empty samples")); }
++    if !margin.is_finite() || margin <= 0.0 { return Err(invalid("practical margin must be finite and positive")); }
++    if harnessfs.iter().chain(competitor).any(|value| *value == 0) {
++        return Err(invalid("competitive samples must be strictly positive"));
++    }
+     let mut effects = Vec::with_capacity(BOOTSTRAP_RESAMPLES); let mut rng = SplitMix64(seed);
+     for _ in 0..BOOTSTRAP_RESAMPLES {
+         let mut left=0f64; let mut right=0f64;
+@@ -467,14 +476,14 @@ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Dir
+     Ok((point, lower, upper, label.into()))
+ }
+ 
+-fn paired_ratio(samples: &[(&Sample, &Sample)], direction: Direction) -> f64 {
+-    let left: f64 = samples.iter().map(|(h,_c)| h.metrics["elapsed_ms"] as f64).sum();
+-    let right: f64 = samples.iter().map(|(_h,c)| c.metrics["elapsed_ms"] as f64).sum();
++fn paired_ratio(samples: &[(&Sample, &Sample)], metric: &str, direction: Direction) -> f64 {
++    let left: f64 = samples.iter().map(|(h,_c)| h.metrics[metric] as f64).sum();
++    let right: f64 = samples.iter().map(|(_h,c)| c.metrics[metric] as f64).sum();
+     match direction { Direction::Lower => right / left, Direction::Higher => left / right }
+ }
+ 
+ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (f64, f64, f64) {
+-    let point = groups.iter().map(|(cell,pairs)| paired_ratio(pairs, cell.direction).ln()).sum::<f64>() / groups.len() as f64;
++    let point = groups.iter().map(|(cell,pairs)| paired_ratio(pairs, &cell.primary_metric, cell.direction).ln()).sum::<f64>() / groups.len() as f64;
+     let point = point.exp();
+     let mut values = Vec::with_capacity(BOOTSTRAP_RESAMPLES);
+     for draw in 0..BOOTSTRAP_RESAMPLES {
+@@ -482,8 +491,13 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+         for (cell, pairs) in groups {
+             let mut rng = SplitMix64(seed_for(seed.wrapping_add(draw as u64), &[&cell.id.to_hex()]));
+             let mut h=0f64; let mut c=0f64;
+-            for _ in 0..pairs.len() { let i=(rng.next()%pairs.len() as u64) as usize; h += pairs[i].0.metrics["elapsed_ms"] as f64; c += pairs[i].1.metrics["elapsed_ms"] as f64; }
+-            logarithms.push((c/h).ln());
++            for _ in 0..pairs.len() {
++                let i=unbiased_index(&mut rng, pairs.len());
++                h += pairs[i].0.metrics[&cell.primary_metric] as f64;
++                c += pairs[i].1.metrics[&cell.primary_metric] as f64;
++            }
++            let ratio = match cell.direction { Direction::Lower => c / h, Direction::Higher => h / c };
++            logarithms.push(ratio.ln());
+         }
+         values.push((logarithms.iter().sum::<f64>() / logarithms.len() as f64).exp());
+     }
+@@ -491,7 +505,7 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+ }
+ 
+ fn fmt_num(value: f64) -> String { format!("{value:.9}") }
+-fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
++fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'|' => "\\|".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
+ 
+ /// Analyze a parsed bundle.  Envelope checksum failures are returned as an
+ /// error by `Bundle::from_bytes`; semantic incompleteness is deliberately
+@@ -515,6 +529,7 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+         if !systems.contains_key(sample.system.as_str()) { issue(&mut issues, "altered_systems", key.clone(), "sample references an unknown system"); }
+         if !blocks.contains_key(&(sample.cell_id, sample.block_id.as_str())) { issue(&mut issues, "altered_repetition", key.clone(), "sample references an unknown paired block"); }
+         if sample.observed_at < bundle.manifest.scored_results_not_before { issue(&mut issues, "post_result_protocol_change", key.clone(), "sample timestamp predates the sealed result window"); }
++        if sample.observed_at > bundle.manifest.observed_at { issue(&mut issues, "future_observation", key.clone(), "sample timestamp is later than the manifest observation boundary"); }
+         if !valid_metric_set(sample) { issue(&mut issues, "missing_metric", key.clone(), "all required metrics must be present exactly once"); }
+         match sample.status { SampleStatus::Completed if sample.correctness => {}, SampleStatus::Completed => issue(&mut issues, "correctness_failure", key.clone(), "failed correctness outcome is retained and blocks release"), _ => issue(&mut issues, "failed_run", key.clone(), format!("{} outcome is retained and blocks release", sample.status.as_str())) }
+         if sample.system != "local-nvme" && sample.durability_profile != STABLE_DURABILITY { issue(&mut issues, "durability_mismatch", key.clone(), "distributed systems must acknowledge stable all-required-members durability"); }
+@@ -579,11 +594,21 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+                 if pairs.len() == h.len() { groups.push((*cell, pairs)); }
+             }
+         }
+-        if groups.len() != real_cells.len() { issue(&mut issues, "missing_composite_input", competitor.id.clone(), "all real workloads are required for the composite"); continue; }
++        if groups.len() != real_cells.len() {
++            issue(&mut issues, "missing_composite_input", competitor.id.clone(), "all real workloads are required for the composite");
++            // Keep a deterministic row for every distributed competitor even
++            // when its oracle cannot be evaluated.  A missing input is a
++            // failed release gate, never an omitted result.
++            composites.push(Composite { competitor: competitor.id.clone(), ratio: 0.0, ci_lower: 0.0, ci_upper: 0.0, pass: false });
++            continue;
++        }
+         let (ratio, lo, hi) = composite_ci(&groups, bundle.manifest.bootstrap_seed ^ field_digest("competitor", &[&competitor.id]).0[0] as u64);
+         let threshold = match competitor.id.as_str() { "nfsv4.2" => 1.10, _ => 1.00 };
+         let at_least_one = comparisons.iter().filter(|c| c.competitor == competitor.id && real_cells.iter().any(|cell| cell.id == c.cell_id)).any(|c| c.ci_lower >= 1.15);
+-        let pass = lo >= threshold && at_least_one && real_cells.iter().all(|cell| comparisons.iter().find(|c| c.competitor == competitor.id && c.cell_id == cell.id).map(|c| c.ratio >= 0.80).unwrap_or(false));
++        let pass = lo >= threshold && at_least_one && real_cells.iter().all(|cell| {
++            comparisons.iter().find(|c| c.competitor == competitor.id && c.cell_id == cell.id)
++                .map(|c| c.ratio >= 0.80).unwrap_or(false)
++        });
+         composites.push(Composite { competitor: competitor.id.clone(), ratio, ci_lower: lo, ci_upper: hi, pass });
+     }
+     composites.sort_by_key(|c| c.competitor.clone());
+diff --git a/benchmarks/analysis/src/main.rs b/benchmarks/analysis/src/main.rs
+index 500425e..7590321 100644
+--- a/benchmarks/analysis/src/main.rs
++++ b/benchmarks/analysis/src/main.rs
+@@ -29,6 +29,7 @@ fn run(args: &[String]) -> Result<(), String> {
+         let expected = fs::read_to_string(&args[5]).map_err(|e| format!("read report: {e}"))?;
+         validate_report(&expected).map_err(|e| format!("report validation: {e}"))?;
+         if expected != report.markdown { return Err("report bytes do not reproduce from the evidence bundle".into()); }
++        if !report.pass { return Err("evidence is reproducible but the release oracle failed".into()); }
+     }
+     Ok(())
+ }

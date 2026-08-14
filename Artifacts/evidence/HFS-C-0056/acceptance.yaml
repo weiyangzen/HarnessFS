@@ -1,0 +1,203 @@
+{
+  "acceptance": "for every supported Community voter mode, replacement voters restore checkpoint plus Raft tail under the documented quorum rules, rotate/fence epochs where required, and reconcile every referenced manifest and shard before writable service resumes",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+  "changed_canonical_product_paths": [
+    "tests/release/HFS-C-0056/hfs-module.cmake",
+    "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc",
+    "tests/release/HFS-C-0056/recovery.cc",
+    "tests/release/HFS-C-0056/recovery.hpp"
+  ],
+  "changed_paths": [
+    "tests/release/HFS-C-0056/hfs-module.cmake",
+    "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc",
+    "tests/release/HFS-C-0056/recovery.cc",
+    "tests/release/HFS-C-0056/recovery.hpp"
+  ],
+  "claim_id": "hfs-c-0056-1786460530-0011089bca",
+  "commands": [
+    {
+      "argv": [
+        "/bin/sh",
+        "<read-only immutable-card, recursive-handoff, ownership, preimage, dependency, authority-compatibility, exact-postimage, and protected-boundary audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-and-postimage-audit",
+      "result": "The immutable mode-0444 integration card matched sha256 17d9664f98c6cffb99d752a6c66c5f894d0ce02c1c269bda7f80df04c13b2c24. Claim, handoff, worker result, patch, and LOC-auditor bytes matched every recursive digest and identity/authority binding. The patch declared exactly four owned regular-file additions, all four preimages were absent, the Blueprint preimage matched sha256 811e42ed61bafb66f5cd9892bdbda105fc2103431719b1be5578542ac5199d8c, and all five dependency manifests retained their claim-pinned digests. A clean reconstruction matched every integrated postimage byte-for-byte and git apply --reverse --check --binary passed. The prior blueprint, registry, and spec pins remain explicitly compatible with current valid authority."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0056/hfs-c-0056-1786460530-0011089bca/attempt-002/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0056/hfs-c-0056-1786460530-0011089bca/attempt-002/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0056/hfs-c-0056-1786460530-0011089bca/attempt-002/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 601e367f8479929e6bde7c1be953f1b5efee40cbcb3a3b23bd999386eedd8153 with valid=true and errors=[]; additions=1353, deletions=0, total=1353, total<=planned_max 3100, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit-setup",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/fresh-build.KKHQr8",
+      "result": "A fresh deterministic offline Debug C++ configure/build passed all 103/103 registered tests. The integrated cpp.quorum_recovery_contract passed and established the exact cpp-unit tree used by both frozen card selectors."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/fresh-build.KKHQr8",
+      "result": "The exact disaster-recovery selector passed 5/5 tests, including cpp.quorum_recovery_contract together with backup chain/export and disaster restore CLI/product contracts."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/fresh-build.KKHQr8",
+      "result": "The exact Raft-fault selector passed 6/6 tests: Community edition, checkpoint, membership, Raft fault matrix, bootstrap, and quorum recovery contracts."
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_quorum_recovery_contract"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "quorum-recovery-semantic-acceptance",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/fresh-build.KKHQr8",
+      "result": "The direct contract reported 3 quorum recovery contract groups passed. It covered all eight planned like-role replacement positions across Community 2/2, two-storage-plus-external-witness, and three-storage-voter modes; forced recovery in all three modes; exact durable checkpoint plus contiguous committed Raft-tail restoration; durable old-voter fencing; cluster/configuration/write epoch and key rotation; manifest and shard digest reconciliation; replacement-quorum activation; and stale-authority/write refusal."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for all 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges. The live generation-10 authority retains the card's prior blueprint, registry, and spec pins as explicit compatible predecessors."
+    },
+    {
+      "argv": [
+        "/bin/sh",
+        "<read-only exact changed-path, SSOT/registry/card/head, pending-mark, and forbidden-publication audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-boundary-preservation",
+      "result": "Only the four immutable-patch files exist beneath the HFS-C-0056 owned roots. Blueprint sha256 811e42ed61bafb66f5cd9892bdbda105fc2103431719b1be5578542ac5199d8c, registry file sha256 72fa5cca7ec1ebd35610639327bb9825a98089ff7c16cfab018a3136287d8f26, integration-card sha256 17d9664f98c6cffb99d752a6c66c5f894d0ce02c1c269bda7f80df04c13b2c24, and Git HEAD cf74c55552df5fdec8fd51a3b9b6eba870f72030 remained pinned. HFS-C-0056 remained [_], final evidence and acceptance candidate remained absent, profile_entries is empty, and no SSOT, registry, final-evidence, candidate, or derived-Gantt publication was performed by Master."
+    }
+  ],
+  "deliverable": "Community 2/2, external-witness, and three-voter replacement checkpoint-plus-Raft-tail recovery manifest",
+  "handoff_digest": "9793a4ba92b057ae5bcf74f9c2341e21db8907fd632fd974be1d99d9c100c737",
+  "integration_card_sha256": "17d9664f98c6cffb99d752a6c66c5f894d0ce02c1c269bda7f80df04c13b2c24",
+  "integration_id": "master-hfs-c-0056-1786481638-5e870af4",
+  "item_id": "HFS-C-0056",
+  "loc_report": {
+    "additions": 1353,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 3100,
+    "total": 1353,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0056/1786481638-5e870af4/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "validated_at": "2026-08-11T21:03:11Z",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5",
+  "worker_claim_sha256": "1538cac36b9d8d1068467815858eb03f957f2aedad36e9ac36f292e576d2b88f",
+  "worker_loc_auditor_sha256": "601e367f8479929e6bde7c1be953f1b5efee40cbcb3a3b23bd999386eedd8153",
+  "worker_patch_sha256": "b26295c7787da5b830d1b9a6687869c38fa0c0f8ef1b063aab8cd21ccd286c3a",
+  "worker_result_sha256": "4c29d43b65113c611828e4c042cf0b1c621fea61e89a8c6f973f9b02c10c12d7"
+}

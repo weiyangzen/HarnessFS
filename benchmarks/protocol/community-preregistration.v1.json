@@ -1,0 +1,215 @@
+{
+  "schema_version": "harnessfs.community-benchmark-preregistration.v1",
+  "protocol_id": "hfs-community-competitive-2026q3",
+  "protocol_version": 1,
+  "immutable": true,
+  "preregistration": {
+    "release_core_sha": "required_before_seal",
+    "benchmark_tool_sha256": "required_before_seal",
+    "parser_sha256": "required_before_seal",
+    "adapter_sha256_by_system": "required_before_seal",
+    "system_version_by_system": "required_before_seal",
+    "environment_values": "required_before_seal",
+    "workload_argv_by_workload": "required_before_seal",
+    "dataset_digest_by_workload": "required_before_seal",
+    "content_digest_by_workload": "required_before_seal",
+    "randomized_schedule_digest": "required_before_seal",
+    "fault_schedule_digest": "required_before_seal",
+    "scored_result_timestamp_before_complete_preregistration": "forbidden"
+  },
+  "identity": {
+    "algorithm": "sha256",
+    "encoding": "hfs-case-v1-length-prefixed-utf8",
+    "fields": ["protocol_id", "topology", "storage_count", "system", "workload", "cache_state", "condition", "protection_profile", "durability_profile"]
+  },
+  "systems": [
+    {"id": "harnessfs-community", "role": "candidate", "version_pin_required": true},
+    {"id": "local-nvme", "role": "hardware_ceiling", "version_pin_required": true},
+    {"id": "nfsv4.2", "role": "competitor", "version_pin_required": true},
+    {"id": "beegfs", "role": "competitor", "version_pin_required": true},
+    {"id": "cephfs", "role": "competitor", "version_pin_required": true}
+  ],
+  "topologies": [
+    {"id": "community-2-storage", "storage_count": 2},
+    {"id": "community-3-storage", "storage_count": 3},
+    {"id": "community-4-storage", "storage_count": 4}
+  ],
+  "workloads": [
+    {"id": "git-clone", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "git-fetch", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "git-status", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "git-checkout", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "checkout-build-loop", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "archive-extract", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "tree-walk", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "artifact-publication", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
+    {"id": "sequential-read", "class": "real", "primary_metric": "throughput_bytes_per_second", "direction": "higher"},
+    {"id": "sequential-write", "class": "real", "primary_metric": "throughput_bytes_per_second", "direction": "higher"},
+    {"id": "random-4k-read", "class": "real", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
+    {"id": "random-4k-write", "class": "real", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
+    {"id": "metadata-lookup", "class": "micro", "primary_metric": "latency_ns", "direction": "lower"},
+    {"id": "metadata-getattr", "class": "micro", "primary_metric": "latency_ns", "direction": "lower"},
+    {"id": "metadata-create-unlink", "class": "micro", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
+    {"id": "metadata-rename", "class": "micro", "primary_metric": "throughput_operations_per_second", "direction": "higher"}
+  ],
+  "cache_states": ["cold", "warm"],
+  "conditions": ["healthy", "one-storage-failure", "repair", "scrub"],
+  "required_cells": {
+    "construction": "full-cartesian-v1",
+    "axis_order": ["topology", "system", "workload", "cache_state", "condition"],
+    "sort": "utf8-bytewise-ascending",
+    "count": 1920,
+    "filters": [],
+    "optional_cells": []
+  },
+  "repetitions": {
+    "microbenchmark_reset_blocks": 7,
+    "real_workload_reset_repetitions": 10,
+    "minimum_distinct_fault_identities_across_matrix": 5,
+    "fault_repetitions_per_identity": 5,
+    "reset_before_every_repetition": true,
+    "failed_repetition_replacement": "forbidden"
+  },
+  "warm_up": {
+    "warm_up_iterations_per_cell": 1,
+    "warm_up_disposition": "unscored_retained",
+    "warm_up_uses_identical_environment_and_argv": true,
+    "warm_up_failure": "incomplete_release_gate"
+  },
+  "outlier_policy": {
+    "outlier_rule": "none",
+    "automatic_outlier_exclusion": "forbidden",
+    "nonfinite_sample": "incomplete_release_gate",
+    "post_result_rule_change": "forbidden"
+  },
+  "fault_policy": {
+    "identities_by_topology": {
+      "community-2-storage": ["c2-storage-0", "c2-storage-1"],
+      "community-3-storage": ["c3-storage-0", "c3-storage-1", "c3-storage-2"],
+      "community-4-storage": ["c4-storage-0", "c4-storage-1", "c4-storage-2", "c4-storage-3"]
+    },
+    "distinct_topology_scoped_identity_count": 9,
+    "every_storage_identity_in_each_topology": true,
+    "schedule_frozen_before_measurement": true,
+    "same_schedule_for_every_system": true
+  },
+  "randomization": {
+    "algorithm": "splitmix64-fisher-yates-v1",
+    "seed": 75239429,
+    "unit": "independently-reset-block",
+    "canonical_input_order": "stable-run-id-ascending"
+  },
+  "environment": {
+    "required_frozen_fields": [
+      "cpu_model", "cpu_set", "numa_nodes", "memory_bytes", "media_models", "media_firmware",
+      "media_device_ids", "filesystem_fill_percent", "kernel_release", "nic_model", "nic_firmware",
+      "link_speed_bps", "mtu_bytes", "network_topology", "client_count", "server_count", "storage_count",
+      "protection_profile", "durability_profile", "mount_options", "queue_depth", "cache_reset_argv",
+      "dataset_uri", "dataset_bytes", "dataset_sha256", "expected_content_sha256", "tool_versions", "workload_argv", "fault_schedule"
+    ],
+    "unknown_or_changed_field": "incomplete_release_gate"
+  },
+  "resources": {
+    "max_parallel_runs": 1,
+    "cpu_cores": 32,
+    "memory_bytes": 68719476736,
+    "scratch_bytes": 1099511627776,
+    "network_bits_per_second": 25000000000,
+    "exclusive_media_devices": 4,
+    "run_timeout_ms": 7200000,
+    "lease_clock": "monotonic-milliseconds",
+    "lease_recovery": "replay_journal_then_expire_original_deadline",
+    "ceiling_changes_after_seal": "forbidden",
+    "oversubscription": "forbidden"
+  },
+  "durability_equivalence": {
+    "profile_id": "stable-all-required-members-v1",
+    "acknowledgement_point": "commit_after_all_required_members_stable",
+    "flush_primitive": "fsync_or_fua_equivalent",
+    "stable_media_required": true,
+    "protection_profile": "declared-layout-all-members",
+    "tolerated_storage_failures": 1,
+    "degraded_write_policy": "block_until_declared_protection_restored",
+    "client_write_cache": "disabled_or_stably_flushed_before_ack",
+    "server_write_cache": "power_loss_safe_or_disabled",
+    "mismatch_disposition": "diagnostic_non_equivalent"
+  },
+  "fairness": {
+    "same_environment_fields_for_distributed_systems": true,
+    "same_dataset_digest_for_all_systems": true,
+    "same_randomized_schedule_for_all_systems": true,
+    "paired_same_host_blocks": true,
+    "local_nvme_role": "single_host_hardware_ceiling_excluded_from_distributed_wins",
+    "rank_requires_durability_equivalence": true,
+    "rank_requires_correctness": true
+  },
+  "required_metrics": [
+    "completion_time_ms_or_throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns",
+    "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes", "network_bytes_per_logical_byte",
+    "ec_amplification", "rebuild_time_ms", "foreground_latency_p99_under_repair_ns",
+    "correctness", "error_outcome", "raw_sample_digest", "parser_input_digest"
+  ],
+  "design_section_6_thresholds": [
+    {"id": "kernel-cache-lookup-getattr", "metric": "latency_p50_ns", "operator": "lte", "value": 2000},
+    {"id": "kernel-cache-lookup-getattr-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 10000},
+    {"id": "daemon-metadata-hit", "metric": "latency_p50_ns", "operator": "lte", "value": 30000},
+    {"id": "daemon-metadata-hit-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 120000},
+    {"id": "remote-4k-nvme-read", "metric": "latency_p50_ns", "operator": "lte", "value": 500000},
+    {"id": "remote-4k-nvme-read-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 2000000},
+    {"id": "namespace-mutation-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 1000000},
+    {"id": "community-four-node-2plus2-fsync", "metric": "latency_p50_ns", "operator": "lte", "value": 3000000},
+    {"id": "community-four-node-2plus2-fsync-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 15000000},
+    {"id": "sequential-read-media-link-efficiency", "metric": "lower_of_media_and_link_ratio", "operator": "gte", "value": 0.85},
+    {"id": "aligned-full-extent-write-efficiency", "metric": "lower_of_media_and_link_ratio", "operator": "gte", "value": 0.75},
+    {"id": "warm-metadata-throughput-per-mount", "metric": "throughput_operations_per_second", "operator": "gte", "value": 200000}
+  ],
+  "design_section_6_qualitative_thresholds": [
+    {"id": "local-immutable-cache-read", "requirement": "meets_or_exceeds_measured_local_nvme_class"},
+    {"id": "nic-irq-reservation", "requirement": "at_least_one_exclusive_physical_core"},
+    {"id": "hfsd-reactor-reservation", "requirement": "at_least_one_exclusive_physical_core"}
+  ],
+  "competitive_oracle": {
+    "pairing": "same-host-same-reset-block",
+    "confidence_level": 0.95,
+    "bootstrap_algorithm": "paired-percentile-splitmix64-v1",
+    "bootstrap_resamples": 10000,
+    "effect": "signed_relative_fraction_positive_favors_harnessfs",
+    "estimator": "ratio_of_paired_arithmetic_means_minus_one",
+    "lower_percentile_index": "floor(0.025*resamples)",
+    "upper_percentile_index": "ceil(0.975*resamples)-1",
+    "invalid_sample": "incomplete_release_gate",
+    "practical_margin": 0.05,
+    "superiority": "ci_lower_strictly_greater_than_positive_margin",
+    "regression": "ci_upper_strictly_less_than_negative_margin",
+    "tie": "entire_ci_inside_closed_practical_band",
+    "otherwise": "inconclusive",
+    "release_admission": {
+      "composite": "geometric_mean_competitor_elapsed_over_harnessfs_elapsed_over_all_real_workloads",
+      "composite_ci_lower_minimum": {"nfsv4.2": 1.10, "beegfs": 1.00, "cephfs": 1.00},
+      "canonical_threshold_lexemes": {"nfsv4.2_composite": "1.10", "per_competitor_workload": "1.15", "real_workload_floor": "0.80"},
+      "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum": 1.15,
+      "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor": 0.80,
+      "local_nvme_excluded_from_distributed_competitive_wins": true,
+      "individual_and_tail_results_remain_gates": true
+    }
+  },
+  "omission_policy": {
+    "missing_competitor": "incomplete_release_gate",
+    "missing_cell": "incomplete_release_gate",
+    "missing_repetition": "incomplete_release_gate",
+    "failed_or_timed_out_run": "incomplete_release_gate",
+    "missing_metric": "incomplete_release_gate",
+    "imputation": "forbidden",
+    "best_run_substitution": "forbidden",
+    "publish_all_failures_and_exclusions": true
+  },
+  "publication": {
+    "retain_raw_samples": true,
+    "retain_configuration": true,
+    "retain_randomized_schedule": true,
+    "retain_failed_runs": true,
+    "retain_exclusions": true,
+    "retain_parser_inputs": true,
+    "unqualified_aggregate_claims": "forbidden"
+  }
+}

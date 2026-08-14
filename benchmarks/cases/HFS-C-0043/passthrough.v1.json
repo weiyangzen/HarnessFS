@@ -1,0 +1,20 @@
+{
+  "schema_version": "harnessfs.passthrough-fixture.v1",
+  "item_id": "HFS-C-0043",
+  "storage": "local-nvme",
+  "generation": {
+    "inode": 42,
+    "generation": 7,
+    "data_generation": 3,
+    "complete": true,
+    "immutable": true
+  },
+  "bytes": "immutable local nvme image",
+  "expected": {
+    "route": "fast_path",
+    "byte_identical": true,
+    "recall": "revoke-before-ack",
+    "generation_change": "reject-old",
+    "process_failure": "connection-unavailable"
+  }
+}

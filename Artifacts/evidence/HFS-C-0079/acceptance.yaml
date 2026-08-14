@@ -1,0 +1,307 @@
+{
+  "acceptance": "a valid epoch makes positive write, repair, deletion, and publication progress; stale term/session/epoch credentials, lost callbacks, expired capability tokens, and minority partitions authorize no cached read requiring recall and no mutation, including after reconnect or delayed message delivery",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/capability/fencing/fencing.hpp",
+    "src/capability/fencing/fencing.cc",
+    "src/capability/fencing/hfs-module.cmake",
+    "tests/cpp/capability/fencing/fencing_contract_test.cc",
+    "tests/cpp/capability/fencing/hfs-module.cmake",
+    "tests/fault/fencing/fencing_fault_matrix_test.cc",
+    "tests/fault/fencing/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "include/harnessfs/capability/fencing/fencing.hpp",
+    "src/capability/fencing/fencing.cc",
+    "src/capability/fencing/hfs-module.cmake",
+    "tests/cpp/capability/fencing/fencing_contract_test.cc",
+    "tests/cpp/capability/fencing/hfs-module.cmake",
+    "tests/fault/fencing/fencing_fault_matrix_test.cc",
+    "tests/fault/fencing/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0079-1786405480-46871247f5",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-build",
+      "result": "The fresh offline C++20 aggregate configured and built every registered product target, including hfs_capability_fencing, with the repository warning-denying module flags."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-unit",
+      "result": "All 55/55 freshly configured and built C++ tests passed, including cpp.capability_fencing_contract and cpp.fencing_fault_matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-unit",
+      "result": "The exact selector ran and passed exactly cpp.raft_checkpoint_contract, cpp.raft_membership_contract, and cpp.raft_fault_matrix (3/3)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^session-model$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "session-model",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-unit",
+      "result": "The exact selector ran and passed exactly cpp.session_contract (1/1), preserving durable session fencing and replay semantics."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^fencing-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fencing-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-unit",
+      "result": "The proposed profile selector ran and passed exactly cpp.fencing_fault_matrix (1/1), including positive action progress and zero-effect stale, partitioned, expired, callback-loss, reconnect, and delayed-message histories."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0079/hfs-c-0079-1786405480-46871247f5/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0079/hfs-c-0079-1786405480-46871247f5/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0079/hfs-c-0079-1786405480-46871247f5/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 7597056f441fc6222b2634f140f275f3c52a9c2225652a20bfba678d1552545c with valid=true and errors=[]; additions=1495, deletions=0, total=1495, total<=planned_max 4200, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<warning-clean ASan/UBSan builds and executions of both fencing contracts with session and capability-token dependencies>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "fencing-contract-sanitizers",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-fencing-sanitize",
+      "result": "Separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 builds executed the fencing contract and fencing fault matrix with no compiler diagnostics, sanitizer findings, undefined behavior, or leaks."
+    },
+    {
+      "argv": [
+        "/bin/bash",
+        "<inline 10000-repetition runners for cpp.capability_fencing_contract and cpp.fencing_fault_matrix>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fencing-contract-repetition",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/fresh-cpp-unit",
+      "result": "Both freshly built fencing executables passed 10000/10000 consecutive process executions, exercising exclusive epoch rotation, all positive actions, default denial, callback loss, expiry, minority partitioning, reconnects, and delayed traffic."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remains sealed at 67 nodes and 242 edges, and every selector matches the immutable card."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline controller exact-worker-patch, reverse-check, dependency, preimage, pending-item, registry, evidence, Git-head, and unrelated-surface audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch passed and git apply --reverse --check --binary passed. Blueprint bytes remained sha256 39220c41b3137c3487a56c73e14af278fdde95d3f03c5edee7ed16911bd967a1, registry bytes remained sha256 ab95b20340ac4a125f0f389f08570df5515fbe0bcd6ba34887afdab87414a21b, Git HEAD remained cf74c55552df5fdec8fd51a3b9b6eba870f72030, dependency evidence matched its pinned digests, HFS-C-0079 remained [_], and final evidence and the acceptance candidate remained absent. Master issued no write to the SSOT, registry, final evidence, candidate path, or derived Gantt."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, authority-pin, deadline, dependency, preimage, LOC, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 faa642f3372f57c60413e9bc19e7871d62868d427b16e08ed1cce0776a3a245d before deadline epoch 1786427882. Handoff, claim, worker result, patch, and LOC auditor matched all recursive digest bindings; the seven changed paths were exactly declared, owned, absent at their preimages, and cleanly applicable; both dependencies were accepted with digest-pinned evidence."
+    }
+  ],
+  "deliverable": "exclusive Raft-committed write epochs and fail-closed fencing for stale terms, sessions, callbacks, credentials, and minority partitions",
+  "handoff_digest": "bf5c929536af1a3a10f79a4b190178b1ac191357b41ede613c3ac827a5439c76",
+  "integration_card_sha256": "faa642f3372f57c60413e9bc19e7871d62868d427b16e08ed1cce0776a3a245d",
+  "integration_id": "master-hfs-c-0079-1786406282-7341c07e",
+  "item_id": "HFS-C-0079",
+  "loc_report": {
+    "additions": 1495,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+    "planned_max": 4200,
+    "total": 1495,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0079/1786406282-7341c07e/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "fencing-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^fencing-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/capability/fencing/fencing.hpp",
+        "src/capability/fencing/**",
+        "tests/cpp/capability/fencing/**",
+        "tests/fault/fencing/**"
+      ],
+      "oracle": "exit 0; exactly cpp.fencing_fault_matrix passes, proving valid Raft-committed epochs authorize positive cached-read, write, repair, deletion, and publication progress while stale term, session, epoch, and capability credentials, callback loss or timeout, minority partitions, reconnects, and delayed traffic authorize zero mutation and zero recall-dependent cached reads",
+      "producer": "HFS-C-0079"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "validated_at": "2026-08-11T00:04:56+00:00",
+  "validation_registry_digest": "5bf8b380bd2f2d2883670764d913bb2bae882f2c12f739f5350fccc31384419e",
+  "worker_claim_sha256": "ce14b79307ea3e5356161f0f7ff583b1560ca428c9d2fa344a4f933dbd6bd78b",
+  "worker_loc_auditor_sha256": "7597056f441fc6222b2634f140f275f3c52a9c2225652a20bfba678d1552545c",
+  "worker_patch_sha256": "844f3b0001093df7473ec1813a9a0e88594a25b5af436e601851ec6a4dd19336",
+  "worker_result_sha256": "5f1bd07f121d164c22a8fb972930a16c6ad197a5418809271d901996e3d5c6bd"
+}

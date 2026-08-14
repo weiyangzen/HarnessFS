@@ -1,0 +1,137 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/analysis/src/lib.rs",
+    "benchmarks/evidence/README.md",
+    "tests/benchmark/analysis/analysis_contract.rs"
+  ],
+  "claim_id": "hfs-c-0090-1786549999-9b4d6ee1c9",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "oracle_satisfied": true,
+      "profile": "rust-build",
+      "result": "Passed on a fresh ephemeral build root: CMake configured successfully and every locked Rust tool, including benchmark_analysis, compiled in offline release mode."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "oracle_satisfied": true,
+      "profile": "rust-unit",
+      "result": "Passed on a fresh ephemeral build root: CMake configured and built all locked Rust tools, then all 11 registered tests passed (100%); benchmark_analysis passed its seven contract tests."
+    }
+  ],
+  "completed_at_epoch": 1786550724,
+  "item_id": "HFS-C-0090",
+  "loc_report": {
+    "additions": 166,
+    "current_patch": {
+      "additions": 166,
+      "deletions": 15,
+      "files": [
+        {
+          "additions": 133,
+          "deletions": 15,
+          "path": "benchmarks/analysis/src/lib.rs"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "benchmarks/evidence/README.md"
+        },
+        {
+          "additions": 26,
+          "deletions": 0,
+          "path": "tests/benchmark/analysis/analysis_contract.rs"
+        }
+      ],
+      "patch_sha256": "ae1be3ed71d2540f21fa7c70a29d26f026b7fbdc0f5a63e999df092199f2f6be"
+    },
+    "deletions": 15,
+    "events": [
+      {
+        "additions": 166,
+        "attempt": 0,
+        "deletions": 15,
+        "files": [
+          {
+            "additions": 133,
+            "deletions": 15,
+            "path": "benchmarks/analysis/src/lib.rs"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "benchmarks/evidence/README.md"
+          },
+          {
+            "additions": 26,
+            "deletions": 0,
+            "path": "tests/benchmark/analysis/analysis_contract.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "ae1be3ed71d2540f21fa7c70a29d26f026b7fbdc0f5a63e999df092199f2f6be",
+        "total": 181
+      }
+    ],
+    "files": [
+      {
+        "additions": 133,
+        "deletions": 15,
+        "path": "benchmarks/analysis/src/lib.rs"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "benchmarks/evidence/README.md"
+      },
+      {
+        "additions": 26,
+        "deletions": 0,
+        "path": "tests/benchmark/analysis/analysis_contract.rs"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "479c9a0a8a530b532e736e13126f439193088b64c2c3a762993fac19a4dc4f13",
+    "planned_max": 4500,
+    "total": 181
+  },
+  "patch_sha256": "ae1be3ed71d2540f21fa7c70a29d26f026b7fbdc0f5a63e999df092199f2f6be",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786549999-9b4d6ee1c9",
+  "schema_version": 2,
+  "spec_digest": "e0db026ea89feb745dc6722805be5224fa0af481e314499692bdb26bce293501",
+  "status": "self_tested",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed"
+}

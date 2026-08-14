@@ -1,0 +1,400 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Docs/decisions/edition_extension_abi.md",
+    "include/harnessfs/edition/admission.hpp",
+    "include/harnessfs/edition/decision.hpp",
+    "include/harnessfs/edition/extension.h",
+    "include/harnessfs/edition/rpc.hpp",
+    "src/cli/extensions/HFS-C-0036/admission_command.cc",
+    "src/cli/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0036/admission_rpc.cc",
+    "src/control/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/edition/community/decision.cc",
+    "src/edition/community/hfs-module.cmake",
+    "src/raft/membership/extensions/HFS-C-0036/admission.cc",
+    "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake",
+    "tests/cpp/edition/community/abi_c11_contract.c",
+    "tests/cpp/edition/community/cli_contract_test.cmake",
+    "tests/cpp/edition/community/edition_contract_test.cc",
+    "tests/cpp/edition/community/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0036-1786419934-9f1b31fc7a",
+  "commands": [
+    {
+      "actual_build_root": ".hfs-c0036-validation",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "fresh Release configure and all registered C++20 product targets built successfully",
+      "profile": "cpp-build"
+    },
+    {
+      "actual_build_root": ".hfs-c0036-validation",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "fresh Debug configure/build passed; 70 of 70 registered tests passed",
+      "profile": "cpp-unit"
+    },
+    {
+      "actual_build_root": ".hfs-c0036-validation",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "4 of 4 Raft-fault-labelled tests passed, including cpp.edition_community_contract",
+      "profile": "Raft-fault"
+    },
+    {
+      "actual_build_root": ".hfs-c0036-validation",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "3 of 3 exact CLI/control integration tests passed",
+      "profile": "CLI-integration"
+    }
+  ],
+  "completed_at_epoch": 1786422571,
+  "item_id": "HFS-C-0036",
+  "loc_report": {
+    "additions": 1595,
+    "current_patch": {
+      "additions": 1595,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 75,
+          "deletions": 0,
+          "path": "Docs/decisions/edition_extension_abi.md"
+        },
+        {
+          "additions": 66,
+          "deletions": 0,
+          "path": "include/harnessfs/edition/admission.hpp"
+        },
+        {
+          "additions": 108,
+          "deletions": 0,
+          "path": "include/harnessfs/edition/decision.hpp"
+        },
+        {
+          "additions": 87,
+          "deletions": 0,
+          "path": "include/harnessfs/edition/extension.h"
+        },
+        {
+          "additions": 42,
+          "deletions": 0,
+          "path": "include/harnessfs/edition/rpc.hpp"
+        },
+        {
+          "additions": 137,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0036/admission_command.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0036/hfs-module.cmake"
+        },
+        {
+          "additions": 30,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0036/admission_rpc.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0036/hfs-module.cmake"
+        },
+        {
+          "additions": 332,
+          "deletions": 0,
+          "path": "src/edition/community/decision.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/edition/community/hfs-module.cmake"
+        },
+        {
+          "additions": 136,
+          "deletions": 0,
+          "path": "src/raft/membership/extensions/HFS-C-0036/admission.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "tests/cpp/edition/community/abi_c11_contract.c"
+        },
+        {
+          "additions": 57,
+          "deletions": 0,
+          "path": "tests/cpp/edition/community/cli_contract_test.cmake"
+        },
+        {
+          "additions": 421,
+          "deletions": 0,
+          "path": "tests/cpp/edition/community/edition_contract_test.cc"
+        },
+        {
+          "additions": 41,
+          "deletions": 0,
+          "path": "tests/cpp/edition/community/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "37a9b31e0789f8cf9dd88d74470bff8ac16893a8452a05d70361e49299b39792"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1595,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 75,
+            "deletions": 0,
+            "path": "Docs/decisions/edition_extension_abi.md"
+          },
+          {
+            "additions": 66,
+            "deletions": 0,
+            "path": "include/harnessfs/edition/admission.hpp"
+          },
+          {
+            "additions": 108,
+            "deletions": 0,
+            "path": "include/harnessfs/edition/decision.hpp"
+          },
+          {
+            "additions": 87,
+            "deletions": 0,
+            "path": "include/harnessfs/edition/extension.h"
+          },
+          {
+            "additions": 42,
+            "deletions": 0,
+            "path": "include/harnessfs/edition/rpc.hpp"
+          },
+          {
+            "additions": 137,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0036/admission_command.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0036/hfs-module.cmake"
+          },
+          {
+            "additions": 30,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0036/admission_rpc.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0036/hfs-module.cmake"
+          },
+          {
+            "additions": 332,
+            "deletions": 0,
+            "path": "src/edition/community/decision.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/edition/community/hfs-module.cmake"
+          },
+          {
+            "additions": 136,
+            "deletions": 0,
+            "path": "src/raft/membership/extensions/HFS-C-0036/admission.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tests/cpp/edition/community/abi_c11_contract.c"
+          },
+          {
+            "additions": 57,
+            "deletions": 0,
+            "path": "tests/cpp/edition/community/cli_contract_test.cmake"
+          },
+          {
+            "additions": 421,
+            "deletions": 0,
+            "path": "tests/cpp/edition/community/edition_contract_test.cc"
+          },
+          {
+            "additions": 41,
+            "deletions": 0,
+            "path": "tests/cpp/edition/community/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "37a9b31e0789f8cf9dd88d74470bff8ac16893a8452a05d70361e49299b39792",
+        "total": 1595
+      }
+    ],
+    "files": [
+      {
+        "additions": 75,
+        "deletions": 0,
+        "path": "Docs/decisions/edition_extension_abi.md"
+      },
+      {
+        "additions": 66,
+        "deletions": 0,
+        "path": "include/harnessfs/edition/admission.hpp"
+      },
+      {
+        "additions": 108,
+        "deletions": 0,
+        "path": "include/harnessfs/edition/decision.hpp"
+      },
+      {
+        "additions": 87,
+        "deletions": 0,
+        "path": "include/harnessfs/edition/extension.h"
+      },
+      {
+        "additions": 42,
+        "deletions": 0,
+        "path": "include/harnessfs/edition/rpc.hpp"
+      },
+      {
+        "additions": 137,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0036/admission_command.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0036/hfs-module.cmake"
+      },
+      {
+        "additions": 30,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0036/admission_rpc.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0036/hfs-module.cmake"
+      },
+      {
+        "additions": 332,
+        "deletions": 0,
+        "path": "src/edition/community/decision.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/edition/community/hfs-module.cmake"
+      },
+      {
+        "additions": 136,
+        "deletions": 0,
+        "path": "src/raft/membership/extensions/HFS-C-0036/admission.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "tests/cpp/edition/community/abi_c11_contract.c"
+      },
+      {
+        "additions": 57,
+        "deletions": 0,
+        "path": "tests/cpp/edition/community/cli_contract_test.cmake"
+      },
+      {
+        "additions": 421,
+        "deletions": 0,
+        "path": "tests/cpp/edition/community/edition_contract_test.cc"
+      },
+      {
+        "additions": 41,
+        "deletions": 0,
+        "path": "tests/cpp/edition/community/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+    "planned_max": 4750,
+    "total": 1595
+  },
+  "patch_sha256": "37a9b31e0789f8cf9dd88d74470bff8ac16893a8452a05d70361e49299b39792",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786419934-9f1b31fc7a",
+  "schema_version": 2,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "status": "self_tested",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9"
+}

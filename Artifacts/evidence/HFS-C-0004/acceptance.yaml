@@ -1,0 +1,178 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0004",
+  "claim_id": "hfs-c-0004-1786291801-13defcf25b",
+  "integration_id": "master-hfs-c-0004-1786292761-5015b315",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 2,
+  "blueprint_digest": "616a08245b9422b8c20a98623d4fb2dbc499652e52cdef43f550b80cfc409f61",
+  "validation_registry_digest": "0ea09a7fdeef8aaf249e9312434f3a46c0091aa0b3236590e3c471f2f995c7fd",
+  "spec_digest": "ce497f92c0327f4773890475eff0eaccece911c92884d72989bb5b7df6af58aa",
+  "canonical_source_snapshot_digest": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+  "integration_card_sha256": "3a15ce4e4dc738a9b84f1855e56be77fed5c6bc0e8425f62a6a89ab5f092ccbe",
+  "handoff_digest": "aceee90cf495d72815201a7167c95a004657a36d2f3e1e038eafa145ec299b94",
+  "worker_claim_sha256": "446e98bd4c9e496d8aa3325f9272c4da33983ec5bb3ee90e4d5e76949e98a50c",
+  "worker_result_sha256": "923eeef32c1322d2e33a7b37d4098228ff7666b00b826e5d76e2fdfec3366521",
+  "worker_patch_sha256": "770c3c7e39db9335fd73364e56913ba838f7f9317eb1477348b9282557d68184",
+  "worker_loc_auditor_sha256": "ec583292c66b1adcbc4ce0135ae21946217a4a9d9912ac6467627832862835a6",
+  "deliverable": "property tests for REP2/REP3 and every COLD `k=2..4,m=1..2` geometry",
+  "acceptance": "arbitrary generated payloads survive all allowed erasure/corruption combinations and reject unverified bytes",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "tests/property/codec/codec_property_test.cc",
+    "tests/property/codec/hfs-module.cmake"
+  ],
+  "commands": [
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "build root /home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/fresh-build-cpp-unit was absent before execution; canonical product paths were first verified byte-identical to worker_patch_sha256; GCC 13.3.0",
+      "exit_code": 0,
+      "result": "6/6 C++ unit and build-contract tests passed; cpp.codec_property passed in 17.73 seconds and covered 256 generated payload cases"
+    },
+    {
+      "profile": "codec-property",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "exact proposed registry argv executed against the fresh cpp-unit build tree",
+      "exit_code": 0,
+      "result": "1/1 codec-property labeled test passed in 17.88 seconds"
+    },
+    {
+      "profile": "codec-property-semantic",
+      "argv": [
+        "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/fresh-build-cpp-unit/cpp-unit/tree/hfs_codec_property"
+      ],
+      "environment": {
+        "HFS_CODEC_PROPERTY_SEED": "0xd1b54a32d192ed03",
+        "HFS_EXPECT_NATIVE_ISAL": "1",
+        "LC_ALL": "C",
+        "LD_LIBRARY_PATH": "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/fresh-build-cpp-unit/cpp-unit/tree",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "all 256 independently seeded cases passed across REP2, REP3, XOR k=2..4/m=1, and PQ k=2..4/m=2; every allowed disjoint erasure/corruption assignment recovered exact bytes after verification and every present corruption or excess erasure was rejected on production and portable backends"
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0004/hfs-c-0004-1786291801-13defcf25b/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0004/hfs-c-0004-1786291801-13defcf25b/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0004/hfs-c-0004-1786291801-13defcf25b/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "independent auditor valid=true; additions=362; deletions=0; total=362; total<=3950 and total<5000"
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "authority valid=true; Community graph 95 nodes/272 edges; Enterprise successor sealed at 67 nodes/242 edges"
+    },
+    {
+      "profile": "exact-patch-verification",
+      "argv": [
+        "git",
+        "apply",
+        "--reverse",
+        "--check",
+        "--binary",
+        "Artifacts/handoffs/HFS-C-0004/hfs-c-0004-1786291801-13defcf25b/changes.patch"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "result": "both canonical product paths are the exact executable-mode-preserving worker patch result after validation"
+    }
+  ],
+  "profile_entries": {
+    "codec-property": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/codec/codec.hpp",
+        "src/codec/**",
+        "tests/cpp/codec/mock_isa_l.cc",
+        "tests/property/codec/codec_property_test.cc",
+        "tests/property/codec/hfs-module.cmake"
+      ],
+      "oracle": "exit 0; exactly the codec-property labeled test passes 256 generated payload cases over REP2, REP3, and all COLD k=2..4/m=1..2 geometries, recovering exact verified bytes for every allowed erasure/corruption assignment and rejecting unverified bytes",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0004"
+    }
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0004/1786292761-5015b315/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T16:29:37Z"
+}

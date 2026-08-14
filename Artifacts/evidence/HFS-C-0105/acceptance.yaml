@@ -1,0 +1,195 @@
+{
+  "acceptance": "the failed HFS-C-0104 v1 transition remains immutable; v2 records exact physical additions and deletions, pins the controller generator digest, charges zero product PLOC only for byte-reproducible acceptance-manifest and checklist/evidence/count/status output, continues counting executable registry payloads and every generator/input/template/test, recovers an orphan preparation without duplicate lineage, and passes the full controller and authority suites",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "32e027c492c906e2d1ef57b1589f06a5dff568a7440b73c65bcc89b6fcdbd105",
+  "changed_canonical_product_paths": [
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "changed_paths": [
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "claim_id": "hfs-c-0105-1786377961-9ee376b004",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, live-state, recursive-handoff, authority-pin, ownership, preimage, and patch-reconstruction verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 card matched sha256 60417dfd5ad9679079b27a8b9bba240a2ad88a696327c42255d5ffbeff6fedb8. Live integration state, claim, handoff, worker result, patch, and worker auditor matched every identity and digest binding. The exact two paths were unique, safe, owned, equal to canonical preimages, and reconstructed successfully; Blueprint remained at sha256 82b68545fe768a1309f33c8cd96bac825358d3b6344628fd3d7b992000ef710f and final evidence/candidate were absent."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0105/hfs-c-0105-1786377961-9ee376b004/attempt-003/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0105/hfs-c-0105-1786377961-9ee376b004/attempt-003/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0105/hfs-c-0105-1786377961-9ee376b004/attempt-003/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 0344acec58bd971bfecf4d4a39f9cd5a0a3f0de80bd922f81625c25e4deb26f1 with valid=true and errors=[]; additions=4345, deletions=84, total=4429, total<=planned_max 4800, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch, authenticated postimage, unrelated-tree preservation, and binary reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "Both canonical paths exactly match the immutable worker patch reconstructed from their stored preimages, the live integration authenticator returns exactly those two postimages with errors=[], git apply --reverse --check --binary passes, and all 1,044 unrelated repository entries were preserved during application."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_harnessfs_execution_controller"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "full-controller-suite",
+      "result": "All 60 canonical controller tests passed; 4 historical generation-10 control fixtures were intentionally skipped because their predecessor controls are not selected. The passing suite includes exact bound-postimage supersession, generated physical-delta accounting, zero product-PLOC classification, generator pinning, orphan preparation recovery, immutable handoff recovery, complete lineage replay, and authority validation coverage."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline failed-v1, v2 physical-delta, generated-output boundary, WAL-lineage, counting, and orphan-restoration audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-acceptance-audit",
+      "result": "The failed HFS-C-0104 v1 before/after/executor/auditor files remain immutable at sha256 fed8dd43..., 3361d153..., a6170cba..., and 233c5bb3... and still fail at physical 3 additions + 3 deletions (4799 -> 4805). Both v2 handoff transitions are committed, independently reproduce physical 3+3 and 1+1 deltas, charge zero product PLOC, and pin controller generators. Acceptance-manifest and master checklist/evidence/count/status output alone are generated authority metadata; registry_commit remains counted. Controls 3-11 form a checksum-bound append-only chain totaling 4100, all changed authority/controller/test/profile payloads remain counted, worker lineage totals 4429, and the retired orphan restoration is identity-bound without duplicate authority-transition paths."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[] for 103 Community nodes and 295 edges; the Enterprise successor remains sealed at 67 nodes and 242 edges, and all generation-10 WAL, source, selector, registry, and live-integration bindings validate."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[] for all 103 items, 295 edges, 103-node topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline exact-patch, SSOT, dependency, registry, evidence, candidate, Gantt, and cache audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-audit",
+      "result": "The exact patch remains authenticated; HFS-C-0105 remains [_] and accepted dependency HFS-C-0104 remains [x]. Blueprint sha256 is 82b68545fe768a1309f33c8cd96bac825358d3b6344628fd3d7b992000ef710f, registry bytes are cdbd0607919f3b0f8d9cf5b892c1ca3d03975a65505d339cd9208e0aac932f3f with pinned logical digest 9bb763067d5076858a112ec996c5caffb6fecda9ed59d7a6fd119ec98fe4329c, Gantt sha256 is 776a96cf6007f1e343bb37a51f24cd705051379ea30d60676f6bf84f20ee60c0, final evidence and acceptance candidate remain absent, and no Python cache was created."
+    }
+  ],
+  "deliverable": "append-only generation-10 control-plane accounting that preserves every historical item lineage while independently auditing reproducible generated authority output outside product PLOC",
+  "handoff_digest": "71685e56a7aa8ec0158bc580bf987b7c8e56cb1b832b118f76c7edcb5fb5b7df",
+  "integration_card_sha256": "60417dfd5ad9679079b27a8b9bba240a2ad88a696327c42255d5ffbeff6fedb8",
+  "integration_id": "master-hfs-c-0105-1786380716-4c34b1c8",
+  "item_id": "HFS-C-0105",
+  "loc_report": {
+    "additions": 4345,
+    "deletions": 84,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4800,
+    "total": 4429,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0105/1786380716-4c34b1c8/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "e53587d2b97085fa2be33c1a40f43291530655237a34ef92c53d489df7c1c819",
+  "validated_at": "2026-08-10T16:59:53Z",
+  "validation_registry_digest": "9bb763067d5076858a112ec996c5caffb6fecda9ed59d7a6fd119ec98fe4329c",
+  "worker_claim_sha256": "85a2366b36928862cb59b1f9be0979c20b536c7a89460a08f0ac894102bfae7a",
+  "worker_loc_auditor_sha256": "0344acec58bd971bfecf4d4a39f9cd5a0a3f0de80bd922f81625c25e4deb26f1",
+  "worker_patch_sha256": "c70de2ad2a76233220cd1c5be0954eb23cd2e038b46ff8bf7fdbd8dc8c85c7cd",
+  "worker_result_sha256": "602b24c8daa0bb35fb3ae835e48e24ff26997cad976641f8230200cb25e6f8c6"
+}

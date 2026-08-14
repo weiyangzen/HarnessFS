@@ -1,0 +1,250 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/extensions/io/dispatcher.hpp",
+    "include/harnessfs/extensions/io/extension.h",
+    "src/extensions/io/HFS-C-0095/dispatcher.cc",
+    "src/extensions/io/HFS-C-0095/hfs-module.cmake",
+    "tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c",
+    "tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc",
+    "tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0095-1786423550-d887e8428b",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "codec-property"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "storage-restart"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-layout$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-layout"
+    }
+  ],
+  "completed_at_epoch": 1786424952,
+  "item_id": "HFS-C-0095",
+  "loc_report": {
+    "additions": 1535,
+    "current_patch": {
+      "additions": 1535,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 210,
+          "deletions": 0,
+          "path": "include/harnessfs/extensions/io/dispatcher.hpp"
+        },
+        {
+          "additions": 139,
+          "deletions": 0,
+          "path": "include/harnessfs/extensions/io/extension.h"
+        },
+        {
+          "additions": 616,
+          "deletions": 0,
+          "path": "src/extensions/io/HFS-C-0095/dispatcher.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/extensions/io/HFS-C-0095/hfs-module.cmake"
+        },
+        {
+          "additions": 31,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c"
+        },
+        {
+          "additions": 499,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc"
+        },
+        {
+          "additions": 29,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "062f5eeacae8fd3bbeb033525b696ef6bf4f6f5bc0ff26cf02e11d10099c2e03"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1535,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 210,
+            "deletions": 0,
+            "path": "include/harnessfs/extensions/io/dispatcher.hpp"
+          },
+          {
+            "additions": 139,
+            "deletions": 0,
+            "path": "include/harnessfs/extensions/io/extension.h"
+          },
+          {
+            "additions": 616,
+            "deletions": 0,
+            "path": "src/extensions/io/HFS-C-0095/dispatcher.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/extensions/io/HFS-C-0095/hfs-module.cmake"
+          },
+          {
+            "additions": 31,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c"
+          },
+          {
+            "additions": 499,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc"
+          },
+          {
+            "additions": 29,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "062f5eeacae8fd3bbeb033525b696ef6bf4f6f5bc0ff26cf02e11d10099c2e03",
+        "total": 1535
+      }
+    ],
+    "files": [
+      {
+        "additions": 210,
+        "deletions": 0,
+        "path": "include/harnessfs/extensions/io/dispatcher.hpp"
+      },
+      {
+        "additions": 139,
+        "deletions": 0,
+        "path": "include/harnessfs/extensions/io/extension.h"
+      },
+      {
+        "additions": 616,
+        "deletions": 0,
+        "path": "src/extensions/io/HFS-C-0095/dispatcher.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/extensions/io/HFS-C-0095/hfs-module.cmake"
+      },
+      {
+        "additions": 31,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c"
+      },
+      {
+        "additions": 499,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc"
+      },
+      {
+        "additions": 29,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "178223e5c9486a3723f89dc7a919c4aa204cac368234e533ed5fa4c0ebb12e76",
+    "planned_max": 4300,
+    "total": 1535
+  },
+  "patch_sha256": "062f5eeacae8fd3bbeb033525b696ef6bf4f6f5bc0ff26cf02e11d10099c2e03",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786423550-d887e8428b",
+  "schema_version": 2,
+  "spec_digest": "9bb260e2e4fbfd2a9d8b40e181e4f9ad39ddcf8eb4a02ff7a7eebafd02a4877c",
+  "status": "self_tested",
+  "validation_registry_digest": "f7fb4eb3c0b63fc5ef82db6533e6d491ad70bb14370fe4f482d77f62a342a367"
+}

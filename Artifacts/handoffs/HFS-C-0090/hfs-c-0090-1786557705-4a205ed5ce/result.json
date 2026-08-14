@@ -1,0 +1,101 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/analysis/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0090-1786557705-4a205ed5ce",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit"
+    }
+  ],
+  "completed_at_epoch": 1786558332,
+  "item_id": "HFS-C-0090",
+  "loc_report": {
+    "additions": 98,
+    "current_patch": {
+      "additions": 98,
+      "deletions": 12,
+      "files": [
+        {
+          "additions": 98,
+          "deletions": 12,
+          "path": "benchmarks/analysis/src/lib.rs"
+        }
+      ],
+      "patch_sha256": "0b10626bd6206774377d73370d88c642dfe9756d8da824210c8a1a99b39b726a"
+    },
+    "deletions": 12,
+    "events": [
+      {
+        "additions": 98,
+        "attempt": 0,
+        "deletions": 12,
+        "files": [
+          {
+            "additions": 98,
+            "deletions": 12,
+            "path": "benchmarks/analysis/src/lib.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "0b10626bd6206774377d73370d88c642dfe9756d8da824210c8a1a99b39b726a",
+        "total": 110
+      }
+    ],
+    "files": [
+      {
+        "additions": 98,
+        "deletions": 12,
+        "path": "benchmarks/analysis/src/lib.rs"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "be60054ac2f53f584746f4f0e34a9eb6f379e7c0ba62fccd332158ddb00891e4",
+    "planned_max": 4500,
+    "total": 110
+  },
+  "patch_sha256": "0b10626bd6206774377d73370d88c642dfe9756d8da824210c8a1a99b39b726a",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786557705-4a205ed5ce",
+  "schema_version": 2,
+  "spec_digest": "554c113480caa1d41f3f720643dfef6baa5f284ba46ba71cc978635e70b948d9",
+  "status": "self_tested",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed"
+}

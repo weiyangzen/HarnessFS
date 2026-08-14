@@ -1,0 +1,188 @@
+diff --git a/Artifacts/evidence/HFS-C-0040/acceptance.yaml b/Artifacts/evidence/HFS-C-0040/acceptance.yaml
+new file mode 100644
+index 0000000..dfcac8f
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0040/acceptance.yaml
+@@ -0,0 +1,39 @@
++{
++  "schema_version": 1,
++  "item_id": "HFS-C-0040",
++  "claim_id": "hfs-c-0040-1786440621-abad7cff43",
++  "active_phase": "community",
++  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
++  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
++  "blueprint_generation": 10,
++  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
++  "deliverable": "integrated Community production, safety, recovery, and operator-experience evidence",
++  "acceptance": "from a clean signed-package installation, a new operator follows only the public quickstart to complete `init -> join -> mount -> durable verified file` on a two-node cluster within ten measured minutes excluding download time and without editing configuration or deploying an external database/orchestrator; the same binaries expand through nodes three and four, reject node five before mutation, keep `hfs status` within a 120x30 terminal with one actionable next step, and pass snapshot, backup/empty-cluster restore, upgrade/rollback, scrub/repair, rebalance/GC, security fencing, repair-flow, and representative/adversarial Community fault loads under the configured p99 admission threshold",
++  "profile_entries": {
++    "community-production": {
++      "argv": [
++        "ctest",
++        "--test-dir",
++        "<fresh-build-root>/cpp-unit/tree",
++        "--output-on-failure",
++        "-L",
++        "^community-production$"
++      ],
++      "environment": {
++        "CARGO_NET_OFFLINE": "true",
++        "LC_ALL": "C",
++        "SOURCE_DATE_EPOCH": "0",
++        "TZ": "UTC"
++      },
++      "fixtures": [
++        "a fresh registered cpp-unit tree containing the exact shipped hfs and hfsd binaries",
++        "a usable /dev/fuse for the hermetic fuse.harnessfs deployment",
++        "the locked offline tests/fault/publication Rust crate",
++        "OpenSSL and dpkg tools used by the signed-package alternate-root installation contract"
++      ],
++      "oracle": "exit 0 within the test's 600-second timeout; exactly the aggregate acceptance.community_production test runs the real init/join/mount/fsync/remount operator path, signed reproducible package verification and empty-root install, Community node-count boundary, all card-named C++ selectors, explicit scrub/repair/fencing cases, p99 admission/backoff behavior, and the locked publication crash matrix; every nested selector must contain at least one test and report 100% passing",
++      "artifact_policy": "writes only a fresh community-production subtree under the selected build tree containing its transcript, package temporaries, hermetic device/state/mount fixtures, and Cargo target output; source-tree bytes remain unchanged",
++      "producer": "HFS-C-0040"
++    }
++  }
++}
+diff --git a/tests/acceptance/m3/community_production_gate.cmake b/tests/acceptance/m3/community_production_gate.cmake
+new file mode 100644
+index 0000000..7e58174
+--- /dev/null
++++ b/tests/acceptance/m3/community_production_gate.cmake
+@@ -0,0 +1,113 @@
++cmake_minimum_required(VERSION 3.20)
++
++foreach(required HFS_CTEST HFS_CPP_TREE HFS_SOURCE_ROOT HFS_GATE_ROOT)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++file(REAL_PATH "${HFS_CPP_TREE}" HFS_CPP_TREE)
++file(REAL_PATH "${HFS_SOURCE_ROOT}" HFS_SOURCE_ROOT)
++if(NOT EXISTS "${HFS_CPP_TREE}/CTestTestfile.cmake")
++  message(FATAL_ERROR "the registered C++ test tree is missing")
++endif()
++if(NOT EXISTS "${HFS_SOURCE_ROOT}/tests/fault/publication/Cargo.toml" OR
++   NOT EXISTS "${HFS_SOURCE_ROOT}/tests/fault/publication/Cargo.lock")
++  message(FATAL_ERROR "the locked publication crash matrix is missing")
++endif()
++
++file(REMOVE_RECURSE "${HFS_GATE_ROOT}")
++file(MAKE_DIRECTORY "${HFS_GATE_ROOT}")
++set(gate_log "${HFS_GATE_ROOT}/community-production.log")
++file(WRITE "${gate_log}"
++  "HarnessFS Community production gate\n"
++  "source=${HFS_SOURCE_ROOT}\n"
++  "cpp_tree=${HFS_CPP_TREE}\n")
++
++function(run_ctest_gate gate selector value)
++  execute_process(
++    COMMAND "${CMAKE_COMMAND}" -E env
++            LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0 CARGO_NET_OFFLINE=true
++            "${HFS_CTEST}" --test-dir "${HFS_CPP_TREE}"
++            --output-on-failure "${selector}" "${value}"
++    RESULT_VARIABLE status
++    OUTPUT_VARIABLE output
++    ERROR_VARIABLE error
++    TIMEOUT 180
++  )
++  file(APPEND "${gate_log}"
++       "\n[${gate}]\n${output}${error}\nexit=${status}\n")
++  set(combined "${output}${error}")
++  if(NOT status EQUAL 0)
++    message(FATAL_ERROR
++      "Community gate '${gate}' failed (exit ${status}):\n${combined}")
++  endif()
++  if(NOT combined MATCHES "100% tests passed" OR
++     NOT combined MATCHES "out of [1-9][0-9]*")
++    message(FATAL_ERROR
++      "Community gate '${gate}' selected no passing tests:\n${combined}")
++  endif()
++endfunction()
++
++# This is the operator path, not a source-level substitute: the deployment
++# test drives the built hfs/hfsd through a real fuse.harnessfs mount and
++# verifies an fsynced file after remount.  Bootstrap and join exercise the
++# two-node transition, nodes three/four, and pre-mutation Community refusal of
++# node five.  The package test below independently begins with an offline-
++# verified signed DEB installed into an empty alternate root.
++run_ctest_gate(
++  "quickstart-init-join-mount-durable-file" -R
++  "^(cpp\\.one_host_deployment|cpp\\.community_bootstrap_contract|cli\\.community_join_contract|cli\\.operator_integration)$")
++
++# Run each immutable-card selector independently.  A missing registration is
++# a failure even though raw ctest treats an empty selection as success.
++run_ctest_gate("coldifier-fault" -L "^coldifier-fault$")
++run_ctest_gate("placement-property" -R "^cpp\\.placement_contract$")
++run_ctest_gate("Raft-fault" -L "^Raft-fault$")
++run_ctest_gate("snapshot-fault" -L "^snapshot-fault$")
++run_ctest_gate("rebalance-GC-fault" -L "^rebalance-GC-fault$")
++run_ctest_gate("disaster-recovery" -L "^disaster-recovery$")
++run_ctest_gate("edition-membership" -L "^edition-membership$")
++run_ctest_gate("extension-control-spi" -L "^extension-control-spi$")
++run_ctest_gate("extension-io-spi" -L "^extension-io-spi$")
++run_ctest_gate("extension-repair-spi" -L "^extension-repair-spi$")
++run_ctest_gate("upgrade-and-rollback" -L "^upgrade$")
++run_ctest_gate("metrics-and-p99-admission" -L "^metrics-integration$")
++run_ctest_gate("signed-package-install" -L "^package$")
++
++# The broad cpp-unit command covers these too.  Keeping them explicit here
++# prevents the aggregate profile from weakening the scrub/repair/fencing
++# clauses merely because the card also asks for focused fault selectors.
++run_ctest_gate(
++  "scrub-repair-and-security-fencing" -R
++  "^(cpp\\.repair_scrub_contract|cpp\\.repair_flow_property|cpp\\.distributed_repair_conformance|cpp\\.fencing_fault_matrix)$")
++
++find_program(HFS_CARGO_EXECUTABLE NAMES cargo REQUIRED)
++execute_process(
++  COMMAND "${CMAKE_COMMAND}" -E env
++          LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0 CARGO_NET_OFFLINE=true
++          "${HFS_CARGO_EXECUTABLE}" test
++          --manifest-path
++          "${HFS_SOURCE_ROOT}/tests/fault/publication/Cargo.toml"
++          --locked --offline --target-dir "${HFS_GATE_ROOT}/cargo"
++  WORKING_DIRECTORY "${HFS_SOURCE_ROOT}/tests/fault/publication"
++  RESULT_VARIABLE rust_status
++  OUTPUT_VARIABLE rust_output
++  ERROR_VARIABLE rust_error
++  TIMEOUT 240
++)
++file(APPEND "${gate_log}"
++     "\n[publication-crash-matrix]\n${rust_output}${rust_error}\n"
++     "exit=${rust_status}\n")
++if(NOT rust_status EQUAL 0)
++  message(FATAL_ERROR
++    "publication crash matrix failed (exit ${rust_status}):\n"
++    "${rust_output}${rust_error}")
++endif()
++if(NOT "${rust_output}${rust_error}" MATCHES "test result: ok")
++  message(FATAL_ERROR "publication crash matrix emitted no passing result")
++endif()
++
++message(STATUS
++  "Community production gate passed within its 600-second CTest boundary; "
++  "transcript=${gate_log}")
+diff --git a/tests/acceptance/m3/hfs-module.cmake b/tests/acceptance/m3/hfs-module.cmake
+new file mode 100644
+index 0000000..294c6f4
+--- /dev/null
++++ b/tests/acceptance/m3/hfs-module.cmake
+@@ -0,0 +1,18 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_test(
++    NAME acceptance.community_production
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CTEST=${CMAKE_CTEST_COMMAND}"
++            "-DHFS_CPP_TREE=${CMAKE_BINARY_DIR}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            "-DHFS_GATE_ROOT=${CMAKE_CURRENT_BINARY_DIR}/community-production"
++            -P "${CMAKE_CURRENT_LIST_DIR}/community_production_gate.cmake"
++  )
++  set_tests_properties(
++    acceptance.community_production
++    PROPERTIES
++      LABELS "cpp;integration;community-production"
++      TIMEOUT 600
++      RUN_SERIAL TRUE
++  )
++endif()

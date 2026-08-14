@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "item_id": "HFS-C-0057",
+  "measurement_kind": "newest-backup-empty-cluster-restore",
+  "backup_selection": {
+    "candidate_namespace_sequences": [10, 20, 30],
+    "selected_namespace_sequence": 30,
+    "selection_policy": "newest-unique-valid-signed-full-plus-incrementals",
+    "signed_chain_roots_verified": 3
+  },
+  "empty_cluster_restore": {
+    "all_namespace_and_content_roots_verified": true,
+    "chain_content_references_verified": 6,
+    "chain_inventory_entries_verified": 15,
+    "chain_namespace_references_verified": 3,
+    "community_topologies_verified": [2, 3, 4],
+    "selected_content_roots_imported": 3,
+    "selected_inventory_entries_imported": 6,
+    "selected_manifest_roots_imported": 1,
+    "selected_metadata_checkpoint_roots_imported": 1,
+    "selected_namespace_roots_imported": 1,
+    "source_fenced_before_replacement_identity": true,
+    "target_initial_state": "empty",
+    "target_serving_after_complete_reconciliation": true
+  },
+  "objectives": {
+    "disaster_declared_unix_seconds": 1003600,
+    "maximum_measured_schedule_gap_seconds": 86400,
+    "metadata_rpo_seconds": 3600,
+    "metadata_rpo_target_seconds": 86400,
+    "restore_rto_seconds": 600,
+    "restore_started_unix_seconds": 1003900,
+    "rpo_target_met": true,
+    "selected_backup_completed_unix_seconds": 1000000,
+    "serving_unix_seconds": 1004500
+  },
+  "published": true
+}

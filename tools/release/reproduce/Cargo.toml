@@ -1,0 +1,18 @@
+[package]
+name = "hfs-community-reproduce"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+publish = false
+description = "Offline two-environment HarnessFS Community reproduction orchestrator"
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "hfs-reproduce"
+path = "src/main.rs"
+
+[dependencies]
+hfs-community-correspondence = { path = "../correspondence" }

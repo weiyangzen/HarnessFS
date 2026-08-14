@@ -1,0 +1,556 @@
+diff --git a/Artifacts/evidence/HFS-C-0051/exact-repair-evidence.json b/Artifacts/evidence/HFS-C-0051/exact-repair-evidence.json
+new file mode 100644
+index 0000000..2920884
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0051/exact-repair-evidence.json
+@@ -0,0 +1,99 @@
++{
++  "schema_version": 1,
++  "evidence_kind": "corruption_injection_exact_repair_v1",
++  "item_id": "HFS-C-0051",
++  "claim_id": "hfs-c-0051-1786460528-ed431b5ca7",
++  "design_ref": "section 12.1 gate 5",
++  "acceptance": "random shard-block corruption is detected and reconstruction matches the original BLAKE3 root",
++  "deliverable": "corruption-injection corpus and exact-repair evidence manifest",
++  "implementation_language": "C++20",
++  "dependency_evidence": {
++    "HFS-C-0027": "sha256:56ebc3bf61474a0123de9bc37fdcd963b15846b30486f2153b48f5a7fbca7934@Artifacts/evidence/HFS-C-0027/acceptance.yaml",
++    "HFS-C-0040": "sha256:443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123@Artifacts/evidence/HFS-C-0040/acceptance.yaml"
++  },
++  "corpus": {
++    "path": "tests/release/HFS-C-0051/corruption-corpus.tsv",
++    "sha256": "b7a76e374b2d50de4b2efaae5316b5c913a9735cef0bdfddbad1d10f045cda61",
++    "schema_version": 1,
++    "case_count": 32,
++    "payload_generator": "SplitMix64 seeded independently by each corpus row",
++    "verification_block_bytes": 16384,
++    "injection": "one nonzero XOR mutation at block_index * 16384 + byte_in_block",
++    "root_oracle": "each row freezes the lowercase hexadecimal BLAKE3-256 root of the uncorrupted logical payload",
++    "additional_erasure_policy": "one distinct missing shard is combined with each corruption only for two-parity geometries"
++  },
++  "oracle": {
++    "registered_test": "cpp.hfs_c0051_exact_repair",
++    "source_path": "tests/release/HFS-C-0051/corruption_repair_test.cc",
++    "source_sha256": "cbe1b1a8964140d5af3ad0c2ebfee132957ea0f2bcc224eb68260f942e5c6f6b",
++    "module_path": "tests/release/HFS-C-0051/hfs-module.cmake",
++    "module_sha256": "ba058e62f128db4bca7db2f2c9fbb0cade9735318057a1b4833f9572be7b1e9f",
++    "labels": [
++      "corruption",
++      "distributed-repair",
++      "fault",
++      "release",
++      "repair"
++    ],
++    "success_summary": "HFS-C-0051 exact repair: ok; cases=32; matrices=8; verification_block_bytes=16384"
++  },
++  "coverage": {
++    "codec_geometries": [
++      "rep2_v1",
++      "rep3_v1",
++      "xor_2_1_v1",
++      "xor_3_1_v1",
++      "xor_4_1_v1",
++      "pq_2_2_v1",
++      "pq_3_2_v1",
++      "pq_4_2_v1"
++    ],
++    "verification_blocks": [
++      0,
++      1,
++      2,
++      3
++    ],
++    "shard_roles": [
++      "data",
++      "replica",
++      "parity-P",
++      "parity-Q"
++    ],
++    "logical_payload_bytes": {
++      "minimum": 262147,
++      "maximum": 524287
++    },
++    "two_fault_cases": 16,
++    "single_corruption_cases": 16
++  },
++  "proof_obligations": [
++    {
++      "id": "detected-before-return",
++      "oracle": "the corrupted candidate is classified checksum_mismatch and is absent from the verified source set before logical decode"
++    },
++    {
++      "id": "verified-read-root",
++      "oracle": "decoding only the checksum-verified source proofs reproduces the frozen logical bytes and corpus BLAKE3-256 root"
++    },
++    {
++      "id": "exact-shard-repair",
++      "oracle": "repair source selection and the durable reconstruction executor produce the byte-exact original canonical shard"
++    },
++    {
++      "id": "distinct-eligible-domain",
++      "oracle": "the executor completes one physical seal and one logical locator commit to an eligible node and device distinct from every original shard domain"
++    },
++    {
++      "id": "post-repair-root",
++      "oracle": "decoding the committed repaired shard with verified surviving sources reproduces the original bytes and exact frozen BLAKE3-256 root"
++    }
++  ],
++  "focused_execution": {
++    "outcome": "passed",
++    "cases_passed": 32,
++    "cases_failed": 0,
++    "physical_repairs_per_case": 1,
++    "locator_commits_per_case": 1
++  }
++}
+diff --git a/tests/release/HFS-C-0051/corruption-corpus.tsv b/tests/release/HFS-C-0051/corruption-corpus.tsv
+new file mode 100644
+index 0000000..62ca90d
+--- /dev/null
++++ b/tests/release/HFS-C-0051/corruption-corpus.tsv
+@@ -0,0 +1,35 @@
++# HarnessFS HFS-C-0051 deterministic corruption corpus, schema 1.
++# Each injection flips one byte in a 16 KiB stored-shard verification block.
++case_id	matrix	seed	logical_bytes	corrupt_shard	block_index	byte_in_block	xor_mask	missing_shard	original_blake3
++c001	rep2_v1	0x9d39247e33776d41	262147	0	0	0	0x01	-	042ff94327849c8b32e33cab8f7c5d56183ab1ce27ed3eded475768ac4724eee
++c002	rep2_v1	0x2af7398005aaa5c7	278531	1	1	8191	0x80	-	2dfe1bc104aa11885c2ba1a27aa36d1e4b06117eb4ed3282cd65fff304e6a4d5
++c003	rep2_v1	0x44db015024623547	393241	0	2	16383	0x5a	-	eb5ef3800e6b0e31c6e2c85d9ff834ff0ab75e34a2ca32e86da16f7246acdbca
++c004	rep2_v1	0x9c15f73e62a76ae2	524287	1	3	4096	0xc3	-	5383d35beb9c215beeac04ef25394975261c27657005ce615160d84a941f11a5
++c005	rep3_v1	0x75834465489c0c89	262153	0	0	73	0x11	1	674737378d8a71d313ee870043206763ae83d718898921a4565dc19be07bb6a3
++c006	rep3_v1	0x3290ac3a203001bf	311297	1	1	16001	0x22	2	0eaee627bb124e6b10916dc224460ca8c51439142e6d4665d0b3d2e4ca7ef84e
++c007	rep3_v1	0x0fbbad1f61042279	421889	2	2	3071	0x44	0	f243b73fc94bf3ac41c4cf9c40797347ecff9ceacb27c41da247366a3f6c27a2
++c008	rep3_v1	0xe83a908ff2fb60ca	489479	0	3	12287	0x88	2	03ed92f95a3abdcc767964d9d80ab7296d6c726aba695a113c40422ad1a907d0
++c009	xor_2_1_v1	0x0d7e765d58755c10	262151	0	0	511	0x03	-	98b0ed1d8acb136256cec2c71f0b6b24b1681316a54fd118b066df07a1c8891b
++c010	xor_2_1_v1	0x1a083822ceafe02d	327689	1	1	1025	0x06	-	8eea4182c41ab7390a9cebdd737c1195152158e8ad3ecc79b1f58808f0e81dea
++c011	xor_2_1_v1	0x9605d5f0e25ec3b0	458759	2	2	9217	0x0c	-	f50038d1931075918e3e762650e313fabac90c0f897bd125f24bff56c5e0989b
++c012	xor_2_1_v1	0xd021ff5cd13a2ed5	520193	0	3	15001	0x18	-	4404aec8a9c707789d736a069138b4c368a8af7cd74f1a8903c3c1812cc200d6
++c013	xor_3_1_v1	0x40bdf15d4a672e32	262159	0	0	4095	0x21	-	38dfa2c7a58a5e5b63be3e572e43555cfa677112e5bfdcc3153cead532262085
++c014	xor_3_1_v1	0x011355146fd56395	337927	1	1	8193	0x42	-	e393c8e2aee80c3f5e00d2de44147a006f9bcccb8ab6a61c00c6db118abf683f
++c015	xor_3_1_v1	0x5db4832046f3d9e5	447113	2	2	12001	0x84	-	8a1673a28fba6b55c2697fb71341d9a3e9f802708f67662bf13fc2d15a1d128f
++c016	xor_3_1_v1	0x239f8b2d7ff719cc	511999	3	3	97	0x1d	-	acce5ba4eda7ac9ce46fa0fa30004b5f015fecb3b84988513ddaeaf22492af70
++c017	xor_4_1_v1	0x05d1a1ae85b49aa1	262401	1	0	16383	0x2b	-	a558e0c46bfe46c67bdace80117dbc1d0ba129b3acb578b6e26b93c449399116
++c018	xor_4_1_v1	0x679f848f6e8fc971	327941	2	1	33	0x56	-	0522aedfa26730a4e4ee08e0d14267c3d8d82c65ad66e7a546a8d5e037d2c3a8
++c019	xor_4_1_v1	0x7449bbff801fed0b	458817	3	2	7777	0xac	-	ebf3f91075b44749c9280fdca7223e3d30d132f1e412f300c54108e310c54233
++c020	xor_4_1_v1	0x7d11cdb1c3b7adf0	524033	4	3	16000	0x63	-	447cc91593eaa8b959cc9e9778e1cfe7261549010c1aab4bd395841ab9506a57
++c021	pq_2_2_v1	0x82c7709e781eb7cc	262163	0	0	1	0x07	2	b895fbf3c1820f0cbda53a3de0642dd9801fdfd38b6e33b5c1e0ee1cd0fde46a
++c022	pq_2_2_v1	0xf3218f1c9510786c	344071	1	1	16382	0x0e	3	723db4f080acf0e21a6cf4c263cd0c13adbdab9ff4b8f6d0bab21830cf131800
++c023	pq_2_2_v1	0x331478f3af51bbe6	466951	2	2	6145	0x1c	0	dbac58dfc3faa7cc5194d675fd06f71d47f9294fd4e6286c01e74a7af93bc865
++c024	pq_2_2_v1	0x4bb38de5e7219443	520207	3	3	11111	0x38	1	f2cde79102a720510c27e001544f4dd255f27e6be9aad34ae1572f692c007f2c
++c025	pq_3_2_v1	0xaa649c6ebcfd50fc	262171	0	0	2222	0x09	3	f0433858adb8457d81e48dcb2b419d51f6146ed61fe21d798d8cae740866bece
++c026	pq_3_2_v1	0x8dbd98a352afd40b	352267	1	1	4444	0x12	4	3b8dfe6aceeec440a91dccd5ebbc86e711ac1f49258444aee5574912e46a7118
++c027	pq_3_2_v1	0x87d2074b81d79217	471869	3	2	8888	0x24	0	0267366dee04ae7246a3cdab01686b1275768efc4187995315103b9a7db99fea
++c028	pq_3_2_v1	0x19f3c751d3e92ae1	517121	4	3	13333	0x48	2	7934c3ee5e346773e7b683a2fe61d49d99b1f94d55951ef319b2b79797915cf3
++c029	pq_4_2_v1	0xb4ab30f062b19abf	262657	0	0	12345	0x0b	4	21eda9623e0c0572181e9940cefbe22c897b947821096fcfefc3754c8a8646db
++c030	pq_4_2_v1	0x7b0500ac42047ac4	336131	2	1	2345	0x16	5	2986f1cfe1aebb2bb5612b310283b2322113319a77e6d60e557d6a145a206b28
++c031	pq_4_2_v1	0xc9452ca81a09d85d	467201	4	2	6789	0x2c	1	4351cc4e9e957125da06e2ca3b78e8e9d486015348cebb445d66ef360bea55c4
++c032	pq_4_2_v1	0x24aa6c514da27500	523777	5	3	15555	0x58	3	f3cd99694e0ac516ccc3a52d6724e99c41adde6de0e5fd7791e2cb4564be5703
+diff --git a/tests/release/HFS-C-0051/corruption_repair_test.cc b/tests/release/HFS-C-0051/corruption_repair_test.cc
+new file mode 100644
+index 0000000..ced0b46
+--- /dev/null
++++ b/tests/release/HFS-C-0051/corruption_repair_test.cc
+@@ -0,0 +1,378 @@
++#include <harnessfs/codec/codec.hpp>
++#include <harnessfs/manifest/manifest.hpp>
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include "../../cpp/repair/reconstruction/test_support.hpp"
++
++#include <algorithm>
++#include <charconv>
++#include <cstddef>
++#include <cstdint>
++#include <fstream>
++#include <iomanip>
++#include <iostream>
++#include <limits>
++#include <optional>
++#include <set>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <system_error>
++#include <vector>
++
++namespace codec = harnessfs::codec;
++namespace manifest = harnessfs::manifest;
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace reconstruction_support =
++    harnessfs::repair::reconstruction::test_support;
++namespace verify = harnessfs::repair::verify;
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++constexpr std::size_t kVerificationBlockBytes = 16U * 1024U;
++constexpr std::string_view kHeader =
++    "case_id\tmatrix\tseed\tlogical_bytes\tcorrupt_shard\tblock_index\t"
++    "byte_in_block\txor_mask\tmissing_shard\toriginal_blake3";
++
++struct CorpusCase {
++  std::string id;
++  codec::MatrixId matrix{};
++  std::string matrix_name;
++  std::uint64_t seed{};
++  std::size_t logical_bytes{};
++  std::uint8_t corrupt_shard{};
++  std::size_t block_index{};
++  std::size_t byte_in_block{};
++  std::uint8_t xor_mask{};
++  std::optional<std::uint8_t> missing_shard;
++  std::optional<manifest::Digest256> original_root;
++};
++
++class Generator {
++ public:
++  explicit Generator(std::uint64_t seed) : state_(seed) {}
++
++  [[nodiscard]] std::uint64_t next() noexcept {
++    state_ += 0x9e37'79b9'7f4a'7c15ULL;
++    std::uint64_t value = state_;
++    value = (value ^ (value >> 30U)) * 0xbf58'476d'1ce4'e5b9ULL;
++    value = (value ^ (value >> 27U)) * 0x94d0'49bb'1331'11ebULL;
++    return value ^ (value >> 31U);
++  }
++
++  [[nodiscard]] std::uint8_t byte() noexcept {
++    return static_cast<std::uint8_t>(next() & 0xffU);
++  }
++
++ private:
++  std::uint64_t state_;
++};
++
++std::vector<std::string_view> split_tabs(std::string_view line) {
++  std::vector<std::string_view> fields;
++  while (true) {
++    const auto tab = line.find('\t');
++    fields.push_back(line.substr(0, tab));
++    if (tab == std::string_view::npos) return fields;
++    line.remove_prefix(tab + 1U);
++  }
++}
++
++std::uint64_t unsigned_value(std::string_view text, std::string_view field) {
++  int base = 10;
++  if (text.starts_with("0x") || text.starts_with("0X")) {
++    text.remove_prefix(2);
++    base = 16;
++  }
++  std::uint64_t value{};
++  const auto result =
++      std::from_chars(text.data(), text.data() + text.size(), value, base);
++  if (text.empty() || result.ec != std::errc{} ||
++      result.ptr != text.data() + text.size()) {
++    throw std::runtime_error("invalid " + std::string(field));
++  }
++  return value;
++}
++
++std::uint8_t byte_value(std::string_view text, std::string_view field) {
++  const auto value = unsigned_value(text, field);
++  if (value > 0xffU) throw std::runtime_error("out-of-range " + std::string(field));
++  return static_cast<std::uint8_t>(value);
++}
++
++codec::MatrixId matrix_value(std::string_view text) {
++  if (text == "rep2_v1") return codec::MatrixId::rep2_v1;
++  if (text == "rep3_v1") return codec::MatrixId::rep3_v1;
++  if (text == "xor_2_1_v1") return codec::MatrixId::xor_2_1_v1;
++  if (text == "xor_3_1_v1") return codec::MatrixId::xor_3_1_v1;
++  if (text == "xor_4_1_v1") return codec::MatrixId::xor_4_1_v1;
++  if (text == "pq_2_2_v1") return codec::MatrixId::pq_2_2_v1;
++  if (text == "pq_3_2_v1") return codec::MatrixId::pq_3_2_v1;
++  if (text == "pq_4_2_v1") return codec::MatrixId::pq_4_2_v1;
++  throw std::runtime_error("unknown matrix");
++}
++
++std::optional<manifest::Digest256> digest_value(std::string_view text) {
++  if (text == "-") return std::nullopt;
++  if (text.size() != 64U) throw std::runtime_error("invalid original_blake3");
++  manifest::Digest256 digest{};
++  for (std::size_t index = 0; index != digest.size(); ++index) {
++    const auto pair = text.substr(index * 2U, 2U);
++    std::uint16_t byte{};
++    const auto parsed =
++        std::from_chars(pair.data(), pair.data() + pair.size(), byte, 16);
++    if (parsed.ec != std::errc{} || parsed.ptr != pair.data() + pair.size()) {
++      throw std::runtime_error("invalid original_blake3");
++    }
++    digest[index] = static_cast<std::uint8_t>(byte);
++  }
++  return digest;
++}
++
++CorpusCase parse_case(std::string_view line) {
++  const auto fields = split_tabs(line);
++  if (fields.size() != 10U) throw std::runtime_error("wrong field count");
++  CorpusCase item;
++  item.id = fields[0];
++  item.matrix = matrix_value(fields[1]);
++  item.matrix_name = fields[1];
++  item.seed = unsigned_value(fields[2], "seed");
++  item.logical_bytes = unsigned_value(fields[3], "logical_bytes");
++  item.corrupt_shard = byte_value(fields[4], "corrupt_shard");
++  item.block_index = unsigned_value(fields[5], "block_index");
++  item.byte_in_block = unsigned_value(fields[6], "byte_in_block");
++  item.xor_mask = byte_value(fields[7], "xor_mask");
++  if (fields[8] != "-") {
++    item.missing_shard = byte_value(fields[8], "missing_shard");
++  }
++  item.original_root = digest_value(fields[9]);
++  return item;
++}
++
++std::vector<CorpusCase> load_corpus() {
++  std::ifstream input(HFS_C0051_CORPUS_PATH);
++  if (!input) throw std::runtime_error("cannot open corruption corpus");
++  std::vector<CorpusCase> result;
++  std::set<std::string> ids;
++  std::string line;
++  bool saw_header = false;
++  while (std::getline(input, line)) {
++    if (line.empty() || line.starts_with('#')) continue;
++    if (!saw_header) {
++      if (line != kHeader) throw std::runtime_error("wrong corpus header");
++      saw_header = true;
++      continue;
++    }
++    auto item = parse_case(line);
++    if (item.id.empty() || !ids.insert(item.id).second) {
++      throw std::runtime_error("empty or duplicate case_id");
++    }
++    const auto geometry = codec::geometry(item.matrix).value();
++    if (item.seed == 0 || item.logical_bytes == 0 ||
++        item.logical_bytes > codec::kMaximumLogicalExtent ||
++        item.corrupt_shard >= geometry.total_shards() ||
++        item.block_index >
++            std::numeric_limits<std::size_t>::max() /
++                kVerificationBlockBytes ||
++        item.byte_in_block >= kVerificationBlockBytes || item.xor_mask == 0 ||
++        (item.missing_shard &&
++         (*item.missing_shard >= geometry.total_shards() ||
++          *item.missing_shard == item.corrupt_shard)) ||
++        1U + (item.missing_shard ? 1U : 0U) > geometry.parity_shards) {
++      throw std::runtime_error("invalid corpus case " + item.id);
++    }
++    if (!item.original_root) {
++      throw std::runtime_error("missing original_blake3 for " + item.id);
++    }
++    result.push_back(std::move(item));
++  }
++  if (!saw_header || result.empty()) {
++    throw std::runtime_error("empty corruption corpus");
++  }
++  return result;
++}
++
++std::vector<std::uint8_t> payload_for(const CorpusCase& item) {
++  Generator generator(item.seed);
++  std::vector<std::uint8_t> payload(item.logical_bytes);
++  for (auto& byte : payload) byte = generator.byte();
++  return payload;
++}
++
++std::string digest_hex(const manifest::Digest256& digest) {
++  std::ostringstream output;
++  output << std::hex << std::setfill('0');
++  for (const auto byte : digest) output << std::setw(2) << unsigned{byte};
++  return output.str();
++}
++
++bool check(bool condition, const CorpusCase& item,
++           std::string_view assertion) {
++  if (!condition) {
++    std::cerr << item.id << ": failed: " << assertion << '\n';
++  }
++  return condition;
++}
++
++#define REQUIRE(item, expression)                         \
++  do {                                                    \
++    if (!check(static_cast<bool>(expression), item,       \
++               #expression)) {                           \
++      return false;                                       \
++    }                                                     \
++  } while (false)
++
++bool run_case(const CorpusCase& item, std::size_t ordinal) {
++  const auto logical = payload_for(item);
++  const auto text = std::string_view(
++      reinterpret_cast<const char*>(logical.data()), logical.size());
++  auto fixture = verify_support::fixture(
++      item.matrix, static_cast<std::uint8_t>(32U + ordinal), text);
++  REQUIRE(item, fixture.logical == logical);
++  REQUIRE(item, !fixture.stripe.shards.empty());
++  const auto original_root = manifest::blake3_256(logical);
++  REQUIRE(item, *item.original_root == original_root);
++
++  const auto offset = item.block_index * kVerificationBlockBytes +
++                      item.byte_in_block;
++  REQUIRE(item, offset < fixture.candidates[item.corrupt_shard]->payload.size());
++  fixture.candidates[item.corrupt_shard]->payload[offset] ^= item.xor_mask;
++  if (item.missing_shard) fixture.candidates[*item.missing_shard].reset();
++
++  const auto verification =
++      verify::verify_record(fixture.expected, fixture.candidates);
++  REQUIRE(item, verification);
++  REQUIRE(item, verification.content_root_verified);
++  REQUIRE(item,
++          verification.candidates[item.corrupt_shard].reason ==
++              verify::CandidateRejectReason::checksum_mismatch);
++  if (item.missing_shard) {
++    REQUIRE(item,
++            verification.candidates[*item.missing_shard].reason ==
++                verify::CandidateRejectReason::missing);
++  }
++  REQUIRE(item,
++          std::none_of(verification.sources.begin(),
++                       verification.sources.end(), [&](const auto& source) {
++                         return source.shard_index == item.corrupt_shard;
++                       }));
++
++  std::vector<std::optional<codec::Shard>> read_sources(
++      fixture.stripe.shards.size());
++  for (const auto& source : verification.sources) {
++    read_sources[source.shard_index] =
++        fixture.candidates[source.shard_index]->payload;
++  }
++  const auto verified_read =
++      codec::decode(item.matrix, logical.size(), read_sources);
++  REQUIRE(item, verified_read);
++  REQUIRE(item, verified_read.value() == logical);
++  REQUIRE(item,
++          manifest::blake3_256(verified_read.value()) == original_root);
++
++  const auto selected = verify::select_repair_sources(
++      fixture.expected, fixture.candidates, item.corrupt_shard);
++  REQUIRE(item, selected);
++  REQUIRE(item, selected.source_checksums_verified);
++  REQUIRE(item, selected.content_root_verified);
++  REQUIRE(item,
++          selected.repaired_payload ==
++              fixture.stripe.shards[item.corrupt_shard]);
++
++  reconstruction::RepairTask task;
++  task.operation_id = 50'000U + ordinal;
++  task.expected = fixture.expected;
++  task.candidates = fixture.candidates;
++  task.repair_shard = item.corrupt_shard;
++  task.target.storage_node_uuid = verify_support::uuid(240);
++  task.target.device_uuid = verify_support::uuid(241);
++  task.target.layout_epoch = fixture.expected.layout_epoch + 1U;
++  task.target.eligible = true;
++  REQUIRE(item,
++          std::none_of(task.expected.shards.begin(),
++                       task.expected.shards.end(), [&](const auto& shard) {
++                         return shard.storage_node_uuid ==
++                                    task.target.storage_node_uuid ||
++                                shard.device_uuid == task.target.device_uuid;
++                       }));
++
++  reconstruction::MemoryJournal journal;
++  reconstruction_support::IdempotentShardStore store;
++  reconstruction_support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto reconstructed =
++      executor.advance(task, reconstruction_support::unlimited_grant());
++  REQUIRE(item, reconstructed);
++  REQUIRE(item,
++          reconstructed.value().phase == reconstruction::Phase::reconstructed);
++  auto sealed = executor.advance(task, reconstruction_support::unlimited_grant());
++  REQUIRE(item, sealed);
++  REQUIRE(item, sealed.value().phase == reconstruction::Phase::sealed);
++  auto committed =
++      executor.advance(task, reconstruction_support::unlimited_grant());
++  REQUIRE(item, committed);
++  REQUIRE(item,
++          committed.value().outcome == reconstruction::Outcome::completed);
++  REQUIRE(item, store.physical_mutations == 1U);
++  REQUIRE(item, locator.logical_mutations == 1U);
++  REQUIRE(item,
++          store.payloads.at(task.operation_id) ==
++              fixture.stripe.shards[item.corrupt_shard]);
++  REQUIRE(item,
++          store.receipts.at(task.operation_id).storage_node_uuid ==
++              task.target.storage_node_uuid);
++
++  std::vector<std::optional<codec::Shard>> repaired_sources(
++      fixture.stripe.shards.size());
++  for (const auto& source : selected.sources) {
++    repaired_sources[source.shard_index] =
++        fixture.candidates[source.shard_index]->payload;
++  }
++  repaired_sources[item.corrupt_shard] = store.payloads.at(task.operation_id);
++  const auto repaired_read =
++      codec::decode(item.matrix, logical.size(), repaired_sources);
++  REQUIRE(item, repaired_read);
++  REQUIRE(item, repaired_read.value() == logical);
++  REQUIRE(item,
++          manifest::blake3_256(repaired_read.value()) == original_root);
++
++  std::cout << item.id << '\t' << item.matrix_name << '\t'
++            << item.block_index << '\t' << unsigned{item.corrupt_shard} << '\t'
++            << digest_hex(original_root) << '\n';
++  return true;
++}
++
++}  // namespace
++
++int main() {
++  try {
++    const auto corpus = load_corpus();
++    std::set<codec::MatrixId> matrices;
++    std::set<std::size_t> blocks;
++    std::size_t passed = 0;
++    for (std::size_t index = 0; index != corpus.size(); ++index) {
++      matrices.insert(corpus[index].matrix);
++      blocks.insert(corpus[index].block_index);
++      if (run_case(corpus[index], index)) ++passed;
++    }
++    if (corpus.size() != 32U || matrices.size() != 8U || blocks.size() != 4U ||
++        passed != corpus.size()) {
++      std::cerr << "corpus coverage failed: cases=" << corpus.size()
++                << " matrices=" << matrices.size()
++                << " blocks=" << blocks.size() << " passed=" << passed
++                << '\n';
++      return 1;
++    }
++    std::cout << "HFS-C-0051 exact repair: ok; cases=" << passed
++              << "; matrices=" << matrices.size()
++              << "; verification_block_bytes=" << kVerificationBlockBytes
++              << '\n';
++    return 0;
++  } catch (const std::exception& error) {
++    std::cerr << "corpus error: " << error.what() << '\n';
++    return 2;
++  }
++}
+diff --git a/tests/release/HFS-C-0051/hfs-module.cmake b/tests/release/HFS-C-0051/hfs-module.cmake
+new file mode 100644
+index 0000000..83cd407
+--- /dev/null
++++ b/tests/release/HFS-C-0051/hfs-module.cmake
+@@ -0,0 +1,20 @@
++hfs_add_cpp_module(
++  NAME hfs_c0051_exact_repair
++  TYPE TEST
++  SOURCES corruption_repair_test.cc
++  MODULE_DEPENDENCIES repair_reconstruction repair_verify codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  target_compile_definitions(
++    hfs_hfs_c0051_exact_repair
++    PRIVATE
++      "HFS_C0051_CORPUS_PATH=\"${HFS_ACTIVE_MODULE_DIRECTORY}/corruption-corpus.tsv\""
++  )
++  set_tests_properties(
++    cpp.hfs_c0051_exact_repair
++    PROPERTIES
++      LABELS "cpp;fault;repair;distributed-repair;release;corruption"
++      TIMEOUT 120
++  )
++endif()

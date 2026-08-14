@@ -1,0 +1,1697 @@
+diff --git a/Docs/decisions/edition_extension_abi.md b/Docs/decisions/edition_extension_abi.md
+new file mode 100644
+index 0000000..dad67ad
+--- /dev/null
++++ b/Docs/decisions/edition_extension_abi.md
+@@ -0,0 +1,75 @@
++# Community edition boundary and extension ABI
++
++Status: accepted implementation decision for HFS-C-0036.
++
++## Boundary
++
++Community owns the edition decision, topology interpretation, mutation order,
++and every correctness invariant. The built-in decision admits net storage-node
++membership from two through four. Clients and metadata-only witnesses do not
++affect the count. A role conversion to `storage` does. Once four storage nodes
++exist, node five and every later net expansion returns the stable,
++non-mutating `enterprise_required` result.
++
++Rejoining the same fenced identity, shrinking, and replacing one fenced storage
++identity with exactly one new storage identity are continuity operations.
++They do not require an extension, including when an already accepted cluster
++has more than four storage nodes. This ensures that loss or expiry of Enterprise
++authority cannot prevent evacuation or recovery.
++
++The decision table is:
++
++| Proposed change | Built-in result |
++|---|---|
++| storage node 2, 3, or 4 | `admitted` |
++| client or metadata-only witness | `admitted`, storage count unchanged |
++| same-identity fenced rejoin | `admitted`, continuity |
++| fenced one-for-one storage replacement | `admitted`, continuity |
++| shrink or storage-to-non-storage conversion | `admitted`, no expansion |
++| storage node 5, later net join, or conversion to storage above four | `enterprise_required`, plan only |
++
++## ABI contract
++
++`include/harnessfs/edition/extension.h` is the complete public C11 ABI. Version
++1 is synchronous and allocation-free. It uses fixed-width integers, explicit
++structure sizes, an exact ABI version, bounded exact identities, zero-reserved
++fields, a borrowed opaque context, and one decision function. The caller owns
++all inputs and outputs; an extension may not retain pointers. No STL object,
++exception, allocator ownership, callback, key, verifier, or network endpoint
++crosses the ABI.
++
++Trust is loader-owned metadata and is not an assertion made by the extension.
++The Community component intentionally contains no entitlement verifier. An
++absent, untrusted, incompatible, failed, unwinding, or malformed candidate is
++not called or is discarded as appropriate, and produces the same public
++`enterprise_required` result. A trusted compatible extension can widen only a
++net-expansion decision up to its release-bound validated ceiling. It is never
++consulted for the Community range or continuity, so it cannot withhold those
++operations.
++
++## Enforcement order
++
++Planning has no mutation authority. Apply re-derives the current decision,
++checks the versioned plan identity, and then requires Community-owned proof of:
++
++- mutually authenticated TLS;
++- the checksum policy;
++- current fencing;
++- repair-reserve preservation;
++- backup/recovery preservation;
++- explicit plan confirmation; and
++- live Raft quorum at the bound topology epoch.
++
++The RPC payload cannot supply these booleans. Its handler receives safety state
++separately from the authenticated Community transport and local control plane.
++
++Only after every check passes may the coordinator call the mutation port, in
++the order Raft membership commit, device formatting, then shard-placement
++activation. CLI planning and the direct RPC handler use the same coordinator.
++A denial is returned as a stable plan-only response and reaches none of those
++mutation calls.
++
++The Community implementation adds no third-party library, private artifact,
++closed source, proprietary verifier, embedded key, license file, outbound
++socket, or network-license dependency. Its build and tests are fully registered
++through owned self-registering module manifests.
+diff --git a/include/harnessfs/edition/admission.hpp b/include/harnessfs/edition/admission.hpp
+new file mode 100644
+index 0000000..00a4212
+--- /dev/null
++++ b/include/harnessfs/edition/admission.hpp
+@@ -0,0 +1,66 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++#include <string_view>
++
++#include <harnessfs/edition/decision.hpp>
++
++namespace harnessfs::edition {
++
++// Proofs remain Community-owned. An edition extension never sees or overrides
++// them. Quorum is additionally queried from the mutation port at apply time.
++struct SafetyProof {
++  bool mutual_tls_authenticated{};
++  bool checksum_policy_preserved{};
++  bool fencing_current{};
++  bool repair_reserve_preserved{};
++  bool backup_recovery_preserved{};
++  bool plan_first_confirmation{};
++
++  [[nodiscard]] bool complete() const noexcept;
++};
++
++struct AdmissionPlan {
++  std::uint32_t schema_version{1};
++  Proposal proposal;
++  Decision decision;
++  std::string id;
++};
++
++struct ApplyResult {
++  Decision decision;
++  bool membership_committed{};
++  bool devices_formatted{};
++  bool shard_placement_enabled{};
++};
++
++class MutationPort {
++ public:
++  virtual ~MutationPort() = default;
++  [[nodiscard]] virtual bool raft_quorum_available(
++      std::uint64_t expected_topology_epoch) const noexcept = 0;
++  [[nodiscard]] virtual bool commit_raft_membership(
++      const Proposal& proposal) = 0;
++  [[nodiscard]] virtual bool format_storage_devices(const Proposal& proposal) = 0;
++  [[nodiscard]] virtual bool enable_shard_placement(
++      const Proposal& proposal) = 0;
++};
++
++class AdmissionCoordinator {
++ public:
++  explicit AdmissionCoordinator(const DecisionEngine& decisions) noexcept;
++
++  [[nodiscard]] AdmissionPlan plan(
++      const Proposal& proposal,
++      ExtensionCandidate extension = {}) const noexcept;
++  [[nodiscard]] ApplyResult apply(
++      const AdmissionPlan& plan, std::string_view confirmation,
++      const SafetyProof& proof, MutationPort& mutations,
++      ExtensionCandidate extension = {}) const noexcept;
++
++ private:
++  const DecisionEngine& decisions_;
++};
++
++}  // namespace harnessfs::edition
+diff --git a/include/harnessfs/edition/decision.hpp b/include/harnessfs/edition/decision.hpp
+new file mode 100644
+index 0000000..739cdb9
+--- /dev/null
++++ b/include/harnessfs/edition/decision.hpp
+@@ -0,0 +1,108 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/edition/extension.h>
++
++namespace harnessfs::edition {
++
++inline constexpr std::uint32_t kCommunityMinimumStorageNodes = 2;
++inline constexpr std::uint32_t kCommunityMaximumStorageNodes = 4;
++inline constexpr std::size_t kMaximumNodes = 256;
++inline constexpr std::size_t kMaximumIdentityBytes = 128;
++
++enum class NodeRole : std::uint8_t {
++  client = 1,
++  metadata_witness = 2,
++  storage = 3,
++};
++
++enum class Operation : std::uint8_t {
++  join = 1,
++  rejoin = 2,
++  replace = 3,
++  role_conversion = 4,
++  remove = 5,
++};
++
++struct Node {
++  std::string identity;
++  NodeRole role{NodeRole::client};
++  friend bool operator==(const Node&, const Node&) = default;
++};
++
++struct Proposal {
++  Operation operation{Operation::join};
++  std::vector<Node> current_nodes;
++  std::string target_identity;
++  NodeRole target_role{NodeRole::client};
++  std::string replaced_identity;
++  bool replaced_identity_fenced{};
++  std::uint64_t topology_epoch{};
++  friend bool operator==(const Proposal&, const Proposal&) = default;
++};
++
++enum class Outcome : std::uint8_t {
++  admitted = 1,
++  enterprise_required = 2,
++  invalid_request = 3,
++  invariant_rejected = 4,
++  stale_plan = 5,
++  mutation_failed = 6,
++};
++
++enum class ExtensionDisposition : std::uint8_t {
++  not_needed = 1,
++  absent = 2,
++  untrusted = 3,
++  incompatible = 4,
++  failed = 5,
++  malformed = 6,
++  denied = 7,
++  admitted = 8,
++};
++
++enum class ExtensionTrust : std::uint8_t { untrusted = 1, trusted = 2 };
++
++// This is a borrowed synchronous view. The loader, not the extension, decides
++// trust and keeps descriptor/context storage alive for the duration of decide.
++struct ExtensionCandidate {
++  const hfs_edition_extension_v1* descriptor{};
++  ExtensionTrust trust{ExtensionTrust::untrusted};
++};
++
++struct Decision {
++  Outcome outcome{Outcome::invalid_request};
++  ExtensionDisposition extension{ExtensionDisposition::not_needed};
++  std::uint32_t current_storage_nodes{};
++  std::uint32_t proposed_storage_nodes{};
++  bool net_expansion{};
++  bool continuity_operation{};
++  bool plan_only{true};
++  std::string detail;
++
++  [[nodiscard]] std::string_view stable_code() const noexcept;
++  [[nodiscard]] bool admitted() const noexcept {
++    return outcome == Outcome::admitted;
++  }
++};
++
++class DecisionEngine {
++ public:
++  [[nodiscard]] Decision decide(
++      const Proposal& proposal,
++      ExtensionCandidate extension = {}) const noexcept;
++};
++
++[[nodiscard]] std::string_view to_string(NodeRole role) noexcept;
++[[nodiscard]] std::string_view to_string(Operation operation) noexcept;
++[[nodiscard]] std::string_view to_string(Outcome outcome) noexcept;
++[[nodiscard]] std::string_view to_string(
++    ExtensionDisposition disposition) noexcept;
++
++}  // namespace harnessfs::edition
+diff --git a/include/harnessfs/edition/extension.h b/include/harnessfs/edition/extension.h
+new file mode 100644
+index 0000000..e456359
+--- /dev/null
++++ b/include/harnessfs/edition/extension.h
+@@ -0,0 +1,87 @@
++#ifndef HARNESSFS_EDITION_EXTENSION_H
++#define HARNESSFS_EDITION_EXTENSION_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Public, allocation-free edition extension ABI.
++ *
++ * All calls are synchronous. The caller owns every object and the extension
++ * must not retain any pointer after decide returns. No allocator, exception,
++ * callback, key, verifier, or network service crosses this boundary.
++ */
++#define HFS_EDITION_EXTENSION_ABI_V1 UINT32_C(0x00010000)
++
++typedef uint32_t hfs_edition_operation_v1;
++#define HFS_EDITION_OPERATION_JOIN UINT32_C(1)
++#define HFS_EDITION_OPERATION_REJOIN UINT32_C(2)
++#define HFS_EDITION_OPERATION_REPLACE UINT32_C(3)
++#define HFS_EDITION_OPERATION_ROLE_CONVERSION UINT32_C(4)
++#define HFS_EDITION_OPERATION_REMOVE UINT32_C(5)
++
++typedef uint32_t hfs_edition_extension_outcome_v1;
++#define HFS_EDITION_EXTENSION_ADMITTED UINT32_C(1)
++#define HFS_EDITION_EXTENSION_ENTERPRISE_REQUIRED UINT32_C(2)
++
++typedef uint32_t hfs_edition_extension_reason_v1;
++#define HFS_EDITION_EXTENSION_REASON_NONE UINT32_C(0)
++#define HFS_EDITION_EXTENSION_REASON_ENTITLEMENT UINT32_C(1)
++#define HFS_EDITION_EXTENSION_REASON_RELEASE_CEILING UINT32_C(2)
++
++typedef struct hfs_edition_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  hfs_edition_operation_v1 operation;
++  uint32_t current_storage_nodes;
++  uint32_t proposed_storage_nodes;
++  uint32_t net_expansion;
++  uint32_t continuity_operation;
++  uint32_t reserved0;
++  uint64_t topology_epoch;
++  uint32_t old_identity_length;
++  uint32_t new_identity_length;
++  uint8_t old_identity[128];
++  uint8_t new_identity[128];
++  uint8_t reserved[32];
++} hfs_edition_request_v1;
++
++typedef struct hfs_edition_extension_decision_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  hfs_edition_extension_outcome_v1 outcome;
++  hfs_edition_extension_reason_v1 reason;
++  uint32_t validated_storage_node_ceiling;
++  uint32_t reserved0;
++  uint8_t reserved[32];
++} hfs_edition_extension_decision_v1;
++
++typedef int32_t (*hfs_edition_decide_v1_fn)(
++    void* context, const hfs_edition_request_v1* request,
++    hfs_edition_extension_decision_v1* decision);
++
++typedef struct hfs_edition_extension_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t flags;
++  uint32_t reserved0;
++  void* context;
++  hfs_edition_decide_v1_fn decide;
++  uint8_t reserved[32];
++} hfs_edition_extension_v1;
++
++#define HFS_EDITION_REQUEST_V1_SIZE ((uint32_t)sizeof(hfs_edition_request_v1))
++#define HFS_EDITION_DECISION_V1_SIZE \
++  ((uint32_t)sizeof(hfs_edition_extension_decision_v1))
++#define HFS_EDITION_EXTENSION_V1_SIZE \
++  ((uint32_t)sizeof(hfs_edition_extension_v1))
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/include/harnessfs/edition/rpc.hpp b/include/harnessfs/edition/rpc.hpp
+new file mode 100644
+index 0000000..a8cd08b
+--- /dev/null
++++ b/include/harnessfs/edition/rpc.hpp
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include <string>
++
++#include <harnessfs/edition/admission.hpp>
++
++namespace harnessfs::edition {
++
++enum class RpcMode : std::uint8_t { plan_only = 1, apply = 2 };
++
++struct RpcRequest {
++  RpcMode mode{RpcMode::plan_only};
++  Proposal proposal;
++  std::string confirmation;
++};
++
++struct RpcResponse {
++  AdmissionPlan plan;
++  ApplyResult apply;
++  bool changed{};
++};
++
++// The CLI and a direct RPC handler share this exact service. Denials are data,
++// not transport errors, and always carry the stable decision plus a plan ID.
++class AdmissionRpcService {
++ public:
++  AdmissionRpcService(const AdmissionCoordinator& coordinator,
++                      MutationPort& mutations,
++                      ExtensionCandidate extension = {}) noexcept;
++
++  // Safety proof is host-derived connection/control state, never RPC payload.
++  [[nodiscard]] RpcResponse handle(
++      const RpcRequest& request,
++      const SafetyProof& host_safety = {}) const noexcept;
++
++ private:
++  const AdmissionCoordinator& coordinator_;
++  MutationPort& mutations_;
++  ExtensionCandidate extension_;
++};
++
++}  // namespace harnessfs::edition
+diff --git a/src/cli/extensions/HFS-C-0036/admission_command.cc b/src/cli/extensions/HFS-C-0036/admission_command.cc
+new file mode 100644
+index 0000000..8990ac8
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0036/admission_command.cc
+@@ -0,0 +1,137 @@
++#include <harnessfs/control/control.hpp>
++#include <harnessfs/edition/admission.hpp>
++
++#include <charconv>
++#include <cstdint>
++#include <map>
++#include <optional>
++#include <ostream>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::edition {
++namespace {
++
++using control::Arguments;
++
++int usage(std::ostream& error, std::string_view detail = {}) {
++  if (!detail.empty()) error << "hfs: invalid_argument: " << detail << '\n';
++  error << "usage: hfs admit-node --operation join|rejoin|replace|convert|remove "
++           "--identity ID --role client|witness|storage --current-storage N "
++           "[--replace ID] [--fenced] [--topology-epoch E]\n";
++  return 2;
++}
++
++bool parse_u32(std::string_view value, std::uint32_t& output) {
++  const auto [end, error] =
++      std::from_chars(value.data(), value.data() + value.size(), output);
++  return error == std::errc{} && end == value.data() + value.size();
++}
++
++bool parse_u64(std::string_view value, std::uint64_t& output) {
++  const auto [end, error] =
++      std::from_chars(value.data(), value.data() + value.size(), output);
++  return error == std::errc{} && end == value.data() + value.size();
++}
++
++std::optional<NodeRole> role(std::string_view value) {
++  if (value == "client") return NodeRole::client;
++  if (value == "witness") return NodeRole::metadata_witness;
++  if (value == "storage") return NodeRole::storage;
++  return std::nullopt;
++}
++
++std::optional<Operation> operation(std::string_view value) {
++  if (value == "join") return Operation::join;
++  if (value == "rejoin") return Operation::rejoin;
++  if (value == "replace") return Operation::replace;
++  if (value == "convert") return Operation::role_conversion;
++  if (value == "remove") return Operation::remove;
++  return std::nullopt;
++}
++
++int admission_command(Arguments arguments, std::ostream& output,
++                      std::ostream& error) {
++  std::map<std::string, std::string> values;
++  bool fenced = false;
++  for (std::size_t index = 0; index != arguments.size(); ++index) {
++    const std::string key(arguments[index]);
++    if (key == "--fenced") {
++      if (fenced) return usage(error, "duplicate --fenced");
++      fenced = true;
++      continue;
++    }
++    if (key != "--operation" && key != "--identity" && key != "--role" &&
++        key != "--current-storage" && key != "--replace" &&
++        key != "--topology-epoch") {
++      return usage(error, "unknown option " + key);
++    }
++    if (index + 1 == arguments.size() ||
++        arguments[index + 1].starts_with("--") || values.contains(key)) {
++      return usage(error, "missing or duplicate value for " + key);
++    }
++    values.emplace(key, arguments[++index]);
++  }
++  for (const auto required : {"--operation", "--identity", "--role",
++                              "--current-storage"}) {
++    if (!values.contains(required)) {
++      return usage(error, std::string("missing ") + required);
++    }
++  }
++  const auto parsed_operation = operation(values.at("--operation"));
++  const auto parsed_role = role(values.at("--role"));
++  std::uint32_t current_storage = 0;
++  std::uint64_t epoch = 1;
++  if (!parsed_operation || !parsed_role ||
++      !parse_u32(values.at("--current-storage"), current_storage) ||
++      current_storage > kMaximumNodes ||
++      (values.contains("--topology-epoch") &&
++       !parse_u64(values.at("--topology-epoch"), epoch))) {
++    return usage(error, "invalid operation, role, count, or epoch");
++  }
++
++  Proposal proposal;
++  proposal.operation = *parsed_operation;
++  proposal.target_identity = values.at("--identity");
++  proposal.target_role = *parsed_role;
++  proposal.replaced_identity_fenced = fenced;
++  proposal.topology_epoch = epoch;
++  if (const auto found = values.find("--replace"); found != values.end()) {
++    proposal.replaced_identity = found->second;
++  }
++  for (std::uint32_t index = 1; index <= current_storage; ++index) {
++    proposal.current_nodes.push_back(
++        {"storage-" + std::to_string(index), NodeRole::storage});
++  }
++  if (proposal.operation == Operation::role_conversion &&
++      proposal.target_role == NodeRole::storage) {
++    proposal.current_nodes.push_back(
++        {proposal.target_identity, NodeRole::client});
++  }
++
++  const DecisionEngine engine;
++  const AdmissionCoordinator coordinator(engine);
++  const auto plan = coordinator.plan(proposal);
++  output << "EDITION_DECISION " << plan.decision.stable_code() << '\n'
++         << "STORAGE current=" << plan.decision.current_storage_nodes
++         << " proposed=" << plan.decision.proposed_storage_nodes << '\n'
++         << "EXTENSION " << to_string(plan.decision.extension) << '\n'
++         << "PLAN_ID " << plan.id << '\n'
++         << "PLAN_ONLY yes\nNO_CHANGES_APPLIED\n";
++  return plan.decision.outcome == Outcome::invalid_request ? 2 : 0;
++}
++
++void install(control::CommandRegistry& registry, control::ControlPlane&) {
++  (void)registry.add(
++      "admit-node", "plan an edition-safe node admission",
++      [](Arguments arguments, std::ostream& output, std::ostream& error) {
++        return admission_command(arguments, output, error);
++      });
++}
++
++const control::ExtensionRegistration registration{
++    "community.edition-admission-cli.v1", install};
++
++}  // namespace
++}  // namespace harnessfs::edition
+diff --git a/src/cli/extensions/HFS-C-0036/hfs-module.cmake b/src/cli/extensions/HFS-C-0036/hfs-module.cmake
+new file mode 100644
+index 0000000..f2ef1de
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0036/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0036_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0036/admission_command.cc"
++    )
++    target_link_libraries(hfs_hfs PRIVATE hfs_edition_membership)
++  endfunction()
++  cmake_language(DEFER CALL hfs_c0036_install_cli_extension)
++endif()
+diff --git a/src/control/extensions/HFS-C-0036/admission_rpc.cc b/src/control/extensions/HFS-C-0036/admission_rpc.cc
+new file mode 100644
+index 0000000..4240cc7
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0036/admission_rpc.cc
+@@ -0,0 +1,30 @@
++#include <harnessfs/edition/rpc.hpp>
++
++namespace harnessfs::edition {
++
++AdmissionRpcService::AdmissionRpcService(
++    const AdmissionCoordinator& coordinator, MutationPort& mutations,
++    ExtensionCandidate extension) noexcept
++    : coordinator_(coordinator),
++      mutations_(mutations),
++      extension_(extension) {}
++
++RpcResponse AdmissionRpcService::handle(
++    const RpcRequest& request, const SafetyProof& host_safety) const noexcept {
++  RpcResponse response;
++  response.plan = coordinator_.plan(request.proposal, extension_);
++  response.apply.decision = response.plan.decision;
++  if (request.mode == RpcMode::plan_only ||
++      !response.plan.decision.admitted()) {
++    return response;
++  }
++  response.apply = coordinator_.apply(
++      response.plan, request.confirmation, host_safety, mutations_,
++      extension_);
++  response.changed = response.apply.membership_committed ||
++                     response.apply.devices_formatted ||
++                     response.apply.shard_placement_enabled;
++  return response;
++}
++
++}  // namespace harnessfs::edition
+diff --git a/src/control/extensions/HFS-C-0036/hfs-module.cmake b/src/control/extensions/HFS-C-0036/hfs-module.cmake
+new file mode 100644
+index 0000000..286900a
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0036/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME edition_admission_rpc
++    TYPE STATIC_LIBRARY
++    SOURCES admission_rpc.cc
++    MODULE_DEPENDENCIES edition_membership
++  )
++  target_include_directories(
++    hfs_edition_admission_rpc
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/edition/community/decision.cc b/src/edition/community/decision.cc
+new file mode 100644
+index 0000000..6d799f3
+--- /dev/null
++++ b/src/edition/community/decision.cc
+@@ -0,0 +1,332 @@
++#include <harnessfs/edition/decision.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <limits>
++#include <set>
++#include <type_traits>
++
++namespace harnessfs::edition {
++namespace {
++
++static_assert(std::is_standard_layout_v<hfs_edition_request_v1>);
++static_assert(std::is_standard_layout_v<hfs_edition_extension_decision_v1>);
++static_assert(std::is_standard_layout_v<hfs_edition_extension_v1>);
++static_assert(sizeof(std::uint32_t) == 4);
++static_assert(sizeof(std::uint64_t) == 8);
++
++bool valid_role(NodeRole role) noexcept {
++  switch (role) {
++    case NodeRole::client:
++    case NodeRole::metadata_witness:
++    case NodeRole::storage: return true;
++  }
++  return false;
++}
++
++bool valid_operation(Operation operation) noexcept {
++  switch (operation) {
++    case Operation::join:
++    case Operation::rejoin:
++    case Operation::replace:
++    case Operation::role_conversion:
++    case Operation::remove: return true;
++  }
++  return false;
++}
++
++bool valid_identity(std::string_view identity) noexcept {
++  return !identity.empty() && identity.size() <= kMaximumIdentityBytes &&
++         std::all_of(identity.begin(), identity.end(), [](unsigned char value) {
++           return value >= 0x21 && value <= 0x7e;
++         });
++}
++
++bool all_zero(std::span<const std::uint8_t> bytes) noexcept {
++  return std::all_of(bytes.begin(), bytes.end(),
++                     [](std::uint8_t value) { return value == 0; });
++}
++
++hfs_edition_operation_v1 abi_operation(Operation operation) noexcept {
++  switch (operation) {
++    case Operation::join: return HFS_EDITION_OPERATION_JOIN;
++    case Operation::rejoin: return HFS_EDITION_OPERATION_REJOIN;
++    case Operation::replace: return HFS_EDITION_OPERATION_REPLACE;
++    case Operation::role_conversion:
++      return HFS_EDITION_OPERATION_ROLE_CONVERSION;
++    case Operation::remove: return HFS_EDITION_OPERATION_REMOVE;
++  }
++  return 0;
++}
++
++Decision invalid(std::string detail) {
++  Decision decision;
++  decision.outcome = Outcome::invalid_request;
++  decision.detail = std::move(detail);
++  return decision;
++}
++
++struct EvaluatedProposal {
++  Decision decision;
++  Operation operation{Operation::join};
++  std::string old_identity;
++  std::string new_identity;
++};
++
++std::optional<EvaluatedProposal> evaluate(const Proposal& proposal,
++                                          Decision& error) {
++  if (!valid_operation(proposal.operation) || proposal.topology_epoch == 0 ||
++      proposal.current_nodes.size() > kMaximumNodes ||
++      !valid_identity(proposal.target_identity) ||
++      !valid_role(proposal.target_role)) {
++    error = invalid("invalid operation, epoch, role, identity, or roster size");
++    return std::nullopt;
++  }
++
++  std::set<std::string_view> identities;
++  std::uint32_t current_storage = 0;
++  const Node* target = nullptr;
++  const Node* replaced = nullptr;
++  for (const auto& node : proposal.current_nodes) {
++    if (!valid_identity(node.identity) || !valid_role(node.role) ||
++        !identities.insert(node.identity).second) {
++      error = invalid("the current roster has an invalid or duplicate identity");
++      return std::nullopt;
++    }
++    if (node.role == NodeRole::storage) ++current_storage;
++    if (node.identity == proposal.target_identity) target = &node;
++    if (!proposal.replaced_identity.empty() &&
++        node.identity == proposal.replaced_identity) {
++      replaced = &node;
++    }
++  }
++
++  std::uint32_t proposed_storage = current_storage;
++  bool continuity = false;
++  std::string old_identity;
++  std::string new_identity = proposal.target_identity;
++  switch (proposal.operation) {
++    case Operation::join:
++      if (target != nullptr || !proposal.replaced_identity.empty()) {
++        error = invalid("a join requires a new identity and no replacement");
++        return std::nullopt;
++      }
++      if (proposal.target_role == NodeRole::storage) ++proposed_storage;
++      break;
++    case Operation::rejoin:
++      if (target == nullptr || target->role != proposal.target_role ||
++          !proposal.replaced_identity.empty() ||
++          !proposal.replaced_identity_fenced) {
++        error = invalid(
++            "a rejoin requires the same fenced identity and unchanged role");
++        return std::nullopt;
++      }
++      continuity = true;
++      old_identity = target->identity;
++      break;
++    case Operation::replace:
++      if (target != nullptr || replaced == nullptr ||
++          replaced->role != NodeRole::storage ||
++          proposal.target_role != NodeRole::storage ||
++          proposal.replaced_identity == proposal.target_identity ||
++          !proposal.replaced_identity_fenced) {
++        error = invalid(
++            "replacement requires one existing fenced storage identity and one new storage identity");
++        return std::nullopt;
++      }
++      continuity = true;
++      old_identity = replaced->identity;
++      break;
++    case Operation::role_conversion:
++      if (target == nullptr || target->role == proposal.target_role ||
++          !proposal.replaced_identity.empty()) {
++        error = invalid(
++            "role conversion requires one existing identity and a different role");
++        return std::nullopt;
++      }
++      old_identity = target->identity;
++      if (target->role == NodeRole::storage) --proposed_storage;
++      if (proposal.target_role == NodeRole::storage) ++proposed_storage;
++      break;
++    case Operation::remove:
++      if (target == nullptr || !proposal.replaced_identity.empty()) {
++        error = invalid("remove requires one existing identity");
++        return std::nullopt;
++      }
++      old_identity = target->identity;
++      if (target->role == NodeRole::storage) --proposed_storage;
++      break;
++  }
++
++  const bool expansion = proposed_storage > current_storage;
++  if (expansion && proposed_storage < kCommunityMinimumStorageNodes) {
++    error = invalid("the storage admission path begins with storage node two");
++    return std::nullopt;
++  }
++  Decision decision;
++  decision.outcome = Outcome::admitted;
++  decision.extension = ExtensionDisposition::not_needed;
++  decision.current_storage_nodes = current_storage;
++  decision.proposed_storage_nodes = proposed_storage;
++  decision.net_expansion = expansion;
++  decision.continuity_operation = continuity;
++  decision.plan_only = true;
++  decision.detail = continuity ? "identity-safe continuity operation"
++                               : "Community edition admission";
++  return EvaluatedProposal{std::move(decision), proposal.operation,
++                           std::move(old_identity), std::move(new_identity)};
++}
++
++Decision enterprise_decision(EvaluatedProposal evaluated,
++                             ExtensionCandidate candidate) noexcept {
++  auto& result = evaluated.decision;
++  result.outcome = Outcome::enterprise_required;
++  result.extension = ExtensionDisposition::absent;
++  result.detail = "net storage expansion requires Enterprise";
++  const auto* extension = candidate.descriptor;
++  if (extension == nullptr) return result;
++  if (candidate.trust != ExtensionTrust::trusted) {
++    result.extension = ExtensionDisposition::untrusted;
++    return result;
++  }
++  if (extension->struct_size < HFS_EDITION_EXTENSION_V1_SIZE ||
++      extension->abi_version != HFS_EDITION_EXTENSION_ABI_V1 ||
++      extension->flags != 0 || extension->reserved0 != 0 ||
++      extension->decide == nullptr ||
++      !all_zero(extension->reserved)) {
++    result.extension = ExtensionDisposition::incompatible;
++    return result;
++  }
++
++  hfs_edition_request_v1 request{};
++  request.struct_size = HFS_EDITION_REQUEST_V1_SIZE;
++  request.abi_version = HFS_EDITION_EXTENSION_ABI_V1;
++  request.operation = abi_operation(evaluated.operation);
++  request.current_storage_nodes = result.current_storage_nodes;
++  request.proposed_storage_nodes = result.proposed_storage_nodes;
++  request.net_expansion = result.net_expansion ? 1U : 0U;
++  request.continuity_operation = result.continuity_operation ? 1U : 0U;
++  request.old_identity_length =
++      static_cast<std::uint32_t>(evaluated.old_identity.size());
++  request.new_identity_length =
++      static_cast<std::uint32_t>(evaluated.new_identity.size());
++  std::copy(evaluated.old_identity.begin(), evaluated.old_identity.end(),
++            request.old_identity);
++  std::copy(evaluated.new_identity.begin(), evaluated.new_identity.end(),
++            request.new_identity);
++
++  hfs_edition_extension_decision_v1 answer{};
++  answer.struct_size = HFS_EDITION_DECISION_V1_SIZE;
++  answer.abi_version = HFS_EDITION_EXTENSION_ABI_V1;
++  std::int32_t status = -1;
++  try {
++    status = extension->decide(extension->context, &request, &answer);
++  } catch (...) {
++    result.extension = ExtensionDisposition::failed;
++    return result;
++  }
++  if (status != 0) {
++    result.extension = ExtensionDisposition::failed;
++    return result;
++  }
++  const bool known_reason =
++      answer.reason == HFS_EDITION_EXTENSION_REASON_NONE ||
++      answer.reason == HFS_EDITION_EXTENSION_REASON_ENTITLEMENT ||
++      answer.reason == HFS_EDITION_EXTENSION_REASON_RELEASE_CEILING;
++  const bool known_outcome =
++      answer.outcome == HFS_EDITION_EXTENSION_ADMITTED ||
++      answer.outcome == HFS_EDITION_EXTENSION_ENTERPRISE_REQUIRED;
++  if (answer.struct_size != HFS_EDITION_DECISION_V1_SIZE ||
++      answer.abi_version != HFS_EDITION_EXTENSION_ABI_V1 ||
++      answer.reserved0 != 0 || !all_zero(answer.reserved) || !known_reason ||
++      !known_outcome ||
++      (answer.outcome == HFS_EDITION_EXTENSION_ADMITTED &&
++       (answer.validated_storage_node_ceiling <
++            result.proposed_storage_nodes ||
++        answer.validated_storage_node_ceiling <=
++            kCommunityMaximumStorageNodes ||
++        answer.validated_storage_node_ceiling > kMaximumNodes))) {
++    result.extension = ExtensionDisposition::malformed;
++    return result;
++  }
++  if (answer.outcome == HFS_EDITION_EXTENSION_ENTERPRISE_REQUIRED) {
++    result.extension = ExtensionDisposition::denied;
++    return result;
++  }
++  result.outcome = Outcome::admitted;
++  result.extension = ExtensionDisposition::admitted;
++  result.detail = "trusted Enterprise extension admitted validated expansion";
++  return result;
++}
++
++}  // namespace
++
++std::string_view Decision::stable_code() const noexcept {
++  return to_string(outcome);
++}
++
++Decision DecisionEngine::decide(const Proposal& proposal,
++                                ExtensionCandidate extension) const noexcept {
++  try {
++    Decision error;
++    auto evaluated = evaluate(proposal, error);
++    if (!evaluated) return error;
++    if (!evaluated->decision.net_expansion ||
++        evaluated->decision.proposed_storage_nodes <=
++            kCommunityMaximumStorageNodes) {
++      return std::move(evaluated->decision);
++    }
++    return enterprise_decision(std::move(*evaluated), extension);
++  } catch (...) {
++    return invalid("unable to evaluate bounded admission request");
++  }
++}
++
++std::string_view to_string(NodeRole role) noexcept {
++  switch (role) {
++    case NodeRole::client: return "client";
++    case NodeRole::metadata_witness: return "metadata_witness";
++    case NodeRole::storage: return "storage";
++  }
++  return "unknown";
++}
++
++std::string_view to_string(Operation operation) noexcept {
++  switch (operation) {
++    case Operation::join: return "join";
++    case Operation::rejoin: return "rejoin";
++    case Operation::replace: return "replace";
++    case Operation::role_conversion: return "role_conversion";
++    case Operation::remove: return "remove";
++  }
++  return "unknown";
++}
++
++std::string_view to_string(Outcome outcome) noexcept {
++  switch (outcome) {
++    case Outcome::admitted: return "admitted";
++    case Outcome::enterprise_required: return "enterprise_required";
++    case Outcome::invalid_request: return "invalid_request";
++    case Outcome::invariant_rejected: return "invariant_rejected";
++    case Outcome::stale_plan: return "stale_plan";
++    case Outcome::mutation_failed: return "mutation_failed";
++  }
++  return "invalid_request";
++}
++
++std::string_view to_string(ExtensionDisposition disposition) noexcept {
++  switch (disposition) {
++    case ExtensionDisposition::not_needed: return "not_needed";
++    case ExtensionDisposition::absent: return "absent";
++    case ExtensionDisposition::untrusted: return "untrusted";
++    case ExtensionDisposition::incompatible: return "incompatible";
++    case ExtensionDisposition::failed: return "failed";
++    case ExtensionDisposition::malformed: return "malformed";
++    case ExtensionDisposition::denied: return "denied";
++    case ExtensionDisposition::admitted: return "admitted";
++  }
++  return "malformed";
++}
++
++}  // namespace harnessfs::edition
+diff --git a/src/edition/community/hfs-module.cmake b/src/edition/community/hfs-module.cmake
+new file mode 100644
+index 0000000..06726cd
+--- /dev/null
++++ b/src/edition/community/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME edition_community
++    TYPE STATIC_LIBRARY
++    SOURCES decision.cc
++  )
++  target_include_directories(
++    hfs_edition_community
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/raft/membership/extensions/HFS-C-0036/admission.cc b/src/raft/membership/extensions/HFS-C-0036/admission.cc
+new file mode 100644
+index 0000000..d90bf15
+--- /dev/null
++++ b/src/raft/membership/extensions/HFS-C-0036/admission.cc
+@@ -0,0 +1,136 @@
++#include <harnessfs/edition/admission.hpp>
++
++#include <iomanip>
++#include <sstream>
++
++namespace harnessfs::edition {
++namespace {
++
++std::string plan_id(const Proposal& proposal) {
++  std::ostringstream canonical;
++  canonical << "edition-admission-v1\n"
++            << static_cast<unsigned>(proposal.operation) << '\n'
++            << proposal.topology_epoch << '\n'
++            << proposal.current_nodes.size() << '\n';
++  for (const auto& node : proposal.current_nodes) {
++    canonical << node.identity.size() << ':' << node.identity << ':'
++              << static_cast<unsigned>(node.role) << '\n';
++  }
++  canonical << proposal.target_identity.size() << ':'
++            << proposal.target_identity << ':'
++            << static_cast<unsigned>(proposal.target_role) << '\n'
++            << proposal.replaced_identity.size() << ':'
++            << proposal.replaced_identity << ':'
++            << (proposal.replaced_identity_fenced ? 1 : 0) << '\n';
++  const auto bytes = canonical.str();
++  std::ostringstream output;
++  output << "edition-plan-v1:" << std::hex << std::setfill('0');
++  for (unsigned char byte : bytes) {
++    output << std::setw(2) << static_cast<unsigned>(byte);
++  }
++  return output.str();
++}
++
++Decision rejected(Outcome outcome, const Decision& original,
++                  std::string detail) {
++  Decision result = original;
++  result.outcome = outcome;
++  result.plan_only = true;
++  result.detail = std::move(detail);
++  return result;
++}
++
++bool adds_or_refreshes_storage(const Proposal& proposal) {
++  if (proposal.target_role != NodeRole::storage) return false;
++  return proposal.operation == Operation::join ||
++         proposal.operation == Operation::rejoin ||
++         proposal.operation == Operation::replace ||
++         proposal.operation == Operation::role_conversion;
++}
++
++}  // namespace
++
++bool SafetyProof::complete() const noexcept {
++  return mutual_tls_authenticated && checksum_policy_preserved &&
++         fencing_current && repair_reserve_preserved &&
++         backup_recovery_preserved && plan_first_confirmation;
++}
++
++AdmissionCoordinator::AdmissionCoordinator(
++    const DecisionEngine& decisions) noexcept
++    : decisions_(decisions) {}
++
++AdmissionPlan AdmissionCoordinator::plan(
++    const Proposal& proposal, ExtensionCandidate extension) const noexcept {
++  AdmissionPlan result;
++  result.proposal = proposal;
++  result.decision = decisions_.decide(proposal, extension);
++  try {
++    result.id = plan_id(proposal);
++  } catch (...) {
++    result.decision = rejected(Outcome::invalid_request, result.decision,
++                               "unable to create bounded admission plan");
++  }
++  return result;
++}
++
++ApplyResult AdmissionCoordinator::apply(
++    const AdmissionPlan& requested, std::string_view confirmation,
++    const SafetyProof& proof, MutationPort& mutations,
++    ExtensionCandidate extension) const noexcept {
++  ApplyResult result;
++  const auto current = plan(requested.proposal, extension);
++  result.decision = current.decision;
++  if (requested.schema_version != 1 || requested.id.empty() ||
++      requested.id != current.id || confirmation != current.id ||
++      requested.proposal != current.proposal) {
++    result.decision = rejected(Outcome::stale_plan, current.decision,
++                               "plan confirmation does not bind this topology");
++    return result;
++  }
++  if (!current.decision.admitted()) return result;
++  if (!proof.complete()) {
++    result.decision = rejected(
++        Outcome::invariant_rejected, current.decision,
++        "Community mTLS, checksum, fencing, repair, backup, and plan-first proofs are mandatory");
++    return result;
++  }
++  if (!mutations.raft_quorum_available(
++          requested.proposal.topology_epoch)) {
++    result.decision = rejected(
++        Outcome::invariant_rejected, current.decision,
++        "Raft quorum is required before admission mutation");
++    return result;
++  }
++  try {
++    if (!mutations.commit_raft_membership(requested.proposal)) {
++      result.decision = rejected(Outcome::mutation_failed, current.decision,
++                                 "Raft membership commit failed");
++      return result;
++    }
++    result.membership_committed = true;
++    if (adds_or_refreshes_storage(requested.proposal)) {
++      if (!mutations.format_storage_devices(requested.proposal)) {
++        result.decision = rejected(Outcome::mutation_failed, current.decision,
++                                   "storage device formatting failed");
++        return result;
++      }
++      result.devices_formatted = true;
++      if (!mutations.enable_shard_placement(requested.proposal)) {
++        result.decision = rejected(Outcome::mutation_failed, current.decision,
++                                   "shard placement activation failed");
++        return result;
++      }
++      result.shard_placement_enabled = true;
++    }
++  } catch (...) {
++    result.decision = rejected(Outcome::mutation_failed, current.decision,
++                               "mutation implementation failed closed");
++    return result;
++  }
++  result.decision.plan_only = false;
++  result.decision.detail = "quorum-enforced admission committed";
++  return result;
++}
++
++}  // namespace harnessfs::edition
+diff --git a/src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake b/src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake
+new file mode 100644
+index 0000000..df748de
+--- /dev/null
++++ b/src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME edition_membership
++    TYPE STATIC_LIBRARY
++    SOURCES admission.cc
++    MODULE_DEPENDENCIES edition_community raft_membership
++  )
++  target_include_directories(
++    hfs_edition_membership
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/edition/community/abi_c11_contract.c b/tests/cpp/edition/community/abi_c11_contract.c
+new file mode 100644
+index 0000000..4ca1b33
+--- /dev/null
++++ b/tests/cpp/edition/community/abi_c11_contract.c
+@@ -0,0 +1,17 @@
++#include <harnessfs/edition/extension.h>
++
++static int32_t decide(void* context, const hfs_edition_request_v1* request,
++                      hfs_edition_extension_decision_v1* decision) {
++  (void)context;
++  if (request->abi_version != HFS_EDITION_EXTENSION_ABI_V1) return -1;
++  decision->outcome = HFS_EDITION_EXTENSION_ENTERPRISE_REQUIRED;
++  return 0;
++}
++
++int main(void) {
++  hfs_edition_extension_v1 extension = {0};
++  extension.struct_size = HFS_EDITION_EXTENSION_V1_SIZE;
++  extension.abi_version = HFS_EDITION_EXTENSION_ABI_V1;
++  extension.decide = decide;
++  return extension.struct_size == sizeof(extension) ? 0 : 1;
++}
+diff --git a/tests/cpp/edition/community/cli_contract_test.cmake b/tests/cpp/edition/community/cli_contract_test.cmake
+new file mode 100644
+index 0000000..ccb244c
+--- /dev/null
++++ b/tests/cpp/edition/community/cli_contract_test.cmake
+@@ -0,0 +1,57 @@
++foreach(required HFS_CLI HFS_CMAKE_COMMAND)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++function(run_cli expected output_variable error_variable)
++  execute_process(
++    COMMAND "${HFS_CLI}" ${ARGN}
++    RESULT_VARIABLE status
++    OUTPUT_VARIABLE output
++    ERROR_VARIABLE error
++  )
++  if(NOT status EQUAL expected)
++    message(FATAL_ERROR
++      "hfs ${ARGN} exited ${status}, expected ${expected}\nstdout=${output}\nstderr=${error}")
++  endif()
++  set("${output_variable}" "${output}" PARENT_SCOPE)
++  set("${error_variable}" "${error}" PARENT_SCOPE)
++endfunction()
++
++run_cli(0 fifth fifth_error admit-node --operation join --identity storage-5
++        --role storage --current-storage 4 --topology-epoch 19)
++foreach(required_text "EDITION_DECISION enterprise_required"
++                      "STORAGE current=4 proposed=5"
++                      "EXTENSION absent" "PLAN_ONLY yes"
++                      "NO_CHANGES_APPLIED")
++  string(FIND "${fifth}" "${required_text}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "fifth-node CLI plan omitted ${required_text}:\n${fifth}")
++  endif()
++endforeach()
++
++run_cli(0 client client_error admit-node --operation join --identity client-9
++        --role client --current-storage 4)
++if(NOT client MATCHES "EDITION_DECISION admitted.*STORAGE current=4 proposed=4")
++  message(FATAL_ERROR "client incorrectly consumed the storage limit: ${client}")
++endif()
++
++run_cli(0 conversion conversion_error admit-node --operation convert
++        --identity client-9 --role storage --current-storage 4)
++if(NOT conversion MATCHES "EDITION_DECISION enterprise_required.*proposed=5")
++  message(FATAL_ERROR "storage-role conversion bypassed the limit: ${conversion}")
++endif()
++
++run_cli(0 later later_error admit-node --operation join --identity storage-6
++        --role storage --current-storage 5)
++if(NOT later MATCHES "EDITION_DECISION enterprise_required.*proposed=6")
++  message(FATAL_ERROR "later net expansion bypassed the CLI gate: ${later}")
++endif()
++
++run_cli(0 replacement replacement_error admit-node --operation replace
++        --identity storage-new --role storage --current-storage 4
++        --replace storage-2 --fenced)
++if(NOT replacement MATCHES "EDITION_DECISION admitted.*proposed=4")
++  message(FATAL_ERROR "one-for-one replacement was not admitted: ${replacement}")
++endif()
+diff --git a/tests/cpp/edition/community/edition_contract_test.cc b/tests/cpp/edition/community/edition_contract_test.cc
+new file mode 100644
+index 0000000..26ba078
+--- /dev/null
++++ b/tests/cpp/edition/community/edition_contract_test.cc
+@@ -0,0 +1,421 @@
++#include <harnessfs/edition/rpc.hpp>
++
++#include <array>
++#include <cstdint>
++#include <exception>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::edition;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++std::vector<Node> roster(std::uint32_t storage) {
++  std::vector<Node> nodes;
++  for (std::uint32_t index = 1; index <= storage; ++index) {
++    nodes.push_back(
++        {"storage-" + std::to_string(index), NodeRole::storage});
++  }
++  return nodes;
++}
++
++Proposal join(std::uint32_t current, std::string identity,
++              NodeRole role = NodeRole::storage) {
++  return {Operation::join, roster(current), std::move(identity), role, {},
++          false, 9};
++}
++
++Decision decide(const Proposal& proposal, ExtensionCandidate extension = {}) {
++  return DecisionEngine{}.decide(proposal, extension);
++}
++
++struct ExtensionContext {
++  unsigned calls{};
++  hfs_edition_request_v1 request{};
++  std::uint32_t ceiling{8};
++};
++
++extern "C" std::int32_t allow_extension(
++    void* opaque, const hfs_edition_request_v1* request,
++    hfs_edition_extension_decision_v1* decision) {
++  auto& context = *static_cast<ExtensionContext*>(opaque);
++  ++context.calls;
++  context.request = *request;
++  decision->outcome = HFS_EDITION_EXTENSION_ADMITTED;
++  decision->reason = HFS_EDITION_EXTENSION_REASON_ENTITLEMENT;
++  decision->validated_storage_node_ceiling = context.ceiling;
++  return 0;
++}
++
++extern "C" std::int32_t deny_extension(
++    void* opaque, const hfs_edition_request_v1*,
++    hfs_edition_extension_decision_v1* decision) {
++  auto& calls = *static_cast<unsigned*>(opaque);
++  ++calls;
++  decision->outcome = HFS_EDITION_EXTENSION_ENTERPRISE_REQUIRED;
++  decision->reason = HFS_EDITION_EXTENSION_REASON_ENTITLEMENT;
++  return 0;
++}
++
++extern "C" std::int32_t failed_extension(
++    void*, const hfs_edition_request_v1*,
++    hfs_edition_extension_decision_v1*) {
++  return 17;
++}
++
++extern "C" std::int32_t malformed_extension(
++    void*, const hfs_edition_request_v1*,
++    hfs_edition_extension_decision_v1* decision) {
++  decision->struct_size = 1;
++  decision->outcome = UINT32_MAX;
++  return 0;
++}
++
++extern "C" std::int32_t throwing_extension(
++    void*, const hfs_edition_request_v1*,
++    hfs_edition_extension_decision_v1*) {
++  throw std::runtime_error("extension violated the no-unwind contract");
++}
++
++hfs_edition_extension_v1 descriptor(hfs_edition_decide_v1_fn function,
++                                    void* context = nullptr) {
++  hfs_edition_extension_v1 result{};
++  result.struct_size = HFS_EDITION_EXTENSION_V1_SIZE;
++  result.abi_version = HFS_EDITION_EXTENSION_ABI_V1;
++  result.context = context;
++  result.decide = function;
++  return result;
++}
++
++ExtensionCandidate trusted(const hfs_edition_extension_v1& extension) {
++  return {&extension, ExtensionTrust::trusted};
++}
++
++void community_counts_roles_and_continuity() {
++  for (std::uint32_t proposed = 2; proposed <= 4; ++proposed) {
++    const auto result = decide(join(proposed - 1, "new-" +
++                                                      std::to_string(proposed)));
++    REQUIRE(result.admitted());
++    REQUIRE(result.current_storage_nodes == proposed - 1);
++    REQUIRE(result.proposed_storage_nodes == proposed);
++    REQUIRE(result.extension == ExtensionDisposition::not_needed);
++  }
++
++  auto client_join = join(4, "client-900", NodeRole::client);
++  client_join.current_nodes.push_back(
++      {"witness-1", NodeRole::metadata_witness});
++  client_join.current_nodes.push_back({"client-1", NodeRole::client});
++  const auto client = decide(client_join);
++  REQUIRE(client.admitted());
++  REQUIRE(client.current_storage_nodes == 4);
++  REQUIRE(client.proposed_storage_nodes == 4);
++
++  auto witness_join = join(4, "witness-2", NodeRole::metadata_witness);
++  const auto witness = decide(witness_join);
++  REQUIRE(witness.admitted());
++  REQUIRE(witness.proposed_storage_nodes == 4);
++
++  Proposal replacement{Operation::replace, roster(5), "storage-new",
++                       NodeRole::storage, "storage-2", true, 10};
++  const auto replaced = decide(replacement);
++  REQUIRE(replaced.admitted());
++  REQUIRE(replaced.continuity_operation);
++  REQUIRE(!replaced.net_expansion);
++  REQUIRE(replaced.current_storage_nodes == 5);
++  REQUIRE(replaced.proposed_storage_nodes == 5);
++
++  replacement.replaced_identity_fenced = false;
++  REQUIRE(decide(replacement).outcome == Outcome::invalid_request);
++
++  Proposal rejoin{Operation::rejoin, roster(5), "storage-3",
++                  NodeRole::storage, {}, true, 11};
++  REQUIRE(decide(rejoin).admitted());
++  rejoin.target_identity = "different-identity";
++  REQUIRE(decide(rejoin).outcome == Outcome::invalid_request);
++
++  Proposal shrink{Operation::remove, roster(5), "storage-5",
++                  NodeRole::storage, {}, false, 12};
++  const auto shrunk = decide(shrink);
++  REQUIRE(shrunk.admitted());
++  REQUIRE(shrunk.proposed_storage_nodes == 4);
++}
++
++void every_net_expansion_has_one_stable_default_deny_result() {
++  const auto fifth = decide(join(4, "storage-5"));
++  REQUIRE(fifth.outcome == Outcome::enterprise_required);
++  REQUIRE(fifth.stable_code() == "enterprise_required");
++  REQUIRE(fifth.plan_only);
++
++  const auto later = decide(join(5, "storage-6"));
++  REQUIRE(later.outcome == Outcome::enterprise_required);
++
++  Proposal conversion{Operation::role_conversion, roster(4), "client-1",
++                      NodeRole::storage, {}, false, 13};
++  conversion.current_nodes.push_back({"client-1", NodeRole::client});
++  const auto converted = decide(conversion);
++  REQUIRE(converted.outcome == Outcome::enterprise_required);
++  REQUIRE(converted.proposed_storage_nodes == 5);
++}
++
++void abi_negotiation_and_failures_default_deny() {
++  const auto proposal = join(4, "storage-5");
++
++  ExtensionContext allowed_context;
++  auto allowed = descriptor(allow_extension, &allowed_context);
++  const auto admitted = decide(proposal, trusted(allowed));
++  REQUIRE(admitted.admitted());
++  REQUIRE(admitted.extension == ExtensionDisposition::admitted);
++  REQUIRE(allowed_context.calls == 1);
++  REQUIRE(allowed_context.request.struct_size == HFS_EDITION_REQUEST_V1_SIZE);
++  REQUIRE(allowed_context.request.abi_version ==
++          HFS_EDITION_EXTENSION_ABI_V1);
++  REQUIRE(allowed_context.request.operation == HFS_EDITION_OPERATION_JOIN);
++  REQUIRE(allowed_context.request.current_storage_nodes == 4);
++  REQUIRE(allowed_context.request.proposed_storage_nodes == 5);
++  REQUIRE(allowed_context.request.net_expansion == 1);
++  REQUIRE(allowed_context.request.old_identity_length == 0);
++  REQUIRE(allowed_context.request.new_identity_length == 9);
++  REQUIRE(std::string_view(
++              reinterpret_cast<const char*>(
++                  allowed_context.request.new_identity),
++              allowed_context.request.new_identity_length) == "storage-5");
++
++  ExtensionContext untrusted_context;
++  auto untrusted_descriptor = descriptor(allow_extension, &untrusted_context);
++  const auto untrusted = decide(
++      proposal, {&untrusted_descriptor, ExtensionTrust::untrusted});
++  REQUIRE(untrusted.outcome == Outcome::enterprise_required);
++  REQUIRE(untrusted.extension == ExtensionDisposition::untrusted);
++  REQUIRE(untrusted_context.calls == 0);
++
++  auto incompatible = descriptor(allow_extension, &allowed_context);
++  incompatible.abi_version = HFS_EDITION_EXTENSION_ABI_V1 + 1;
++  const auto wrong_version = decide(proposal, trusted(incompatible));
++  REQUIRE(wrong_version.outcome == Outcome::enterprise_required);
++  REQUIRE(wrong_version.extension == ExtensionDisposition::incompatible);
++
++  incompatible = descriptor(allow_extension, &allowed_context);
++  incompatible.struct_size = 4;
++  REQUIRE(decide(proposal, trusted(incompatible)).extension ==
++          ExtensionDisposition::incompatible);
++  incompatible = descriptor(allow_extension, &allowed_context);
++  incompatible.reserved[0] = 1;
++  REQUIRE(decide(proposal, trusted(incompatible)).extension ==
++          ExtensionDisposition::incompatible);
++
++  auto failed = descriptor(failed_extension);
++  REQUIRE(decide(proposal, trusted(failed)).extension ==
++          ExtensionDisposition::failed);
++  auto unwound = descriptor(throwing_extension);
++  REQUIRE(decide(proposal, trusted(unwound)).extension ==
++          ExtensionDisposition::failed);
++  auto malformed = descriptor(malformed_extension);
++  REQUIRE(decide(proposal, trusted(malformed)).extension ==
++          ExtensionDisposition::malformed);
++
++  ExtensionContext low_ceiling_context;
++  low_ceiling_context.ceiling = 4;
++  auto low_ceiling = descriptor(allow_extension, &low_ceiling_context);
++  REQUIRE(decide(proposal, trusted(low_ceiling)).extension ==
++          ExtensionDisposition::malformed);
++
++  unsigned deny_calls = 0;
++  auto denying = descriptor(deny_extension, &deny_calls);
++  const auto denied = decide(proposal, trusted(denying));
++  REQUIRE(denied.outcome == Outcome::enterprise_required);
++  REQUIRE(denied.extension == ExtensionDisposition::denied);
++  REQUIRE(deny_calls == 1);
++
++  // An extension cannot withhold the Community range.
++  const auto fourth = decide(join(3, "storage-4"), trusted(denying));
++  REQUIRE(fourth.admitted());
++  REQUIRE(deny_calls == 1);
++}
++
++class RecordingMutations final : public MutationPort {
++ public:
++  bool raft_quorum_available(std::uint64_t epoch) const noexcept override {
++    ++quorum_checks;
++    last_epoch = epoch;
++    return quorum;
++  }
++  bool commit_raft_membership(const Proposal&) override {
++    stages.emplace_back("raft");
++    return membership_result;
++  }
++  bool format_storage_devices(const Proposal&) override {
++    stages.emplace_back("format");
++    return format_result;
++  }
++  bool enable_shard_placement(const Proposal&) override {
++    stages.emplace_back("placement");
++    return placement_result;
++  }
++
++  mutable unsigned quorum_checks{};
++  mutable std::uint64_t last_epoch{};
++  bool quorum{true};
++  bool membership_result{true};
++  bool format_result{true};
++  bool placement_result{true};
++  std::vector<std::string> stages;
++};
++
++SafetyProof safe() {
++  return {true, true, true, true, true, true};
++}
++
++void extension_cannot_weaken_community_invariants() {
++  DecisionEngine decisions;
++  AdmissionCoordinator coordinator(decisions);
++  ExtensionContext context;
++  auto extension = descriptor(allow_extension, &context);
++  const auto candidate = trusted(extension);
++  const auto plan = coordinator.plan(join(4, "storage-5"), candidate);
++  REQUIRE(plan.decision.admitted());
++
++  for (unsigned missing = 0; missing != 6; ++missing) {
++    auto proof = safe();
++    switch (missing) {
++      case 0: proof.mutual_tls_authenticated = false; break;
++      case 1: proof.checksum_policy_preserved = false; break;
++      case 2: proof.fencing_current = false; break;
++      case 3: proof.repair_reserve_preserved = false; break;
++      case 4: proof.backup_recovery_preserved = false; break;
++      case 5: proof.plan_first_confirmation = false; break;
++    }
++    RecordingMutations mutations;
++    const auto applied = coordinator.apply(plan, plan.id, proof, mutations,
++                                           candidate);
++    REQUIRE(applied.decision.outcome == Outcome::invariant_rejected);
++    REQUIRE(applied.decision.plan_only);
++    REQUIRE(mutations.quorum_checks == 0);
++    REQUIRE(mutations.stages.empty());
++  }
++
++  RecordingMutations no_quorum;
++  no_quorum.quorum = false;
++  const auto rejected =
++      coordinator.apply(plan, plan.id, safe(), no_quorum, candidate);
++  REQUIRE(rejected.decision.outcome == Outcome::invariant_rejected);
++  REQUIRE(no_quorum.quorum_checks == 1);
++  REQUIRE(no_quorum.stages.empty());
++
++  RecordingMutations stale;
++  const auto stale_result =
++      coordinator.apply(plan, "edition-plan-v1:wrong", safe(), stale,
++                        candidate);
++  REQUIRE(stale_result.decision.outcome == Outcome::stale_plan);
++  REQUIRE(stale.quorum_checks == 0);
++  REQUIRE(stale.stages.empty());
++}
++
++void cli_and_direct_rpc_share_plan_only_denial_before_mutation() {
++  DecisionEngine decisions;
++  AdmissionCoordinator coordinator(decisions);
++  RecordingMutations mutations;
++  AdmissionRpcService rpc(coordinator, mutations);
++
++  RpcRequest request;
++  request.proposal = join(4, "storage-5");
++  const auto planned = rpc.handle(request);
++  REQUIRE(planned.plan.decision.stable_code() == "enterprise_required");
++  REQUIRE(planned.plan.decision.plan_only);
++  REQUIRE(!planned.changed);
++  REQUIRE(mutations.quorum_checks == 0);
++  REQUIRE(mutations.stages.empty());
++
++  request.mode = RpcMode::apply;
++  request.confirmation = planned.plan.id;
++  const auto direct = rpc.handle(request, safe());
++  REQUIRE(direct.plan.decision.stable_code() == "enterprise_required");
++  REQUIRE(!direct.changed);
++  REQUIRE(mutations.quorum_checks == 0);
++  REQUIRE(mutations.stages.empty());
++
++  for (auto blocked : {join(5, "storage-6"),
++                       Proposal{Operation::role_conversion,
++                                {{"storage-1", NodeRole::storage},
++                                 {"storage-2", NodeRole::storage},
++                                 {"storage-3", NodeRole::storage},
++                                 {"storage-4", NodeRole::storage},
++                                 {"client-1", NodeRole::client}},
++                                "client-1", NodeRole::storage, {}, false, 9}}) {
++    request = {};
++    request.mode = RpcMode::apply;
++    request.proposal = std::move(blocked);
++    const auto blocked_plan = coordinator.plan(request.proposal);
++    request.confirmation = blocked_plan.id;
++    const auto response = rpc.handle(request, safe());
++    REQUIRE(response.plan.decision.stable_code() == "enterprise_required");
++    REQUIRE(response.plan.decision.plan_only);
++    REQUIRE(!response.changed);
++  }
++  REQUIRE(mutations.quorum_checks == 0);
++  REQUIRE(mutations.stages.empty());
++}
++
++void admitted_rpc_is_quorum_enforced_and_ordered() {
++  DecisionEngine decisions;
++  AdmissionCoordinator coordinator(decisions);
++  RecordingMutations mutations;
++  AdmissionRpcService rpc(coordinator, mutations);
++
++  RpcRequest request;
++  request.proposal = join(1, "storage-2");
++  const auto planned = rpc.handle(request);
++  REQUIRE(planned.plan.decision.admitted());
++  request.mode = RpcMode::apply;
++  request.confirmation = planned.plan.id;
++  const auto applied = rpc.handle(request, safe());
++  REQUIRE(applied.changed);
++  REQUIRE(!applied.apply.decision.plan_only);
++  REQUIRE(applied.apply.membership_committed);
++  REQUIRE(applied.apply.devices_formatted);
++  REQUIRE(applied.apply.shard_placement_enabled);
++  REQUIRE(mutations.quorum_checks == 1);
++  REQUIRE(mutations.last_epoch == 9);
++  REQUIRE(mutations.stages ==
++          std::vector<std::string>({"raft", "format", "placement"}));
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests{
++      {"Community counts and continuity",
++       community_counts_roles_and_continuity},
++      {"stable default deny",
++       every_net_expansion_has_one_stable_default_deny_result},
++      {"ABI fail closed", abi_negotiation_and_failures_default_deny},
++      {"invariant ownership", extension_cannot_weaken_community_invariants},
++      {"RPC plan-only denial",
++       cli_and_direct_rpc_share_plan_only_denial_before_mutation},
++      {"quorum enforced apply", admitted_rpc_is_quorum_enforced_and_ordered},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& error) {
++      std::cerr << name << ": " << error.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " Community edition contract tests passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/edition/community/hfs-module.cmake b/tests/cpp/edition/community/hfs-module.cmake
+new file mode 100644
+index 0000000..2f33093
+--- /dev/null
++++ b/tests/cpp/edition/community/hfs-module.cmake
+@@ -0,0 +1,41 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  hfs_add_cpp_module(
++    NAME edition_community_contract
++    TYPE TEST
++    SOURCES edition_contract_test.cc
++    MODULE_DEPENDENCIES edition_admission_rpc
++  )
++  target_include_directories(
++    hfs_edition_community_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.edition_community_contract
++    PROPERTIES LABELS "cpp;unit;edition-membership;Raft-fault" TIMEOUT 30
++  )
++
++  find_program(HFS_C0036_C11_COMPILER NAMES cc clang gcc REQUIRED)
++  add_test(
++    NAME edition.abi_c11_contract
++    COMMAND "${HFS_C0036_C11_COMPILER}" -std=c11 -Wall -Wextra -Werror
++            -pedantic-errors -I "${HFS_REPOSITORY_ROOT}/include"
++            "${CMAKE_CURRENT_LIST_DIR}/abi_c11_contract.c"
++            -o "${CMAKE_CURRENT_BINARY_DIR}/edition-abi-c11-contract"
++  )
++  set_tests_properties(
++    edition.abi_c11_contract
++    PROPERTIES LABELS "cpp;unit;edition-membership" TIMEOUT 30
++  )
++
++  add_test(
++    NAME edition.cli_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            "-DHFS_CMAKE_COMMAND=${CMAKE_COMMAND}"
++            -P "${CMAKE_CURRENT_LIST_DIR}/cli_contract_test.cmake"
++  )
++  set_tests_properties(
++    edition.cli_contract
++    PROPERTIES LABELS "cpp;cli;integration;edition-membership" TIMEOUT 30
++  )
++endif()

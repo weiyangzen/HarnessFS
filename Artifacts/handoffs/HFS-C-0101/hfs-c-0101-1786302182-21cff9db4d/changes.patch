@@ -1,0 +1,141 @@
+diff --git a/tests/test_harnessfs_execution_controller.py b/tests/test_harnessfs_execution_controller.py
+index 8a54613..02ea3dd 100644
+--- a/tests/test_harnessfs_execution_controller.py
++++ b/tests/test_harnessfs_execution_controller.py
+@@ -1,5 +1,4 @@
+ import importlib.util
+-import dataclasses
+ import json
+ import os
+ import shutil
+@@ -805,38 +804,102 @@ class BoundaryTests(unittest.TestCase):
+                 repo, runtime, wal, state, nodes,
+             ))
+ 
+-    def test_generation_gate_admits_only_hfs_c_0099(self):
+-        c = object.__new__(controller.Controller)
+-        c.items = controller.parse_blueprint(ROOT / controller.BLUEPRINT_REL)
+-        for item_id in ("HFS-C-0100", "HFS-C-0101", "HFS-C-0099"):
+-            c.items[item_id] = dataclasses.replace(c.items[item_id], mark=" ")
+-        state = {
+-            "claims": {},
+-            "blocked_items": {},
+-            "generation_gates": {
+-                "HFS-C-0099": {"status": "active", "generation": 4},
+-                "HFS-C-0100": {"status": "active", "generation": 5},
+-                "HFS-C-0101": {"status": "active", "generation": 6},
+-            },
++    def test_generation_gate_admission_uses_explicit_phase_fixture(self):
++        dependencies = {
++            "HFS-C-0098": (),
++            "HFS-C-0100": ("HFS-C-0098",),
++            "HFS-C-0101": ("HFS-C-0100",),
++            "HFS-C-0099": ("HFS-C-0101",),
++            "HFS-C-0097": ("HFS-C-0099",),
+         }
+-        ready, blocked = c.ready_items(state)
+-        self.assertEqual(["HFS-C-0100"], [item.item_id for item in ready])
+-        self.assertEqual(
+-            "generation-gate:HFS-C-0099,HFS-C-0100,HFS-C-0101",
+-            blocked["HFS-C-0097"],
++        phases = (
++            {
++                "name": "generation-5 gate pending",
++                "marks": {
++                    "HFS-C-0098": "x", "HFS-C-0100": " ",
++                    "HFS-C-0101": " ", "HFS-C-0099": " ",
++                    "HFS-C-0097": " ",
++                },
++                "gates": {
++                    "HFS-C-0100": {"status": "active", "generation": 5},
++                    "HFS-C-0101": {"status": "active", "generation": 6},
++                    "HFS-C-0099": {"status": "active", "generation": 4},
++                },
++                "ready": ["HFS-C-0100"],
++                "downstream_block": (
++                    "generation-gate:HFS-C-0099,HFS-C-0100,HFS-C-0101"
++                ),
++            },
++            {
++                "name": "generation-5 accepted and generation-6 pending",
++                "marks": {
++                    "HFS-C-0098": "x", "HFS-C-0100": "x",
++                    "HFS-C-0101": " ", "HFS-C-0099": " ",
++                    "HFS-C-0097": " ",
++                },
++                "gates": {
++                    "HFS-C-0100": {"status": "accepted", "generation": 5},
++                    "HFS-C-0101": {"status": "active", "generation": 6},
++                    "HFS-C-0099": {"status": "active", "generation": 4},
++                },
++                "ready": ["HFS-C-0101"],
++                "downstream_block": "generation-gate:HFS-C-0099,HFS-C-0101",
++            },
++            {
++                "name": "generation-6 accepted and generation-4 gate pending",
++                "marks": {
++                    "HFS-C-0098": "x", "HFS-C-0100": "x",
++                    "HFS-C-0101": "x", "HFS-C-0099": " ",
++                    "HFS-C-0097": " ",
++                },
++                "gates": {
++                    "HFS-C-0100": {"status": "accepted", "generation": 5},
++                    "HFS-C-0101": {"status": "accepted", "generation": 6},
++                    "HFS-C-0099": {"status": "active", "generation": 4},
++                },
++                "ready": ["HFS-C-0099"],
++                "downstream_block": "generation-gate:HFS-C-0099",
++            },
+         )
+-        c.items["HFS-C-0100"] = dataclasses.replace(c.items["HFS-C-0100"], mark="x")
+-        state["generation_gates"]["HFS-C-0100"]["status"] = "accepted"
+-        ready, blocked = c.ready_items(state)
+-        self.assertEqual(["HFS-C-0101"], [item.item_id for item in ready])
++
++        admission_sequence = []
++        for phase in phases:
++            with self.subTest(phase=phase["name"]):
++                c = object.__new__(controller.Controller)
++                c.items = {
++                    item_id: controller.Item(
++                        item_id=item_id,
++                        title="explicit generation-gate fixture",
++                        mark=phase["marks"][item_id],
++                        fields={
++                            "depends_on": list(item_dependencies),
++                            "owned_paths": [f"fixture/{item_id}"],
++                            "kind": "validation",
++                        },
++                        raw_fields={},
++                        line=index,
++                    )
++                    for index, (item_id, item_dependencies) in enumerate(
++                        dependencies.items(), start=1
++                    )
++                }
++                state = {
++                    "claims": {},
++                    "blocked_items": {},
++                    "generation_gates": phase["gates"],
++                }
++                ready, blocked = c.ready_items(state)
++                self.assertEqual(
++                    phase["ready"], [item.item_id for item in ready]
++                )
++                admission_sequence.extend(item.item_id for item in ready)
++                self.assertEqual(
++                    phase["downstream_block"], blocked["HFS-C-0097"]
++                )
+         self.assertEqual(
+-            "generation-gate:HFS-C-0099,HFS-C-0101", blocked["HFS-C-0097"]
++            ["HFS-C-0100", "HFS-C-0101", "HFS-C-0099"],
++            admission_sequence,
+         )
+-        c.items["HFS-C-0101"] = dataclasses.replace(c.items["HFS-C-0101"], mark="x")
+-        state["generation_gates"]["HFS-C-0101"]["status"] = "accepted"
+-        ready, blocked = c.ready_items(state)
+-        self.assertEqual(["HFS-C-0099"], [item.item_id for item in ready])
+-        self.assertEqual("generation-gate:HFS-C-0099", blocked["HFS-C-0097"])
+ 
+     def test_independent_loc_auditor_accepts_exact_empty_patch(self):
+         with tempfile.TemporaryDirectory() as temp:

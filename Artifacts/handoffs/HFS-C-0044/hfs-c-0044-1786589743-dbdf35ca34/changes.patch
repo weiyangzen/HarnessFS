@@ -1,0 +1,1034 @@
+diff --git a/benchmarks/cases/HFS-C-0044/README.md b/benchmarks/cases/HFS-C-0044/README.md
+new file mode 100644
+index 0000000..b5575a2
+--- /dev/null
++++ b/benchmarks/cases/HFS-C-0044/README.md
+@@ -0,0 +1,15 @@
++# HFS-C-0044 adaptive hedged-read case
++
++This case describes the deterministic workload used by the C++ contract test:
++one logical read is issued to a HOT primary and a backup after the adaptive
++delay. The primary is deliberately slow or corrupt, so the result can only be
++published from a verifier-approved backup. A COLD case supplies three shards,
++rejects one corrupt shard, and reconstructs from the first two verified
++shards.
++
++The case is intentionally a workload description rather than a claimed
++benchmark result. A benchmark runner may bind each candidate callback to a real
++RPC and record p50/p95/p99 latency, issued physical bytes, and the selected
++winner. The acceptance invariant is that every returned byte came from the
++verification/assembly boundary and total issued physical bytes stayed within
++the configured amplification limit.
+diff --git a/benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json b/benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json
+new file mode 100644
+index 0000000..d04b82e
+--- /dev/null
++++ b/benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json
+@@ -0,0 +1,28 @@
++{
++  "schema_version": 1,
++  "case_id": "HFS-C-0044-adaptive-hedge",
++  "layout_cases": [
++    {
++      "layout": "HOT",
++      "logical_bytes": 4,
++      "amplification_limit_ppm": 2000000,
++      "initial_hedge_delay_us": 100,
++      "primary_service_time_us": 1000,
++      "hedge_service_time_us": 50,
++      "expected_completion_time_us": 100,
++      "expected_physical_bytes": 8,
++      "verification": "primary_rejected_backup_verified"
++    },
++    {
++      "layout": "COLD",
++      "logical_bytes": 6,
++      "required_shards": 2,
++      "amplification_limit_ppm": 2000000,
++      "initial_hedge_delay_us": 50,
++      "service_times_us": [300, 100, 10],
++      "expected_completion_time_us": 150,
++      "expected_physical_bytes": 9,
++      "verification": "shard_0_rejected_shards_1_2_verified"
++    }
++  ]
++}
+diff --git a/src/client/fast_path_dispatch/HFS-C-0044.cc b/src/client/fast_path_dispatch/HFS-C-0044.cc
+new file mode 100644
+index 0000000..952e491
+--- /dev/null
++++ b/src/client/fast_path_dispatch/HFS-C-0044.cc
+@@ -0,0 +1,28 @@
++#include "HFS-C-0044.hpp"
++
++#include <limits>
++
++namespace harnessfs::client::fast_path_dispatch::hfs_c_0044 {
++
++std::vector<ScheduledCandidate> schedule(std::size_t candidate_count,
++                                         std::size_t attempt_count,
++                                         std::size_t baseline_count,
++                                         std::uint64_t hedge_delay_us) {
++  const auto count = attempt_count < candidate_count ? attempt_count
++                                                       : candidate_count;
++  std::vector<ScheduledCandidate> result;
++  result.reserve(count);
++  for (std::size_t index = 0; index != count; ++index) {
++    const auto hedge_index =
++        index < baseline_count ? 0 : index - baseline_count + 1;
++    const auto multiplier = static_cast<std::uint64_t>(hedge_index);
++    const auto max = std::numeric_limits<std::uint64_t>::max();
++    const auto start = hedge_delay_us != 0 && multiplier > max / hedge_delay_us
++                           ? max
++                           : multiplier * hedge_delay_us;
++    result.push_back({index, start});
++  }
++  return result;
++}
++
++}  // namespace harnessfs::client::fast_path_dispatch::hfs_c_0044
+diff --git a/src/client/fast_path_dispatch/HFS-C-0044.hpp b/src/client/fast_path_dispatch/HFS-C-0044.hpp
+new file mode 100644
+index 0000000..003b263
+--- /dev/null
++++ b/src/client/fast_path_dispatch/HFS-C-0044.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace harnessfs::client::fast_path_dispatch::hfs_c_0044 {
++
++struct ScheduledCandidate {
++  std::size_t index{};
++  std::uint64_t start_time_us{};
++};
++
++// The dispatch layer contains no data or correctness authority. It only
++// creates a deterministic, bounded launch schedule for the client coordinator.
++[[nodiscard]] std::vector<ScheduledCandidate> schedule(
++    std::size_t candidate_count, std::size_t attempt_count,
++    std::size_t baseline_count, std::uint64_t hedge_delay_us);
++
++}  // namespace harnessfs::client::fast_path_dispatch::hfs_c_0044
+diff --git a/src/client/hedged_read/hedged_read.cc b/src/client/hedged_read/hedged_read.cc
+new file mode 100644
+index 0000000..a46c5b3
+--- /dev/null
++++ b/src/client/hedged_read/hedged_read.cc
+@@ -0,0 +1,410 @@
++#include "hedged_read.hpp"
++
++#include "../fast_path_dispatch/HFS-C-0044.hpp"
++
++#include <algorithm>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <utility>
++
++namespace harnessfs::client::hedged_read {
++namespace {
++
++using fast_path_dispatch::hfs_c_0044::ScheduledCandidate;
++
++constexpr std::uint32_t kOneMillion = 1'000'000;
++constexpr std::uint32_t kMaximumAmplificationPpm = 8'000'000;
++
++struct IssuedAttempt {
++  std::size_t candidate_index{};
++  std::uint64_t start_time_us{};
++  std::uint64_t completion_time_us{};
++  std::uint64_t physical_bytes{};
++  Verification verification;
++  bool accepted{};
++};
++
++bool checked_add(std::uint64_t left, std::uint64_t right,
++                 std::uint64_t& result) noexcept {
++  if (right > std::numeric_limits<std::uint64_t>::max() - left) return false;
++  result = left + right;
++  return true;
++}
++
++bool checked_multiply(std::uint64_t left, std::uint64_t right,
++                      std::uint64_t& result) noexcept {
++  if (left != 0 && right > std::numeric_limits<std::uint64_t>::max() / left) {
++    return false;
++  }
++  result = left * right;
++  return true;
++}
++
++bool checked_budget(std::uint64_t logical_bytes, std::uint32_t ppm,
++                    std::uint64_t& budget) noexcept {
++  std::uint64_t product = 0;
++  if (!checked_multiply(logical_bytes, ppm, product)) return false;
++  budget = product / kOneMillion;
++  return budget != 0 || logical_bytes == 0;
++}
++
++std::uint64_t default_expected_bytes(const ReadRequest& request) noexcept {
++  if (request.layout == Layout::hot) return request.logical_bytes;
++  const auto divisor = static_cast<std::uint64_t>(request.required_shards);
++  if (request.logical_bytes >
++      std::numeric_limits<std::uint64_t>::max() - (divisor - 1U)) {
++    return 0;
++  }
++  return (request.logical_bytes + divisor - 1U) / divisor;
++}
++
++}  // namespace
++
++struct Coordinator::Impl {
++  explicit Impl(Policy initial_policy) : policy(std::move(initial_policy)) {}
++
++  Policy policy;
++  mutable std::mutex latency_mutex;
++  std::map<std::string, std::uint64_t, std::less<>> latency;
++
++  [[nodiscard]] Result<ReadResult> fail(Errc code, std::uint64_t expected,
++                                        std::uint64_t actual,
++                                        std::size_t attempts,
++                                        std::uint64_t physical) const {
++    return Result<ReadResult>::failure(code, expected, actual, attempts,
++                                       physical);
++  }
++
++  [[nodiscard]] std::uint64_t delay_for(const Candidate& primary) const {
++    std::uint64_t delay = policy.initial_hedge_delay_us;
++    std::lock_guard lock(latency_mutex);
++    const auto found = latency.find(primary.identity);
++    if (found != latency.end()) {
++      std::uint64_t product = 0;
++      if (checked_multiply(found->second, policy.ewma_delay_fraction_ppm,
++                           product)) {
++        delay = product / kOneMillion;
++      }
++    }
++    delay = std::max(delay, policy.minimum_hedge_delay_us);
++    delay = std::min(delay, policy.maximum_hedge_delay_us);
++    return delay;
++  }
++
++  void observe(const std::vector<IssuedAttempt>& attempts,
++               const std::vector<Candidate>& candidates) {
++    std::lock_guard lock(latency_mutex);
++    for (const auto& attempt : attempts) {
++      if (!attempt.accepted) continue;
++      const auto& identity = candidates[attempt.candidate_index].identity;
++      const auto found = latency.find(identity);
++      if (found == latency.end()) {
++        latency.emplace(identity,
++                        attempt.completion_time_us - attempt.start_time_us);
++        continue;
++      }
++      // EWMA alpha=1/4: the history is deliberately slow-moving so one slow
++      // tail event does not disable useful hedging on the next request.
++      const auto sample = attempt.completion_time_us - attempt.start_time_us;
++      found->second = found->second - found->second / 4U + sample / 4U;
++      if (found->second == 0) found->second = 1;
++    }
++  }
++};
++
++Coordinator::Coordinator(Policy policy)
++    : impl_(std::make_unique<Impl>(std::move(policy))) {}
++Coordinator::~Coordinator() = default;
++Coordinator::Coordinator(Coordinator&&) noexcept = default;
++Coordinator& Coordinator::operator=(Coordinator&&) noexcept = default;
++
++const Policy& Coordinator::policy() const noexcept { return impl_->policy; }
++
++Result<ReadResult> Coordinator::read(const ReadRequest& request) {
++  if (!impl_) return Result<ReadResult>::failure(Errc::invalid_config);
++  const auto& policy = impl_->policy;
++  if (policy.amplification_limit_ppm < kOneMillion ||
++      policy.amplification_limit_ppm > kMaximumAmplificationPpm ||
++      policy.max_candidates == 0 || policy.initial_hedge_delay_us == 0 ||
++      policy.minimum_hedge_delay_us == 0 ||
++      policy.minimum_hedge_delay_us > policy.maximum_hedge_delay_us ||
++      policy.ewma_delay_fraction_ppm == 0 ||
++      policy.ewma_delay_fraction_ppm > kOneMillion) {
++    return Result<ReadResult>::failure(Errc::invalid_config);
++  }
++  if (request.logical_bytes == 0 || request.candidates.empty() ||
++      request.candidates.size() > policy.max_candidates || !request.verify ||
++      request.required_shards == 0 ||
++      (request.layout == Layout::hot && request.required_shards != 1) ||
++      (request.layout == Layout::cold && !request.assemble)) {
++    return Result<ReadResult>::failure(Errc::invalid_request);
++  }
++
++  std::uint64_t budget = 0;
++  if (!checked_budget(request.logical_bytes, policy.amplification_limit_ppm,
++                      budget)) {
++    return Result<ReadResult>::failure(Errc::arithmetic_overflow);
++  }
++
++  std::set<std::string, std::less<>> identities;
++  std::set<std::uint8_t> shards;
++  const auto default_bytes = default_expected_bytes(request);
++  if (default_bytes == 0) {
++    return Result<ReadResult>::failure(Errc::arithmetic_overflow);
++  }
++  for (const auto& candidate : request.candidates) {
++    if (candidate.identity.empty()) {
++      return Result<ReadResult>::failure(Errc::invalid_request);
++    }
++    if (!candidate.read) {
++      return Result<ReadResult>::failure(Errc::callback_missing);
++    }
++    if (!identities.insert(candidate.identity).second) {
++      return Result<ReadResult>::failure(Errc::duplicate_candidate);
++    }
++    if (request.layout == Layout::cold &&
++        !shards.insert(candidate.shard_index).second) {
++      return Result<ReadResult>::failure(Errc::duplicate_shard);
++    }
++    const auto expected = candidate.expected_bytes == 0
++                              ? default_bytes
++                              : candidate.expected_bytes;
++    if (expected == 0) return Result<ReadResult>::failure(Errc::invalid_request);
++    static_cast<void>(expected);
++  }
++  if (request.layout == Layout::cold &&
++      shards.size() < request.required_shards) {
++    return Result<ReadResult>::failure(Errc::insufficient_shards,
++                                       request.required_shards, shards.size());
++  }
++
++  const auto primary_expected = request.candidates.front().expected_bytes == 0
++                                    ? default_bytes
++                                    : request.candidates.front().expected_bytes;
++  if (primary_expected > budget) {
++    return Result<ReadResult>::failure(Errc::amplification_budget, budget,
++                                       primary_expected);
++  }
++
++  const auto required = static_cast<std::size_t>(request.required_shards);
++  if (policy.max_hedges > std::numeric_limits<std::size_t>::max() - required) {
++    return Result<ReadResult>::failure(Errc::arithmetic_overflow);
++  }
++  // The required COLD shards are baseline reads; max_hedges adds optional
++  // duplicates. HOT has one baseline replica and the same hedge allowance.
++  const auto configured_attempts = required + policy.max_hedges;
++  const auto attempt_count =
++      std::min(request.candidates.size(), configured_attempts);
++  const auto hedge_delay = impl_->delay_for(request.candidates.front());
++  const auto schedule = fast_path_dispatch::hfs_c_0044::schedule(
++      request.candidates.size(), attempt_count, required, hedge_delay);
++
++  std::vector<IssuedAttempt> issued;
++  issued.reserve(schedule.size());
++  std::uint64_t physical_total = 0;
++  std::uint64_t best_completion = std::numeric_limits<std::uint64_t>::max();
++  std::optional<Bytes> best_payload;
++  std::string winner;
++  std::size_t required_successes = request.layout == Layout::hot ? 1 : required;
++
++  for (const ScheduledCandidate& scheduled : schedule) {
++    if (best_payload && scheduled.start_time_us >= best_completion) break;
++    const auto& candidate = request.candidates[scheduled.index];
++    const auto expected = candidate.expected_bytes == 0
++                              ? default_bytes
++                              : candidate.expected_bytes;
++    std::uint64_t projected = 0;
++    if (!checked_add(physical_total, expected, projected) || projected > budget) {
++      if (!best_payload) {
++        impl_->observe(issued, request.candidates);
++        return impl_->fail(Errc::amplification_budget, budget, projected,
++                           issued.size(), physical_total);
++      }
++      break;
++    }
++
++    AttemptReply reply;
++    try {
++      reply = candidate.read(scheduled.start_time_us);
++    } catch (...) {
++      impl_->observe(issued, request.candidates);
++      return impl_->fail(Errc::callback_failed, 0, 0, issued.size(),
++                         physical_total);
++    }
++    auto physical = std::max<std::uint64_t>(reply.payload.size(),
++                                            reply.physical_bytes);
++    if (reply.service_time_us >
++        std::numeric_limits<std::uint64_t>::max() - scheduled.start_time_us) {
++      impl_->observe(issued, request.candidates);
++      return impl_->fail(Errc::arithmetic_overflow, 0, 0, issued.size(),
++                         physical_total);
++    }
++    if (physical == 0 || physical > expected) {
++      issued.push_back({scheduled.index, scheduled.start_time_us,
++                        scheduled.start_time_us + reply.service_time_us,
++                        physical, {}, false});
++      if (!checked_add(physical_total, physical, physical_total) ||
++          physical_total > budget) {
++        impl_->observe(issued, request.candidates);
++        return impl_->fail(Errc::amplification_budget, budget, physical_total,
++                           issued.size(), physical_total);
++      }
++      continue;
++    }
++    if (!reply.transport_ok) {
++      issued.push_back({scheduled.index, scheduled.start_time_us,
++                        scheduled.start_time_us + reply.service_time_us,
++                        physical, {}, false});
++      if (!checked_add(physical_total, physical, physical_total) ||
++          physical_total > budget) {
++        impl_->observe(issued, request.candidates);
++        return impl_->fail(Errc::amplification_budget, budget, physical_total,
++                           issued.size(), physical_total);
++      }
++      continue;
++    }
++    if (!checked_add(physical_total, physical, physical_total) ||
++        physical_total > budget) {
++      impl_->observe(issued, request.candidates);
++      return impl_->fail(Errc::amplification_budget, budget, physical_total,
++                         issued.size(), physical_total);
++    }
++    Verification verification;
++    try {
++      verification = request.verify(candidate, reply);
++    } catch (...) {
++      impl_->observe(issued, request.candidates);
++      return impl_->fail(Errc::callback_failed, 0, 0, issued.size(),
++                         physical_total);
++    }
++    const auto completion = scheduled.start_time_us + reply.service_time_us;
++    const auto shard_matches = request.layout == Layout::hot
++                                   ? verification.shard_index == 0
++                                   : verification.shard_index ==
++                                         candidate.shard_index;
++    const auto accepted = verification.accepted && shard_matches &&
++                          !verification.payload.empty();
++    issued.push_back({scheduled.index, scheduled.start_time_us, completion,
++                      physical, std::move(verification), accepted});
++    if (!accepted) continue;
++
++    if (request.layout == Layout::hot) {
++      if (issued.back().verification.payload.size() != request.logical_bytes) {
++        continue;
++      }
++      if (completion < best_completion) {
++        best_completion = completion;
++        best_payload = issued.back().verification.payload;
++        winner = candidate.identity;
++      }
++      continue;
++    }
++
++    std::vector<Verification> verified;
++    for (const auto& attempt : issued) {
++      if (!attempt.accepted || attempt.verification.payload.empty() ||
++          attempt.completion_time_us > completion) {
++        continue;
++      }
++      if (std::find_if(verified.begin(), verified.end(),
++                       [&](const Verification& value) {
++                         return value.shard_index ==
++                                attempt.verification.shard_index;
++                       }) == verified.end()) {
++        verified.push_back(attempt.verification);
++      }
++    }
++    if (verified.size() < required_successes) continue;
++    std::optional<Bytes> assembled;
++    try {
++      assembled = request.assemble(verified);
++    } catch (...) {
++      impl_->observe(issued, request.candidates);
++      return impl_->fail(Errc::callback_failed, 0, 0, issued.size(),
++                         physical_total);
++    }
++    if (!assembled || assembled->empty()) continue;
++    if (assembled->size() != request.logical_bytes) continue;
++    if (completion < best_completion) {
++      best_completion = completion;
++      best_payload = std::move(assembled);
++      winner = candidate.identity;
++    }
++  }
++
++  // A later-started shard can finish before an earlier-started shard. If the
++  // launch schedule ended before the final shard's completion was observed,
++  // replay the issued completions in time order so COLD never returns a set
++  // before all of its members have actually completed.
++  if (request.layout == Layout::cold && !best_payload) {
++    std::vector<const IssuedAttempt*> completed;
++    for (const auto& attempt : issued) {
++      if (attempt.accepted && !attempt.verification.payload.empty()) {
++        completed.push_back(&attempt);
++      }
++    }
++    std::sort(completed.begin(), completed.end(),
++              [](const auto* left, const auto* right) {
++                return left->completion_time_us < right->completion_time_us;
++              });
++    std::vector<Verification> verified;
++    for (const auto* attempt : completed) {
++      if (std::find_if(verified.begin(), verified.end(),
++                       [&](const Verification& value) {
++                         return value.shard_index ==
++                                attempt->verification.shard_index;
++                       }) != verified.end()) {
++        continue;
++      }
++      verified.push_back(attempt->verification);
++      if (verified.size() < required_successes) continue;
++      std::optional<Bytes> assembled;
++      try {
++        assembled = request.assemble(verified);
++      } catch (...) {
++        impl_->observe(issued, request.candidates);
++        return impl_->fail(Errc::callback_failed, 0, 0, issued.size(),
++                           physical_total);
++      }
++      if (assembled && !assembled->empty() &&
++          assembled->size() == request.logical_bytes) {
++        best_completion = attempt->completion_time_us;
++        best_payload = std::move(assembled);
++        winner = request.candidates[attempt->candidate_index].identity;
++        break;
++      }
++    }
++  }
++
++  impl_->observe(issued, request.candidates);
++  if (!best_payload) {
++    const auto code = request.layout == Layout::cold
++                          ? Errc::insufficient_shards
++                          : Errc::no_verified_result;
++    return impl_->fail(code, required_successes, issued.size(), issued.size(),
++                       physical_total);
++  }
++  ReadResult result{std::move(*best_payload), std::move(winner), best_completion,
++                    hedge_delay, issued.size(), physical_total,
++                    issued.size() > 1};
++  return Result<ReadResult>::success(std::move(result));
++}
++
++std::optional<std::uint64_t> Coordinator::latency_ewma(
++    std::string_view identity) const {
++  if (!impl_ || identity.empty()) return std::nullopt;
++  std::lock_guard lock(impl_->latency_mutex);
++  const auto found = impl_->latency.find(identity);
++  if (found == impl_->latency.end()) return std::nullopt;
++  return found->second;
++}
++
++void Coordinator::reset_latency_history() {
++  if (!impl_) return;
++  std::lock_guard lock(impl_->latency_mutex);
++  impl_->latency.clear();
++}
++
++}  // namespace harnessfs::client::hedged_read
+diff --git a/src/client/hedged_read/hedged_read.hpp b/src/client/hedged_read/hedged_read.hpp
+new file mode 100644
+index 0000000..f21ef1b
+--- /dev/null
++++ b/src/client/hedged_read/hedged_read.hpp
+@@ -0,0 +1,197 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::client::hedged_read {
++
++using Byte = std::byte;
++using Bytes = std::vector<Byte>;
++
++enum class Layout : std::uint8_t {
++  hot = 1,
++  cold = 2,
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_request,
++  duplicate_candidate,
++  duplicate_shard,
++  callback_missing,
++  callback_failed,
++  amplification_budget,
++  no_verified_result,
++  insufficient_shards,
++  assembly_failed,
++  result_size_mismatch,
++  arithmetic_overflow,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_config: return "invalid_config";
++    case Errc::invalid_request: return "invalid_request";
++    case Errc::duplicate_candidate: return "duplicate_candidate";
++    case Errc::duplicate_shard: return "duplicate_shard";
++    case Errc::callback_missing: return "callback_missing";
++    case Errc::callback_failed: return "callback_failed";
++    case Errc::amplification_budget: return "amplification_budget";
++    case Errc::no_verified_result: return "no_verified_result";
++    case Errc::insufficient_shards: return "insufficient_shards";
++    case Errc::assembly_failed: return "assembly_failed";
++    case Errc::result_size_mismatch: return "result_size_mismatch";
++    case Errc::arithmetic_overflow: return "arithmetic_overflow";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  std::size_t attempts{};
++  std::uint64_t physical_bytes{};
++
++  friend bool operator==(const Error&, const Error&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(Errc code, std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        std::size_t attempts = 0,
++                        std::uint64_t physical_bytes = 0) {
++    Result result;
++    result.error_ = {code, expected, actual, attempts, physical_bytes};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++// A callback is invoked at the supplied logical start time. It may model a
++// real RPC or a deterministic test transport; service_time_us is measured
++// service time, not the time spent waiting for a hedge to be launched.
++struct AttemptReply {
++  Bytes payload;
++  std::uint64_t service_time_us{};
++  std::uint64_t physical_bytes{};
++  bool transport_ok{true};
++};
++
++struct Candidate {
++  std::string identity;
++  // HOT candidates use shard_index 0. COLD candidates identify the shard they
++  // serve, and a shard may be counted only once.
++  std::uint8_t shard_index{};
++  // Zero selects the layout-derived default (logical bytes for HOT, or the
++  // ceil(logical / required_shards) shard size for COLD).
++  std::uint64_t expected_bytes{};
++  std::function<AttemptReply(std::uint64_t start_time_us)> read;
++};
++
++// Verification is deliberately separate from transport. A callback must
++// authenticate the immutable generation/receipt and checksum the payload.
++// For HOT it returns the logical bytes. For COLD it returns one verified shard
++// and its shard index; no bytes from an unaccepted callback are ever exposed.
++struct Verification {
++  bool accepted{};
++  Bytes payload;
++  std::uint8_t shard_index{};
++  std::uint64_t physical_bytes{};
++};
++
++using Verify = std::function<Verification(const Candidate&, const AttemptReply&)>;
++using Assemble = std::function<std::optional<Bytes>(
++    std::span<const Verification> verified_shards)>;
++
++struct ReadRequest {
++  Layout layout{Layout::hot};
++  std::uint64_t logical_bytes{};
++  std::uint8_t required_shards{1};
++  std::vector<Candidate> candidates;
++  Verify verify;
++  // Required for COLD. The assembler must verify the reconstructed logical
++  // checksum before returning a value.
++  Assemble assemble;
++};
++
++struct Policy {
++  // Physical bytes issued by all attempts may not exceed this multiple of the
++  // logical request.  1,000,000 is one logical read; 2,000,000 permits one
++  // additional full-size HOT hedge.
++  std::uint32_t amplification_limit_ppm{2'000'000};
++  std::size_t max_candidates{16};
++  std::size_t max_hedges{1};
++  std::uint64_t initial_hedge_delay_us{250};
++  std::uint64_t minimum_hedge_delay_us{25};
++  std::uint64_t maximum_hedge_delay_us{50'000};
++  // Fraction of the primary EWMA used as the next hedge delay.
++  std::uint32_t ewma_delay_fraction_ppm{500'000};
++};
++
++struct ReadResult {
++  Bytes payload;
++  std::string winner;
++  std::uint64_t completion_time_us{};
++  std::uint64_t hedge_delay_us{};
++  std::size_t attempts{};
++  std::uint64_t physical_bytes{};
++  bool hedged{};
++
++  friend bool operator==(const ReadResult&, const ReadResult&) = default;
++};
++
++// Schedules a bounded set of duplicate reads and records per-target latency
++// EWMAs. The coordinator is safe to use from multiple callers; callbacks are
++// invoked without holding its internal statistics lock.
++class Coordinator {
++ public:
++  explicit Coordinator(Policy policy = {});
++  ~Coordinator();
++  Coordinator(Coordinator&&) noexcept;
++  Coordinator& operator=(Coordinator&&) noexcept;
++  Coordinator(const Coordinator&) = delete;
++  Coordinator& operator=(const Coordinator&) = delete;
++
++  [[nodiscard]] const Policy& policy() const noexcept;
++  [[nodiscard]] Result<ReadResult> read(const ReadRequest& request);
++  [[nodiscard]] std::optional<std::uint64_t> latency_ewma(
++      std::string_view identity) const;
++  void reset_latency_history();
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::hedged_read
+diff --git a/src/client/hedged_read/hfs-module.cmake b/src/client/hedged_read/hfs-module.cmake
+new file mode 100644
+index 0000000..164f0d9
+--- /dev/null
++++ b/src/client/hedged_read/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_hedged_read
++    TYPE STATIC_LIBRARY
++    SOURCES hedged_read.cc ../fast_path_dispatch/HFS-C-0044.cc
++  )
++  target_include_directories(
++    hfs_client_hedged_read
++    PUBLIC "${HFS_REPOSITORY_ROOT}/src/client/hedged_read"
++  )
++endif()
+diff --git a/tests/cpp/client/hedged_read/hedged_read_contract_test.cc b/tests/cpp/client/hedged_read/hedged_read_contract_test.cc
+new file mode 100644
+index 0000000..b04fc10
+--- /dev/null
++++ b/tests/cpp/client/hedged_read/hedged_read_contract_test.cc
+@@ -0,0 +1,258 @@
++#include "hedged_read.hpp"
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <iostream>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace hedged = harnessfs::client::hedged_read;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++hedged::Bytes bytes(std::string_view value) {
++  const auto* begin = reinterpret_cast<const std::byte*>(value.data());
++  return {begin, begin + value.size()};
++}
++
++hedged::Candidate hot_candidate(std::string identity, std::uint64_t latency,
++                                std::string payload, bool transport = true,
++                                std::vector<std::uint64_t>* starts = nullptr) {
++  return {std::move(identity), 0, 0,
++          [latency, payload = std::move(payload), transport,
++           starts](std::uint64_t start) {
++            if (starts != nullptr) starts->push_back(start);
++            return hedged::AttemptReply{bytes(payload), latency,
++                                        payload.size(), transport};
++          }};
++}
++
++hedged::Verification verify_hot(const hedged::Candidate&,
++                                const hedged::AttemptReply& reply) {
++  // This is the contract boundary where a real client checks the immutable
++  // generation, receipt identity, and BLAKE3 digest.
++  const auto accepted = reply.payload != bytes("bad!");
++  return {accepted, accepted ? reply.payload : hedged::Bytes{}, 0,
++          reply.physical_bytes};
++}
++
++void hot_selects_fastest_verified_replica() {
++  hedged::Policy policy;
++  policy.initial_hedge_delay_us = 100;
++  policy.minimum_hedge_delay_us = 25;
++  policy.maximum_hedge_delay_us = 10'000;
++  hedged::Coordinator coordinator(policy);
++  std::vector<std::uint64_t> starts;
++  hedged::ReadRequest request;
++  request.logical_bytes = 4;
++  request.candidates = {
++      hot_candidate("hot-a", 1'000, "bad!", true, &starts),
++      hot_candidate("hot-b", 50, "good", true, &starts),
++  };
++  request.verify = verify_hot;
++  const auto result = coordinator.read(request);
++  expect(result && result.value().winner == "hot-b",
++         "HOT hedge returns the fastest verified replica");
++  expect(result && result.value().payload == bytes("good") &&
++             result.value().completion_time_us == 150 &&
++             result.value().completion_time_us < 1'000,
++         "HOT result uses the verified bytes and scheduled completion time");
++  expect(result && result.value().attempts == 2 &&
++             result.value().physical_bytes == 8 && result.value().hedged,
++         "HOT duplicate reads remain bounded and account physical bytes");
++  expect(starts == std::vector<std::uint64_t>{0, 100},
++         "fast path launches the duplicate at the adaptive delay");
++}
++
++void budget_counts_failed_and_unverified_attempts() {
++  hedged::Policy policy;
++  policy.amplification_limit_ppm = 1'500'000;
++  policy.initial_hedge_delay_us = 10;
++  policy.minimum_hedge_delay_us = 1;
++  policy.maximum_hedge_delay_us = 100;
++  hedged::Coordinator coordinator(policy);
++  hedged::ReadRequest request;
++  request.logical_bytes = 4;
++  request.candidates = {
++      hot_candidate("bad-a", 100, "bad!"),
++      hot_candidate("bad-b", 1, "bad!"),
++  };
++  request.verify = verify_hot;
++  const auto result = coordinator.read(request);
++  expect(!result && result.error().code == hedged::Errc::amplification_budget,
++         "unverified duplicate bytes still consume the amplification budget");
++  expect(!result && result.error().physical_bytes == 4,
++         "budget failure reports bytes issued before the blocked hedge");
++}
++
++void fast_primary_avoids_unneeded_amplification() {
++  hedged::Policy policy;
++  policy.initial_hedge_delay_us = 100;
++  policy.minimum_hedge_delay_us = 1;
++  hedged::Coordinator coordinator(policy);
++  std::vector<std::uint64_t> starts;
++  hedged::ReadRequest request;
++  request.logical_bytes = 4;
++  request.candidates = {
++      hot_candidate("quick", 25, "good", true, &starts),
++      hot_candidate("unused", 1, "good", true, &starts),
++  };
++  request.verify = verify_hot;
++  const auto result = coordinator.read(request);
++  expect(result && result.value().winner == "quick" &&
++             result.value().attempts == 1 &&
++             result.value().physical_bytes == 4 && !result.value().hedged,
++         "a primary that completes before the threshold suppresses its hedge");
++  expect(starts == std::vector<std::uint64_t>{0},
++         "suppressed HOT hedge never reaches the transport");
++}
++
++void cold_requires_verified_shards_and_reconstructs_once() {
++  hedged::Policy policy;
++  policy.initial_hedge_delay_us = 50;
++  policy.minimum_hedge_delay_us = 5;
++  policy.maximum_hedge_delay_us = 1'000;
++  policy.max_hedges = 2;
++  hedged::Coordinator coordinator(policy);
++  hedged::ReadRequest request;
++  request.layout = hedged::Layout::cold;
++  request.logical_bytes = 6;
++  request.required_shards = 2;
++  request.candidates = {
++      {"cold-a", 0, 0,
++       [](std::uint64_t) {
++         return hedged::AttemptReply{bytes("bad"), 300, 3, true};
++       }},
++      {"cold-b", 1, 0,
++       [](std::uint64_t) {
++         return hedged::AttemptReply{bytes("def"), 100, 3, true};
++       }},
++      {"cold-c", 2, 0,
++       [](std::uint64_t) {
++         return hedged::AttemptReply{bytes("ghi"), 10, 3, true};
++       }},
++  };
++  request.verify = [](const hedged::Candidate& candidate,
++                      const hedged::AttemptReply& reply) {
++    const auto accepted = candidate.shard_index != 0;
++    return hedged::Verification{accepted,
++                                accepted ? reply.payload : hedged::Bytes{},
++                                candidate.shard_index, reply.physical_bytes};
++  };
++  request.assemble = [](std::span<const hedged::Verification> shards)
++      -> std::optional<hedged::Bytes> {
++    if (shards.size() < 2) return std::nullopt;
++    auto ordered = std::vector<const hedged::Verification*>{};
++    for (const auto& shard : shards) ordered.push_back(&shard);
++    std::sort(ordered.begin(), ordered.end(),
++              [](const auto* left, const auto* right) {
++                return left->shard_index < right->shard_index;
++              });
++    hedged::Bytes result;
++    for (const auto* shard : ordered) {
++      result.insert(result.end(), shard->payload.begin(), shard->payload.end());
++    }
++    return result;
++  };
++  const auto result = coordinator.read(request);
++  expect(result && result.value().winner == "cold-b" &&
++             result.value().completion_time_us == 100,
++         "COLD result is ready when the fastest valid shard set completes");
++  expect(result && result.value().payload == bytes("defghi") &&
++             result.value().attempts == 3,
++         "COLD reconstruction uses only verifier-approved shards");
++  expect(result && result.value().physical_bytes == 9,
++         "COLD shard reads are charged individually against amplification");
++}
++
++void latency_history_adapts_the_next_hedge() {
++  hedged::Policy policy;
++  policy.initial_hedge_delay_us = 100;
++  policy.minimum_hedge_delay_us = 10;
++  policy.maximum_hedge_delay_us = 2'000;
++  hedged::Coordinator coordinator(policy);
++  hedged::ReadRequest first;
++  first.logical_bytes = 4;
++  first.candidates = {hot_candidate("primary", 1'000, "good"),
++                      hot_candidate("backup", 200, "good")};
++  first.verify = [](const hedged::Candidate&, const hedged::AttemptReply& reply) {
++    return hedged::Verification{true, reply.payload, 0, reply.physical_bytes};
++  };
++  const auto first_result = coordinator.read(first);
++  expect(first_result && first_result.value().hedge_delay_us == 100,
++         "first read uses the configured hedge delay");
++  expect(coordinator.latency_ewma("primary").has_value(),
++         "accepted primary latency updates the EWMA");
++
++  std::vector<std::uint64_t> starts;
++  hedged::ReadRequest second;
++  second.logical_bytes = 4;
++  second.candidates = {hot_candidate("primary", 800, "good"),
++                       hot_candidate("backup", 100, "good", true, &starts)};
++  second.verify = first.verify;
++  const auto second_result = coordinator.read(second);
++  expect(second_result && second_result.value().hedge_delay_us == 500,
++         "next hedge delay follows the primary latency EWMA");
++  expect(starts == std::vector<std::uint64_t>{500},
++         "adaptive delay is applied to the duplicate launch");
++}
++
++void malformed_requests_fail_closed() {
++  hedged::Coordinator coordinator;
++  hedged::ReadRequest duplicate;
++  duplicate.layout = hedged::Layout::cold;
++  duplicate.logical_bytes = 2;
++  duplicate.required_shards = 2;
++  duplicate.candidates = {hot_candidate("same", 1, "a"),
++                          hot_candidate("same", 1, "b")};
++  duplicate.verify = verify_hot;
++  duplicate.assemble = [](std::span<const hedged::Verification>)
++      -> std::optional<hedged::Bytes> { return std::nullopt; };
++  const auto result = coordinator.read(duplicate);
++  expect(!result && result.error().code == hedged::Errc::duplicate_candidate,
++         "duplicate target identities are rejected before dispatch");
++
++  duplicate.candidates[1].identity = "different";
++  const auto duplicate_shard = coordinator.read(duplicate);
++  expect(!duplicate_shard &&
++             duplicate_shard.error().code == hedged::Errc::duplicate_shard,
++         "two COLD candidates cannot claim the same shard");
++
++  hedged::ReadRequest underreported;
++  underreported.logical_bytes = 4;
++  underreported.candidates = {
++      {"underreported", 0, 4,
++       [](std::uint64_t) {
++         return hedged::AttemptReply{bytes("good"), 1, 1, true};
++       }},
++  };
++  underreported.verify = verify_hot;
++  const auto accounted = coordinator.read(underreported);
++  expect(accounted && accounted.value().physical_bytes == 4,
++         "transport accounting cannot report fewer bytes than its payload");
++}
++
++}  // namespace
++
++int main() {
++  hot_selects_fastest_verified_replica();
++  budget_counts_failed_and_unverified_attempts();
++  fast_primary_avoids_unneeded_amplification();
++  cold_requires_verified_shards_and_reconstructs_once();
++  latency_history_adapts_the_next_hedge();
++  malformed_requests_fail_closed();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/client/hedged_read/hfs-module.cmake b/tests/cpp/client/hedged_read/hfs-module.cmake
+new file mode 100644
+index 0000000..cd12203
+--- /dev/null
++++ b/tests/cpp/client/hedged_read/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_hedged_read_contract
++  TYPE TEST
++  SOURCES hedged_read_contract_test.cc
++  MODULE_DEPENDENCIES client_hedged_read
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_hedged_read_contract
++    PROPERTIES LABELS "cpp;unit;client-hedged-read;tail-latency" TIMEOUT 30
++  )
++endif()

@@ -1,0 +1,489 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "9df7e84844cfde21f3cbf6c320fa6c5f04a38d76b5a170e18ad573a7e6d72868",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/client/core/mount.hpp",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/one_host/assembly.cc",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/client/core/client_core_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0104-1786362241-f4a5924ddb",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^mount-smoke$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "mount-smoke"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^one-host-deployment$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "one-host-deployment"
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix"
+    }
+  ],
+  "completed_at_epoch": 1786366953,
+  "item_id": "HFS-C-0104",
+  "loc_report": {
+    "additions": 4556,
+    "current_patch": {
+      "additions": 1349,
+      "deletions": 136,
+      "files": [
+        {
+          "additions": 107,
+          "deletions": 2,
+          "path": "include/harnessfs/client/core/core.hpp"
+        },
+        {
+          "additions": 2,
+          "deletions": 1,
+          "path": "include/harnessfs/client/core/mount.hpp"
+        },
+        {
+          "additions": 148,
+          "deletions": 7,
+          "path": "src/client/core/core.cc"
+        },
+        {
+          "additions": 314,
+          "deletions": 39,
+          "path": "src/client/mount/mount.cc"
+        },
+        {
+          "additions": 716,
+          "deletions": 83,
+          "path": "src/one_host/assembly.cc"
+        },
+        {
+          "additions": 58,
+          "deletions": 0,
+          "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+        },
+        {
+          "additions": 4,
+          "deletions": 4,
+          "path": "tests/cpp/client/core/client_core_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "622d6b7babee29cca1c6795d53d08b699dfba383367641875d5712dec30f5a75"
+    },
+    "deletions": 243,
+    "events": [
+      {
+        "additions": 1095,
+        "attempt": -1,
+        "deletions": 48,
+        "files": [
+          {
+            "additions": 985,
+            "deletions": 1,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 54,
+            "deletions": 7,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 52,
+            "deletions": 40,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "b41e0c3f6e9a23527983a6bc12dc17194b001d22e3ec2de3c302d3446e0340ef",
+        "structural_generation": 9,
+        "total": 1143
+      },
+      {
+        "additions": 557,
+        "attempt": -1,
+        "deletions": 16,
+        "files": [
+          {
+            "additions": 523,
+            "deletions": 14,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 30,
+            "deletions": 2,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "c5e0c3c639102d68dda5b8df23ebd2d5d9ca4b6356c9c8dade2c2bdebef71930",
+        "structural_generation": 9,
+        "total": 573
+      },
+      {
+        "additions": 573,
+        "attempt": -1,
+        "deletions": 8,
+        "files": [
+          {
+            "additions": 532,
+            "deletions": 1,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 37,
+            "deletions": 7,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "031fb42fe721e583378cccb462b1853ff4525a4ce08cf26b2d46bbb6610443fb",
+        "structural_generation": 9,
+        "total": 581
+      },
+      {
+        "additions": 1349,
+        "attempt": 0,
+        "deletions": 136,
+        "files": [
+          {
+            "additions": 107,
+            "deletions": 2,
+            "path": "include/harnessfs/client/core/core.hpp"
+          },
+          {
+            "additions": 2,
+            "deletions": 1,
+            "path": "include/harnessfs/client/core/mount.hpp"
+          },
+          {
+            "additions": 148,
+            "deletions": 7,
+            "path": "src/client/core/core.cc"
+          },
+          {
+            "additions": 314,
+            "deletions": 39,
+            "path": "src/client/mount/mount.cc"
+          },
+          {
+            "additions": 716,
+            "deletions": 83,
+            "path": "src/one_host/assembly.cc"
+          },
+          {
+            "additions": 58,
+            "deletions": 0,
+            "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+          },
+          {
+            "additions": 4,
+            "deletions": 4,
+            "path": "tests/cpp/client/core/client_core_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "622d6b7babee29cca1c6795d53d08b699dfba383367641875d5712dec30f5a75",
+        "total": 1485
+      },
+      {
+        "additions": 462,
+        "attempt": -1,
+        "deletions": 20,
+        "files": [
+          {
+            "additions": 295,
+            "deletions": 4,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 49,
+            "deletions": 6,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 109,
+            "deletions": 1,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 2,
+            "deletions": 2,
+            "path": "tests/posix/README.md"
+          },
+          {
+            "additions": 3,
+            "deletions": 3,
+            "path": "tests/posix/contract.tsv"
+          },
+          {
+            "additions": 2,
+            "deletions": 2,
+            "path": "tests/posix/suite.tsv"
+          },
+          {
+            "additions": 1,
+            "deletions": 1,
+            "path": "tests/posix/posix_profile.cc"
+          },
+          {
+            "additions": 1,
+            "deletions": 1,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "5adcdfc52fed483262bce7b9a673a6f8943da16aed861f69136e62df10092c9d",
+        "structural_generation": 10,
+        "total": 482
+      },
+      {
+        "additions": 436,
+        "attempt": -1,
+        "deletions": 8,
+        "files": [
+          {
+            "additions": 355,
+            "deletions": 6,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 77,
+            "deletions": 2,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "5aa9107eeb99b193509d93865794bcd7ed0f66e65023515a66e603cf6d1be4c0",
+        "structural_generation": 10,
+        "total": 444
+      },
+      {
+        "additions": 84,
+        "attempt": -1,
+        "deletions": 7,
+        "files": [
+          {
+            "additions": 78,
+            "deletions": 6,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 2,
+            "deletions": 1,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "b5ae683c795236f4bede2576a6c592db712c88034bfa4c72209bc32deebe16ca",
+        "structural_generation": 10,
+        "total": 91
+      },
+      {
+        "additions": 0,
+        "attempt": 2,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "622d6b7babee29cca1c6795d53d08b699dfba383367641875d5712dec30f5a75",
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 53,
+        "deletions": 41,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      },
+      {
+        "additions": 107,
+        "deletions": 2,
+        "path": "include/harnessfs/client/core/core.hpp"
+      },
+      {
+        "additions": 2,
+        "deletions": 1,
+        "path": "include/harnessfs/client/core/mount.hpp"
+      },
+      {
+        "additions": 148,
+        "deletions": 7,
+        "path": "src/client/core/core.cc"
+      },
+      {
+        "additions": 314,
+        "deletions": 39,
+        "path": "src/client/mount/mount.cc"
+      },
+      {
+        "additions": 716,
+        "deletions": 83,
+        "path": "src/one_host/assembly.cc"
+      },
+      {
+        "additions": 58,
+        "deletions": 0,
+        "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+      },
+      {
+        "additions": 4,
+        "deletions": 4,
+        "path": "tests/cpp/client/core/client_core_contract_test.cc"
+      },
+      {
+        "additions": 2,
+        "deletions": 2,
+        "path": "tests/posix/README.md"
+      },
+      {
+        "additions": 3,
+        "deletions": 3,
+        "path": "tests/posix/contract.tsv"
+      },
+      {
+        "additions": 1,
+        "deletions": 1,
+        "path": "tests/posix/posix_profile.cc"
+      },
+      {
+        "additions": 2,
+        "deletions": 2,
+        "path": "tests/posix/suite.tsv"
+      },
+      {
+        "additions": 309,
+        "deletions": 20,
+        "path": "tests/test_harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 2768,
+        "deletions": 32,
+        "path": "tools/harnessfs_execution_authority.py"
+      },
+      {
+        "additions": 69,
+        "deletions": 6,
+        "path": "tools/harnessfs_execution_controller.py"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "bf11b11e8a1fff9244b060039ea7ad40a2454a6b05516ad58f2ca11461ac3b1f",
+    "planned_max": 4800,
+    "total": 4799
+  },
+  "patch_sha256": "622d6b7babee29cca1c6795d53d08b699dfba383367641875d5712dec30f5a75",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786362241-f4a5924ddb",
+  "schema_version": 2,
+  "spec_digest": "81e7746557d79b52d11062624149f0640ecfc43cb4f7a305e35e88db3f1c67fe",
+  "status": "self_tested",
+  "validation_registry_digest": "4468179cb89510b7c337b4aa15688dd5706a74d7173fc53e81cf13169409ecf0"
+}

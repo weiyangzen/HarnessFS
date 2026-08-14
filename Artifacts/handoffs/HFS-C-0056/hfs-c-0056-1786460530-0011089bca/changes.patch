@@ -1,0 +1,1377 @@
+diff --git a/tests/release/HFS-C-0056/hfs-module.cmake b/tests/release/HFS-C-0056/hfs-module.cmake
+new file mode 100644
+index 0000000..2992d9a
+--- /dev/null
++++ b/tests/release/HFS-C-0056/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME quorum_recovery_contract
++  TYPE TEST
++  SOURCES quorum_recovery_contract_test.cc recovery.cc
++  MODULE_DEPENDENCIES manifest raft_checkpoint raft_membership
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.quorum_recovery_contract
++    PROPERTIES LABELS "cpp;unit;raft;recovery;disaster-recovery;Raft-fault"
++               TIMEOUT 30
++  )
++endif()
+diff --git a/tests/release/HFS-C-0056/quorum_recovery_contract_test.cc b/tests/release/HFS-C-0056/quorum_recovery_contract_test.cc
+new file mode 100644
+index 0000000..20f4fca
+--- /dev/null
++++ b/tests/release/HFS-C-0056/quorum_recovery_contract_test.cc
+@@ -0,0 +1,383 @@
++#include <harnessfs/manifest/manifest.hpp>
++#include <harnessfs/raft/checkpoint/checkpoint.hpp>
++#include "recovery.hpp"
++
++#include <atomic>
++#include <cstdint>
++#include <exception>
++#include <filesystem>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <unistd.h>
++
++namespace {
++
++namespace checkpoint = harnessfs::raft::checkpoint;
++namespace manifest = harnessfs::manifest;
++namespace recovery = harnessfs::raft::recovery;
++using harnessfs::raft::core::Bytes;
++using harnessfs::raft::core::LogEntry;
++using harnessfs::raft::membership::Voter;
++using harnessfs::raft::membership::VoterRole;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++Bytes bytes(std::string value) { return Bytes(value.begin(), value.end()); }
++
++template <class Fixed>
++Fixed fixed(std::uint8_t seed) {
++  Fixed value{};
++  for (std::size_t index = 0; index != value.size(); ++index) {
++    value[index] = static_cast<std::uint8_t>(seed + index);
++  }
++  return value;
++}
++
++Voter voter(std::uint64_t id,
++            VoterRole role = VoterRole::storage) {
++  const auto suffix = std::to_string(id);
++  return {id, role,
++          {"host-" + suffix, "power-" + suffix, "disk-" + suffix}};
++}
++
++recovery::VoterConfiguration configuration(recovery::CommunityMode mode,
++                                           std::uint64_t first_id) {
++  std::vector<Voter> voters;
++  if (mode == recovery::CommunityMode::two_voter_cp) {
++    voters = {voter(first_id), voter(first_id + 1)};
++  } else if (mode == recovery::CommunityMode::two_storage_and_witness) {
++    voters = {voter(first_id), voter(first_id + 1),
++              voter(first_id + 2, VoterRole::external_witness)};
++  } else {
++    voters = {voter(first_id), voter(first_id + 1), voter(first_id + 2)};
++  }
++  return {mode, std::move(voters)};
++}
++
++recovery::EpochState before_epochs() {
++  return {fixed<recovery::Uuid>(1), 10, 20, 30,
++          fixed<recovery::Digest256>(41), fixed<recovery::Digest256>(81)};
++}
++
++struct Fixture {
++  recovery::RecoveryManifest recovery;
++  Bytes manifest_bytes{bytes("manifest-root-block")};
++  Bytes shard_bytes{bytes("sealed-shard-payload")};
++  std::uint64_t removed{};
++  std::uint64_t added{};
++};
++
++Fixture planned_fixture(recovery::CommunityMode mode,
++                        std::size_t replaced_index) {
++  Fixture fixture;
++  fixture.recovery.operation_id = fixed<recovery::Digest256>(121);
++  fixture.recovery.kind = recovery::RecoveryKind::planned_replacement;
++  fixture.recovery.source = configuration(mode, 1);
++  fixture.recovery.replacement = fixture.recovery.source;
++  const auto removed_voter =
++      fixture.recovery.source.voters.at(replaced_index);
++  fixture.removed = removed_voter.id;
++  fixture.added = 10 + removed_voter.id;
++  fixture.recovery.replacement.voters.at(replaced_index) =
++      voter(fixture.added, removed_voter.role);
++  for (const auto& source : fixture.recovery.source.voters) {
++    if (source.id != fixture.removed) {
++      fixture.recovery.authorizing_voters.push_back(source.id);
++    }
++  }
++  if (mode == recovery::CommunityMode::two_voter_cp) {
++    fixture.recovery.authorizing_voters.push_back(fixture.removed);
++  }
++  fixture.recovery.fence =
++      {10, 20, {fixture.removed}, fixed<recovery::Digest256>(151), true};
++  fixture.recovery.before = before_epochs();
++  fixture.recovery.after = fixture.recovery.before;
++  fixture.recovery.after.configuration_epoch = 21;
++  fixture.recovery.checkpoint = {2, 1, 20, bytes("namespace@2")};
++  fixture.recovery.raft_tail = {
++      LogEntry{3, 2, bytes("publish-manifest")},
++      LogEntry{4, 2, bytes("commit-pg-root")},
++  };
++  fixture.recovery.durable_commit = 4;
++  fixture.recovery.metadata_image_digest = recovery::recovery_image_digest(
++      fixture.recovery.checkpoint, fixture.recovery.raft_tail, 4);
++
++  recovery::ShardReference shard{
++      {fixed<recovery::Digest256>(181), 7, 1},
++      manifest::blake3_256(fixture.shard_bytes),
++      static_cast<std::uint32_t>(fixture.shard_bytes.size())};
++  fixture.recovery.referenced_manifests.push_back(
++      {manifest::blake3_256(fixture.manifest_bytes), {shard}});
++  fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++  return fixture;
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    static std::atomic<unsigned> sequence{};
++    path_ = std::filesystem::temp_directory_path() /
++            ("hfs-quorum-recovery-" + std::to_string(::getpid()) + "-" +
++             std::to_string(sequence.fetch_add(1)));
++    REQUIRE(std::filesystem::create_directory(path_));
++  }
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path_, ignored);
++  }
++  [[nodiscard]] std::filesystem::path checkpoint() const {
++    return path_ / "metadata.checkpoint";
++  }
++
++ private:
++  std::filesystem::path path_;
++};
++
++checkpoint::RecoveryImage durable_image(
++    const recovery::RecoveryManifest& recovery_manifest) {
++  TemporaryDirectory directory;
++  auto opened = checkpoint::DurableCheckpoint::open(directory.checkpoint());
++  REQUIRE(opened);
++  auto durable = std::move(opened).value();
++  REQUIRE(durable->install(recovery_manifest.checkpoint,
++                           recovery_manifest.checkpoint.last_included_index,
++                           recovery_manifest.checkpoint.last_included_term));
++  auto image = durable->recover(recovery_manifest.raft_tail,
++                                recovery_manifest.durable_commit);
++  REQUIRE(image);
++  return std::move(image).value();
++}
++
++void verify_inventory(recovery::Coordinator& coordinator,
++                      const Fixture& fixture) {
++  const auto& reference = fixture.recovery.referenced_manifests.front();
++  auto corrupt = fixture.manifest_bytes;
++  corrupt.front() ^= 0x5a;
++  auto rejected = coordinator.verify_manifest(reference.root, corrupt);
++  REQUIRE(!rejected);
++  REQUIRE(rejected.error.code == recovery::Errc::digest_mismatch);
++  REQUIRE(coordinator.verify_manifest(reference.root, fixture.manifest_bytes));
++
++  auto short_shard = fixture.shard_bytes;
++  short_shard.pop_back();
++  rejected = coordinator.verify_shard(reference.shards.front().id, short_shard);
++  REQUIRE(!rejected);
++  REQUIRE(rejected.error.code == recovery::Errc::size_limit);
++  REQUIRE(coordinator.verify_shard(reference.shards.front().id,
++                                   fixture.shard_bytes));
++}
++
++std::vector<std::uint64_t> target_quorum(
++    const recovery::VoterConfiguration& configuration) {
++  std::vector<std::uint64_t> ready;
++  for (std::size_t index = 0; index != recovery::quorum(configuration.mode);
++       ++index) {
++    ready.push_back(configuration.voters[index].id);
++  }
++  return ready;
++}
++
++void every_planned_community_replacement_restores_exact_image() {
++  const std::vector modes{
++      recovery::CommunityMode::two_voter_cp,
++      recovery::CommunityMode::two_storage_and_witness,
++      recovery::CommunityMode::three_storage_voters,
++  };
++  std::size_t cases = 0;
++  for (const auto mode : modes) {
++    for (std::size_t failed = 0; failed != recovery::voter_count(mode);
++         ++failed) {
++      auto fixture = planned_fixture(mode, failed);
++      auto created = recovery::Coordinator::create(fixture.recovery);
++      REQUIRE(created);
++      auto coordinator = std::move(created).value();
++      REQUIRE(coordinator.progress().phase == recovery::Phase::restoring_voters);
++      REQUIRE(coordinator.progress().voters_required == 1);
++      REQUIRE(!coordinator.authorize_write(fixture.recovery.after));
++
++      auto wrong = durable_image(fixture.recovery);
++      wrong.committed_tail.back().command.push_back(0);
++      auto status = coordinator.restore_voter(fixture.added, wrong);
++      REQUIRE(!status);
++      REQUIRE(status.error.code == recovery::Errc::image_mismatch);
++      REQUIRE(coordinator.restore_voter(fixture.added,
++                                        durable_image(fixture.recovery)));
++      REQUIRE(coordinator.progress().phase == recovery::Phase::reconciling);
++
++      auto ready = target_quorum(fixture.recovery.replacement);
++      status = coordinator.activate(ready, fixture.recovery.after);
++      REQUIRE(!status);
++      REQUIRE(status.error.code == recovery::Errc::reconciliation_incomplete);
++      verify_inventory(coordinator, fixture);
++      REQUIRE(coordinator.progress().phase == recovery::Phase::read_only_ready);
++
++      std::vector<std::uint64_t> minority{ready.front()};
++      status = coordinator.activate(minority, fixture.recovery.after);
++      REQUIRE(!status);
++      REQUIRE(status.error.code == recovery::Errc::quorum_unavailable);
++      REQUIRE(coordinator.activate(ready, fixture.recovery.after));
++      REQUIRE(coordinator.progress().writable);
++      status = coordinator.authorize_write(fixture.recovery.before);
++      REQUIRE(!status);
++      REQUIRE(status.error.code == recovery::Errc::stale_authority);
++      REQUIRE(coordinator.authorize_write(fixture.recovery.after));
++      ++cases;
++    }
++  }
++  REQUIRE(cases == 8);
++}
++
++Fixture forced_fixture(recovery::CommunityMode mode) {
++  auto fixture = planned_fixture(mode, recovery::voter_count(mode) - 1);
++  fixture.recovery.kind = recovery::RecoveryKind::forced_quorum_recovery;
++  fixture.recovery.replacement = configuration(mode, 11);
++  fixture.recovery.authorizing_voters = {1};
++  fixture.recovery.fence.fenced_voters.clear();
++  for (const auto& voter : fixture.recovery.source.voters) {
++    fixture.recovery.fence.fenced_voters.push_back(voter.id);
++  }
++  fixture.recovery.after.cluster_epoch = 11;
++  fixture.recovery.after.configuration_epoch = 21;
++  fixture.recovery.after.write_epoch = 31;
++  fixture.recovery.after.credential_key_id = fixed<recovery::Digest256>(51);
++  fixture.recovery.after.fencing_key_id = fixed<recovery::Digest256>(91);
++  fixture.removed = 2;
++  fixture.added = 11;
++  fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++  return fixture;
++}
++
++void every_forced_mode_fences_and_rotates_before_writes() {
++  const std::vector modes{
++      recovery::CommunityMode::two_voter_cp,
++      recovery::CommunityMode::two_storage_and_witness,
++      recovery::CommunityMode::three_storage_voters,
++  };
++  for (const auto mode : modes) {
++    auto fixture = forced_fixture(mode);
++    auto created = recovery::Coordinator::create(fixture.recovery);
++    REQUIRE(created);
++    auto coordinator = std::move(created).value();
++    REQUIRE(coordinator.progress().voters_required ==
++            recovery::voter_count(mode));
++    const auto image = durable_image(fixture.recovery);
++    for (const auto& voter : fixture.recovery.replacement.voters) {
++      REQUIRE(coordinator.restore_voter(voter.id, image));
++    }
++    verify_inventory(coordinator, fixture);
++
++    auto stale_authority = fixture.recovery.after;
++    stale_authority.write_epoch = fixture.recovery.before.write_epoch;
++    auto ready = target_quorum(fixture.recovery.replacement);
++    auto status = coordinator.activate(ready, stale_authority);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::stale_authority);
++    REQUIRE(coordinator.activate(ready, fixture.recovery.after));
++    REQUIRE(!coordinator.authorize_write(fixture.recovery.before));
++    REQUIRE(coordinator.authorize_write(fixture.recovery.after));
++  }
++}
++
++void invalid_quorum_fence_epoch_tail_and_inventory_fail_closed() {
++  {
++    auto fixture = planned_fixture(recovery::CommunityMode::two_voter_cp, 1);
++    fixture.recovery.authorizing_voters = {1};
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::quorum_unavailable);
++  }
++  {
++    auto fixture = forced_fixture(recovery::CommunityMode::two_voter_cp);
++    fixture.recovery.fence.fenced_voters = {1};
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::fence_required);
++  }
++  {
++    auto fixture = forced_fixture(recovery::CommunityMode::two_voter_cp);
++    fixture.recovery.after.credential_key_id =
++        fixture.recovery.before.credential_key_id;
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::key_reuse);
++  }
++  {
++    auto fixture = forced_fixture(recovery::CommunityMode::two_voter_cp);
++    fixture.recovery.authorizing_voters = {1, 2};
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::quorum_unavailable);
++  }
++  {
++    auto fixture = planned_fixture(
++        recovery::CommunityMode::three_storage_voters, 2);
++    fixture.recovery.raft_tail.front().index = 4;
++    fixture.recovery.metadata_image_digest = recovery::recovery_image_digest(
++        fixture.recovery.checkpoint, fixture.recovery.raft_tail,
++        fixture.recovery.durable_commit);
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::tail_mismatch);
++  }
++  {
++    auto fixture = planned_fixture(
++        recovery::CommunityMode::three_storage_voters, 2);
++    fixture.recovery.metadata_image_digest.front() ^= 1;
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::image_mismatch);
++  }
++  {
++    auto fixture = planned_fixture(
++        recovery::CommunityMode::three_storage_voters, 2);
++    fixture.recovery.referenced_manifests.push_back(
++        fixture.recovery.referenced_manifests.front());
++    fixture.recovery.manifest_digest = recovery::fingerprint(fixture.recovery);
++    const auto status = recovery::validate(fixture.recovery);
++    REQUIRE(!status);
++    REQUIRE(status.error.code == recovery::Errc::invalid_argument);
++  }
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests = {
++      {"all planned Community modes",
++       every_planned_community_replacement_restores_exact_image},
++      {"forced Community modes",
++       every_forced_mode_fences_and_rotates_before_writes},
++      {"fail-closed recovery manifest",
++       invalid_quorum_fence_epoch_tail_and_inventory_fail_closed},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size()
++            << " quorum recovery contract groups passed\n";
++  return 0;
++}
+diff --git a/tests/release/HFS-C-0056/recovery.cc b/tests/release/HFS-C-0056/recovery.cc
+new file mode 100644
+index 0000000..ea9d2d4
+--- /dev/null
++++ b/tests/release/HFS-C-0056/recovery.cc
+@@ -0,0 +1,679 @@
++#include "recovery.hpp"
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <set>
++
++namespace harnessfs::raft::recovery {
++namespace {
++
++template <class Fixed>
++bool all_zero(const Fixed& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++void put_u64(Bytes& output, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    output.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++void put_bytes(Bytes& output, std::span<const std::uint8_t> value) {
++  put_u64(output, value.size());
++  output.insert(output.end(), value.begin(), value.end());
++}
++
++void put_string(Bytes& output, std::string_view value) {
++  put_bytes(output, std::span{
++                        reinterpret_cast<const std::uint8_t*>(value.data()),
++                        value.size()});
++}
++
++template <class Fixed>
++void put_fixed(Bytes& output, const Fixed& value) {
++  output.insert(output.end(), value.begin(), value.end());
++}
++
++void put_voters(Bytes& output, const VoterConfiguration& configuration) {
++  output.push_back(static_cast<std::uint8_t>(configuration.mode));
++  auto voters = configuration.voters;
++  std::sort(voters.begin(), voters.end(),
++            [](const Voter& left, const Voter& right) {
++              return left.id < right.id;
++            });
++  put_u64(output, voters.size());
++  for (const auto& voter : voters) {
++    put_u64(output, voter.id);
++    output.push_back(static_cast<std::uint8_t>(voter.role));
++    put_string(output, voter.domains.host);
++    put_string(output, voter.domains.power);
++    put_string(output, voter.domains.persistent_storage);
++  }
++}
++
++void put_nodes(Bytes& output, std::vector<NodeId> voters) {
++  std::sort(voters.begin(), voters.end());
++  put_u64(output, voters.size());
++  for (const auto voter : voters) put_u64(output, voter);
++}
++
++void put_epochs(Bytes& output, const EpochState& epochs) {
++  put_fixed(output, epochs.cluster_uuid);
++  put_u64(output, epochs.cluster_epoch);
++  put_u64(output, epochs.configuration_epoch);
++  put_u64(output, epochs.write_epoch);
++  put_fixed(output, epochs.credential_key_id);
++  put_fixed(output, epochs.fencing_key_id);
++}
++
++bool valid_domain(std::string_view value) {
++  if (value.empty() || value.size() > membership::VoterSet::kMaximumDomainBytes) {
++    return false;
++  }
++  return std::all_of(value.begin(), value.end(), [](unsigned char character) {
++    return character >= 0x21 && character <= 0x7e;
++  });
++}
++
++template <class Projection>
++bool distinct_domains(const std::vector<Voter>& voters, Projection projection) {
++  std::set<std::string_view> seen;
++  for (const auto& voter : voters) {
++    const auto value = std::string_view{projection(voter)};
++    if (!valid_domain(value) || !seen.insert(value).second) return false;
++  }
++  return true;
++}
++
++Status validate_configuration(const VoterConfiguration& configuration) {
++  const auto expected = voter_count(configuration.mode);
++  if (expected == 0) {
++    return Status::failure(Errc::unsupported_mode,
++                           "unknown Community voter mode");
++  }
++  if (configuration.voters.size() != expected) {
++    return Status::failure(Errc::unsafe_topology,
++                           "voter count does not match Community mode");
++  }
++
++  std::set<NodeId> ids;
++  std::size_t storage = 0;
++  std::size_t witnesses = 0;
++  for (const auto& voter : configuration.voters) {
++    if (voter.id == 0 || !ids.insert(voter.id).second) {
++      return Status::failure(Errc::unsafe_topology,
++                             "voter IDs must be distinct and nonzero",
++                             voter.id);
++    }
++    if (voter.role == VoterRole::storage) {
++      ++storage;
++    } else if (voter.role == VoterRole::external_witness) {
++      ++witnesses;
++    } else {
++      return Status::failure(Errc::unsupported_mode, "unknown voter role",
++                             voter.id);
++    }
++  }
++  const bool roles_match =
++      (configuration.mode == CommunityMode::two_voter_cp && storage == 2 &&
++       witnesses == 0) ||
++      (configuration.mode == CommunityMode::two_storage_and_witness &&
++       storage == 2 && witnesses == 1) ||
++      (configuration.mode == CommunityMode::three_storage_voters &&
++       storage == 3 && witnesses == 0);
++  if (!roles_match) {
++    return Status::failure(Errc::unsupported_mode,
++                           "voter roles do not match Community mode");
++  }
++
++  const bool independent =
++      distinct_domains(configuration.voters, [](const Voter& voter) {
++        return std::string_view{voter.domains.host};
++      }) &&
++      distinct_domains(configuration.voters, [](const Voter& voter) {
++        return std::string_view{voter.domains.power};
++      }) &&
++      distinct_domains(configuration.voters, [](const Voter& voter) {
++        return std::string_view{voter.domains.persistent_storage};
++      });
++  if (!independent) {
++    return Status::failure(
++        Errc::unsafe_topology,
++        "voters require independent host, power, and persistent storage");
++  }
++  return Status::success();
++}
++
++const Voter* find_voter(const VoterConfiguration& configuration, NodeId id) {
++  const auto found = std::find_if(
++      configuration.voters.begin(), configuration.voters.end(),
++      [id](const Voter& voter) { return voter.id == id; });
++  return found == configuration.voters.end() ? nullptr : &*found;
++}
++
++bool exact_increment(std::uint64_t before, std::uint64_t after) noexcept {
++  return before != std::numeric_limits<std::uint64_t>::max() &&
++         after == before + 1;
++}
++
++Status validate_epochs(const RecoveryManifest& recovery) {
++  const auto& before = recovery.before;
++  const auto& after = recovery.after;
++  if (all_zero(before.cluster_uuid) || all_zero(after.cluster_uuid) ||
++      before.cluster_epoch == 0 || before.configuration_epoch == 0 ||
++      before.write_epoch == 0 || all_zero(before.credential_key_id) ||
++      all_zero(before.fencing_key_id) || after.cluster_epoch == 0 ||
++      after.configuration_epoch == 0 || after.write_epoch == 0 ||
++      all_zero(after.credential_key_id) || all_zero(after.fencing_key_id)) {
++    return Status::failure(Errc::epoch_mismatch,
++                           "cluster authority contains a zero identity or epoch");
++  }
++  if (recovery.checkpoint.membership_epoch !=
++      before.configuration_epoch) {
++    return Status::failure(
++        Errc::epoch_mismatch,
++        "checkpoint membership epoch does not match source configuration");
++  }
++  if (recovery.fence.cluster_epoch != before.cluster_epoch ||
++      recovery.fence.configuration_epoch != before.configuration_epoch) {
++    return Status::failure(Errc::fence_required,
++                           "fence proof is stale for the source authority");
++  }
++  if (!exact_increment(before.configuration_epoch,
++                       after.configuration_epoch)) {
++    return Status::failure(
++        Errc::epoch_mismatch,
++        "replacement must advance the configuration epoch exactly once");
++  }
++
++  if (recovery.kind == RecoveryKind::planned_replacement) {
++    if (before.cluster_uuid != after.cluster_uuid ||
++        before.cluster_epoch != after.cluster_epoch ||
++        before.write_epoch != after.write_epoch ||
++        before.credential_key_id != after.credential_key_id ||
++        before.fencing_key_id != after.fencing_key_id) {
++      return Status::failure(
++          Errc::epoch_mismatch,
++          "planned replacement may advance only configuration authority");
++    }
++  } else if (recovery.kind == RecoveryKind::forced_quorum_recovery) {
++    if (!exact_increment(before.cluster_epoch, after.cluster_epoch) ||
++        !exact_increment(before.write_epoch, after.write_epoch)) {
++      return Status::failure(
++          Errc::epoch_mismatch,
++          "forced recovery must rotate cluster and write epochs exactly once");
++    }
++    if (before.credential_key_id == after.credential_key_id ||
++        before.fencing_key_id == after.fencing_key_id) {
++      return Status::failure(
++          Errc::key_reuse,
++          "forced recovery must replace credential and fencing keys");
++    }
++  } else {
++    return Status::failure(Errc::invalid_argument, "unknown recovery kind");
++  }
++  return Status::success();
++}
++
++Status validate_checkpoint_tail(const RecoveryManifest& recovery) {
++  const auto& checkpoint = recovery.checkpoint;
++  if (checkpoint.membership_epoch == 0 ||
++      checkpoint.state.size() > checkpoint::DurableCheckpoint::kMaximumStateBytes ||
++      ((checkpoint.last_included_index == 0) !=
++       (checkpoint.last_included_term == 0))) {
++    return Status::failure(Errc::corrupt_checkpoint,
++                           "checkpoint metadata is invalid");
++  }
++  if (recovery.raft_tail.size() > kMaximumTailEntries) {
++    return Status::failure(Errc::size_limit,
++                           "Raft tail exceeds the recovery manifest limit");
++  }
++  if (recovery.durable_commit < checkpoint.last_included_index) {
++    return Status::failure(Errc::tail_mismatch,
++                           "durable commit precedes checkpoint");
++  }
++
++  LogIndex expected = checkpoint.last_included_index;
++  core::Term previous_term = checkpoint.last_included_term;
++  for (const auto& entry : recovery.raft_tail) {
++    if (expected == std::numeric_limits<LogIndex>::max() ||
++        entry.index != expected + 1 || entry.term == 0 ||
++        entry.term < previous_term ||
++        entry.command.size() > core::DurableLog::kMaximumCommandBytes) {
++      return Status::failure(
++          Errc::tail_mismatch,
++          "Raft tail is not an exact contiguous checkpoint suffix");
++    }
++    expected = entry.index;
++    previous_term = entry.term;
++  }
++  if (expected != recovery.durable_commit) {
++    return Status::failure(
++        Errc::tail_mismatch,
++        "Raft tail must end exactly at the durable commit index");
++  }
++  const auto calculated = recovery_image_digest(
++      checkpoint, recovery.raft_tail, recovery.durable_commit);
++  if (all_zero(recovery.metadata_image_digest) ||
++      calculated != recovery.metadata_image_digest) {
++    return Status::failure(Errc::image_mismatch,
++                           "metadata recovery image digest does not match");
++  }
++  return Status::success();
++}
++
++Status validate_fence_and_quorum(const RecoveryManifest& recovery) {
++  std::set<NodeId> authorizers;
++  for (const auto voter : recovery.authorizing_voters) {
++    if (!find_voter(recovery.source, voter) ||
++        !authorizers.insert(voter).second) {
++      return Status::failure(
++          Errc::invalid_argument,
++          "authorizers must be distinct source voters", voter);
++    }
++  }
++  std::set<NodeId> fenced;
++  for (const auto voter : recovery.fence.fenced_voters) {
++    if (!find_voter(recovery.source, voter) || !fenced.insert(voter).second) {
++      return Status::failure(Errc::fence_required,
++                             "fence set must contain distinct source voters",
++                             voter);
++    }
++  }
++  if (!recovery.fence.durable || all_zero(recovery.fence.durable_proof_digest)) {
++    return Status::failure(Errc::fence_required,
++                           "a durable content-bound fence proof is required");
++  }
++
++  if (recovery.kind == RecoveryKind::planned_replacement) {
++    if (!has_quorum(recovery.source, recovery.authorizing_voters)) {
++      return Status::failure(
++          Errc::quorum_unavailable,
++          "planned replacement requires the source mode's full quorum rule");
++    }
++    const Voter* removed = nullptr;
++    const Voter* added = nullptr;
++    std::size_t survivors = 0;
++    for (const auto& source : recovery.source.voters) {
++      if (const auto* target = find_voter(recovery.replacement, source.id)) {
++        if (*target != source) {
++          return Status::failure(
++              Errc::unsafe_replacement,
++              "a surviving voter cannot change role or failure domains",
++              source.id);
++        }
++        ++survivors;
++      } else {
++        removed = &source;
++      }
++    }
++    for (const auto& target : recovery.replacement.voters) {
++      if (!find_voter(recovery.source, target.id)) added = &target;
++    }
++    if (survivors + 1 != recovery.source.voters.size() || !removed || !added ||
++        removed->role != added->role || fenced.size() != 1 ||
++        !fenced.contains(removed->id)) {
++      return Status::failure(
++          Errc::unsafe_replacement,
++          "planned transition must fence and replace exactly one like-role voter");
++    }
++  } else {
++    if (recovery.authorizing_voters.empty() ||
++        has_quorum(recovery.source, recovery.authorizing_voters)) {
++      return Status::failure(
++          Errc::quorum_unavailable,
++          "forced recovery is reserved for a nonempty source minority");
++    }
++    if (fenced.size() != recovery.source.voters.size()) {
++      return Status::failure(
++          Errc::fence_required,
++          "forced recovery must fence every old voter identity");
++    }
++    for (const auto& voter : recovery.source.voters) {
++      if (!fenced.contains(voter.id)) {
++        return Status::failure(
++            Errc::fence_required,
++            "forced recovery omitted an old voter identity", voter.id);
++      }
++    }
++  }
++  return Status::success();
++}
++
++Status validate_references(const RecoveryManifest& recovery) {
++  if (recovery.referenced_manifests.size() > kMaximumManifestReferences) {
++    return Status::failure(Errc::size_limit,
++                           "manifest inventory exceeds its resource bound");
++  }
++  std::set<Digest256> roots;
++  std::set<ShardId> shards;
++  std::size_t shard_count = 0;
++  for (const auto& reference : recovery.referenced_manifests) {
++    if (all_zero(reference.root) || !roots.insert(reference.root).second) {
++      return Status::failure(
++          Errc::invalid_argument,
++          "manifest roots must be nonzero and globally unique", 0,
++          reference.root);
++    }
++    if (reference.shards.size() > kMaximumShardReferences - shard_count) {
++      return Status::failure(Errc::size_limit,
++                             "shard inventory exceeds its resource bound");
++    }
++    shard_count += reference.shards.size();
++    for (const auto& shard : reference.shards) {
++      if (all_zero(shard.id.object_id) || shard.id.generation == 0 ||
++          all_zero(shard.payload_digest) || shard.payload_bytes == 0 ||
++          !shards.insert(shard.id).second) {
++        return Status::failure(
++            Errc::invalid_argument,
++            "shard identities and payload bindings must be unique and nonzero",
++            0, shard.id.object_id);
++      }
++    }
++  }
++  return Status::success();
++}
++
++bool contains(std::span<const NodeId> values, NodeId value) {
++  return std::find(values.begin(), values.end(), value) != values.end();
++}
++
++}  // namespace
++
++std::size_t voter_count(CommunityMode mode) noexcept {
++  switch (mode) {
++    case CommunityMode::two_voter_cp: return 2;
++    case CommunityMode::two_storage_and_witness: return 3;
++    case CommunityMode::three_storage_voters: return 3;
++  }
++  return 0;
++}
++
++std::size_t quorum(CommunityMode mode) noexcept {
++  switch (mode) {
++    case CommunityMode::two_voter_cp: return 2;
++    case CommunityMode::two_storage_and_witness: return 2;
++    case CommunityMode::three_storage_voters: return 2;
++  }
++  return 0;
++}
++
++bool has_quorum(const VoterConfiguration& configuration,
++                std::span<const NodeId> acknowledgements) noexcept {
++  const auto required = quorum(configuration.mode);
++  if (required == 0) return false;
++  std::size_t count = 0;
++  for (const auto& voter : configuration.voters) {
++    if (contains(acknowledgements, voter.id)) ++count;
++  }
++  return count >= required;
++}
++
++Digest256 recovery_image_digest(const Checkpoint& checkpoint,
++                                std::span<const LogEntry> raft_tail,
++                                LogIndex commit_index) {
++  static constexpr std::string_view domain = "HFS-RAFT-RECOVERY-IMAGE-V1";
++  Bytes encoded(domain.begin(), domain.end());
++  put_u64(encoded, checkpoint.last_included_index);
++  put_u64(encoded, checkpoint.last_included_term);
++  put_u64(encoded, checkpoint.membership_epoch);
++  put_bytes(encoded, checkpoint.state);
++  put_u64(encoded, raft_tail.size());
++  for (const auto& entry : raft_tail) {
++    put_u64(encoded, entry.index);
++    put_u64(encoded, entry.term);
++    put_bytes(encoded, entry.command);
++  }
++  put_u64(encoded, commit_index);
++  return manifest::blake3_256(encoded);
++}
++
++Digest256 fingerprint(const RecoveryManifest& recovery) {
++  static constexpr std::string_view domain = "HFS-RAFT-RECOVERY-MANIFEST-V1";
++  Bytes encoded(domain.begin(), domain.end());
++  put_u64(encoded, recovery.version);
++  put_fixed(encoded, recovery.operation_id);
++  encoded.push_back(static_cast<std::uint8_t>(recovery.kind));
++  put_voters(encoded, recovery.source);
++  put_voters(encoded, recovery.replacement);
++  put_nodes(encoded, recovery.authorizing_voters);
++  put_u64(encoded, recovery.fence.cluster_epoch);
++  put_u64(encoded, recovery.fence.configuration_epoch);
++  put_nodes(encoded, recovery.fence.fenced_voters);
++  put_fixed(encoded, recovery.fence.durable_proof_digest);
++  encoded.push_back(recovery.fence.durable ? 1 : 0);
++  put_epochs(encoded, recovery.before);
++  put_epochs(encoded, recovery.after);
++  put_fixed(encoded, recovery.metadata_image_digest);
++  put_u64(encoded, recovery.durable_commit);
++  put_u64(encoded, recovery.referenced_manifests.size());
++  for (const auto& reference : recovery.referenced_manifests) {
++    put_fixed(encoded, reference.root);
++    put_u64(encoded, reference.shards.size());
++    for (const auto& shard : reference.shards) {
++      put_fixed(encoded, shard.id.object_id);
++      put_u64(encoded, shard.id.generation);
++      encoded.push_back(shard.id.shard_index);
++      put_fixed(encoded, shard.payload_digest);
++      put_u64(encoded, shard.payload_bytes);
++    }
++  }
++  return manifest::blake3_256(encoded);
++}
++
++Status validate(const RecoveryManifest& recovery) {
++  if (recovery.version != kRecoveryManifestVersion) {
++    return Status::failure(Errc::unsupported_version,
++                           "unsupported recovery manifest version");
++  }
++  if (all_zero(recovery.operation_id)) {
++    return Status::failure(Errc::invalid_argument,
++                           "recovery operation ID must be nonzero");
++  }
++  if (recovery.source.mode != recovery.replacement.mode) {
++    return Status::failure(Errc::unsupported_mode,
++                           "recovery cannot change Community voter mode");
++  }
++  if (auto status = validate_configuration(recovery.source); !status) {
++    return status;
++  }
++  if (auto status = validate_configuration(recovery.replacement); !status) {
++    return status;
++  }
++  if (auto status = validate_epochs(recovery); !status) return status;
++  if (auto status = validate_checkpoint_tail(recovery); !status) return status;
++  if (auto status = validate_fence_and_quorum(recovery); !status) return status;
++  if (auto status = validate_references(recovery); !status) return status;
++  if (all_zero(recovery.manifest_digest) ||
++      recovery.manifest_digest != fingerprint(recovery)) {
++    return Status::failure(
++        Errc::image_mismatch,
++        "recovery manifest digest does not bind its complete contents");
++  }
++  return Status::success();
++}
++
++Coordinator::Coordinator(RecoveryManifest manifest)
++    : manifest_(std::move(manifest)) {
++  if (manifest_.kind == RecoveryKind::forced_quorum_recovery) {
++    for (const auto& voter : manifest_.replacement.voters) {
++      required_voters_.push_back(voter.id);
++    }
++  } else {
++    for (const auto& voter : manifest_.replacement.voters) {
++      if (!find_voter(manifest_.source, voter.id)) {
++        required_voters_.push_back(voter.id);
++      }
++    }
++  }
++  std::sort(required_voters_.begin(), required_voters_.end());
++  for (const auto& reference : manifest_.referenced_manifests) {
++    required_shards_ += reference.shards.size();
++  }
++  update_phase();
++}
++
++Result<Coordinator> Coordinator::create(RecoveryManifest manifest) {
++  const auto status = validate(manifest);
++  if (!status) return Result<Coordinator>::failure(status.error);
++  return Result<Coordinator>::success(Coordinator(std::move(manifest)));
++}
++
++const RecoveryManifest& Coordinator::manifest() const noexcept {
++  return manifest_;
++}
++
++Progress Coordinator::progress() const noexcept {
++  return {phase_,
++          restored_voters_.size(),
++          required_voters_.size(),
++          verified_manifests_.size(),
++          manifest_.referenced_manifests.size(),
++          verified_shards_.size(),
++          required_shards_,
++          phase_ == Phase::writable};
++}
++
++Status Coordinator::restore_voter(NodeId voter, const RecoveryImage& image) {
++  if (!std::binary_search(required_voters_.begin(), required_voters_.end(),
++                          voter)) {
++    return Status::failure(Errc::unexpected_voter,
++                           "voter is not a replacement image target", voter);
++  }
++  if (image.checkpoint != manifest_.checkpoint ||
++      image.committed_tail != manifest_.raft_tail ||
++      image.commit_index != manifest_.durable_commit ||
++      recovery_image_digest(image.checkpoint, image.committed_tail,
++                            image.commit_index) !=
++          manifest_.metadata_image_digest) {
++    return Status::failure(
++        Errc::image_mismatch,
++        "replacement voter did not restore the bound checkpoint and exact tail",
++        voter);
++  }
++  if (!contains(restored_voters_, voter)) {
++    restored_voters_.push_back(voter);
++    std::sort(restored_voters_.begin(), restored_voters_.end());
++  }
++  update_phase();
++  return Status::success();
++}
++
++Status Coordinator::verify_manifest(
++    const Digest256& root, std::span<const std::uint8_t> bytes) {
++  const auto reference = std::find_if(
++      manifest_.referenced_manifests.begin(),
++      manifest_.referenced_manifests.end(),
++      [&root](const ManifestReference& candidate) {
++        return candidate.root == root;
++      });
++  if (reference == manifest_.referenced_manifests.end()) {
++    return Status::failure(Errc::unknown_reference,
++                           "manifest root is not in the recovery inventory", 0,
++                           root);
++  }
++  if (bytes.empty() || bytes.size() > manifest::kDefaultMaximumBlockBytes) {
++    return Status::failure(Errc::size_limit,
++                           "manifest block is empty or exceeds its bound", 0,
++                           root);
++  }
++  if (manifest::blake3_256(bytes) != root) {
++    return Status::failure(Errc::digest_mismatch,
++                           "manifest block digest does not match its root", 0,
++                           root);
++  }
++  if (std::find(verified_manifests_.begin(), verified_manifests_.end(), root) ==
++      verified_manifests_.end()) {
++    verified_manifests_.push_back(root);
++  }
++  update_phase();
++  return Status::success();
++}
++
++Status Coordinator::verify_shard(const ShardId& shard,
++                                 std::span<const std::uint8_t> bytes) {
++  const ShardReference* expected = nullptr;
++  for (const auto& reference : manifest_.referenced_manifests) {
++    const auto found = std::find_if(
++        reference.shards.begin(), reference.shards.end(),
++        [&shard](const ShardReference& candidate) {
++          return candidate.id == shard;
++        });
++    if (found != reference.shards.end()) {
++      expected = &*found;
++      break;
++    }
++  }
++  if (!expected) {
++    return Status::failure(Errc::unknown_reference,
++                           "shard is not in the recovery inventory", 0,
++                           shard.object_id);
++  }
++  if (bytes.size() != expected->payload_bytes) {
++    return Status::failure(Errc::size_limit,
++                           "shard payload length does not match inventory", 0,
++                           shard.object_id);
++  }
++  if (manifest::blake3_256(bytes) != expected->payload_digest) {
++    return Status::failure(Errc::digest_mismatch,
++                           "shard payload digest does not match inventory", 0,
++                           shard.object_id);
++  }
++  if (std::find(verified_shards_.begin(), verified_shards_.end(), shard) ==
++      verified_shards_.end()) {
++    verified_shards_.push_back(shard);
++  }
++  update_phase();
++  return Status::success();
++}
++
++Status Coordinator::activate(std::span<const NodeId> ready_voters,
++                             const EpochState& authority) {
++  if (phase_ != Phase::read_only_ready) {
++    return Status::failure(
++        Errc::reconciliation_incomplete,
++        "writable service requires all voter and content reconciliation");
++  }
++  if (authority != manifest_.after) {
++    return Status::failure(Errc::stale_authority,
++                           "activation authority is not the rotated epoch");
++  }
++  if (!has_quorum(manifest_.replacement, ready_voters)) {
++    return Status::failure(
++        Errc::quorum_unavailable,
++        "replacement configuration has not reached its documented quorum");
++  }
++  phase_ = Phase::writable;
++  return Status::success();
++}
++
++Status Coordinator::authorize_write(const EpochState& authority) const {
++  if (phase_ != Phase::writable) {
++    return Status::failure(Errc::read_only,
++                           "recovery has not enabled writable service");
++  }
++  if (authority != manifest_.after) {
++    return Status::failure(
++        Errc::stale_authority,
++        "old cluster, configuration, write, or key authority is fenced");
++  }
++  return Status::success();
++}
++
++void Coordinator::update_phase() noexcept {
++  if (phase_ == Phase::writable) return;
++  if (restored_voters_.size() != required_voters_.size()) {
++    phase_ = Phase::restoring_voters;
++  } else if (verified_manifests_.size() !=
++                 manifest_.referenced_manifests.size() ||
++             verified_shards_.size() != required_shards_) {
++    phase_ = Phase::reconciling;
++  } else {
++    phase_ = Phase::read_only_ready;
++  }
++}
++
++}  // namespace harnessfs::raft::recovery
+diff --git a/tests/release/HFS-C-0056/recovery.hpp b/tests/release/HFS-C-0056/recovery.hpp
+new file mode 100644
+index 0000000..62ff75c
+--- /dev/null
++++ b/tests/release/HFS-C-0056/recovery.hpp
+@@ -0,0 +1,277 @@
++#pragma once
++
++#include <harnessfs/format/schemas.hpp>
++#include <harnessfs/raft/checkpoint/checkpoint.hpp>
++#include <harnessfs/raft/membership/membership.hpp>
++
++#include <cstddef>
++#include <compare>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::raft::recovery {
++
++using checkpoint::Checkpoint;
++using checkpoint::RecoveryImage;
++using core::Bytes;
++using core::LogEntry;
++using core::LogIndex;
++using core::NodeId;
++using format::Digest256;
++using format::Uuid;
++using membership::Voter;
++using membership::VoterRole;
++
++inline constexpr std::uint32_t kRecoveryManifestVersion = 1;
++inline constexpr std::size_t kMaximumTailEntries = 1U << 20U;
++inline constexpr std::size_t kMaximumManifestReferences = 1U << 20U;
++inline constexpr std::size_t kMaximumShardReferences = 1U << 22U;
++
++enum class CommunityMode : std::uint8_t {
++  two_voter_cp = 1,
++  two_storage_and_witness,
++  three_storage_voters,
++};
++
++enum class RecoveryKind : std::uint8_t {
++  planned_replacement = 1,
++  forced_quorum_recovery,
++};
++
++enum class Phase : std::uint8_t {
++  restoring_voters = 1,
++  reconciling,
++  read_only_ready,
++  writable,
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  unsupported_version,
++  unsupported_mode,
++  unsafe_topology,
++  quorum_unavailable,
++  unsafe_replacement,
++  fence_required,
++  epoch_mismatch,
++  key_reuse,
++  corrupt_checkpoint,
++  tail_mismatch,
++  image_mismatch,
++  unexpected_voter,
++  unknown_reference,
++  digest_mismatch,
++  size_limit,
++  reconciliation_incomplete,
++  read_only,
++  stale_authority,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::unsupported_version: return "unsupported_version";
++    case Errc::unsupported_mode: return "unsupported_mode";
++    case Errc::unsafe_topology: return "unsafe_topology";
++    case Errc::quorum_unavailable: return "quorum_unavailable";
++    case Errc::unsafe_replacement: return "unsafe_replacement";
++    case Errc::fence_required: return "fence_required";
++    case Errc::epoch_mismatch: return "epoch_mismatch";
++    case Errc::key_reuse: return "key_reuse";
++    case Errc::corrupt_checkpoint: return "corrupt_checkpoint";
++    case Errc::tail_mismatch: return "tail_mismatch";
++    case Errc::image_mismatch: return "image_mismatch";
++    case Errc::unexpected_voter: return "unexpected_voter";
++    case Errc::unknown_reference: return "unknown_reference";
++    case Errc::digest_mismatch: return "digest_mismatch";
++    case Errc::size_limit: return "size_limit";
++    case Errc::reconciliation_incomplete:
++      return "reconciliation_incomplete";
++    case Errc::read_only: return "read_only";
++    case Errc::stale_authority: return "stale_authority";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  NodeId voter{};
++  Digest256 reference{};
++  std::string detail;
++};
++
++struct Status {
++  Error error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == Errc::none;
++  }
++  [[nodiscard]] static Status success() { return {}; }
++  [[nodiscard]] static Status failure(Errc code, std::string detail,
++                                      NodeId voter = 0,
++                                      Digest256 reference = {}) {
++    return {{code, voter, reference, std::move(detail)}};
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  [[nodiscard]] static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  [[nodiscard]] static Result failure(Error error) {
++    Result result;
++    result.error_ = std::move(error);
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct VoterConfiguration {
++  CommunityMode mode{CommunityMode::two_voter_cp};
++  std::vector<Voter> voters;
++
++  friend bool operator==(const VoterConfiguration&,
++                         const VoterConfiguration&) = default;
++};
++
++struct EpochState {
++  Uuid cluster_uuid{};
++  std::uint64_t cluster_epoch{};
++  std::uint64_t configuration_epoch{};
++  std::uint64_t write_epoch{};
++  Digest256 credential_key_id{};
++  Digest256 fencing_key_id{};
++
++  friend bool operator==(const EpochState&, const EpochState&) = default;
++};
++
++struct FenceProof {
++  std::uint64_t cluster_epoch{};
++  std::uint64_t configuration_epoch{};
++  std::vector<NodeId> fenced_voters;
++  Digest256 durable_proof_digest{};
++  bool durable{};
++};
++
++struct ShardId {
++  Digest256 object_id{};
++  std::uint64_t generation{};
++  std::uint8_t shard_index{};
++
++  friend constexpr bool operator==(const ShardId&, const ShardId&) = default;
++  friend constexpr auto operator<=>(const ShardId&, const ShardId&) = default;
++};
++
++struct ShardReference {
++  ShardId id;
++  Digest256 payload_digest{};
++  std::uint32_t payload_bytes{};
++
++  friend constexpr bool operator==(const ShardReference&,
++                                   const ShardReference&) = default;
++};
++
++struct ManifestReference {
++  Digest256 root{};
++  std::vector<ShardReference> shards;
++
++  friend bool operator==(const ManifestReference&,
++                         const ManifestReference&) = default;
++};
++
++// This is the immutable, content-bound input to voter recovery. Planned
++// replacement uses the old configuration's quorum; forced recovery is legal
++// only after quorum is lost and every old voter identity has a durable fence.
++struct RecoveryManifest {
++  std::uint32_t version{kRecoveryManifestVersion};
++  Digest256 operation_id{};
++  RecoveryKind kind{RecoveryKind::planned_replacement};
++  VoterConfiguration source;
++  VoterConfiguration replacement;
++  std::vector<NodeId> authorizing_voters;
++  FenceProof fence;
++  EpochState before;
++  EpochState after;
++  Checkpoint checkpoint;
++  std::vector<LogEntry> raft_tail;
++  LogIndex durable_commit{};
++  Digest256 metadata_image_digest{};
++  std::vector<ManifestReference> referenced_manifests;
++  Digest256 manifest_digest{};
++};
++
++struct Progress {
++  Phase phase{Phase::restoring_voters};
++  std::size_t voters_restored{};
++  std::size_t voters_required{};
++  std::size_t manifests_verified{};
++  std::size_t manifests_required{};
++  std::size_t shards_verified{};
++  std::size_t shards_required{};
++  bool writable{};
++};
++
++[[nodiscard]] std::size_t voter_count(CommunityMode mode) noexcept;
++[[nodiscard]] std::size_t quorum(CommunityMode mode) noexcept;
++[[nodiscard]] bool has_quorum(const VoterConfiguration&,
++                              std::span<const NodeId>) noexcept;
++[[nodiscard]] Digest256 recovery_image_digest(
++    const Checkpoint&, std::span<const LogEntry>, LogIndex commit_index);
++[[nodiscard]] Digest256 fingerprint(const RecoveryManifest&);
++[[nodiscard]] Status validate(const RecoveryManifest&);
++
++// The coordinator exposes no writable transition other than activate(). It
++// accepts content only by hashing the supplied bytes against the immutable
++// inventory and accepts a voter only when its recovered checkpoint/tail image
++// is exactly the one bound into the manifest.
++class Coordinator final {
++ public:
++  [[nodiscard]] static Result<Coordinator> create(RecoveryManifest manifest);
++
++  [[nodiscard]] const RecoveryManifest& manifest() const noexcept;
++  [[nodiscard]] Progress progress() const noexcept;
++  [[nodiscard]] Status restore_voter(NodeId voter,
++                                     const RecoveryImage& image);
++  [[nodiscard]] Status verify_manifest(const Digest256& root,
++                                       std::span<const std::uint8_t> bytes);
++  [[nodiscard]] Status verify_shard(const ShardId& shard,
++                                    std::span<const std::uint8_t> bytes);
++  [[nodiscard]] Status activate(std::span<const NodeId> ready_voters,
++                                const EpochState& authority);
++  [[nodiscard]] Status authorize_write(const EpochState& authority) const;
++
++ private:
++  explicit Coordinator(RecoveryManifest manifest);
++  void update_phase() noexcept;
++
++  RecoveryManifest manifest_;
++  Phase phase_{Phase::restoring_voters};
++  std::vector<NodeId> required_voters_;
++  std::vector<NodeId> restored_voters_;
++  std::vector<Digest256> verified_manifests_;
++  std::vector<ShardId> verified_shards_;
++  std::size_t required_shards_{};
++};
++
++}  // namespace harnessfs::raft::recovery

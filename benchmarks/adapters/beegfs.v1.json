@@ -1,0 +1,30 @@
+{
+  "schema_version": "harnessfs.system-adapter.v1",
+  "id": "beegfs",
+  "role": "competitor",
+  "version": "beegfs-7.4.4",
+  "environment": "benchmarks/environment/community-reference.v1.json",
+  "configuration": {
+    "storage_buddy_mirroring": true,
+    "metadata_buddy_mirroring": true,
+    "required_stable_members": 2,
+    "sysMgmtdHost": "10.88.0.11",
+    "tuneUseGlobalFileLocks": true,
+    "tuneFileCacheType": "none",
+    "connDisableAuthentication": false
+  },
+  "command_plan": [
+    ["beegfs-ctl", "--addmirrorgroup", "--automatic", "--nodetype=storage"],
+    ["mount", "-t", "beegfs", "-o", "cfgFile={config},tuneUseGlobalFileLocks=true", "beegfs_nodev", "{mount}"],
+    ["beegfs-ctl", "--dropcache", "--mount={mount}"],
+    ["vmtouch", "-e", "{mount}"],
+    ["beegfs-ctl", "--getentryinfo", "{fixture}", "--verbose"],
+    ["beegfs-ctl", "--listmirrorgroups", "--nodetype=meta"]
+  ],
+  "positive_proof": {
+    "stable_write": "fsync exit=0 and entry primary/secondary buddy targets both report clean sequence",
+    "protection": "entry uses storage buddy group with two online targets and resyncNeeded=false",
+    "metadata": "parent and inode use online metadata buddy group with resyncNeeded=false after directory fsync",
+    "cache_reset": "dropcache and eviction exit=0, residency_after=0, generation increased"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "acceptance_transaction_path": "m/0090/1786563351-31245228/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0090/acceptance.yaml",
+  "accepted_evidence_sha256": "7e06d0e1d090cbedbb6393fb3801c1b74e4bda75874dd7062f905b3751bd1ede",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0090-1786562905-ddc6534758",
+  "committed_at": "2026-08-12T19:46:03+00:00",
+  "integration_card_sha256": "3cfd54f210c519da5be374bf1793c13f120fddfd530192d5a6ae95deec268fde",
+  "integration_id": "master-hfs-c-0090-1786563351-31245228",
+  "item_id": "HFS-C-0090",
+  "new_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "old_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed",
+  "profile_entries": {
+    "benchmark": {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "artifact_policy": "reads the sealed analysis sources and immutable benchmark protocol fixtures; writes only Cargo build/test artifacts below the caller-provided fresh target directory and never mutates source, evidence, report, registry, or protocol files",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "benchmarks/analysis/Cargo.toml",
+        "benchmarks/analysis/Cargo.lock",
+        "benchmarks/analysis/src/**",
+        "tests/benchmark/analysis/analysis_contract.rs",
+        "benchmarks/protocol/community-preregistration.v1.json",
+        "benchmarks/protocol/community-preregistration.v1.seal.json",
+        "benchmarks/protocol/community-scored-sample.v1.schema.json"
+      ],
+      "oracle": "exit 0; exactly five analysis_contract tests pass, proving checksum-bound canonical bundle/report bytes, deterministic p50/p95/p99 and throughput/resource summaries, paired bootstrap 95% intervals and practical-equivalence labels, composite threshold/pass decisions, complete raw-outcome visibility, and fail-closed detection of missing/duplicate/altered cells, protocol changes, unsupported claims, failed outcomes, report edits, and local-NVMe durability mislabeling",
+      "producer": "HFS-C-0090"
+    }
+  },
+  "profile_names": [
+    "benchmark"
+  ],
+  "record_digest": "31c839f62f322502ec9e5c87a8175dc0f87587d2f73f827c0b7837bad95a8252",
+  "registry_after_sha256": "5b694634fc19745aad2334bbf8a079d3cffb13dbeac5454969d8c06d92296f45",
+  "registry_before_sha256": "72fa5cca7ec1ebd35610639327bb9825a98089ff7c16cfab018a3136287d8f26",
+  "schema_version": 1,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "committed"
+}

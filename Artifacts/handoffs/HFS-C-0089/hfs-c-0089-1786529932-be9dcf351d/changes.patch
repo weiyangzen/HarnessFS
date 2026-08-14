@@ -1,0 +1,2036 @@
+diff --git a/benchmarks/cache/Cargo.toml b/benchmarks/cache/Cargo.toml
+new file mode 100644
+index 0000000..97fb5be
+--- /dev/null
++++ b/benchmarks/cache/Cargo.toml
+@@ -0,0 +1,13 @@
++[package]
++name = "harnessfs-benchmark-cache"
++version = "0.1.0"
++edition = "2021"
++publish = false
++license = "Apache-2.0"
++description = "Cold and warm cache-state controller for HarnessFS benchmarks"
++
++[lib]
++path = "src/lib.rs"
++
++[dependencies]
++harnessfs-benchmark-workloads = { path = "../workloads" }
+diff --git a/benchmarks/cache/src/lib.rs b/benchmarks/cache/src/lib.rs
+new file mode 100644
+index 0000000..5bebfdf
+--- /dev/null
++++ b/benchmarks/cache/src/lib.rs
+@@ -0,0 +1,163 @@
++//! Reset-before-every-repetition cold/warm cache controller.
++
++#![forbid(unsafe_code)]
++
++use harnessfs_benchmark_workloads::{ContentDigest, VerifiedOutput, Workload};
++use std::collections::BTreeSet;
++use std::fmt;
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum CacheState { Cold, Warm }
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum CacheAction {
++    ResetDataset,
++    FlushWrites,
++    EvictClient,
++    EvictServers,
++    DropKernelCaches,
++    ProbeCold,
++    PrimeWarm,
++    ProbeWarm,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ActionReceipt {
++    pub action: CacheAction,
++    pub reset_generation: u64,
++    pub resident_entries: u64,
++    pub canonical_output: Vec<u8>,
++}
++
++pub trait CacheBackend {
++    fn execute(
++        &mut self,
++        action: CacheAction,
++        run_id: &str,
++        workload: &Workload,
++    ) -> Result<ActionReceipt, String>;
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct PreparedCache {
++    run_id: String,
++    state: CacheState,
++    reset_generation: u64,
++    warm_output: Option<VerifiedOutput>,
++}
++
++impl PreparedCache {
++    pub fn run_id(&self) -> &str { &self.run_id }
++    pub fn state(&self) -> CacheState { self.state }
++    pub fn reset_generation(&self) -> u64 { self.reset_generation }
++    pub fn warm_output(&self) -> Option<&VerifiedOutput> { self.warm_output.as_ref() }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum CacheError {
++    InvalidRunIdentity,
++    DuplicateRun(String),
++    Backend { action: CacheAction, detail: String },
++    WrongReceipt { expected: CacheAction, observed: CacheAction },
++    StaleResetGeneration,
++    GenerationChanged,
++    ColdCacheNotEmpty(u64),
++    WarmCacheEmpty,
++    WarmOutput(String),
++}
++
++impl fmt::Display for CacheError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{self:?}") }
++}
++impl std::error::Error for CacheError {}
++
++#[derive(Default)]
++pub struct CacheController {
++    last_reset_generation: u64,
++    prepared_runs: BTreeSet<String>,
++}
++
++impl CacheController {
++    pub fn resume(
++        preparations: impl IntoIterator<Item = (String, u64)>,
++    ) -> Result<Self, CacheError> {
++        let mut controller = Self::default();
++        let mut values: Vec<_> = preparations.into_iter().collect();
++        values.sort_by_key(|(_, generation)| *generation);
++        for (run, generation) in values {
++            if run.is_empty() || generation == 0 || generation <= controller.last_reset_generation
++                || !controller.prepared_runs.insert(run.clone())
++            {
++                return Err(CacheError::DuplicateRun(run));
++            }
++            controller.last_reset_generation = generation;
++        }
++        Ok(controller)
++    }
++
++    pub fn prepare(
++        &mut self,
++        run_id: &str,
++        state: CacheState,
++        workload: &Workload,
++        expected_warm_output: ContentDigest,
++        backend: &mut impl CacheBackend,
++    ) -> Result<PreparedCache, CacheError> {
++        if run_id.is_empty() { return Err(CacheError::InvalidRunIdentity); }
++        if self.prepared_runs.contains(run_id) {
++            return Err(CacheError::DuplicateRun(run_id.into()));
++        }
++        // An attempted repetition is consumed even when an adapter action
++        // fails. The caller must durably publish that failure, never retry it.
++        self.prepared_runs.insert(run_id.into());
++        let actions: &[CacheAction] = match state {
++            CacheState::Cold => &[
++                CacheAction::ResetDataset, CacheAction::FlushWrites,
++                CacheAction::EvictClient, CacheAction::EvictServers,
++                CacheAction::DropKernelCaches, CacheAction::ProbeCold,
++            ],
++            CacheState::Warm => &[
++                CacheAction::ResetDataset, CacheAction::FlushWrites,
++                CacheAction::EvictClient, CacheAction::EvictServers,
++                CacheAction::DropKernelCaches, CacheAction::ProbeCold,
++                CacheAction::PrimeWarm, CacheAction::ProbeWarm,
++            ],
++        };
++        let mut generation = None;
++        let mut warm_output = None;
++        for action in actions {
++            let receipt = backend.execute(*action, run_id, workload)
++                .map_err(|detail| CacheError::Backend { action: *action, detail })?;
++            if receipt.action != *action {
++                return Err(CacheError::WrongReceipt { expected: *action, observed: receipt.action });
++            }
++            match generation {
++                None if receipt.reset_generation == 0
++                    || receipt.reset_generation <= self.last_reset_generation =>
++                    return Err(CacheError::StaleResetGeneration),
++                None => {
++                    generation = Some(receipt.reset_generation);
++                    self.last_reset_generation = receipt.reset_generation;
++                }
++                Some(value) if value != receipt.reset_generation =>
++                    return Err(CacheError::GenerationChanged),
++                Some(_) => {}
++            }
++            match action {
++                CacheAction::ProbeCold if receipt.resident_entries != 0 =>
++                    return Err(CacheError::ColdCacheNotEmpty(receipt.resident_entries)),
++                CacheAction::PrimeWarm => {
++                    warm_output = Some(workload.verify_output(
++                        &receipt.canonical_output, expected_warm_output,
++                    ).map_err(|error| CacheError::WarmOutput(error.to_string()))?);
++                }
++                CacheAction::ProbeWarm if receipt.resident_entries == 0 =>
++                    return Err(CacheError::WarmCacheEmpty),
++                _ => {}
++            }
++        }
++        let reset_generation = generation.expect("every cache plan has actions");
++        self.last_reset_generation = reset_generation;
++        Ok(PreparedCache { run_id: run_id.into(), state, reset_generation, warm_output })
++    }
++}
+diff --git a/benchmarks/scheduler/Cargo.lock b/benchmarks/scheduler/Cargo.lock
+new file mode 100644
+index 0000000..0937f42
+--- /dev/null
++++ b/benchmarks/scheduler/Cargo.lock
+@@ -0,0 +1,27 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "harnessfs-benchmark-cache"
++version = "0.1.0"
++dependencies = [
++ "harnessfs-benchmark-workloads",
++]
++
++[[package]]
++name = "harnessfs-benchmark-runner-core"
++version = "0.1.0"
++
++[[package]]
++name = "harnessfs-benchmark-scheduler"
++version = "0.1.0"
++dependencies = [
++ "harnessfs-benchmark-cache",
++ "harnessfs-benchmark-runner-core",
++ "harnessfs-benchmark-workloads",
++]
++
++[[package]]
++name = "harnessfs-benchmark-workloads"
++version = "0.1.0"
+diff --git a/benchmarks/scheduler/Cargo.toml b/benchmarks/scheduler/Cargo.toml
+new file mode 100644
+index 0000000..8d6da6e
+--- /dev/null
++++ b/benchmarks/scheduler/Cargo.toml
+@@ -0,0 +1,23 @@
++[package]
++name = "harnessfs-benchmark-scheduler"
++version = "0.1.0"
++edition = "2021"
++publish = false
++license = "Apache-2.0"
++description = "Identity-complete durable scheduler for HarnessFS Community benchmarks"
++
++[lib]
++path = "src/lib.rs"
++
++[dependencies]
++harnessfs-benchmark-cache = { path = "../cache" }
++harnessfs-benchmark-runner-core = { path = "../runner/core" }
++harnessfs-benchmark-workloads = { path = "../workloads" }
++
++[[test]]
++name = "workload_inventory"
++path = "../../tests/benchmark/workloads/inventory.rs"
++
++[[test]]
++name = "scheduler_contract"
++path = "../../tests/benchmark/scheduler/scheduler_contract.rs"
+diff --git a/benchmarks/scheduler/src/fault.rs b/benchmarks/scheduler/src/fault.rs
+new file mode 100644
+index 0000000..3ec92ea
+--- /dev/null
++++ b/benchmarks/scheduler/src/fault.rs
+@@ -0,0 +1,255 @@
++use harnessfs_benchmark_runner_core::{Cell, RunSpec};
++use std::collections::BTreeMap;
++use std::fmt;
++
++use crate::fault_identities;
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum FaultAction {
++    ResetCluster,
++    AssertHealthy,
++    FailStorage,
++    AssertFailed,
++    RestoreStorage,
++    BeginRepair,
++    BeginScrub,
++    ObserveRepair,
++    ObserveScrub,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct Progress {
++    pub completed_bytes: u64,
++    pub total_bytes: u64,
++    pub done: bool,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct FaultReceipt {
++    pub action: FaultAction,
++    pub topology: String,
++    pub storage_identity: Option<String>,
++    pub progress: Option<Progress>,
++}
++
++pub trait FaultBackend {
++    fn execute(
++        &mut self,
++        action: FaultAction,
++        topology: &str,
++        storage_identity: Option<&str>,
++    ) -> Result<FaultReceipt, String>;
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum ProgressKind { Repair, Scrub }
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ActiveCondition {
++    run_id: String,
++    topology: String,
++    identity: Option<String>,
++    condition: String,
++    initial_progress: Option<Progress>,
++}
++
++impl ActiveCondition {
++    pub fn run_id(&self) -> &str { &self.run_id }
++    pub fn topology(&self) -> &str { &self.topology }
++    pub fn identity(&self) -> Option<&str> { self.identity.as_deref() }
++    pub fn condition(&self) -> &str { &self.condition }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ConditionProof {
++    run_id: String,
++    topology: String,
++    identity: Option<String>,
++    condition: String,
++    progress: Vec<Progress>,
++}
++
++impl ConditionProof {
++    pub fn run_id(&self) -> &str { &self.run_id }
++    pub fn topology(&self) -> &str { &self.topology }
++    pub fn identity(&self) -> Option<&str> { self.identity.as_deref() }
++    pub fn condition(&self) -> &str { &self.condition }
++    pub fn progress(&self) -> &[Progress] { &self.progress }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum FaultError {
++    UnknownTopology(String),
++    InvalidIdentity { topology: String, identity: Option<String> },
++    ConditionIdentityMismatch,
++    Backend { action: FaultAction, detail: String },
++    WrongReceipt(FaultAction),
++    ReceiptScope,
++    MissingProgress,
++    InvalidProgress,
++    StalledProgress,
++}
++
++impl fmt::Display for FaultError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{self:?}") }
++}
++impl std::error::Error for FaultError {}
++
++pub struct FaultScheduler {
++    identities: BTreeMap<String, Vec<String>>,
++    max_progress_polls: usize,
++}
++
++impl Default for FaultScheduler {
++    fn default() -> Self { Self { identities: fault_identities(), max_progress_polls: 64 } }
++}
++
++impl FaultScheduler {
++    pub fn enter(
++        &self,
++        cell: &Cell,
++        run: &RunSpec,
++        backend: &mut impl FaultBackend,
++    ) -> Result<ActiveCondition, FaultError> {
++        let allowed = self.identities.get(&cell.topology)
++            .ok_or_else(|| FaultError::UnknownTopology(cell.topology.clone()))?;
++        let identity = run.fault_identity.as_deref();
++        if cell.requires_fault_identities() {
++            if identity.is_none() || !allowed.iter().any(|candidate| Some(candidate.as_str()) == identity) {
++                return Err(FaultError::InvalidIdentity { topology: cell.topology.clone(), identity: run.fault_identity.clone() });
++            }
++        } else if identity.is_some() {
++            return Err(FaultError::ConditionIdentityMismatch);
++        }
++        self.action(backend, FaultAction::ResetCluster, &cell.topology, identity)?;
++        self.action(backend, FaultAction::AssertHealthy, &cell.topology, identity)?;
++        let initial_progress = match cell.condition.as_str() {
++            "healthy" => None,
++            "one-storage-failure" => {
++                self.action(backend, FaultAction::FailStorage, &cell.topology, identity)?;
++                self.action(backend, FaultAction::AssertFailed, &cell.topology, identity)?;
++                None
++            }
++            "repair" => {
++                self.action(backend, FaultAction::FailStorage, &cell.topology, identity)?;
++                self.action(backend, FaultAction::AssertFailed, &cell.topology, identity)?;
++                self.action(backend, FaultAction::RestoreStorage, &cell.topology, identity)?;
++                self.action(backend, FaultAction::BeginRepair, &cell.topology, identity)?;
++                Some(self.observe(backend, ProgressKind::Repair, &cell.topology, identity)?)
++            }
++            "scrub" => {
++                self.action(backend, FaultAction::BeginScrub, &cell.topology, identity)?;
++                Some(self.observe(backend, ProgressKind::Scrub, &cell.topology, identity)?)
++            }
++            _ => return Err(FaultError::ConditionIdentityMismatch),
++        };
++        if initial_progress.is_some_and(|progress| progress.done) {
++            return Err(FaultError::StalledProgress);
++        }
++        Ok(ActiveCondition {
++            run_id: run.id().to_hex(), topology: cell.topology.clone(),
++            identity: run.fault_identity.clone(), condition: cell.condition.clone(), initial_progress,
++        })
++    }
++
++    pub fn finish(
++        &self,
++        active: &ActiveCondition,
++        backend: &mut impl FaultBackend,
++    ) -> Result<ConditionProof, FaultError> {
++        let identity = active.identity.as_deref();
++        let mut progress = Vec::new();
++        match active.condition.as_str() {
++            "healthy" => self.action(backend, FaultAction::AssertHealthy, &active.topology, identity)?,
++            "one-storage-failure" => {
++                self.action(backend, FaultAction::RestoreStorage, &active.topology, identity)?;
++                self.action(backend, FaultAction::BeginRepair, &active.topology, identity)?;
++                progress = self.drain_progress(backend, ProgressKind::Repair, &active.topology, identity, None)?;
++                self.action(backend, FaultAction::AssertHealthy, &active.topology, identity)?;
++            }
++            "repair" => {
++                progress = self.drain_progress(backend, ProgressKind::Repair, &active.topology, identity, active.initial_progress)?;
++                self.action(backend, FaultAction::AssertHealthy, &active.topology, identity)?;
++            }
++            "scrub" => {
++                progress = self.drain_progress(backend, ProgressKind::Scrub, &active.topology, identity, active.initial_progress)?;
++                self.action(backend, FaultAction::AssertHealthy, &active.topology, identity)?;
++            }
++            _ => return Err(FaultError::ConditionIdentityMismatch),
++        }
++        Ok(ConditionProof { run_id: active.run_id.clone(), topology: active.topology.clone(),
++                            identity: active.identity.clone(), condition: active.condition.clone(), progress })
++    }
++
++    fn drain_progress(
++        &self,
++        backend: &mut impl FaultBackend,
++        kind: ProgressKind,
++        topology: &str,
++        identity: Option<&str>,
++        initial: Option<Progress>,
++    ) -> Result<Vec<Progress>, FaultError> {
++        let mut values = Vec::new();
++        if let Some(value) = initial { validate_progress(value)?; values.push(value); }
++        for _ in 0..self.max_progress_polls {
++            if values.last().is_some_and(|value| value.done) { break; }
++            let next = self.observe(backend, kind, topology, identity)?;
++            if let Some(previous) = values.last() {
++                if next.total_bytes != previous.total_bytes || next.completed_bytes < previous.completed_bytes {
++                    return Err(FaultError::InvalidProgress);
++                }
++            }
++            values.push(next);
++        }
++        let first = values.first().ok_or(FaultError::MissingProgress)?;
++        let last = values.last().ok_or(FaultError::MissingProgress)?;
++        if !last.done || last.completed_bytes != last.total_bytes
++            || (first.completed_bytes == last.completed_bytes && last.total_bytes != 0)
++        {
++            return Err(FaultError::StalledProgress);
++        }
++        Ok(values)
++    }
++
++    fn action(
++        &self,
++        backend: &mut impl FaultBackend,
++        action: FaultAction,
++        topology: &str,
++        identity: Option<&str>,
++    ) -> Result<(), FaultError> {
++        let receipt = backend.execute(action, topology, identity)
++            .map_err(|detail| FaultError::Backend { action, detail })?;
++        if receipt.action != action { return Err(FaultError::WrongReceipt(action)); }
++        if receipt.topology != topology || receipt.storage_identity.as_deref() != identity
++            || receipt.progress.is_some() { return Err(FaultError::ReceiptScope); }
++        Ok(())
++    }
++
++    fn observe(
++        &self,
++        backend: &mut impl FaultBackend,
++        kind: ProgressKind,
++        topology: &str,
++        identity: Option<&str>,
++    ) -> Result<Progress, FaultError> {
++        let action = match kind { ProgressKind::Repair => FaultAction::ObserveRepair,
++                                  ProgressKind::Scrub => FaultAction::ObserveScrub };
++        let receipt = backend.execute(action, topology, identity)
++            .map_err(|detail| FaultError::Backend { action, detail })?;
++        if receipt.action != action { return Err(FaultError::WrongReceipt(action)); }
++        if receipt.topology != topology || receipt.storage_identity.as_deref() != identity {
++            return Err(FaultError::ReceiptScope);
++        }
++        let progress = receipt.progress.ok_or(FaultError::MissingProgress)?;
++        validate_progress(progress)?;
++        Ok(progress)
++    }
++}
++
++fn validate_progress(progress: Progress) -> Result<(), FaultError> {
++    if progress.completed_bytes > progress.total_bytes
++        || progress.done != (progress.completed_bytes == progress.total_bytes)
++    { return Err(FaultError::InvalidProgress); }
++    Ok(())
++}
+diff --git a/benchmarks/scheduler/src/ledger.rs b/benchmarks/scheduler/src/ledger.rs
+new file mode 100644
+index 0000000..fe5169e
+--- /dev/null
++++ b/benchmarks/scheduler/src/ledger.rs
+@@ -0,0 +1,651 @@
++use crate::{ActiveCondition, ConditionProof, ExperimentPlan, REQUIRED_METRICS};
++use harnessfs_benchmark_cache::PreparedCache;
++use harnessfs_benchmark_runner_core::{Cell, Digest, RunSpec};
++use harnessfs_benchmark_workloads::{sha256, ContentDigest, VerifiedOutput};
++use std::collections::{BTreeMap, BTreeSet};
++use std::fmt;
++use std::fs::{self, File, OpenOptions};
++use std::io::{BufRead, BufReader, Write};
++use std::path::{Path, PathBuf};
++
++const VERSION: u8 = 1;
++const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum SampleDisposition {
++    Admitted,
++    Failed,
++    TimedOut,
++    Excluded,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct AdmittedSample {
++    pub run_id: String,
++    pub timing_ns: u64,
++    pub expected_content: ContentDigest,
++    pub observed_content: ContentDigest,
++    pub raw_sample: Vec<u8>,
++    pub parser_input: Vec<u8>,
++    pub metrics: BTreeMap<String, i128>,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum LedgerEvent {
++    Warmup {
++        cell_id: String,
++        workload_id: String,
++        expected_content: ContentDigest,
++        observed_content: ContentDigest,
++        reset_generation: u64,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    },
++    WarmupFailed {
++        cell_id: String,
++        stage: String,
++        detail: String,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    },
++    Started {
++        run_id: String,
++        deadline_ms: u64,
++        reset_generation: u64,
++    },
++    Admitted(AdmittedSample),
++    SetupFailed {
++        run_id: String,
++        stage: String,
++        detail: String,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    },
++    Failed {
++        run_id: String,
++        stage: String,
++        detail: String,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    },
++    TimedOut { run_id: String, deadline_ms: u64 },
++    Excluded { run_id: String, reason: String, raw_sample: Vec<u8>, parser_input: Vec<u8> },
++}
++
++impl LedgerEvent {
++    fn run_id(&self) -> Option<&str> {
++        match self {
++            Self::Warmup { .. } | Self::WarmupFailed { .. } => None,
++            Self::Started { run_id, .. } | Self::SetupFailed { run_id, .. }
++            | Self::Failed { run_id, .. } | Self::TimedOut { run_id, .. }
++            | Self::Excluded { run_id, .. } => Some(run_id),
++            Self::Admitted(sample) => Some(&sample.run_id),
++        }
++    }
++
++    fn disposition(&self) -> Option<SampleDisposition> {
++        match self {
++            Self::Admitted(_) => Some(SampleDisposition::Admitted),
++            Self::SetupFailed { .. } | Self::Failed { .. } => Some(SampleDisposition::Failed),
++            Self::TimedOut { .. } => Some(SampleDisposition::TimedOut),
++            Self::Excluded { .. } => Some(SampleDisposition::Excluded),
++            _ => None,
++        }
++    }
++
++    fn encode(&self) -> String {
++        match self {
++            Self::Warmup { cell_id, workload_id, expected_content, observed_content,
++                           reset_generation, raw_sample, parser_input } => format!(
++                "warmup|{cell_id}|{}|{expected_content}|{observed_content}|{reset_generation}|{}|{}",
++                hex(workload_id.as_bytes()), hex(raw_sample), hex(parser_input)),
++            Self::WarmupFailed { cell_id, stage, detail, raw_sample, parser_input } => format!(
++                "warmup-failed|{cell_id}|{}|{}|{}|{}", hex(stage.as_bytes()),
++                hex(detail.as_bytes()), hex(raw_sample), hex(parser_input)),
++            Self::Started { run_id, deadline_ms, reset_generation } =>
++                format!("started|{run_id}|{deadline_ms}|{reset_generation}"),
++            Self::Admitted(sample) => format!(
++                "admitted|{}|{}|{}|{}|{}|{}|{}",
++                sample.run_id, sample.timing_ns, sample.expected_content,
++                sample.observed_content, hex(&sample.raw_sample), hex(&sample.parser_input),
++                encode_metrics(&sample.metrics)),
++            Self::SetupFailed { run_id, stage, detail, raw_sample, parser_input } => format!(
++                "setup-failed|{run_id}|{}|{}|{}|{}", hex(stage.as_bytes()), hex(detail.as_bytes()),
++                hex(raw_sample), hex(parser_input)),
++            Self::Failed { run_id, stage, detail, raw_sample, parser_input } => format!(
++                "failed|{run_id}|{}|{}|{}|{}", hex(stage.as_bytes()), hex(detail.as_bytes()),
++                hex(raw_sample), hex(parser_input)),
++            Self::TimedOut { run_id, deadline_ms } => format!("timed-out|{run_id}|{deadline_ms}"),
++            Self::Excluded { run_id, reason, raw_sample, parser_input } => format!(
++                "excluded|{run_id}|{}|{}|{}", hex(reason.as_bytes()), hex(raw_sample), hex(parser_input)),
++        }
++    }
++
++    fn decode(value: &str) -> Result<Self, LedgerError> {
++        let fields: Vec<_> = value.split('|').collect();
++        match fields.as_slice() {
++            ["warmup", cell, workload, expected, observed, generation, raw, parser] => Ok(Self::Warmup {
++                cell_id: valid_id(cell)?, workload_id: text(workload)?,
++                expected_content: ContentDigest::from_hex(expected).map_err(|_| LedgerError::Malformed)?,
++                observed_content: ContentDigest::from_hex(observed).map_err(|_| LedgerError::Malformed)?,
++                reset_generation: number(generation)?, raw_sample: unhex(raw)?, parser_input: unhex(parser)?,
++            }),
++            ["warmup-failed", cell, stage, detail, raw, parser] => Ok(Self::WarmupFailed {
++                cell_id: valid_id(cell)?, stage: text(stage)?, detail: text(detail)?,
++                raw_sample: unhex(raw)?, parser_input: unhex(parser)?,
++            }),
++            ["started", run, deadline, generation] => Ok(Self::Started {
++                run_id: valid_id(run)?, deadline_ms: number(deadline)?, reset_generation: number(generation)?,
++            }),
++            ["admitted", run, timing, expected, observed, raw, parser, metrics] => Ok(Self::Admitted(AdmittedSample {
++                run_id: valid_id(run)?, timing_ns: number(timing)?,
++                expected_content: ContentDigest::from_hex(expected).map_err(|_| LedgerError::Malformed)?,
++                observed_content: ContentDigest::from_hex(observed).map_err(|_| LedgerError::Malformed)?,
++                raw_sample: unhex(raw)?, parser_input: unhex(parser)?, metrics: decode_metrics(metrics)?,
++            })),
++            ["setup-failed", run, stage, detail, raw, parser] => Ok(Self::SetupFailed {
++                run_id: valid_id(run)?, stage: text(stage)?, detail: text(detail)?,
++                raw_sample: unhex(raw)?, parser_input: unhex(parser)?,
++            }),
++            ["failed", run, stage, detail, raw, parser] => Ok(Self::Failed {
++                run_id: valid_id(run)?, stage: text(stage)?, detail: text(detail)?,
++                raw_sample: unhex(raw)?, parser_input: unhex(parser)?,
++            }),
++            ["timed-out", run, deadline] => Ok(Self::TimedOut {
++                run_id: valid_id(run)?, deadline_ms: number(deadline)?,
++            }),
++            ["excluded", run, reason, raw, parser] => Ok(Self::Excluded {
++                run_id: valid_id(run)?, reason: text(reason)?,
++                raw_sample: unhex(raw)?, parser_input: unhex(parser)?,
++            }),
++            _ => Err(LedgerError::Malformed),
++        }
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++enum RunEvidenceState {
++    Started { deadline_ms: u64, reset_generation: u64 },
++    Terminal(SampleDisposition),
++}
++
++#[derive(Debug)]
++pub enum LedgerError {
++    Io(std::io::Error),
++    Exists,
++    Malformed,
++    Chain,
++    Digest,
++    PlanMismatch,
++    UnknownRun(String),
++    InvalidTransition(String),
++    WrongNextRun,
++    MissingWarmup,
++    ProofMismatch,
++    UnverifiedOutput,
++    MissingEvidence,
++    MissingMetrics(BTreeSet<String>),
++    ClockOverflow,
++}
++
++impl fmt::Display for LedgerError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{self:?}") }
++}
++impl std::error::Error for LedgerError {}
++impl From<std::io::Error> for LedgerError { fn from(error: std::io::Error) -> Self { Self::Io(error) } }
++
++pub struct RawSampleLedger {
++    path: PathBuf,
++    plan_digest: ContentDigest,
++    events: Vec<LedgerEvent>,
++    warmups: BTreeSet<String>,
++    warmup_failures: BTreeSet<String>,
++    runs: BTreeMap<String, RunEvidenceState>,
++    next_sequence: u64,
++    head: ContentDigest,
++}
++
++impl RawSampleLedger {
++    pub fn create(path: impl AsRef<Path>, plan_digest: ContentDigest) -> Result<Self, LedgerError> {
++        let path = path.as_ref().to_path_buf();
++        if path.exists() { return Err(LedgerError::Exists); }
++        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
++        let payload = format!("hfs-raw-sample-ledger-v{VERSION}|{plan_digest}");
++        let header = format!("{payload}|{}\n", sha256(payload.as_bytes()));
++        let mut file = OpenOptions::new().create_new(true).write(true).open(&path)?;
++        file.write_all(header.as_bytes())?;
++        file.sync_all()?;
++        if let Some(parent) = path.parent() { File::open(parent)?.sync_all()?; }
++        Ok(Self { path, plan_digest, events: Vec::new(), warmups: BTreeSet::new(), warmup_failures: BTreeSet::new(),
++                  runs: BTreeMap::new(), next_sequence: 0,
++                  head: ContentDigest::from_hex(GENESIS).expect("genesis digest") })
++    }
++
++    pub fn resume(path: impl AsRef<Path>, plan_digest: ContentDigest) -> Result<Self, LedgerError> {
++        let path = path.as_ref().to_path_buf();
++        let mut lines = BufReader::new(File::open(&path)?).lines();
++        let header = lines.next().ok_or(LedgerError::Malformed)??;
++        let mut header_fields = header.rsplitn(2, '|');
++        let header_digest = header_fields.next().ok_or(LedgerError::Malformed)?;
++        let header_payload = header_fields.next().ok_or(LedgerError::Malformed)?;
++        if sha256(header_payload.as_bytes()).to_hex() != header_digest { return Err(LedgerError::Digest); }
++        let expected_header = format!("hfs-raw-sample-ledger-v{VERSION}|{plan_digest}");
++        if header_payload != expected_header { return Err(LedgerError::PlanMismatch); }
++        let mut ledger = Self { path, plan_digest, events: Vec::new(), warmups: BTreeSet::new(), warmup_failures: BTreeSet::new(),
++            runs: BTreeMap::new(), next_sequence: 0,
++            head: ContentDigest::from_hex(GENESIS).expect("genesis digest") };
++        for line in lines {
++            let line = line?;
++            if line.is_empty() { return Err(LedgerError::Malformed); }
++            let mut digest_fields = line.rsplitn(2, '|');
++            let digest = digest_fields.next().ok_or(LedgerError::Malformed)?;
++            let payload = digest_fields.next().ok_or(LedgerError::Malformed)?;
++            if sha256(payload.as_bytes()).to_hex() != digest { return Err(LedgerError::Digest); }
++            let mut fields = payload.splitn(4, '|');
++            if number::<u8>(fields.next().unwrap_or(""))? != VERSION { return Err(LedgerError::Malformed); }
++            let sequence: u64 = number(fields.next().unwrap_or(""))?;
++            let previous = ContentDigest::from_hex(fields.next().unwrap_or(""))
++                .map_err(|_| LedgerError::Malformed)?;
++            if sequence != ledger.next_sequence || previous != ledger.head { return Err(LedgerError::Chain); }
++            let event = LedgerEvent::decode(fields.next().unwrap_or(""))?;
++            ledger.validate_event(&event)?;
++            ledger.apply_event(event);
++            ledger.next_sequence += 1;
++            ledger.head = ContentDigest::from_hex(digest).map_err(|_| LedgerError::Malformed)?;
++        }
++        Ok(ledger)
++    }
++
++    pub fn events(&self) -> &[LedgerEvent] { &self.events }
++    pub fn plan_digest(&self) -> ContentDigest { self.plan_digest }
++    pub fn contains_warmup(&self, cell_id: Digest) -> bool { self.warmups.contains(&cell_id.to_hex()) }
++    pub fn run_disposition(&self, run_id: Digest) -> Option<SampleDisposition> {
++        match self.runs.get(&run_id.to_hex()) {
++            Some(RunEvidenceState::Terminal(value)) => Some(value.clone()),
++            _ => None,
++        }
++    }
++    pub fn active_run(&self) -> Option<(&str, u64)> {
++        self.runs.iter().find_map(|(run, state)| match state {
++            RunEvidenceState::Started { deadline_ms, .. } => Some((run.as_str(), *deadline_ms)),
++            _ => None,
++        })
++    }
++
++    fn append(&mut self, event: LedgerEvent) -> Result<(), LedgerError> {
++        self.validate_event(&event)?;
++        let payload = format!("{VERSION}|{}|{}|{}", self.next_sequence, self.head, event.encode());
++        let digest = sha256(payload.as_bytes());
++        let mut file = OpenOptions::new().append(true).open(&self.path)?;
++        file.write_all(format!("{payload}|{digest}\n").as_bytes())?;
++        file.sync_all()?;
++        self.apply_event(event);
++        self.next_sequence += 1;
++        self.head = digest;
++        Ok(())
++    }
++
++    fn validate_event(&self, event: &LedgerEvent) -> Result<(), LedgerError> {
++        match event {
++            LedgerEvent::Warmup { cell_id, expected_content, observed_content,
++                                  reset_generation, raw_sample, parser_input, workload_id } => {
++                valid_id(cell_id)?;
++                if self.warmups.contains(cell_id) || self.warmup_failures.contains(cell_id)
++                    || workload_id.is_empty() || raw_sample.is_empty()
++                    || parser_input.is_empty() || expected_content != observed_content
++                    || *reset_generation <= self.last_reset_generation() {
++                    return Err(LedgerError::UnverifiedOutput);
++                }
++            }
++            LedgerEvent::WarmupFailed { cell_id, stage, detail, raw_sample, parser_input } => {
++                valid_id(cell_id)?;
++                if self.warmups.contains(cell_id) || self.warmup_failures.contains(cell_id)
++                    || stage.is_empty() || detail.is_empty()
++                    || raw_sample.is_empty() || parser_input.is_empty() {
++                    return Err(LedgerError::InvalidTransition(cell_id.clone()));
++                }
++            }
++            LedgerEvent::Started { run_id, deadline_ms, reset_generation } => {
++                valid_id(run_id)?;
++                if *deadline_ms == 0 || *reset_generation <= self.last_reset_generation() || self.runs.contains_key(run_id)
++                    || self.active_run().is_some() {
++                    return Err(LedgerError::InvalidTransition(run_id.clone()));
++                }
++            }
++            LedgerEvent::Admitted(sample) => {
++                self.require_started(&sample.run_id)?;
++                if sample.timing_ns == 0 || sample.raw_sample.is_empty() || sample.parser_input.is_empty()
++                    || sample.expected_content != sample.observed_content {
++                    return Err(LedgerError::UnverifiedOutput);
++                }
++                let required: BTreeSet<_> = REQUIRED_METRICS.iter().map(|value| value.to_string()).collect();
++                let observed: BTreeSet<_> = sample.metrics.keys().cloned().collect();
++                if observed != required { return Err(LedgerError::MissingMetrics(required.difference(&observed).cloned().collect())); }
++            }
++            LedgerEvent::SetupFailed { run_id, stage, detail, raw_sample, parser_input } => {
++                valid_id(run_id)?;
++                if self.runs.contains_key(run_id) || self.active_run().is_some()
++                    || stage.is_empty() || detail.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
++                    return Err(LedgerError::InvalidTransition(run_id.clone()));
++                }
++            }
++            LedgerEvent::Failed { run_id, stage, detail, raw_sample, parser_input } => {
++                self.require_started(run_id)?;
++                if stage.is_empty() || detail.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
++                    return Err(LedgerError::MissingEvidence);
++                }
++            }
++            LedgerEvent::TimedOut { run_id, deadline_ms } => {
++                match self.runs.get(run_id) {
++                    Some(RunEvidenceState::Started { deadline_ms: expected, .. }) if expected == deadline_ms => {}
++                    _ => return Err(LedgerError::InvalidTransition(run_id.clone())),
++                }
++            }
++            LedgerEvent::Excluded { run_id, reason, raw_sample, parser_input } => {
++                self.require_started(run_id)?;
++                if reason.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
++                    return Err(LedgerError::MissingEvidence);
++                }
++            }
++        }
++        Ok(())
++    }
++
++    fn require_started(&self, run: &str) -> Result<(), LedgerError> {
++        match self.runs.get(run) {
++            Some(RunEvidenceState::Started { .. }) => Ok(()),
++            _ => Err(LedgerError::InvalidTransition(run.into())),
++        }
++    }
++
++    fn last_reset_generation(&self) -> u64 {
++        self.events.iter().filter_map(|event| match event {
++            LedgerEvent::Warmup { reset_generation, .. }
++            | LedgerEvent::Started { reset_generation, .. } => Some(*reset_generation),
++            _ => None,
++        }).max().unwrap_or(0)
++    }
++
++    fn apply_event(&mut self, event: LedgerEvent) {
++        match &event {
++            LedgerEvent::Warmup { cell_id, .. } => { self.warmups.insert(cell_id.clone()); }
++            LedgerEvent::WarmupFailed { cell_id, .. } => { self.warmup_failures.insert(cell_id.clone()); }
++            LedgerEvent::Started { run_id, deadline_ms, reset_generation } => {
++                self.runs.insert(run_id.clone(), RunEvidenceState::Started {
++                    deadline_ms: *deadline_ms, reset_generation: *reset_generation });
++            }
++            terminal => {
++                if let (Some(run), Some(disposition)) = (terminal.run_id(), terminal.disposition()) {
++                    self.runs.insert(run.into(), RunEvidenceState::Terminal(disposition));
++                }
++            }
++        }
++        self.events.push(event);
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum NextWork {
++    Warmup(Cell),
++    BlockedWarmup(Cell),
++    Scored { run_id: Digest, run: RunSpec, cell: Cell },
++    Active { run_id: Digest, deadline_ms: u64 },
++    Complete,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum CompletionIssue {
++    MissingWarmup(Digest), WarmupFailed(Digest), MissingRun(Digest), Failed(Digest), TimedOut(Digest), Excluded(Digest), Active(Digest),
++}
++
++pub struct DurableScheduler {
++    plan: ExperimentPlan,
++    ledger: RawSampleLedger,
++}
++
++impl DurableScheduler {
++    pub fn create(path: impl AsRef<Path>, plan: ExperimentPlan) -> Result<Self, LedgerError> {
++        let digest = plan.schedule_digest();
++        Ok(Self { plan, ledger: RawSampleLedger::create(path, digest)? })
++    }
++
++    pub fn resume(path: impl AsRef<Path>, plan: ExperimentPlan, now_ms: u64) -> Result<Self, LedgerError> {
++        let digest = plan.schedule_digest();
++        let mut scheduler = Self { plan, ledger: RawSampleLedger::resume(path, digest)? };
++        scheduler.validate_known_identities()?;
++        scheduler.expire(now_ms)?;
++        Ok(scheduler)
++    }
++
++    pub fn plan(&self) -> &ExperimentPlan { &self.plan }
++    pub fn ledger(&self) -> &RawSampleLedger { &self.ledger }
++
++    pub fn next(&self) -> Result<NextWork, LedgerError> {
++        if let Some((run, deadline_ms)) = self.ledger.active_run() {
++            return Ok(NextWork::Active { run_id: Digest::from_hex(run)
++                .map_err(|_| LedgerError::Malformed)?, deadline_ms });
++        }
++        for run_id in self.plan.schedule() {
++            if self.ledger.runs.contains_key(&run_id.to_hex()) { continue; }
++            let run = self.plan.run(*run_id).ok_or_else(|| LedgerError::UnknownRun(run_id.to_hex()))?;
++            let cell = self.plan.cell(run.cell_id).ok_or_else(|| LedgerError::UnknownRun(run.cell_id.to_hex()))?;
++            if self.ledger.warmup_failures.contains(&cell.id().to_hex()) {
++                return Ok(NextWork::BlockedWarmup(cell.clone()));
++            }
++            if !self.ledger.contains_warmup(cell.id()) { return Ok(NextWork::Warmup(cell.clone())); }
++            return Ok(NextWork::Scored { run_id: *run_id, run: run.clone(), cell: cell.clone() });
++        }
++        Ok(NextWork::Complete)
++    }
++
++    pub fn record_warmup(
++        &mut self,
++        cell: &Cell,
++        output: &VerifiedOutput,
++        cache: &PreparedCache,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    ) -> Result<(), LedgerError> {
++        let expected_run = format!("warmup-{}", cell.id().to_hex());
++        if self.plan.cell(cell.id()) != Some(cell) || output.workload_id() != cell.workload
++            || cache.run_id() != expected_run || cache.state() != cache_state(&cell.cache_state)? {
++            return Err(LedgerError::ProofMismatch);
++        }
++        self.ledger.append(LedgerEvent::Warmup {
++            cell_id: cell.id().to_hex(), workload_id: cell.workload.clone(),
++            expected_content: output.expected(), observed_content: output.observed(),
++            reset_generation: cache.reset_generation(), raw_sample, parser_input,
++        })
++    }
++
++    pub fn fail_warmup(
++        &mut self,
++        cell: &Cell,
++        stage: impl Into<String>,
++        detail: impl Into<String>,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    ) -> Result<(), LedgerError> {
++        if self.plan.cell(cell.id()) != Some(cell) { return Err(LedgerError::ProofMismatch); }
++        self.ledger.append(LedgerEvent::WarmupFailed {
++            cell_id: cell.id().to_hex(), stage: stage.into(), detail: detail.into(),
++            raw_sample, parser_input,
++        })
++    }
++
++    pub fn start(
++        &mut self,
++        run_id: Digest,
++        now_ms: u64,
++        timeout_ms: u64,
++        cache: &PreparedCache,
++        condition: &ActiveCondition,
++    ) -> Result<(), LedgerError> {
++        let (expected, run, cell) = match self.next()? {
++            NextWork::Scored { run_id, run, cell } => (run_id, run, cell),
++            NextWork::Warmup(_) | NextWork::BlockedWarmup(_) => return Err(LedgerError::MissingWarmup),
++            _ => return Err(LedgerError::WrongNextRun),
++        };
++        let cache_state = cache_state(&cell.cache_state)?;
++        if expected != run_id || cache.run_id() != run_id.to_hex() || cache.state() != cache_state
++            || condition.run_id() != run_id.to_hex() || condition.topology() != cell.topology
++            || condition.condition() != cell.condition || condition.identity() != run.fault_identity.as_deref() {
++            return Err(LedgerError::ProofMismatch);
++        }
++        let deadline_ms = now_ms.checked_add(timeout_ms).ok_or(LedgerError::ClockOverflow)?;
++        if timeout_ms == 0 { return Err(LedgerError::ClockOverflow); }
++        self.ledger.append(LedgerEvent::Started {
++            run_id: run_id.to_hex(), deadline_ms, reset_generation: cache.reset_generation(),
++        })
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub fn admit(
++        &mut self,
++        run_id: Digest,
++        output: &VerifiedOutput,
++        condition: &ConditionProof,
++        timing_ns: u64,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++        metrics: BTreeMap<String, i128>,
++    ) -> Result<(), LedgerError> {
++        let cell = self.plan.cell_for_run(run_id).ok_or_else(|| LedgerError::UnknownRun(run_id.to_hex()))?;
++        if output.workload_id() != cell.workload || !self.condition_matches(run_id, condition) {
++            return Err(LedgerError::ProofMismatch);
++        }
++        self.ledger.append(LedgerEvent::Admitted(AdmittedSample {
++            run_id: run_id.to_hex(), timing_ns, expected_content: output.expected(),
++            observed_content: output.observed(), raw_sample, parser_input, metrics,
++        }))
++    }
++
++    pub fn fail_setup(
++        &mut self,
++        run: Digest,
++        stage: impl Into<String>,
++        detail: impl Into<String>,
++        raw_sample: Vec<u8>,
++        parser_input: Vec<u8>,
++    ) -> Result<(), LedgerError> {
++        match self.next()? {
++            NextWork::Scored { run_id, .. } if run_id == run => {}
++            _ => return Err(LedgerError::WrongNextRun),
++        }
++        self.ledger.append(LedgerEvent::SetupFailed {
++            run_id: run.to_hex(), stage: stage.into(), detail: detail.into(), raw_sample, parser_input,
++        })
++    }
++    pub fn fail(&mut self, run: Digest, condition: &ConditionProof, stage: impl Into<String>, detail: impl Into<String>, raw_sample: Vec<u8>, parser_input: Vec<u8>) -> Result<(), LedgerError> {
++        if !self.condition_matches(run, condition) { return Err(LedgerError::ProofMismatch); }
++        self.ledger.append(LedgerEvent::Failed { run_id: run.to_hex(), stage: stage.into(), detail: detail.into(), raw_sample, parser_input })
++    }
++    pub fn fail_active(&mut self, run: Digest, condition: &ActiveCondition, stage: impl Into<String>, detail: impl Into<String>, raw_sample: Vec<u8>, parser_input: Vec<u8>) -> Result<(), LedgerError> {
++        if !self.active_condition_matches(run, condition) { return Err(LedgerError::ProofMismatch); }
++        self.ledger.append(LedgerEvent::Failed { run_id: run.to_hex(), stage: stage.into(),
++            detail: detail.into(), raw_sample, parser_input })
++    }
++    pub fn exclude(&mut self, run: Digest, condition: &ConditionProof, reason: impl Into<String>, raw_sample: Vec<u8>, parser_input: Vec<u8>) -> Result<(), LedgerError> {
++        if !self.condition_matches(run, condition) { return Err(LedgerError::ProofMismatch); }
++        self.ledger.append(LedgerEvent::Excluded { run_id: run.to_hex(), reason: reason.into(), raw_sample, parser_input })
++    }
++    pub fn expire(&mut self, now_ms: u64) -> Result<bool, LedgerError> {
++        let expired = self.ledger.active_run().and_then(|(run, deadline)|
++            (now_ms >= deadline).then(|| (run.to_string(), deadline)));
++        if let Some((run_id, deadline_ms)) = expired {
++            self.ledger.append(LedgerEvent::TimedOut { run_id, deadline_ms })?;
++            return Ok(true);
++        }
++        Ok(false)
++    }
++
++    pub fn completion_audit(&self) -> Vec<CompletionIssue> {
++        let mut issues = Vec::new();
++        for cell in &self.plan.protocol().cells {
++            if self.ledger.warmup_failures.contains(&cell.id().to_hex()) {
++                issues.push(CompletionIssue::WarmupFailed(cell.id()));
++            } else if !self.ledger.contains_warmup(cell.id()) {
++                issues.push(CompletionIssue::MissingWarmup(cell.id()));
++            }
++        }
++        for run in &self.plan.protocol().runs {
++            match self.ledger.runs.get(&run.id().to_hex()) {
++                None => issues.push(CompletionIssue::MissingRun(run.id())),
++                Some(RunEvidenceState::Started { .. }) => issues.push(CompletionIssue::Active(run.id())),
++                Some(RunEvidenceState::Terminal(SampleDisposition::Failed)) => issues.push(CompletionIssue::Failed(run.id())),
++                Some(RunEvidenceState::Terminal(SampleDisposition::TimedOut)) => issues.push(CompletionIssue::TimedOut(run.id())),
++                Some(RunEvidenceState::Terminal(SampleDisposition::Excluded)) => issues.push(CompletionIssue::Excluded(run.id())),
++                Some(RunEvidenceState::Terminal(SampleDisposition::Admitted)) => {}
++            }
++        }
++        issues.sort_by_key(|issue| format!("{issue:?}"));
++        issues
++    }
++
++    fn validate_known_identities(&self) -> Result<(), LedgerError> {
++        for event in self.ledger.events() {
++            if let Some(run) = event.run_id() {
++                let digest = Digest::from_hex(run).map_err(|_| LedgerError::Malformed)?;
++                if self.plan.run(digest).is_none() { return Err(LedgerError::UnknownRun(run.into())); }
++            }
++            if let LedgerEvent::Warmup { cell_id, .. } | LedgerEvent::WarmupFailed { cell_id, .. } = event {
++                let digest = Digest::from_hex(cell_id).map_err(|_| LedgerError::Malformed)?;
++                if self.plan.cell(digest).is_none() { return Err(LedgerError::UnknownRun(cell_id.into())); }
++            }
++        }
++        Ok(())
++    }
++
++    fn condition_matches(&self, run_id: Digest, proof: &ConditionProof) -> bool {
++        let Some(run) = self.plan.run(run_id) else { return false; };
++        let Some(cell) = self.plan.cell(run.cell_id) else { return false; };
++        proof.run_id() == run_id.to_hex() && proof.topology() == cell.topology
++            && proof.condition() == cell.condition && proof.identity() == run.fault_identity.as_deref()
++    }
++
++    fn active_condition_matches(&self, run_id: Digest, proof: &ActiveCondition) -> bool {
++        let Some(run) = self.plan.run(run_id) else { return false; };
++        let Some(cell) = self.plan.cell(run.cell_id) else { return false; };
++        proof.run_id() == run_id.to_hex() && proof.topology() == cell.topology
++            && proof.condition() == cell.condition && proof.identity() == run.fault_identity.as_deref()
++    }
++}
++
++fn valid_id(value: &str) -> Result<String, LedgerError> {
++    if value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()) {
++        Ok(value.into())
++    } else { Err(LedgerError::Malformed) }
++}
++fn number<T: std::str::FromStr>(value: &str) -> Result<T, LedgerError> {
++    value.parse().map_err(|_| LedgerError::Malformed)
++}
++fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
++fn unhex(value: &str) -> Result<Vec<u8>, LedgerError> {
++    if value.len() % 2 != 0 { return Err(LedgerError::Malformed); }
++    (0..value.len()).step_by(2).map(|index|
++        u8::from_str_radix(&value[index..index+2], 16).map_err(|_| LedgerError::Malformed)).collect()
++}
++fn text(value: &str) -> Result<String, LedgerError> {
++    String::from_utf8(unhex(value)?).map_err(|_| LedgerError::Malformed)
++}
++fn encode_metrics(metrics: &BTreeMap<String, i128>) -> String {
++    metrics.iter().map(|(name, value)| format!("{}:{value}", hex(name.as_bytes())))
++        .collect::<Vec<_>>().join(",")
++}
++fn decode_metrics(value: &str) -> Result<BTreeMap<String, i128>, LedgerError> {
++    if value.is_empty() { return Ok(BTreeMap::new()); }
++    let mut metrics = BTreeMap::new();
++    for field in value.split(',') {
++        let (name, number_value) = field.split_once(':').ok_or(LedgerError::Malformed)?;
++        if metrics.insert(text(name)?, number(number_value)?).is_some() { return Err(LedgerError::Malformed); }
++    }
++    Ok(metrics)
++}
++
++fn cache_state(value: &str) -> Result<harnessfs_benchmark_cache::CacheState, LedgerError> {
++    match value {
++        "cold" => Ok(harnessfs_benchmark_cache::CacheState::Cold),
++        "warm" => Ok(harnessfs_benchmark_cache::CacheState::Warm),
++        _ => Err(LedgerError::ProofMismatch),
++    }
++}
+diff --git a/benchmarks/scheduler/src/lib.rs b/benchmarks/scheduler/src/lib.rs
+new file mode 100644
+index 0000000..a333729
+--- /dev/null
++++ b/benchmarks/scheduler/src/lib.rs
+@@ -0,0 +1,20 @@
++//! Community benchmark execution plan, fault orchestration, and raw ledger.
++
++#![forbid(unsafe_code)]
++
++mod fault;
++mod ledger;
++mod plan;
++
++pub use fault::*;
++pub use ledger::*;
++pub use plan::*;
++
++pub const REQUIRED_METRICS: [&str; 15] = [
++    "completion_time_ms_or_throughput",
++    "latency_p50_ns", "latency_p95_ns", "latency_p99_ns",
++    "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes",
++    "network_bytes_per_logical_byte", "ec_amplification", "rebuild_time_ms",
++    "foreground_latency_p99_under_repair_ns", "correctness", "error_outcome",
++    "raw_sample_digest", "parser_input_digest",
++];
+diff --git a/benchmarks/scheduler/src/plan.rs b/benchmarks/scheduler/src/plan.rs
+new file mode 100644
+index 0000000..a18fb62
+--- /dev/null
++++ b/benchmarks/scheduler/src/plan.rs
+@@ -0,0 +1,120 @@
++use harnessfs_benchmark_runner_core::{
++    build_plan, expand_cells, Cell, Digest, PlanRules, ProtocolPlan, RunSpec,
++    WorkloadClass as RunnerClass,
++};
++use harnessfs_benchmark_workloads::{
++    inventory, sha256, validate_inventory, ContentDigest, Workload, WorkloadKind,
++};
++use std::collections::{BTreeMap, BTreeSet};
++use std::fmt;
++
++pub const PROTOCOL_ID: &str = "hfs-community-competitive-2026q3";
++pub const RANDOMIZATION_SEED: u64 = 75_239_429;
++pub const PROTECTION_PROFILE: &str = "declared-layout-all-members";
++pub const DURABILITY_PROFILE: &str = "stable-all-required-members-v1";
++
++#[derive(Debug)]
++pub enum PlanError {
++    Workloads(String),
++    Runner(String),
++    Invariant(String),
++}
++
++impl fmt::Display for PlanError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{self:?}") }
++}
++impl std::error::Error for PlanError {}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ExperimentPlan {
++    protocol: ProtocolPlan,
++    workloads: BTreeMap<String, Workload>,
++    runs: BTreeMap<Digest, RunSpec>,
++    cells: BTreeMap<Digest, Cell>,
++    schedule_digest: ContentDigest,
++}
++
++impl ExperimentPlan {
++    pub fn community() -> Result<Self, PlanError> {
++        let inventory = inventory();
++        validate_inventory(&inventory).map_err(|error| PlanError::Workloads(error.to_string()))?;
++        let topologies = topologies();
++        let systems = systems();
++        let runner_workloads: Vec<_> = inventory.iter().map(|workload| (
++            workload.id.to_string(),
++            if workload.kind == WorkloadKind::Micro { RunnerClass::Micro } else { RunnerClass::Real },
++        )).collect();
++        let cells = expand_cells(
++            PROTOCOL_ID, &topologies, &systems, &runner_workloads,
++            &["cold".into(), "warm".into()],
++            &["healthy".into(), "one-storage-failure".into(), "repair".into(), "scrub".into()],
++            PROTECTION_PROFILE, DURABILITY_PROFILE,
++        ).map_err(|error| PlanError::Runner(error.to_string()))?;
++        let rules = PlanRules {
++            micro_blocks: 7,
++            real_repetitions: 10,
++            fault_repetitions: 5,
++            fault_identities_by_topology: fault_identities(),
++            seed: RANDOMIZATION_SEED,
++        };
++        let protocol = build_plan(cells, &rules)
++            .map_err(|error| PlanError::Runner(error.to_string()))?;
++        Self::from_protocol(protocol, inventory)
++    }
++
++    pub fn from_protocol(
++        protocol: ProtocolPlan,
++        inventory: Vec<Workload>,
++    ) -> Result<Self, PlanError> {
++        let workloads: BTreeMap<_, _> = inventory.into_iter()
++            .map(|workload| (workload.id.to_string(), workload)).collect();
++        if workloads.is_empty() { return Err(PlanError::Invariant("workload inventory is empty".into())); }
++        let cells: BTreeMap<_, _> = protocol.cells.iter().cloned().map(|cell| (cell.id(), cell)).collect();
++        let runs: BTreeMap<_, _> = protocol.runs.iter().cloned().map(|run| (run.id(), run)).collect();
++        if cells.len() != protocol.cells.len() || runs.len() != protocol.runs.len()
++            || protocol.schedule.len() != runs.len()
++            || protocol.schedule.iter().copied().collect::<BTreeSet<_>>().len() != runs.len()
++            || protocol.schedule.iter().any(|run| !runs.contains_key(run))
++            || protocol.runs.iter().any(|run| !cells.contains_key(&run.cell_id))
++            || protocol.cells.iter().any(|cell| !workloads.contains_key(&cell.workload))
++        {
++            return Err(PlanError::Invariant("plan identities or schedule are incomplete".into()));
++        }
++        let mut bytes = Vec::with_capacity(protocol.schedule.len() * 72);
++        bytes.extend_from_slice(b"hfs-community-schedule-v1");
++        for run in &protocol.schedule {
++            let hex = run.to_hex();
++            bytes.extend_from_slice(&(hex.len() as u64).to_be_bytes());
++            bytes.extend_from_slice(hex.as_bytes());
++        }
++        let schedule_digest = sha256(&bytes);
++        Ok(Self { protocol, workloads, runs, cells, schedule_digest })
++    }
++
++    pub fn protocol(&self) -> &ProtocolPlan { &self.protocol }
++    pub fn schedule(&self) -> &[Digest] { &self.protocol.schedule }
++    pub fn schedule_digest(&self) -> ContentDigest { self.schedule_digest }
++    pub fn run(&self, id: Digest) -> Option<&RunSpec> { self.runs.get(&id) }
++    pub fn cell(&self, id: Digest) -> Option<&Cell> { self.cells.get(&id) }
++    pub fn cell_for_run(&self, id: Digest) -> Option<&Cell> {
++        self.run(id).and_then(|run| self.cell(run.cell_id))
++    }
++    pub fn workload(&self, id: &str) -> Option<&Workload> { self.workloads.get(id) }
++}
++
++pub fn systems() -> Vec<String> {
++    ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]
++        .into_iter().map(str::to_string).collect()
++}
++
++pub fn topologies() -> Vec<(String, u32)> {
++    [("community-2-storage", 2), ("community-3-storage", 3), ("community-4-storage", 4)]
++        .into_iter().map(|(name, count)| (name.into(), count)).collect()
++}
++
++pub fn fault_identities() -> BTreeMap<String, Vec<String>> {
++    [("community-2-storage", "c2", 2), ("community-3-storage", "c3", 3),
++     ("community-4-storage", "c4", 4)].into_iter().map(|(topology, prefix, count)| (
++        topology.into(), (0..count).map(|index| format!("{prefix}-storage-{index}")).collect()
++    )).collect()
++}
+diff --git a/benchmarks/workloads/Cargo.toml b/benchmarks/workloads/Cargo.toml
+new file mode 100644
+index 0000000..9fc139e
+--- /dev/null
++++ b/benchmarks/workloads/Cargo.toml
+@@ -0,0 +1,12 @@
++[package]
++name = "harnessfs-benchmark-workloads"
++version = "0.1.0"
++edition = "2021"
++publish = false
++license = "Apache-2.0"
++description = "Content-verifying workload inventory for HarnessFS benchmarks"
++
++[lib]
++path = "src/lib.rs"
++
++[dependencies]
+diff --git a/benchmarks/workloads/src/lib.rs b/benchmarks/workloads/src/lib.rs
+new file mode 100644
+index 0000000..71e6eff
+--- /dev/null
++++ b/benchmarks/workloads/src/lib.rs
+@@ -0,0 +1,258 @@
++//! Frozen, content-verifying workload inventory for the Community benchmark.
++
++#![forbid(unsafe_code)]
++
++use std::collections::BTreeSet;
++use std::fmt;
++
++#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
++pub enum WorkloadKind {
++    Real,
++    Macro,
++    Micro,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Direction {
++    HigherIsBetter,
++    LowerIsBetter,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum ResetPolicy {
++    FreshRepository,
++    PristineCheckout,
++    EmptyDestination,
++    RestoredDataset,
++    EmptyWorkingTree,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum Verification {
++    GitObjectAndTreeDigest,
++    TreeDigest,
++    ArtifactDigestAfterStablePublish,
++    ByteDigest,
++    WriteReadbackDigest,
++    OperationTraceDigest,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct CommandTemplate {
++    pub program: &'static str,
++    pub arguments: &'static [&'static str],
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct Workload {
++    pub id: &'static str,
++    pub kind: WorkloadKind,
++    pub primary_metric: &'static str,
++    pub direction: Direction,
++    pub reset: ResetPolicy,
++    pub verification: Verification,
++    pub command: CommandTemplate,
++}
++
++#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
++pub struct ContentDigest([u8; 32]);
++
++impl ContentDigest {
++    pub fn from_hex(value: &str) -> Result<Self, WorkloadError> {
++        if value.len() != 64 {
++            return Err(WorkloadError::InvalidDigest);
++        }
++        let mut bytes = [0; 32];
++        for (index, byte) in bytes.iter_mut().enumerate() {
++            *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
++                .map_err(|_| WorkloadError::InvalidDigest)?;
++        }
++        Ok(Self(bytes))
++    }
++
++    pub fn to_hex(self) -> String {
++        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
++    }
++}
++
++impl fmt::Debug for ContentDigest {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter.write_str(&self.to_hex())
++    }
++}
++
++impl fmt::Display for ContentDigest {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter.write_str(&self.to_hex())
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct VerifiedOutput {
++    workload_id: &'static str,
++    expected: ContentDigest,
++    observed: ContentDigest,
++}
++
++impl VerifiedOutput {
++    pub fn workload_id(&self) -> &'static str { self.workload_id }
++    pub fn expected(&self) -> ContentDigest { self.expected }
++    pub fn observed(&self) -> ContentDigest { self.observed }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum WorkloadError {
++    InvalidInventory(String),
++    InvalidDigest,
++    EmptyOutput,
++    ContentMismatch { expected: ContentDigest, observed: ContentDigest },
++}
++
++impl fmt::Display for WorkloadError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        write!(formatter, "{self:?}")
++    }
++}
++
++impl std::error::Error for WorkloadError {}
++
++impl Workload {
++    /// Verify the canonical content/tree/trace bytes emitted by the adapter.
++    /// Timing is deliberately absent from this API so callers cannot treat an
++    /// unverified result as a scored sample.
++    pub fn verify_output(
++        &self,
++        canonical_output: &[u8],
++        expected: ContentDigest,
++    ) -> Result<VerifiedOutput, WorkloadError> {
++        if canonical_output.is_empty() {
++            return Err(WorkloadError::EmptyOutput);
++        }
++        let observed = sha256(canonical_output);
++        if observed != expected {
++            return Err(WorkloadError::ContentMismatch { expected, observed });
++        }
++        Ok(VerifiedOutput { workload_id: self.id, expected, observed })
++    }
++}
++
++pub fn inventory() -> Vec<Workload> {
++    use Direction::{HigherIsBetter as Higher, LowerIsBetter as Lower};
++    use ResetPolicy::*;
++    use Verification::*;
++    use WorkloadKind::*;
++    vec![
++        workload("git-clone", Real, "completion_time_ms", Lower, EmptyDestination,
++                 GitObjectAndTreeDigest, "/usr/bin/git", &["clone", "--no-hardlinks", "{dataset}", "{work}"]),
++        workload("git-fetch", Real, "completion_time_ms", Lower, FreshRepository,
++                 GitObjectAndTreeDigest, "/usr/bin/git", &["-C", "{work}", "fetch", "--force", "origin"]),
++        workload("git-status", Real, "completion_time_ms", Lower, PristineCheckout,
++                 GitObjectAndTreeDigest, "/usr/bin/git", &["-C", "{work}", "status", "--porcelain=v2"]),
++        workload("git-checkout", Real, "completion_time_ms", Lower, PristineCheckout,
++                 GitObjectAndTreeDigest, "/usr/bin/git", &["-C", "{work}", "checkout", "--force", "{revision}"]),
++        workload("checkout-build-loop", Real, "completion_time_ms", Lower, PristineCheckout,
++                 TreeDigest, "/usr/bin/cmake", &["--build", "{build}", "--clean-first"]),
++        workload("archive-extract", Real, "completion_time_ms", Lower, EmptyDestination,
++                 TreeDigest, "/usr/bin/tar", &["--extract", "--file", "{dataset}", "--directory", "{work}"]),
++        workload("tree-walk", Real, "completion_time_ms", Lower, RestoredDataset,
++                 TreeDigest, "/usr/bin/find", &["{work}", "-xdev", "-printf", "%P\\0"]),
++        workload("artifact-publication", Real, "completion_time_ms", Lower, EmptyDestination,
++                 ArtifactDigestAfterStablePublish, "{adapter}", &["publish", "--source", "{dataset}", "--destination", "{work}", "--fsync"]),
++        workload("sequential-read", Macro, "throughput_bytes_per_second", Higher, RestoredDataset,
++                 ByteDigest, "{io-tool}", &["sequential-read", "--input", "{dataset}", "--direct=1", "--verify=sha256"]),
++        workload("sequential-write", Macro, "throughput_bytes_per_second", Higher, EmptyWorkingTree,
++                 WriteReadbackDigest, "{io-tool}", &["sequential-write", "--output", "{work}", "--direct=1", "--fsync=1", "--verify=sha256"]),
++        workload("random-4k-read", Macro, "throughput_operations_per_second", Higher, RestoredDataset,
++                 ByteDigest, "{io-tool}", &["random-read", "--input", "{dataset}", "--block-size=4096", "--direct=1", "--verify=sha256"]),
++        workload("random-4k-write", Macro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
++                 WriteReadbackDigest, "{io-tool}", &["random-write", "--output", "{work}", "--block-size=4096", "--direct=1", "--fsync=1", "--verify=sha256"]),
++        workload("metadata-lookup", Micro, "latency_ns", Lower, RestoredDataset,
++                 OperationTraceDigest, "{metadata-tool}", &["lookup", "--root", "{work}", "--emit-trace"]),
++        workload("metadata-getattr", Micro, "latency_ns", Lower, RestoredDataset,
++                 OperationTraceDigest, "{metadata-tool}", &["getattr", "--root", "{work}", "--emit-trace"]),
++        workload("metadata-create-unlink", Micro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
++                 OperationTraceDigest, "{metadata-tool}", &["create-unlink", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
++        workload("metadata-rename", Micro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
++                 OperationTraceDigest, "{metadata-tool}", &["rename", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
++    ]
++}
++
++#[allow(clippy::too_many_arguments)]
++fn workload(
++    id: &'static str,
++    kind: WorkloadKind,
++    primary_metric: &'static str,
++    direction: Direction,
++    reset: ResetPolicy,
++    verification: Verification,
++    program: &'static str,
++    arguments: &'static [&'static str],
++) -> Workload {
++    Workload { id, kind, primary_metric, direction, reset, verification,
++               command: CommandTemplate { program, arguments } }
++}
++
++pub fn validate_inventory(workloads: &[Workload]) -> Result<(), WorkloadError> {
++    if workloads.len() != 16 {
++        return Err(WorkloadError::InvalidInventory("exactly sixteen workloads are required".into()));
++    }
++    let ids: BTreeSet<_> = workloads.iter().map(|workload| workload.id).collect();
++    if ids.len() != workloads.len() {
++        return Err(WorkloadError::InvalidInventory("workload identifiers must be unique".into()));
++    }
++    if workloads.iter().any(|workload| workload.id.is_empty()
++        || workload.primary_metric.is_empty()
++        || workload.command.program.is_empty()
++        || workload.command.arguments.is_empty()
++        || workload.command.arguments.iter().any(|argument| argument.is_empty()))
++    {
++        return Err(WorkloadError::InvalidInventory("workloads require complete process argv and metrics".into()));
++    }
++    let counts = [WorkloadKind::Real, WorkloadKind::Macro, WorkloadKind::Micro]
++        .map(|kind| workloads.iter().filter(|workload| workload.kind == kind).count());
++    if counts != [8, 4, 4] {
++        return Err(WorkloadError::InvalidInventory("real/macro/micro inventory must be 8/4/4".into()));
++    }
++    Ok(())
++}
++
++pub fn sha256(input: &[u8]) -> ContentDigest {
++    const INITIAL: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
++    const K: [u32; 64] = [
++        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
++        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
++        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
++        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
++        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
++        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
++        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
++        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
++    ];
++    let bit_len = (input.len() as u64).wrapping_mul(8);
++    let mut padded = input.to_vec(); padded.push(0x80);
++    while padded.len() % 64 != 56 { padded.push(0); }
++    padded.extend_from_slice(&bit_len.to_be_bytes());
++    let mut state = INITIAL;
++    for chunk in padded.chunks_exact(64) {
++        let mut words = [0u32; 64];
++        for (index, word) in words[..16].iter_mut().enumerate() {
++            *word = u32::from_be_bytes(chunk[index*4..index*4+4].try_into().expect("four bytes"));
++        }
++        for index in 16..64 {
++            let s0=words[index-15].rotate_right(7)^words[index-15].rotate_right(18)^(words[index-15]>>3);
++            let s1=words[index-2].rotate_right(17)^words[index-2].rotate_right(19)^(words[index-2]>>10);
++            words[index]=words[index-16].wrapping_add(s0).wrapping_add(words[index-7]).wrapping_add(s1);
++        }
++        let [mut a,mut b,mut c,mut d,mut e,mut f,mut g,mut h]=state;
++        for index in 0..64 {
++            let s1=e.rotate_right(6)^e.rotate_right(11)^e.rotate_right(25); let choice=(e&f)^(!e&g);
++            let t1=h.wrapping_add(s1).wrapping_add(choice).wrapping_add(K[index]).wrapping_add(words[index]);
++            let s0=a.rotate_right(2)^a.rotate_right(13)^a.rotate_right(22); let majority=(a&b)^(a&c)^(b&c);
++            let t2=s0.wrapping_add(majority); h=g;g=f;f=e;e=d.wrapping_add(t1);d=c;c=b;b=a;a=t1.wrapping_add(t2);
++        }
++        for (slot,value) in state.iter_mut().zip([a,b,c,d,e,f,g,h]) { *slot=slot.wrapping_add(value); }
++    }
++    let mut output=[0u8;32];
++    for (index,value) in state.iter().enumerate(){output[index*4..index*4+4].copy_from_slice(&value.to_be_bytes());}
++    ContentDigest(output)
++}
+diff --git a/tests/benchmark/scheduler/hfs-module.cmake b/tests/benchmark/scheduler/hfs-module.cmake
+new file mode 100644
+index 0000000..8f853c7
+--- /dev/null
++++ b/tests/benchmark/scheduler/hfs-module.cmake
+@@ -0,0 +1,14 @@
++if(EXISTS "${HFS_REPOSITORY_ROOT}/benchmarks/scheduler/Cargo.toml")
++  hfs_add_rust_tool(
++    ROOT_RELATIVE
++    NAME benchmark_scheduler
++    MANIFEST benchmarks/scheduler/Cargo.toml
++  )
++endif()
++
++if(HFS_ENABLE_RUST AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    rust.benchmark_scheduler
++    PROPERTIES LABELS "rust;unit;fault;community-production;benchmark" TIMEOUT 300
++  )
++endif()
+diff --git a/tests/benchmark/scheduler/scheduler_contract.rs b/tests/benchmark/scheduler/scheduler_contract.rs
+new file mode 100644
+index 0000000..f9c204a
+--- /dev/null
++++ b/tests/benchmark/scheduler/scheduler_contract.rs
+@@ -0,0 +1,363 @@
++use harnessfs_benchmark_cache::{
++    ActionReceipt, CacheAction, CacheBackend, CacheController, CacheState,
++};
++use harnessfs_benchmark_runner_core::{
++    build_plan, expand_cells, PlanRules, WorkloadClass,
++};
++use harnessfs_benchmark_scheduler::*;
++use harnessfs_benchmark_workloads::{inventory, sha256, Workload};
++use std::collections::{BTreeMap, BTreeSet, VecDeque};
++use std::fs;
++use std::path::PathBuf;
++use std::time::{SystemTime, UNIX_EPOCH};
++
++struct CacheFixture {
++    generation: u64,
++    actions: Vec<CacheAction>,
++    content: Vec<u8>,
++}
++
++impl CacheBackend for CacheFixture {
++    fn execute(&mut self, action: CacheAction, _run: &str, _workload: &Workload) -> Result<ActionReceipt, String> {
++        self.actions.push(action);
++        Ok(ActionReceipt {
++            action, reset_generation: self.generation,
++            resident_entries: if action == CacheAction::ProbeWarm { 64 } else { 0 },
++            canonical_output: if action == CacheAction::PrimeWarm { self.content.clone() } else { Vec::new() },
++        })
++    }
++}
++
++struct FaultFixture {
++    actions: Vec<FaultAction>,
++    progress: VecDeque<Progress>,
++    stalled: bool,
++}
++
++impl FaultFixture {
++    fn healthy() -> Self { Self { actions: Vec::new(), progress: VecDeque::new(), stalled: false } }
++}
++
++impl FaultBackend for FaultFixture {
++    fn execute(&mut self, action: FaultAction, topology: &str, identity: Option<&str>) -> Result<FaultReceipt, String> {
++        self.actions.push(action);
++        if matches!(action, FaultAction::BeginRepair | FaultAction::BeginScrub) {
++            self.progress = if self.stalled {
++                std::iter::repeat(Progress { completed_bytes: 0, total_bytes: 100, done: false }).take(70).collect()
++            } else {
++                [Progress { completed_bytes: 0, total_bytes: 100, done: false },
++                 Progress { completed_bytes: 50, total_bytes: 100, done: false },
++                 Progress { completed_bytes: 100, total_bytes: 100, done: true }].into_iter().collect()
++            };
++        }
++        let progress = if matches!(action, FaultAction::ObserveRepair | FaultAction::ObserveScrub) {
++            self.progress.pop_front()
++        } else { None };
++        Ok(FaultReceipt { action, topology: topology.into(),
++                          storage_identity: identity.map(str::to_string), progress })
++    }
++}
++
++#[test]
++fn community_plan_enumerates_every_frozen_cell_run_and_identity() {
++    let first = ExperimentPlan::community().unwrap();
++    let second = ExperimentPlan::community().unwrap();
++    assert_eq!(first.protocol().cells.len(), 1_920);
++    assert_eq!(first.protocol().runs.len(), 26_040);
++    assert_eq!(first.schedule().len(), 26_040);
++    assert_eq!(first.schedule_digest(), second.schedule_digest());
++    assert_eq!(first.schedule(), second.schedule());
++    assert_eq!(first.schedule().iter().copied().collect::<BTreeSet<_>>().len(), 26_040);
++
++    let cells: BTreeSet<_> = first.protocol().cells.iter().map(|cell| (
++        cell.topology.clone(), cell.storage_count, cell.system.clone(), cell.workload.clone(),
++        cell.cache_state.clone(), cell.condition.clone(),
++    )).collect();
++    assert_eq!(cells.len(), 1_920);
++    for (topology, storage_count) in topologies() {
++        for system in systems() {
++            for workload in inventory() {
++                for cache in ["cold", "warm"] {
++                    for condition in ["healthy", "one-storage-failure", "repair", "scrub"] {
++                        assert!(cells.contains(&(topology.clone(), storage_count, system.clone(),
++                            workload.id.into(), cache.into(), condition.into())));
++                    }
++                }
++            }
++        }
++    }
++    let expected_identities: BTreeSet<_> = fault_identities().into_iter()
++        .flat_map(|(topology, values)| values.into_iter().map(move |identity| (topology.clone(), identity)))
++        .collect();
++    let cell_topology: BTreeMap<_, _> = first.protocol().cells.iter()
++        .map(|cell| (cell.id(), cell.topology.clone())).collect();
++    let observed: BTreeSet<_> = first.protocol().runs.iter().filter_map(|run|
++        run.fault_identity.as_ref().map(|identity| (cell_topology[&run.cell_id].clone(), identity.clone()))).collect();
++    assert_eq!(observed, expected_identities);
++}
++
++#[test]
++fn cold_and_warm_cache_states_require_fresh_reset_and_verified_priming() {
++    let workload = &inventory()[0];
++    let content = b"warm verified bytes".to_vec();
++    let expected = sha256(&content);
++    let mut controller = CacheController::default();
++    let mut cold = CacheFixture { generation: 1, actions: Vec::new(), content: content.clone() };
++    let proof = controller.prepare("run-cold", CacheState::Cold, workload, expected, &mut cold).unwrap();
++    assert_eq!(proof.state(), CacheState::Cold);
++    assert_eq!(cold.actions, [CacheAction::ResetDataset, CacheAction::FlushWrites,
++        CacheAction::EvictClient, CacheAction::EvictServers, CacheAction::DropKernelCaches,
++        CacheAction::ProbeCold]);
++
++    let mut warm = CacheFixture { generation: 2, actions: Vec::new(), content: content.clone() };
++    let proof = controller.prepare("run-warm", CacheState::Warm, workload, expected, &mut warm).unwrap();
++    assert!(proof.warm_output().is_some());
++    assert_eq!(warm.actions.last(), Some(&CacheAction::ProbeWarm));
++    assert!(controller.prepare("run-warm", CacheState::Warm, workload, expected, &mut warm).is_err());
++    let mut stale = CacheFixture { generation: 2, actions: Vec::new(), content: content.clone() };
++    assert!(controller.prepare("run-next", CacheState::Cold, workload, expected, &mut stale).is_err());
++    let mut corrupt = CacheFixture { generation: 1, actions: Vec::new(), content: b"bad".to_vec() };
++    let mut failed = CacheController::default();
++    assert!(failed.prepare("corrupt", CacheState::Warm, workload, expected, &mut corrupt).is_err());
++    assert!(failed.prepare("corrupt", CacheState::Warm, workload, expected, &mut corrupt).is_err());
++}
++
++#[test]
++fn every_topology_storage_identity_completes_failure_repair_and_scrub() {
++    let plan = ExperimentPlan::community().unwrap();
++    let scheduler = FaultScheduler::default();
++    let mut covered = BTreeSet::new();
++    for run in &plan.protocol().runs {
++        let cell = plan.cell(run.cell_id).unwrap();
++        let Some(identity) = run.fault_identity.as_ref() else { continue; };
++        let key = (cell.topology.clone(), cell.condition.clone(), identity.clone());
++        if !covered.insert(key) { continue; }
++        let mut backend = FaultFixture::healthy();
++        let active = scheduler.enter(cell, run, &mut backend).unwrap();
++        let proof = scheduler.finish(&active, &mut backend).unwrap();
++        assert_eq!(proof.identity(), Some(identity.as_str()));
++        assert_eq!(proof.progress().last().unwrap().done, true);
++    }
++    assert_eq!(covered.len(), 27);
++
++    let (run, cell) = plan.protocol().runs.iter().find_map(|run| {
++        let cell = plan.cell(run.cell_id).unwrap();
++        (cell.condition == "repair").then_some((run, cell))
++    }).unwrap();
++    let mut stalled = FaultFixture::healthy(); stalled.stalled = true;
++    let active = scheduler.enter(cell, run, &mut stalled).unwrap();
++    assert_eq!(scheduler.finish(&active, &mut stalled).unwrap_err(), FaultError::StalledProgress);
++}
++
++#[test]
++fn raw_ledger_resumes_active_case_without_duplication_and_retains_outcomes() {
++    let plan = fixture_plan();
++    let path = temp_path("ledger");
++    let mut scheduler = DurableScheduler::create(&path, plan.clone()).unwrap();
++    let (cell, run_id, run) = next_ready(&mut scheduler);
++    let workload = plan.workload(&cell.workload).unwrap();
++    let content = b"verified output".to_vec();
++    let expected = sha256(&content);
++    let warmup = workload.verify_output(&content, expected).unwrap();
++    let mut warm_cache_backend = CacheFixture { generation: 1, actions: Vec::new(), content: content.clone() };
++    let warm_cache = CacheController::default().prepare(&format!("warmup-{}", cell.id().to_hex()),
++        CacheState::Cold, workload, expected, &mut warm_cache_backend).unwrap();
++    scheduler.record_warmup(&cell, &warmup, &warm_cache, b"warm raw".to_vec(), b"warm parser".to_vec()).unwrap();
++    let NextWork::Scored { .. } = scheduler.next().unwrap() else { panic!("expected scored case") };
++    let mut cache_backend = CacheFixture { generation: 2, actions: Vec::new(), content: content.clone() };
++    let cache = CacheController::default().prepare(&run_id.to_hex(), CacheState::Cold,
++        workload, expected, &mut cache_backend).unwrap();
++    let mut fault_backend = FaultFixture::healthy();
++    let active = FaultScheduler::default().enter(&cell, &run, &mut fault_backend).unwrap();
++    scheduler.start(run_id, 10, 100, &cache, &active).unwrap();
++    drop(scheduler);
++
++    let mut resumed = DurableScheduler::resume(&path, plan.clone(), 50).unwrap();
++    assert!(matches!(resumed.next().unwrap(), NextWork::Active { run_id: id, .. } if id == run_id));
++    assert!(!resumed.expire(109).unwrap());
++    assert!(resumed.expire(110).unwrap());
++    assert_eq!(resumed.ledger().run_disposition(run_id), Some(SampleDisposition::TimedOut));
++    drop(resumed);
++    let resumed = DurableScheduler::resume(&path, plan.clone(), 200).unwrap();
++    assert!(!matches!(resumed.next().unwrap(), NextWork::Active { run_id: id, .. } if id == run_id));
++    assert!(resumed.ledger().events().iter().any(|event|
++        matches!(event, LedgerEvent::TimedOut { run_id: id, .. } if id == &run_id.to_hex())));
++    drop(resumed);
++    let mut corrupted = fs::read(&path).unwrap();
++    let digest_byte = corrupted.len() - 2;
++    corrupted[digest_byte] = if corrupted[digest_byte] == b'0' { b'1' } else { b'0' };
++    fs::write(&path, corrupted).unwrap();
++    assert!(DurableScheduler::resume(&path, plan, 200).is_err());
++    fs::remove_file(path).unwrap();
++}
++
++#[test]
++fn timing_is_admitted_only_after_content_metrics_cache_and_repair_proofs() {
++    let plan = fixture_plan();
++    let path = temp_path("admit");
++    let mut scheduler = DurableScheduler::create(&path, plan.clone()).unwrap();
++    let (cell, run_id, run) = next_ready(&mut scheduler);
++    let workload = plan.workload(&cell.workload).unwrap();
++    let content = b"verified scored content".to_vec();
++    let expected = sha256(&content);
++    let output = workload.verify_output(&content, expected).unwrap();
++    let mut warm_cache_backend = CacheFixture { generation: 9, actions: Vec::new(), content: content.clone() };
++    let warm_cache = CacheController::default().prepare(&format!("warmup-{}", cell.id().to_hex()),
++        CacheState::Cold, workload, expected, &mut warm_cache_backend).unwrap();
++    scheduler.record_warmup(&cell, &output, &warm_cache, b"warm raw".to_vec(), b"warm parser".to_vec()).unwrap();
++    let mut cache_backend = CacheFixture { generation: 10, actions: Vec::new(), content: content.clone() };
++    let cache = CacheController::default().prepare(&run_id.to_hex(), CacheState::Cold,
++        workload, expected, &mut cache_backend).unwrap();
++    let mut fault_backend = FaultFixture::healthy();
++    let faults = FaultScheduler::default();
++    let active = faults.enter(&cell, &run, &mut fault_backend).unwrap();
++    scheduler.start(run_id, 1, 100, &cache, &active).unwrap();
++    let proof = faults.finish(&active, &mut fault_backend).unwrap();
++    assert!(scheduler.admit(run_id, &output, &proof, 0, b"raw".to_vec(), b"parser".to_vec(), metrics()).is_err());
++    let mut incomplete = metrics(); incomplete.remove(REQUIRED_METRICS[0]);
++    assert!(scheduler.admit(run_id, &output, &proof, 50, b"raw".to_vec(), b"parser".to_vec(), incomplete).is_err());
++    scheduler.admit(run_id, &output, &proof, 50, b"raw bytes".to_vec(), b"parser bytes".to_vec(), metrics()).unwrap();
++    assert!(scheduler.admit(run_id, &output, &proof, 51, b"again".to_vec(), b"again".to_vec(), metrics()).is_err());
++    let admitted = scheduler.ledger().events().iter().find_map(|event|
++        if let LedgerEvent::Admitted(sample) = event { Some(sample) } else { None }).unwrap();
++    assert_eq!(admitted.raw_sample, b"raw bytes");
++    assert_eq!(admitted.parser_input, b"parser bytes");
++    drop(scheduler);
++    assert!(DurableScheduler::resume(&path, plan, 500).is_ok());
++    fs::remove_file(path).unwrap();
++}
++
++#[test]
++fn warmup_setup_run_failures_and_exclusions_are_durable_and_never_replaced() {
++    let plan = fixture_plan();
++    let path = temp_path("outcomes");
++    let content = b"outcome fixture".to_vec();
++    let expected = sha256(&content);
++    let mut scheduler = DurableScheduler::create(&path, plan.clone()).unwrap();
++
++    let NextWork::Warmup(blocked_cell) = scheduler.next().unwrap() else { panic!("warmup") };
++    scheduler.fail_warmup(&blocked_cell, "workload", "warm-up failed",
++        b"warm failure raw".to_vec(), b"warm failure parser".to_vec()).unwrap();
++    assert!(matches!(scheduler.next().unwrap(), NextWork::BlockedWarmup(cell) if cell == blocked_cell));
++    assert!(scheduler.completion_audit().contains(&CompletionIssue::WarmupFailed(blocked_cell.id())));
++    drop(scheduler);
++    let resumed = DurableScheduler::resume(&path, plan.clone(), 0).unwrap();
++    assert!(matches!(resumed.next().unwrap(), NextWork::BlockedWarmup(_)));
++    drop(resumed);
++    fs::remove_file(&path).unwrap();
++
++    let path = temp_path("terminal-outcomes");
++    let mut scheduler = DurableScheduler::create(&path, plan.clone()).unwrap();
++    let mut generation = 0;
++    let (cell, setup_run, _) = ready_scored(&mut scheduler, &content, expected, &mut generation);
++    scheduler.fail_setup(setup_run, "cache-reset", "adapter returned 5",
++        b"setup stderr".to_vec(), b"setup parser".to_vec()).unwrap();
++    assert_eq!(scheduler.ledger().run_disposition(setup_run), Some(SampleDisposition::Failed));
++
++    let (cell2, failed_run, failed_spec) = ready_scored(&mut scheduler, &content, expected, &mut generation);
++    let workload = plan.workload(&cell2.workload).unwrap();
++    generation += 1;
++    let mut cache_backend = CacheFixture { generation, actions: Vec::new(), content: content.clone() };
++    let cache = CacheController::default().prepare(&failed_run.to_hex(), CacheState::Cold,
++        workload, expected, &mut cache_backend).unwrap();
++    let faults = FaultScheduler::default();
++    let mut fault_backend = FaultFixture::healthy();
++    let active = faults.enter(&cell2, &failed_spec, &mut fault_backend).unwrap();
++    scheduler.start(failed_run, 10, 100, &cache, &active).unwrap();
++    let proof = faults.finish(&active, &mut fault_backend).unwrap();
++    scheduler.fail(failed_run, &proof, "parser", "invalid sample",
++        b"failure raw".to_vec(), b"failure parser".to_vec()).unwrap();
++
++    let (cell3, excluded_run, excluded_spec) = ready_scored(&mut scheduler, &content, expected, &mut generation);
++    let workload = plan.workload(&cell3.workload).unwrap();
++    generation += 1;
++    let mut cache_backend = CacheFixture { generation, actions: Vec::new(), content: content.clone() };
++    let cache = CacheController::default().prepare(&excluded_run.to_hex(), CacheState::Cold,
++        workload, expected, &mut cache_backend).unwrap();
++    let mut fault_backend = FaultFixture::healthy();
++    let active = faults.enter(&cell3, &excluded_spec, &mut fault_backend).unwrap();
++    scheduler.start(excluded_run, 20, 100, &cache, &active).unwrap();
++    let proof = faults.finish(&active, &mut fault_backend).unwrap();
++    scheduler.exclude(excluded_run, &proof, "durability profile mismatch",
++        b"excluded raw".to_vec(), b"excluded parser".to_vec()).unwrap();
++
++    assert!(scheduler.ledger().events().iter().any(|event| matches!(event,
++        LedgerEvent::SetupFailed { raw_sample, parser_input, .. }
++        if raw_sample == b"setup stderr" && parser_input == b"setup parser")));
++    assert!(scheduler.ledger().events().iter().any(|event| matches!(event,
++        LedgerEvent::Failed { raw_sample, parser_input, .. }
++        if raw_sample == b"failure raw" && parser_input == b"failure parser")));
++    assert!(scheduler.ledger().events().iter().any(|event| matches!(event,
++        LedgerEvent::Excluded { raw_sample, parser_input, .. }
++        if raw_sample == b"excluded raw" && parser_input == b"excluded parser")));
++    assert!(!matches!(scheduler.next().unwrap(), NextWork::Scored { run_id, .. }
++        if [setup_run, failed_run, excluded_run].contains(&run_id)));
++    drop(scheduler);
++    let resumed = DurableScheduler::resume(&path, plan, 500).unwrap();
++    assert_eq!(resumed.ledger().run_disposition(failed_run), Some(SampleDisposition::Failed));
++    assert_eq!(resumed.ledger().run_disposition(excluded_run), Some(SampleDisposition::Excluded));
++    drop(resumed);
++    fs::remove_file(path).unwrap();
++    let _ = cell;
++}
++
++fn next_ready(scheduler: &mut DurableScheduler) -> (harnessfs_benchmark_runner_core::Cell,
++                                                      harnessfs_benchmark_runner_core::Digest,
++                                                      harnessfs_benchmark_runner_core::RunSpec) {
++    match scheduler.next().unwrap() {
++        NextWork::Warmup(cell) => {
++            let run_id = *scheduler.plan().schedule().first().unwrap();
++            let run = scheduler.plan().run(run_id).unwrap().clone();
++            (cell, run_id, run)
++        }
++        other => panic!("unexpected work: {other:?}"),
++    }
++}
++
++fn ready_scored(
++    scheduler: &mut DurableScheduler,
++    content: &[u8],
++    expected: harnessfs_benchmark_workloads::ContentDigest,
++    generation: &mut u64,
++) -> (harnessfs_benchmark_runner_core::Cell, harnessfs_benchmark_runner_core::Digest,
++      harnessfs_benchmark_runner_core::RunSpec) {
++    loop {
++        match scheduler.next().unwrap() {
++            NextWork::Warmup(cell) => {
++                let workload = scheduler.plan().workload(&cell.workload).unwrap().clone();
++                let output = workload.verify_output(content, expected).unwrap();
++                *generation += 1;
++                let mut backend = CacheFixture { generation: *generation, actions: Vec::new(), content: content.to_vec() };
++                let state = if cell.cache_state == "cold" { CacheState::Cold } else { CacheState::Warm };
++                let cache = CacheController::default().prepare(&format!("warmup-{}", cell.id().to_hex()),
++                    state, &workload, expected, &mut backend).unwrap();
++                scheduler.record_warmup(&cell, &output, &cache,
++                    b"warmup raw".to_vec(), b"warmup parser".to_vec()).unwrap();
++            }
++            NextWork::Scored { run_id, run, cell } => return (cell, run_id, run),
++            other => panic!("unexpected next work: {other:?}"),
++        }
++    }
++}
++
++fn fixture_plan() -> ExperimentPlan {
++    let topologies = [("community-2-storage".into(), 2), ("community-3-storage".into(), 3)];
++    let workloads = vec![("git-clone".into(), WorkloadClass::Real)];
++    let cells = expand_cells("fixture", &topologies, &["fixture-system".into()], &workloads,
++        &["cold".into()], &["healthy".into()], "layout", "stable").unwrap();
++    let rules = PlanRules { micro_blocks: 7, real_repetitions: 10, fault_repetitions: 5,
++        fault_identities_by_topology: [
++            ("community-2-storage".into(), vec!["c2-storage-0".into(), "c2-storage-1".into()]),
++            ("community-3-storage".into(), vec!["c3-storage-0".into(), "c3-storage-1".into(), "c3-storage-2".into()]),
++        ].into_iter().collect(), seed: 7 };
++    ExperimentPlan::from_protocol(build_plan(cells, &rules).unwrap(), vec![inventory()[0].clone()]).unwrap()
++}
++
++fn metrics() -> BTreeMap<String, i128> {
++    REQUIRED_METRICS.iter().enumerate().map(|(index, name)| (name.to_string(), index as i128)).collect()
++}
++
++fn temp_path(label: &str) -> PathBuf {
++    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
++    std::env::temp_dir().join(format!("hfs-{label}-{}-{nonce}.ledger", std::process::id()))
++}
+diff --git a/tests/benchmark/workloads/inventory.rs b/tests/benchmark/workloads/inventory.rs
+new file mode 100644
+index 0000000..a5e7f0d
+--- /dev/null
++++ b/tests/benchmark/workloads/inventory.rs
+@@ -0,0 +1,39 @@
++use harnessfs_benchmark_workloads::{
++    inventory, sha256, validate_inventory, WorkloadKind,
++};
++use std::collections::BTreeSet;
++
++#[test]
++fn inventory_is_exact_complete_and_process_argv_only() {
++    let workloads = inventory();
++    validate_inventory(&workloads).unwrap();
++    let expected: BTreeSet<_> = [
++        "git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop",
++        "archive-extract", "tree-walk", "artifact-publication", "sequential-read",
++        "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup",
++        "metadata-getattr", "metadata-create-unlink", "metadata-rename",
++    ].into_iter().collect();
++    assert_eq!(workloads.iter().map(|workload| workload.id).collect::<BTreeSet<_>>(), expected);
++    assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Real).count(), 8);
++    assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Macro).count(), 4);
++    assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Micro).count(), 4);
++    for workload in workloads {
++        assert!(!matches!(workload.command.program, "/bin/sh" | "/usr/bin/sh" | "sh"));
++        assert!(!workload.command.arguments.is_empty());
++    }
++}
++
++#[test]
++fn every_workload_verifies_content_and_rejects_corruption() {
++    let content = b"canonical fixture tree, trace, or byte stream\n";
++    let expected = sha256(content);
++    for workload in inventory() {
++        let verified = workload.verify_output(content, expected).unwrap();
++        assert_eq!(verified.workload_id(), workload.id);
++        assert_eq!(verified.expected(), verified.observed());
++        assert!(workload.verify_output(b"corrupted", expected).is_err());
++        assert!(workload.verify_output(b"", expected).is_err());
++    }
++    assert_eq!(sha256(b"abc").to_hex(),
++               "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
++}

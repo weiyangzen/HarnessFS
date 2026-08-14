@@ -1,0 +1,131 @@
+diff --git a/tests/test_harnessfs_execution_controller.py b/tests/test_harnessfs_execution_controller.py
+index 7b33fe6..9176c81 100644
+--- a/tests/test_harnessfs_execution_controller.py
++++ b/tests/test_harnessfs_execution_controller.py
+@@ -817,6 +817,90 @@ class BoundaryTests(unittest.TestCase):
+         self.assertEqual(0, c.process_integrations_durably(state))
+         c.save_state.assert_not_called()
+ 
++    def test_validate_result_accepts_only_consistent_empty_patch(self):
++        with tempfile.TemporaryDirectory() as temp:
++            task = Path(temp) / "task"
++            work = task / "work"
++            work.mkdir(parents=True)
++            patch = task / "changes.patch"
++            patch.write_bytes(b"")
++            digest = controller.sha256_file(patch)
++            pins = {
++                "release_run_id": "release", "active_phase": "community",
++                "authoritative_path": controller.BLUEPRINT_REL,
++                "authority_epoch": "epoch", "blueprint_generation": 4,
++                "blueprint_digest": "b" * 64,
++                "validation_registry_digest": "r" * 64, "spec_digest": "s" * 64,
++            }
++            claim = {
++                "schema_version": 2, "claim_id": "claim", "run_id": "run",
++                "item_id": "HFS-C-0099", "task_root": str(task),
++                "work_root": str(work), "result_path": str(task / "result.json"),
++                "patch_path": str(patch), "owned_paths": ["tests/fixture/**"],
++                "validation_commands": [], "canonical_source_snapshot_digest": "o" * 64,
++                "pre_origin_loc_paths": ["tools/harnessfs_execution_controller.py"],
++                "loc_budget": {"planned_max": 100, "max_exclusive": 5000}, **pins,
++            }
++            controller.atomic_json(task / "claim.json", claim)
++            claim["claim_card_digest"] = controller.sha256_file(task / "claim.json")
++            pre_origin = {
++                "attempt": -1, "kind": "structural_pre_origin", "patch_sha256": "p" * 64,
++                "files": [{"path": "tools/harnessfs_execution_controller.py", "additions": 1, "deletions": 0}],
++                "additions": 1, "deletions": 0, "total": 1,
++            }
++            current = {
++                "attempt": 0, "kind": "worker_initial", "patch_sha256": digest,
++                "files": [], "additions": 0, "deletions": 0, "total": 0,
++            }
++            result = {
++                "schema_version": 2, "claim_id": "claim", "run_id": "run",
++                "item_id": "HFS-C-0099", "status": "self_tested",
++                "patch_sha256": digest, "changed_paths": [], "commands": [],
++                "loc_report": {
++                    "metric": "canonical_handwritten_delta_ploc_v1", "origin": "o" * 64,
++                    "events": [pre_origin, current],
++                    "files": [{"path": "tools/harnessfs_execution_controller.py", "additions": 1, "deletions": 0}],
++                    "additions": 1, "deletions": 0, "total": 1,
++                    "current_patch": {"patch_sha256": digest, "files": [], "additions": 0, "deletions": 0},
++                    "planned_max": 100, "max_exclusive": 5000,
++                }, **pins,
++            }
++            c = object.__new__(controller.Controller)
++            controller.atomic_json(task / "result.json", result)
++            with mock.patch.object(controller, "run", side_effect=AssertionError("git apply invoked")):
++                self.assertEqual("self_tested", c.validate_result(claim)["status"])
++            result["changed_paths"] = ["tests/fixture/value.txt"]
++            controller.atomic_json(task / "result.json", result)
++            with self.assertRaisesRegex(controller.ControllerError, "patch, changed_paths"):
++                c.validate_result(claim)
++            result["changed_paths"] = []
++            result["loc_report"]["current_patch"].update({
++                "files": [{"path": "tests/fixture/value.txt", "additions": 1, "deletions": 0}],
++                "additions": 1,
++            })
++            controller.atomic_json(task / "result.json", result)
++            with self.assertRaisesRegex(controller.ControllerError, "patch, changed_paths"):
++                c.validate_result(claim)
++
++    def test_integrated_verification_accepts_only_no_change_empty_patch(self):
++        with tempfile.TemporaryDirectory() as temp:
++            root = Path(temp)
++            patch = root / "changes.patch"
++            patch.write_bytes(b"")
++            integration = {
++                "item_id": "HFS-C-0099", "patch_path": str(patch),
++                "preimage_root": str(root / "preimages"),
++                "preimages": [], "changed_paths": [],
++            }
++            (root / "preimages").mkdir()
++            c = object.__new__(controller.Controller)
++            c.repo = root
++            with mock.patch.object(controller, "run", side_effect=AssertionError("git apply invoked")):
++                c.verify_integrated_worker_patch(integration)
++            integration["changed_paths"] = ["tests/fixture/value.txt"]
++            with self.assertRaisesRegex(controller.ControllerError, "empty worker patch"):
++                c.verify_integrated_worker_patch(integration)
++
+     def test_generation4_wal_binds_reservation_staging_and_loc(self):
+         pointer = json.loads((ROOT / authority.COMMUNITY_POINTER_REL).read_text())
+         wal = json.loads((ROOT / authority.COMMUNITY_GENERATION4_WAL_REL).read_text())
+diff --git a/tools/harnessfs_execution_controller.py b/tools/harnessfs_execution_controller.py
+index 9b77c4d..2c553ee 100755
+--- a/tools/harnessfs_execution_controller.py
++++ b/tools/harnessfs_execution_controller.py
+@@ -1242,7 +1242,9 @@ class Controller:
+                 raise ControllerError(f"{claim['item_id']}: malformed or duplicate LOC file entry")
+             reported[path] = (additions, deletions)
+         patch_stats: dict[str, tuple[int, int]] = {}
+-        stats = run(["git", "apply", "--numstat", str(patch_path)], cwd=Path(claim["work_root"])).stdout
++        stats = ""
++        if patch_path.stat().st_size:
++            stats = run(["git", "apply", "--numstat", str(patch_path)], cwd=Path(claim["work_root"])).stdout
+         for line in stats.splitlines():
+             additions_text, deletions_text, path = line.split("\t", 2)
+             if additions_text == "-" or deletions_text == "-" or path in patch_stats:
+@@ -1747,6 +1749,10 @@ class Controller:
+                 target.unlink()
+ 
+     def verify_integrated_worker_patch(self, integration: dict[str, Any]) -> None:
++        patch_path = Path(integration["patch_path"])
++        empty_patch = patch_path.stat().st_size == 0
++        if empty_patch and integration["changed_paths"]:
++            raise ControllerError(f"{integration['item_id']}: empty worker patch declares changed paths")
+         with tempfile.TemporaryDirectory(prefix="hfs-integration-verify-") as temporary:
+             expected_root = Path(temporary)
+             preimage_root = Path(integration["preimage_root"])
+@@ -1760,7 +1766,8 @@ class Controller:
+                     target = expected_root / rel
+                     target.parent.mkdir(parents=True, exist_ok=True)
+                     shutil.copy2(source, target)
+-            run(["git", "apply", "--binary", integration["patch_path"]], cwd=expected_root)
++            if not empty_patch:
++                run(["git", "apply", "--binary", str(patch_path)], cwd=expected_root)
+             for rel in integration["changed_paths"]:
+                 expected = expected_root / rel
+                 actual = self.repo / rel

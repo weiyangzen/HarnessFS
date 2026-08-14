@@ -1,0 +1,259 @@
+{
+  "acceptance": "every repairable HOT/COLD loss case reconstructs the original BLAKE3 root, respects frozen rate and reserve ceilings, advances under available resources, and resumes without duplicated or skipped work after interruption; unrepairable cases stop safely with exact cause",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/repair/reconstruction/reconstruction.hpp",
+    "include/harnessfs/repair/scheduler/scheduler.hpp",
+    "src/repair/reconstruction/hfs-module.cmake",
+    "src/repair/reconstruction/reconstruction.cc",
+    "src/repair/scheduler/hfs-module.cmake",
+    "src/repair/scheduler/scheduler.cc",
+    "tests/cpp/repair/reconstruction/hfs-module.cmake",
+    "tests/cpp/repair/reconstruction/reconstruction_contract_test.cc",
+    "tests/cpp/repair/reconstruction/test_support.hpp",
+    "tests/cpp/repair/scheduler/hfs-module.cmake",
+    "tests/cpp/repair/scheduler/scheduler_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/repair/reconstruction/reconstruction.hpp",
+    "include/harnessfs/repair/scheduler/scheduler.hpp",
+    "src/repair/reconstruction/hfs-module.cmake",
+    "src/repair/reconstruction/reconstruction.cc",
+    "src/repair/scheduler/hfs-module.cmake",
+    "src/repair/scheduler/scheduler.cc",
+    "tests/cpp/repair/reconstruction/hfs-module.cmake",
+    "tests/cpp/repair/reconstruction/reconstruction_contract_test.cc",
+    "tests/cpp/repair/reconstruction/test_support.hpp",
+    "tests/cpp/repair/scheduler/hfs-module.cmake",
+    "tests/cpp/repair/scheduler/scheduler_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0081-1786411081-8cd05492b9",
+  "commands": [
+    {
+      "argv": [
+        "/bin/bash",
+        "<immutable-card, handoff, ownership, preimage, dependency, exact-postimage, protected-surface, and pending-SSOT audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-and-exact-patch-audit",
+      "result": "The mode-0444 integration card matched sha256 fb7c9bcfa20df10e79aa5836d95beea6c1d73c8947db58d839dbf4731d748f99 before deadline epoch 1786434048. Handoff, claim, worker result, patch, LOC auditor, authority pins, Git head, dependency evidence, all eleven empty preimages, ownership, exact Git postimage object IDs, and reverse applicability matched. HFS-C-0081 remained [_]; the SSOT, registry, final evidence, and acceptance candidate were not written by Master."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp",
+      "result": "The fresh offline C++20 aggregate configured and built every registered product target with warning-denying module flags, including hfs_repair_reconstruction and hfs_repair_scheduler."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp",
+      "result": "All 63/63 freshly configured and built C++ tests passed. This included exhaustive reconstruction, frozen scheduler resource and restart contracts, codec properties, repair-flow properties, all prior repair tests, and every registered regression test."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "codec-property",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp",
+      "result": "The exact selector independently ran and passed exactly cpp.codec_property (1/1), covering 256 generated payloads across every supported HOT and COLD codec geometry with verified reconstruction and corruption rejection."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.repair_flow_property$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "repair-flow-property",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp",
+      "result": "The exact selector independently ran and passed exactly cpp.repair_flow_property (1/1), preserving the complete repair-flow state-machine property contract."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0081/hfs-c-0081-1786411081-8cd05492b9/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0081/hfs-c-0081-1786411081-8cd05492b9/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0081/hfs-c-0081-1786411081-8cd05492b9/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent LOC auditor reproduced the immutable worker auditor byte-for-byte at sha256 a41f47a57e068b524e6b74904dc0f7f33285b67a7e8f63af529cade59b10b283 with valid=true and errors=[]; additions=2317, deletions=0, total=2317, total<=planned_max 4300, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.repair_(reconstruction|scheduler)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "repair-semantic-contracts",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp",
+      "result": "Exactly cpp.repair_reconstruction_contract and cpp.repair_scheduler_contract passed (2/2). The reconstruction matrix exhausts every parity-repairable loss subset over REP2, REP3, XOR 2+1 through 4+1, and PQ 2+2 through 4+2; each repaired shard decodes to the original bytes and BLAKE3 root. Restart, unknown-outcome idempotence, durable journaling, exact stop causes, frozen rates, IO, concurrency, inflight bytes, urgent reserve, fairness, and progress under available resources all passed."
+    },
+    {
+      "argv": [
+        "cmake",
+        "<fresh ASan/UBSan configure, targeted repair builds, and semantic CTest selector>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "repair-contract-sanitizers",
+      "resolved_build_root": "/tmp/hfs-c-0081-master.zLr6tp/repair-sanitize",
+      "result": "Fresh AddressSanitizer and UndefinedBehaviorSanitizer builds passed both repair reconstruction and scheduler contracts (2/2) with leak detection enabled and no compiler diagnostics, memory errors, undefined behavior, or leaks."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remains sealed at 67 nodes and 242 edges, and every selector pin matches the immutable authority."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, complete topological closure, the single root, selector, route, caps, cadence, and embedded authority validation."
+    }
+  ],
+  "deliverable": "checksum-verified reconstruction with explicit byte/IO/concurrency limits, durable progress, and idempotent daemon/leader restart",
+  "handoff_digest": "c332e5314a0e5a8de2f03ba63e20433bc03b2708caaf3366e16fb965d61b6a16",
+  "integration_card_sha256": "fb7c9bcfa20df10e79aa5836d95beea6c1d73c8947db58d839dbf4731d748f99",
+  "integration_id": "master-hfs-c-0081-1786412448-c87f1bda",
+  "item_id": "HFS-C-0081",
+  "loc_report": {
+    "additions": 2317,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+    "planned_max": 4300,
+    "total": 2317,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0081/1786412448-c87f1bda/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "validated_at": "2026-08-11T01:53:10Z",
+  "validation_registry_digest": "e27c2c07944c7c8fc8ffd743b33e716db529b736ae7bd09073e8c305eb80efa8",
+  "worker_claim_sha256": "15647f29c449ee4c39a0242e08689ee9f19caf0836efe8916149583cc3354850",
+  "worker_loc_auditor_sha256": "a41f47a57e068b524e6b74904dc0f7f33285b67a7e8f63af529cade59b10b283",
+  "worker_patch_sha256": "471e65c6a4cf7a722b4a1799bb1e5aefc50c37ec9dcd622931cf97bf402c401d",
+  "worker_result_sha256": "62a7ceb49a2e605604b184dae32441163485f4e708541beebb582844e8d65e46"
+}

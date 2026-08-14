@@ -1,0 +1,2188 @@
+diff --git a/Artifacts/evidence/HFS-C-0041/acceptance.yaml b/Artifacts/evidence/HFS-C-0041/acceptance.yaml
+new file mode 100644
+index 0000000..8a2afa9
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0041/acceptance.yaml
+@@ -0,0 +1,60 @@
++{
++  "schema_version": 1,
++  "item_id": "HFS-C-0041",
++  "claim_id": "hfs-c-0041-1786460521-db79c19618",
++  "acceptance_satisfied": true,
++  "acceptance_decision": "self_tested",
++  "repair_of_master_result": {
++    "path": "/home/sansha/.local/state/hfc/74099410a6/m/0041/1786465328-767e5159/result.json",
++    "sha256": "170238e636df2b784a17cb864e0148d9b8485dd4eba63c29ca055a24b35f1a93",
++    "reported_errors_repaired": 9
++  },
++  "deliverable": "immutable preregistration schema, fairness/equivalence contract, case identity, randomized-block plan, resource lease model, and resumable runner kernel",
++  "authoritative_design": {
++    "path": "Docs/HarnessFS_Community_Blueprint.md",
++    "sections": ["M4 Community benchmark contract", "Design 6", "Design 6.1", "Design 12.1.10", "Design 12.1.11"]
++  },
++  "protocol_evidence": {
++    "manifest": "benchmarks/protocol/community-preregistration.v1.json",
++    "manifest_sha256": "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7",
++    "seal": "benchmarks/protocol/community-preregistration.v1.seal.json",
++    "required_cells": 1920,
++    "required_runs": 26040,
++    "bound_protocol_and_schema_digests": 5,
++    "microbenchmark_reset_blocks": 7,
++    "real_workload_reset_repetitions": 10,
++    "minimum_distinct_fault_identities": 5,
++    "topology_scoped_fault_identities": 9,
++    "fault_repetitions_per_identity": 5,
++    "design_section_6_thresholds": 15,
++    "omission_disposition": "incomplete_release_gate"
++  },
++  "runner_evidence": {
++    "crate": "benchmarks/runner/core/Cargo.toml",
++    "language": "rust",
++    "dependencies": [],
++    "unsafe_code": "forbidden",
++    "fixtures_passed": 13,
++    "fixtures_failed": 0,
++    "covered_invariants": [
++      "stable-unambiguous-case-identity",
++      "complete-1920-cell-and-26040-run-expansion",
++      "enumeration-independent-randomized-block-order",
++      "five-fault-identities-times-five-repetitions",
++      "resource-ceiling-and-invalid-transition-rejection",
++      "digest-chained-durable-resume",
++      "original-deadline-timeout-after-resume",
++      "journal-corruption-rejection",
++      "fail-closed-incomplete-cell-and-competitor-audit",
++      "exact-fairness-and-durability-equivalence",
++      "paired-bootstrap-and-strict-competitive-oracle",
++      "scored-sample-digest-identity-timestamp-order"
++    ]
++  },
++  "validation": {
++    "command": "CARGO_NET_OFFLINE=true cargo test --manifest-path benchmarks/runner/core/Cargo.toml --locked --offline",
++    "exit_code": 0,
++    "result": "13 passed; 0 failed; 1,920 topology-complete cells expanded to 26,040 runs; exact workload/content substitution fixtures rejected; protocol schemas validated; every seal digest matched; sealed_at preceded scored_results_not_before"
++  },
++  "external_validation_commands": []
++}
+diff --git a/benchmarks/protocol/README.md b/benchmarks/protocol/README.md
+new file mode 100644
+index 0000000..2a20472
+--- /dev/null
++++ b/benchmarks/protocol/README.md
+@@ -0,0 +1,102 @@
++# HarnessFS Community benchmark protocol v1
++
++This directory is the immutable preregistration surface for scored Community
++benchmark results. `community-preregistration.v1.json` freezes the complete
++matrix and every comparison rule. `community-run-preregistration.v1.schema.json`
++requires each release to fill every concrete core, tool, adapter, environment,
++dataset, argv, and schedule pin before sealing its run manifest. The protocol
++seal binds the master and all schema bytes before the first allowed scored-result
++timestamp. A release may copy these files, but must not rewrite them after a
++sample has been observed. A changed protocol is a new version and a new seal.
++
++## Seal and time order
++
++The bytewise SHA-256 digests of the manifest and both schemas are calculated
++first. The seal then records those digests, `sealed_at`, and
++`scored_results_not_before`, in that order. Both timestamps use canonical UTC
++`YYYY-MM-DDTHH:MM:SSZ`; `sealed_at` must be strictly earlier than
++`scored_results_not_before`. Every scored sample carries the manifest digest
++and an `observed_at` at or after `scored_results_not_before`. A digest mismatch,
++an earlier sample, a non-canonical timestamp, or an attempt to reseal is a hard
++failure. Diagnostic runs may predate the seal only when they are permanently
++marked unscored and never enter a rank, confidence interval, gate, or claim.
++
++## Required cells and repetitions
++
++The required cell set is the exact Cartesian product, in UTF-8 bytewise sorted
++axis order, of the two-, three-, and four-storage-node topologies, five systems,
++sixteen workloads, two cache states, and four conditions in the manifest: 1,920
++cells. There are no implicit filters. Topology ID and storage count are stable
++identity fields. The cell ID is SHA-256 over all versioned length-prefixed
++identity fields; display names and schedule position are not identity inputs.
++
++Each microbenchmark cell runs in seven independently reset blocks. Each real
++Git, archive, build, publication, or dataset cell runs in ten independently
++reset repetitions. For failure, repair, and scrub conditions, these minima are
++superseded by every storage identity in each topology—two, three, and four,
++respectively—with five independently reset repetitions per identity. The nine
++topology-scoped identities satisfy the at-least-five-distinct-identity gate. The
++runner sorts stable run identities before applying
++the specified SplitMix64/Fisher-Yates shuffle separately to each block. Thus
++input enumeration cannot bias order, while a seed reproduces it exactly.
++
++Every cell first performs one identically configured warm-up whose outcome is
++retained but never scored. The outlier rule is `none`: no finite sample is
++automatically discarded. Warm-up failure, a nonfinite sample, or any post-result
++rule change makes the release gate incomplete.
++
++All 1,920 cells and all required repetitions are release gates. A missing
++adapter, unavailable competitor, failed or timed-out run, missing metric,
++unrecorded exclusion, or incomplete failure identity remains public evidence
++and makes the matrix incomplete. It is never silently dropped or replaced.
++The sole omission disposition in v1 is `incomplete_release_gate`; no imputation,
++best-run substitution, or post-observation retry selection is permitted.
++
++## Fairness and durability equivalence
++
++The four distributed systems receive the same frozen CPU set, NUMA nodes,
++memory ceiling, media devices and fill level, kernel, NIC/link/MTU, topology,
++client/server counts, mount and protection settings, queue depth, cache-reset
++operation, dataset bytes/digest, tool versions, workload argv, seed, and fault
++schedule. Local NVMe is a labeled single-host hardware ceiling and is excluded
++from distributed competitive wins.
++The lease model enforces the per-run ceiling and forbids oversubscription.
++Timeout starts when a durable `running` transition is written. A runner restart
++replays the digest-chained journal and times out expired leases rather than
++granting additional capacity.
++
++A ranked acknowledged-write comparison additionally requires an exact match on
++acknowledgement point, flush primitive, stable-media guarantee, protection
++layout, tolerated failures, degraded-write policy, and client/server write-cache
++policy. The baseline is `commit_after_all_required_members_stable`, with every
++layout member acknowledging an `fsync`/FUA-equivalent stable-media write. A
++different mode is retained as `diagnostic_non_equivalent` and is excluded from
++all ranks, composites, confidence-bound wins, Design §6 gates, and edition
++claims. Labels such as “sync” are not proof of equivalence.
++
++## Metrics, thresholds, and competitive oracle
++
++Every completed run retains raw parser input and publishes completion time or
++throughput, p50/p95/p99 latency, CPU time, peak RSS, network bytes per logical
++byte, EC amplification, rebuild time, and correctness/error outcome. No summary
++can exist without its samples. The manifest freezes the Design §6 latency and
++throughput thresholds; a result is evaluated against the threshold applicable
++to its workload and environment, never a threshold selected after measurement.
++
++Competitive conclusions use paired same-block samples and a deterministic 95%
++bootstrap interval for the signed relative effect, where positive always favors
++HarnessFS after applying the metric direction. Correctness, matrix completion,
++equivalence, and required metrics are checked first. With practical margin
++`m = 0.05`: lower CI greater than `m` is `harnessfs_superior`; upper CI less than `-m`
++is `harnessfs_regression`; an interval wholly within `[-m,m]` is `tie`; every
++boundary-touching or boundary-crossing interval is `inconclusive`. Failed and
++ineligible evidence is published but cannot produce a competitive conclusion.
++
++Release admission also freezes the real-workload geometric mean of competitor
++elapsed time over HarnessFS elapsed time. Its paired 95% lower bound is at least
++1.10 for NFSv4.2 and 1.00 for BeeGFS and CephFS; each distributed competitor has
++at least one real-workload lower bound of 1.15, and no real workload may fall
++below 0.80 of the fastest correctness-equivalent distributed competitor.
++
++The Community targets are gates, not unqualified product claims. Results must
++also retain the declared hardware, kernel, load, cache, and fault context.
+diff --git a/benchmarks/protocol/community-preregistration-seal.v1.schema.json b/benchmarks/protocol/community-preregistration-seal.v1.schema.json
+new file mode 100644
+index 0000000..c6a0072
+--- /dev/null
++++ b/benchmarks/protocol/community-preregistration-seal.v1.schema.json
+@@ -0,0 +1,35 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/community-preregistration-seal.v1.schema.json",
++  "title": "HarnessFS Community benchmark preregistration seal v1",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "manifest_path", "manifest_sha256", "manifest_schema_path",
++    "manifest_schema_sha256", "run_preregistration_schema_path", "run_preregistration_schema_sha256",
++    "scored_sample_schema_path", "scored_sample_schema_sha256",
++    "seal_schema_path", "seal_schema_sha256", "sealed_at", "scored_results_not_before",
++    "timestamp_order", "reseal"
++  ],
++  "properties": {
++    "schema_version": {"const": "harnessfs.community-benchmark-preregistration-seal.v1"},
++    "manifest_path": {"const": "benchmarks/protocol/community-preregistration.v1.json"},
++    "manifest_sha256": {"$ref": "#/$defs/digest"},
++    "manifest_schema_path": {"const": "benchmarks/protocol/community-preregistration.v1.schema.json"},
++    "manifest_schema_sha256": {"$ref": "#/$defs/digest"},
++    "run_preregistration_schema_path": {"const": "benchmarks/protocol/community-run-preregistration.v1.schema.json"},
++    "run_preregistration_schema_sha256": {"$ref": "#/$defs/digest"},
++    "scored_sample_schema_path": {"const": "benchmarks/protocol/community-scored-sample.v1.schema.json"},
++    "scored_sample_schema_sha256": {"$ref": "#/$defs/digest"},
++    "seal_schema_path": {"const": "benchmarks/protocol/community-preregistration-seal.v1.schema.json"},
++    "seal_schema_sha256": {"$ref": "#/$defs/digest"},
++    "sealed_at": {"$ref": "#/$defs/time"},
++    "scored_results_not_before": {"$ref": "#/$defs/time"},
++    "timestamp_order": {"const": "digests_then_sealed_at_then_scored_results_not_before_then_observed_at"},
++    "reseal": {"const": "forbidden"}
++  },
++  "$defs": {
++    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}
++  }
++}
+diff --git a/benchmarks/protocol/community-preregistration.v1.json b/benchmarks/protocol/community-preregistration.v1.json
+new file mode 100644
+index 0000000..618470e
+--- /dev/null
++++ b/benchmarks/protocol/community-preregistration.v1.json
+@@ -0,0 +1,215 @@
++{
++  "schema_version": "harnessfs.community-benchmark-preregistration.v1",
++  "protocol_id": "hfs-community-competitive-2026q3",
++  "protocol_version": 1,
++  "immutable": true,
++  "preregistration": {
++    "release_core_sha": "required_before_seal",
++    "benchmark_tool_sha256": "required_before_seal",
++    "parser_sha256": "required_before_seal",
++    "adapter_sha256_by_system": "required_before_seal",
++    "system_version_by_system": "required_before_seal",
++    "environment_values": "required_before_seal",
++    "workload_argv_by_workload": "required_before_seal",
++    "dataset_digest_by_workload": "required_before_seal",
++    "content_digest_by_workload": "required_before_seal",
++    "randomized_schedule_digest": "required_before_seal",
++    "fault_schedule_digest": "required_before_seal",
++    "scored_result_timestamp_before_complete_preregistration": "forbidden"
++  },
++  "identity": {
++    "algorithm": "sha256",
++    "encoding": "hfs-case-v1-length-prefixed-utf8",
++    "fields": ["protocol_id", "topology", "storage_count", "system", "workload", "cache_state", "condition", "protection_profile", "durability_profile"]
++  },
++  "systems": [
++    {"id": "harnessfs-community", "role": "candidate", "version_pin_required": true},
++    {"id": "local-nvme", "role": "hardware_ceiling", "version_pin_required": true},
++    {"id": "nfsv4.2", "role": "competitor", "version_pin_required": true},
++    {"id": "beegfs", "role": "competitor", "version_pin_required": true},
++    {"id": "cephfs", "role": "competitor", "version_pin_required": true}
++  ],
++  "topologies": [
++    {"id": "community-2-storage", "storage_count": 2},
++    {"id": "community-3-storage", "storage_count": 3},
++    {"id": "community-4-storage", "storage_count": 4}
++  ],
++  "workloads": [
++    {"id": "git-clone", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "git-fetch", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "git-status", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "git-checkout", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "checkout-build-loop", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "archive-extract", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "tree-walk", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "artifact-publication", "class": "real", "primary_metric": "completion_time_ms", "direction": "lower"},
++    {"id": "sequential-read", "class": "real", "primary_metric": "throughput_bytes_per_second", "direction": "higher"},
++    {"id": "sequential-write", "class": "real", "primary_metric": "throughput_bytes_per_second", "direction": "higher"},
++    {"id": "random-4k-read", "class": "real", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
++    {"id": "random-4k-write", "class": "real", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
++    {"id": "metadata-lookup", "class": "micro", "primary_metric": "latency_ns", "direction": "lower"},
++    {"id": "metadata-getattr", "class": "micro", "primary_metric": "latency_ns", "direction": "lower"},
++    {"id": "metadata-create-unlink", "class": "micro", "primary_metric": "throughput_operations_per_second", "direction": "higher"},
++    {"id": "metadata-rename", "class": "micro", "primary_metric": "throughput_operations_per_second", "direction": "higher"}
++  ],
++  "cache_states": ["cold", "warm"],
++  "conditions": ["healthy", "one-storage-failure", "repair", "scrub"],
++  "required_cells": {
++    "construction": "full-cartesian-v1",
++    "axis_order": ["topology", "system", "workload", "cache_state", "condition"],
++    "sort": "utf8-bytewise-ascending",
++    "count": 1920,
++    "filters": [],
++    "optional_cells": []
++  },
++  "repetitions": {
++    "microbenchmark_reset_blocks": 7,
++    "real_workload_reset_repetitions": 10,
++    "minimum_distinct_fault_identities_across_matrix": 5,
++    "fault_repetitions_per_identity": 5,
++    "reset_before_every_repetition": true,
++    "failed_repetition_replacement": "forbidden"
++  },
++  "warm_up": {
++    "warm_up_iterations_per_cell": 1,
++    "warm_up_disposition": "unscored_retained",
++    "warm_up_uses_identical_environment_and_argv": true,
++    "warm_up_failure": "incomplete_release_gate"
++  },
++  "outlier_policy": {
++    "outlier_rule": "none",
++    "automatic_outlier_exclusion": "forbidden",
++    "nonfinite_sample": "incomplete_release_gate",
++    "post_result_rule_change": "forbidden"
++  },
++  "fault_policy": {
++    "identities_by_topology": {
++      "community-2-storage": ["c2-storage-0", "c2-storage-1"],
++      "community-3-storage": ["c3-storage-0", "c3-storage-1", "c3-storage-2"],
++      "community-4-storage": ["c4-storage-0", "c4-storage-1", "c4-storage-2", "c4-storage-3"]
++    },
++    "distinct_topology_scoped_identity_count": 9,
++    "every_storage_identity_in_each_topology": true,
++    "schedule_frozen_before_measurement": true,
++    "same_schedule_for_every_system": true
++  },
++  "randomization": {
++    "algorithm": "splitmix64-fisher-yates-v1",
++    "seed": 75239429,
++    "unit": "independently-reset-block",
++    "canonical_input_order": "stable-run-id-ascending"
++  },
++  "environment": {
++    "required_frozen_fields": [
++      "cpu_model", "cpu_set", "numa_nodes", "memory_bytes", "media_models", "media_firmware",
++      "media_device_ids", "filesystem_fill_percent", "kernel_release", "nic_model", "nic_firmware",
++      "link_speed_bps", "mtu_bytes", "network_topology", "client_count", "server_count", "storage_count",
++      "protection_profile", "durability_profile", "mount_options", "queue_depth", "cache_reset_argv",
++      "dataset_uri", "dataset_bytes", "dataset_sha256", "expected_content_sha256", "tool_versions", "workload_argv", "fault_schedule"
++    ],
++    "unknown_or_changed_field": "incomplete_release_gate"
++  },
++  "resources": {
++    "max_parallel_runs": 1,
++    "cpu_cores": 32,
++    "memory_bytes": 68719476736,
++    "scratch_bytes": 1099511627776,
++    "network_bits_per_second": 25000000000,
++    "exclusive_media_devices": 4,
++    "run_timeout_ms": 7200000,
++    "lease_clock": "monotonic-milliseconds",
++    "lease_recovery": "replay_journal_then_expire_original_deadline",
++    "ceiling_changes_after_seal": "forbidden",
++    "oversubscription": "forbidden"
++  },
++  "durability_equivalence": {
++    "profile_id": "stable-all-required-members-v1",
++    "acknowledgement_point": "commit_after_all_required_members_stable",
++    "flush_primitive": "fsync_or_fua_equivalent",
++    "stable_media_required": true,
++    "protection_profile": "declared-layout-all-members",
++    "tolerated_storage_failures": 1,
++    "degraded_write_policy": "block_until_declared_protection_restored",
++    "client_write_cache": "disabled_or_stably_flushed_before_ack",
++    "server_write_cache": "power_loss_safe_or_disabled",
++    "mismatch_disposition": "diagnostic_non_equivalent"
++  },
++  "fairness": {
++    "same_environment_fields_for_distributed_systems": true,
++    "same_dataset_digest_for_all_systems": true,
++    "same_randomized_schedule_for_all_systems": true,
++    "paired_same_host_blocks": true,
++    "local_nvme_role": "single_host_hardware_ceiling_excluded_from_distributed_wins",
++    "rank_requires_durability_equivalence": true,
++    "rank_requires_correctness": true
++  },
++  "required_metrics": [
++    "completion_time_ms_or_throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns",
++    "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes", "network_bytes_per_logical_byte",
++    "ec_amplification", "rebuild_time_ms", "foreground_latency_p99_under_repair_ns",
++    "correctness", "error_outcome", "raw_sample_digest", "parser_input_digest"
++  ],
++  "design_section_6_thresholds": [
++    {"id": "kernel-cache-lookup-getattr", "metric": "latency_p50_ns", "operator": "lte", "value": 2000},
++    {"id": "kernel-cache-lookup-getattr-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 10000},
++    {"id": "daemon-metadata-hit", "metric": "latency_p50_ns", "operator": "lte", "value": 30000},
++    {"id": "daemon-metadata-hit-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 120000},
++    {"id": "remote-4k-nvme-read", "metric": "latency_p50_ns", "operator": "lte", "value": 500000},
++    {"id": "remote-4k-nvme-read-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 2000000},
++    {"id": "namespace-mutation-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 1000000},
++    {"id": "community-four-node-2plus2-fsync", "metric": "latency_p50_ns", "operator": "lte", "value": 3000000},
++    {"id": "community-four-node-2plus2-fsync-tail", "metric": "latency_p99_ns", "operator": "lte", "value": 15000000},
++    {"id": "sequential-read-media-link-efficiency", "metric": "lower_of_media_and_link_ratio", "operator": "gte", "value": 0.85},
++    {"id": "aligned-full-extent-write-efficiency", "metric": "lower_of_media_and_link_ratio", "operator": "gte", "value": 0.75},
++    {"id": "warm-metadata-throughput-per-mount", "metric": "throughput_operations_per_second", "operator": "gte", "value": 200000}
++  ],
++  "design_section_6_qualitative_thresholds": [
++    {"id": "local-immutable-cache-read", "requirement": "meets_or_exceeds_measured_local_nvme_class"},
++    {"id": "nic-irq-reservation", "requirement": "at_least_one_exclusive_physical_core"},
++    {"id": "hfsd-reactor-reservation", "requirement": "at_least_one_exclusive_physical_core"}
++  ],
++  "competitive_oracle": {
++    "pairing": "same-host-same-reset-block",
++    "confidence_level": 0.95,
++    "bootstrap_algorithm": "paired-percentile-splitmix64-v1",
++    "bootstrap_resamples": 10000,
++    "effect": "signed_relative_fraction_positive_favors_harnessfs",
++    "estimator": "ratio_of_paired_arithmetic_means_minus_one",
++    "lower_percentile_index": "floor(0.025*resamples)",
++    "upper_percentile_index": "ceil(0.975*resamples)-1",
++    "invalid_sample": "incomplete_release_gate",
++    "practical_margin": 0.05,
++    "superiority": "ci_lower_strictly_greater_than_positive_margin",
++    "regression": "ci_upper_strictly_less_than_negative_margin",
++    "tie": "entire_ci_inside_closed_practical_band",
++    "otherwise": "inconclusive",
++    "release_admission": {
++      "composite": "geometric_mean_competitor_elapsed_over_harnessfs_elapsed_over_all_real_workloads",
++      "composite_ci_lower_minimum": {"nfsv4.2": 1.10, "beegfs": 1.00, "cephfs": 1.00},
++      "canonical_threshold_lexemes": {"nfsv4.2_composite": "1.10", "per_competitor_workload": "1.15", "real_workload_floor": "0.80"},
++      "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum": 1.15,
++      "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor": 0.80,
++      "local_nvme_excluded_from_distributed_competitive_wins": true,
++      "individual_and_tail_results_remain_gates": true
++    }
++  },
++  "omission_policy": {
++    "missing_competitor": "incomplete_release_gate",
++    "missing_cell": "incomplete_release_gate",
++    "missing_repetition": "incomplete_release_gate",
++    "failed_or_timed_out_run": "incomplete_release_gate",
++    "missing_metric": "incomplete_release_gate",
++    "imputation": "forbidden",
++    "best_run_substitution": "forbidden",
++    "publish_all_failures_and_exclusions": true
++  },
++  "publication": {
++    "retain_raw_samples": true,
++    "retain_configuration": true,
++    "retain_randomized_schedule": true,
++    "retain_failed_runs": true,
++    "retain_exclusions": true,
++    "retain_parser_inputs": true,
++    "unqualified_aggregate_claims": "forbidden"
++  }
++}
+diff --git a/benchmarks/protocol/community-preregistration.v1.schema.json b/benchmarks/protocol/community-preregistration.v1.schema.json
+new file mode 100644
+index 0000000..63787af
+--- /dev/null
++++ b/benchmarks/protocol/community-preregistration.v1.schema.json
+@@ -0,0 +1,292 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/community-preregistration.v1.schema.json",
++  "title": "HarnessFS Community benchmark preregistration v1",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "protocol_id", "protocol_version", "immutable", "preregistration", "identity", "systems",
++    "topologies", "workloads", "cache_states", "conditions", "required_cells", "repetitions", "warm_up", "outlier_policy", "fault_policy",
++    "randomization", "environment", "resources", "durability_equivalence", "fairness",
++    "required_metrics", "design_section_6_thresholds", "design_section_6_qualitative_thresholds",
++    "competitive_oracle", "omission_policy", "publication"
++  ],
++  "properties": {
++    "schema_version": {"const": "harnessfs.community-benchmark-preregistration.v1"},
++    "protocol_id": {"$ref": "#/$defs/id"},
++    "protocol_version": {"const": 1},
++    "immutable": {"const": true},
++    "preregistration": {
++      "type": "object", "additionalProperties": false,
++      "required": ["release_core_sha", "benchmark_tool_sha256", "parser_sha256", "adapter_sha256_by_system", "system_version_by_system", "environment_values", "workload_argv_by_workload", "dataset_digest_by_workload", "content_digest_by_workload", "randomized_schedule_digest", "fault_schedule_digest", "scored_result_timestamp_before_complete_preregistration"],
++      "properties": {
++        "release_core_sha": {"const": "required_before_seal"},
++        "benchmark_tool_sha256": {"const": "required_before_seal"},
++        "parser_sha256": {"const": "required_before_seal"},
++        "adapter_sha256_by_system": {"const": "required_before_seal"},
++        "system_version_by_system": {"const": "required_before_seal"},
++        "environment_values": {"const": "required_before_seal"},
++        "workload_argv_by_workload": {"const": "required_before_seal"},
++        "dataset_digest_by_workload": {"const": "required_before_seal"},
++        "content_digest_by_workload": {"const": "required_before_seal"},
++        "randomized_schedule_digest": {"const": "required_before_seal"},
++        "fault_schedule_digest": {"const": "required_before_seal"},
++        "scored_result_timestamp_before_complete_preregistration": {"const": "forbidden"}
++      }
++    },
++    "identity": {
++      "type": "object", "additionalProperties": false,
++      "required": ["algorithm", "encoding", "fields"],
++      "properties": {
++        "algorithm": {"const": "sha256"},
++        "encoding": {"const": "hfs-case-v1-length-prefixed-utf8"},
++        "fields": {"const": ["protocol_id", "topology", "storage_count", "system", "workload", "cache_state", "condition", "protection_profile", "durability_profile"]}
++      }
++    },
++    "systems": {
++      "type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true,
++      "items": {
++        "type": "object", "additionalProperties": false,
++        "required": ["id", "role", "version_pin_required"],
++        "properties": {
++          "id": {"enum": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]},
++          "role": {"enum": ["candidate", "hardware_ceiling", "competitor"]},
++          "version_pin_required": {"const": true}
++        }
++      }
++    },
++    "topologies": {
++      "const": [
++        {"id": "community-2-storage", "storage_count": 2},
++        {"id": "community-3-storage", "storage_count": 3},
++        {"id": "community-4-storage", "storage_count": 4}
++      ]
++    },
++    "workloads": {
++      "type": "array", "minItems": 16, "maxItems": 16, "uniqueItems": true,
++      "items": {
++        "type": "object", "additionalProperties": false,
++        "required": ["id", "class", "primary_metric", "direction"],
++        "properties": {
++          "id": {"$ref": "#/$defs/id"},
++          "class": {"enum": ["micro", "real"]},
++          "primary_metric": {"enum": ["completion_time_ms", "throughput_bytes_per_second", "throughput_operations_per_second", "latency_ns"]},
++          "direction": {"enum": ["lower", "higher"]}
++        }
++      }
++    },
++    "cache_states": {"const": ["cold", "warm"]},
++    "conditions": {"const": ["healthy", "one-storage-failure", "repair", "scrub"]},
++    "required_cells": {
++      "type": "object", "additionalProperties": false,
++      "required": ["construction", "axis_order", "sort", "count", "filters", "optional_cells"],
++      "properties": {
++        "construction": {"const": "full-cartesian-v1"},
++        "axis_order": {"const": ["topology", "system", "workload", "cache_state", "condition"]},
++        "sort": {"const": "utf8-bytewise-ascending"},
++        "count": {"const": 1920},
++        "filters": {"const": []},
++        "optional_cells": {"const": []}
++      }
++    },
++    "repetitions": {
++      "type": "object", "additionalProperties": false,
++      "required": ["microbenchmark_reset_blocks", "real_workload_reset_repetitions", "minimum_distinct_fault_identities_across_matrix", "fault_repetitions_per_identity", "reset_before_every_repetition", "failed_repetition_replacement"],
++      "properties": {
++        "microbenchmark_reset_blocks": {"type": "integer", "minimum": 7},
++        "real_workload_reset_repetitions": {"type": "integer", "minimum": 10},
++        "minimum_distinct_fault_identities_across_matrix": {"type": "integer", "minimum": 5},
++        "fault_repetitions_per_identity": {"type": "integer", "minimum": 5},
++        "reset_before_every_repetition": {"const": true},
++        "failed_repetition_replacement": {"const": "forbidden"}
++      }
++    },
++    "warm_up": {
++      "type": "object", "additionalProperties": false,
++      "required": ["warm_up_iterations_per_cell", "warm_up_disposition", "warm_up_uses_identical_environment_and_argv", "warm_up_failure"],
++      "properties": {
++        "warm_up_iterations_per_cell": {"const": 1},
++        "warm_up_disposition": {"const": "unscored_retained"},
++        "warm_up_uses_identical_environment_and_argv": {"const": true},
++        "warm_up_failure": {"const": "incomplete_release_gate"}
++      }
++    },
++    "outlier_policy": {
++      "type": "object", "additionalProperties": false,
++      "required": ["outlier_rule", "automatic_outlier_exclusion", "nonfinite_sample", "post_result_rule_change"],
++      "properties": {
++        "outlier_rule": {"const": "none"},
++        "automatic_outlier_exclusion": {"const": "forbidden"},
++        "nonfinite_sample": {"const": "incomplete_release_gate"},
++        "post_result_rule_change": {"const": "forbidden"}
++      }
++    },
++    "fault_policy": {
++      "type": "object", "additionalProperties": false,
++      "required": ["identities_by_topology", "distinct_topology_scoped_identity_count", "every_storage_identity_in_each_topology", "schedule_frozen_before_measurement", "same_schedule_for_every_system"],
++      "properties": {
++        "identities_by_topology": {
++          "const": {
++            "community-2-storage": ["c2-storage-0", "c2-storage-1"],
++            "community-3-storage": ["c3-storage-0", "c3-storage-1", "c3-storage-2"],
++            "community-4-storage": ["c4-storage-0", "c4-storage-1", "c4-storage-2", "c4-storage-3"]
++          }
++        },
++        "distinct_topology_scoped_identity_count": {"const": 9},
++        "every_storage_identity_in_each_topology": {"const": true},
++        "schedule_frozen_before_measurement": {"const": true},
++        "same_schedule_for_every_system": {"const": true}
++      }
++    },
++    "randomization": {
++      "type": "object", "additionalProperties": false,
++      "required": ["algorithm", "seed", "unit", "canonical_input_order"],
++      "properties": {
++        "algorithm": {"const": "splitmix64-fisher-yates-v1"},
++        "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
++        "unit": {"const": "independently-reset-block"},
++        "canonical_input_order": {"const": "stable-run-id-ascending"}
++      }
++    },
++    "environment": {
++      "type": "object", "additionalProperties": false,
++      "required": ["required_frozen_fields", "unknown_or_changed_field"],
++      "properties": {
++        "required_frozen_fields": {"type": "array", "minItems": 25, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
++        "unknown_or_changed_field": {"const": "incomplete_release_gate"}
++      }
++    },
++    "resources": {
++      "type": "object", "additionalProperties": false,
++      "required": ["max_parallel_runs", "cpu_cores", "memory_bytes", "scratch_bytes", "network_bits_per_second", "exclusive_media_devices", "run_timeout_ms", "lease_clock", "lease_recovery", "ceiling_changes_after_seal", "oversubscription"],
++      "properties": {
++        "max_parallel_runs": {"type": "integer", "minimum": 1},
++        "cpu_cores": {"type": "integer", "minimum": 1},
++        "memory_bytes": {"type": "integer", "minimum": 1},
++        "scratch_bytes": {"type": "integer", "minimum": 1},
++        "network_bits_per_second": {"type": "integer", "minimum": 1},
++        "exclusive_media_devices": {"type": "integer", "minimum": 1},
++        "run_timeout_ms": {"type": "integer", "minimum": 1},
++        "lease_clock": {"const": "monotonic-milliseconds"},
++        "lease_recovery": {"const": "replay_journal_then_expire_original_deadline"},
++        "ceiling_changes_after_seal": {"const": "forbidden"},
++        "oversubscription": {"const": "forbidden"}
++      }
++    },
++    "durability_equivalence": {
++      "type": "object", "additionalProperties": false,
++      "required": ["profile_id", "acknowledgement_point", "flush_primitive", "stable_media_required", "protection_profile", "tolerated_storage_failures", "degraded_write_policy", "client_write_cache", "server_write_cache", "mismatch_disposition"],
++      "properties": {
++        "profile_id": {"$ref": "#/$defs/id"},
++        "acknowledgement_point": {"const": "commit_after_all_required_members_stable"},
++        "flush_primitive": {"const": "fsync_or_fua_equivalent"},
++        "stable_media_required": {"const": true},
++        "protection_profile": {"const": "declared-layout-all-members"},
++        "tolerated_storage_failures": {"type": "integer", "minimum": 1},
++        "degraded_write_policy": {"const": "block_until_declared_protection_restored"},
++        "client_write_cache": {"const": "disabled_or_stably_flushed_before_ack"},
++        "server_write_cache": {"const": "power_loss_safe_or_disabled"},
++        "mismatch_disposition": {"const": "diagnostic_non_equivalent"}
++      }
++    },
++    "fairness": {"$ref": "#/$defs/true_flags"},
++    "required_metrics": {"type": "array", "minItems": 15, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
++    "design_section_6_thresholds": {
++      "type": "array", "minItems": 12, "uniqueItems": true,
++      "items": {
++        "type": "object", "additionalProperties": false,
++        "required": ["id", "metric", "operator", "value"],
++        "properties": {
++          "id": {"$ref": "#/$defs/id"}, "metric": {"$ref": "#/$defs/id"},
++          "operator": {"enum": ["lte", "gte"]}, "value": {"type": "number", "minimum": 0}
++        }
++      }
++    },
++    "design_section_6_qualitative_thresholds": {
++      "type": "array", "minItems": 3, "uniqueItems": true,
++      "items": {
++        "type": "object", "additionalProperties": false,
++        "required": ["id", "requirement"],
++        "properties": {"id": {"$ref": "#/$defs/id"}, "requirement": {"$ref": "#/$defs/id"}}
++      }
++    },
++    "competitive_oracle": {
++      "type": "object", "additionalProperties": false,
++      "required": ["pairing", "confidence_level", "bootstrap_algorithm", "bootstrap_resamples", "effect", "estimator", "lower_percentile_index", "upper_percentile_index", "invalid_sample", "practical_margin", "superiority", "regression", "tie", "otherwise", "release_admission"],
++      "properties": {
++        "pairing": {"const": "same-host-same-reset-block"},
++        "confidence_level": {"const": 0.95},
++        "bootstrap_algorithm": {"const": "paired-percentile-splitmix64-v1"},
++        "bootstrap_resamples": {"type": "integer", "minimum": 10000},
++        "effect": {"const": "signed_relative_fraction_positive_favors_harnessfs"},
++        "estimator": {"const": "ratio_of_paired_arithmetic_means_minus_one"},
++        "lower_percentile_index": {"const": "floor(0.025*resamples)"},
++        "upper_percentile_index": {"const": "ceil(0.975*resamples)-1"},
++        "invalid_sample": {"const": "incomplete_release_gate"},
++        "practical_margin": {"const": 0.05},
++        "superiority": {"const": "ci_lower_strictly_greater_than_positive_margin"},
++        "regression": {"const": "ci_upper_strictly_less_than_negative_margin"},
++        "tie": {"const": "entire_ci_inside_closed_practical_band"},
++        "otherwise": {"const": "inconclusive"},
++        "release_admission": {
++          "type": "object", "additionalProperties": false,
++          "required": ["composite", "composite_ci_lower_minimum", "canonical_threshold_lexemes", "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum", "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor", "local_nvme_excluded_from_distributed_competitive_wins", "individual_and_tail_results_remain_gates"],
++          "properties": {
++            "composite": {"const": "geometric_mean_competitor_elapsed_over_harnessfs_elapsed_over_all_real_workloads"},
++            "composite_ci_lower_minimum": {
++              "type": "object", "additionalProperties": false,
++              "required": ["nfsv4.2", "beegfs", "cephfs"],
++              "properties": {"nfsv4.2": {"const": 1.10}, "beegfs": {"const": 1.00}, "cephfs": {"const": 1.00}}
++            },
++            "canonical_threshold_lexemes": {"const": {"nfsv4.2_composite": "1.10", "per_competitor_workload": "1.15", "real_workload_floor": "0.80"}},
++            "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum": {"const": 1.15},
++            "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor": {"const": 0.80},
++            "local_nvme_excluded_from_distributed_competitive_wins": {"const": true},
++            "individual_and_tail_results_remain_gates": {"const": true}
++          }
++        }
++      }
++    },
++    "omission_policy": {
++      "type": "object", "additionalProperties": false,
++      "required": ["missing_competitor", "missing_cell", "missing_repetition", "failed_or_timed_out_run", "missing_metric", "imputation", "best_run_substitution", "publish_all_failures_and_exclusions"],
++      "properties": {
++        "missing_competitor": {"const": "incomplete_release_gate"},
++        "missing_cell": {"const": "incomplete_release_gate"},
++        "missing_repetition": {"const": "incomplete_release_gate"},
++        "failed_or_timed_out_run": {"const": "incomplete_release_gate"},
++        "missing_metric": {"const": "incomplete_release_gate"},
++        "imputation": {"const": "forbidden"},
++        "best_run_substitution": {"const": "forbidden"},
++        "publish_all_failures_and_exclusions": {"const": true}
++      }
++    },
++    "publication": {"$ref": "#/$defs/publication"}
++  },
++  "$defs": {
++    "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"},
++    "true_flags": {
++      "type": "object", "additionalProperties": false,
++      "required": ["same_environment_fields_for_distributed_systems", "same_dataset_digest_for_all_systems", "same_randomized_schedule_for_all_systems", "paired_same_host_blocks", "local_nvme_role", "rank_requires_durability_equivalence", "rank_requires_correctness"],
++      "properties": {
++        "same_environment_fields_for_distributed_systems": {"const": true},
++        "same_dataset_digest_for_all_systems": {"const": true},
++        "same_randomized_schedule_for_all_systems": {"const": true},
++        "paired_same_host_blocks": {"const": true},
++        "local_nvme_role": {"const": "single_host_hardware_ceiling_excluded_from_distributed_wins"},
++        "rank_requires_durability_equivalence": {"const": true},
++        "rank_requires_correctness": {"const": true}
++      }
++    },
++    "publication": {
++      "type": "object", "additionalProperties": false,
++      "required": ["retain_raw_samples", "retain_configuration", "retain_randomized_schedule", "retain_failed_runs", "retain_exclusions", "retain_parser_inputs", "unqualified_aggregate_claims"],
++      "properties": {
++        "retain_raw_samples": {"const": true}, "retain_configuration": {"const": true},
++        "retain_randomized_schedule": {"const": true}, "retain_failed_runs": {"const": true},
++        "retain_exclusions": {"const": true}, "retain_parser_inputs": {"const": true},
++        "unqualified_aggregate_claims": {"const": "forbidden"}
++      }
++    }
++  }
++}
+diff --git a/benchmarks/protocol/community-preregistration.v1.seal.json b/benchmarks/protocol/community-preregistration.v1.seal.json
+new file mode 100644
+index 0000000..e08c373
+--- /dev/null
++++ b/benchmarks/protocol/community-preregistration.v1.seal.json
+@@ -0,0 +1,17 @@
++{
++  "schema_version": "harnessfs.community-benchmark-preregistration-seal.v1",
++  "manifest_path": "benchmarks/protocol/community-preregistration.v1.json",
++  "manifest_sha256": "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7",
++  "manifest_schema_path": "benchmarks/protocol/community-preregistration.v1.schema.json",
++  "manifest_schema_sha256": "281c8ae81b039083945e328750b924ad5fe7a5ea573d3ccf82b1b9194b4a78b3",
++  "run_preregistration_schema_path": "benchmarks/protocol/community-run-preregistration.v1.schema.json",
++  "run_preregistration_schema_sha256": "4c6feb461bae8338591e59106ab96e18993e2201a8a82b43784a27bd5efa6052",
++  "scored_sample_schema_path": "benchmarks/protocol/community-scored-sample.v1.schema.json",
++  "scored_sample_schema_sha256": "7f16b8a616ed60dcd2face6149a2ff1975c56626cac913203e9f9f5378f16fc2",
++  "seal_schema_path": "benchmarks/protocol/community-preregistration-seal.v1.schema.json",
++  "seal_schema_sha256": "f8337027d0f2957d2066fd99cd4afcb8c11f32fa83100b97cebb0e5bd267beba",
++  "sealed_at": "2026-08-11T17:02:19Z",
++  "scored_results_not_before": "2026-08-11T17:02:20Z",
++  "timestamp_order": "digests_then_sealed_at_then_scored_results_not_before_then_observed_at",
++  "reseal": "forbidden"
++}
+diff --git a/benchmarks/protocol/community-run-preregistration.v1.schema.json b/benchmarks/protocol/community-run-preregistration.v1.schema.json
+new file mode 100644
+index 0000000..1d55e94
+--- /dev/null
++++ b/benchmarks/protocol/community-run-preregistration.v1.schema.json
+@@ -0,0 +1,155 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/community-run-preregistration.v1.schema.json",
++  "title": "Concrete HarnessFS Community release benchmark preregistration v1",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "protocol_manifest_sha256", "release_core_sha", "benchmark_tool_sha256",
++    "parser_sha256", "system_pins", "topology_pins", "environment", "workloads", "dataset_pins",
++    "randomized_schedule_sha256", "fault_schedule_sha256", "sealed_at",
++    "scored_results_not_before"
++  ],
++  "properties": {
++    "schema_version": {"const": "harnessfs.community-run-preregistration.v1"},
++    "protocol_manifest_sha256": {"$ref": "#/$defs/digest"},
++    "release_core_sha": {"$ref": "#/$defs/digest"},
++    "benchmark_tool_sha256": {"$ref": "#/$defs/digest"},
++    "parser_sha256": {"$ref": "#/$defs/digest"},
++    "system_pins": {
++      "type": "object", "additionalProperties": false,
++      "required": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"],
++      "properties": {
++        "harnessfs-community": {"$ref": "#/$defs/system_pin"},
++        "local-nvme": {"$ref": "#/$defs/system_pin"},
++        "nfsv4.2": {"$ref": "#/$defs/system_pin"},
++        "beegfs": {"$ref": "#/$defs/system_pin"},
++        "cephfs": {"$ref": "#/$defs/system_pin"}
++      }
++    },
++    "topology_pins": {"$ref": "#/$defs/exact_topology_pins"},
++    "environment": {
++      "type": "object", "additionalProperties": false,
++      "required": [
++        "cpu_model", "cpu_set", "numa_nodes", "memory_bytes", "media_models", "media_firmware",
++        "media_device_ids", "filesystem_fill_percent", "kernel_release", "nic_model", "nic_firmware",
++        "link_speed_bps", "mtu_bytes", "network_topology", "client_count", "server_count",
++        "protection_profile", "durability_profile", "mount_options", "queue_depth",
++        "cache_reset_argv", "dataset_uri", "dataset_bytes", "dataset_sha256", "expected_content_sha256", "tool_versions",
++        "workload_argv", "fault_schedule"
++      ],
++      "properties": {
++        "cpu_model": {"$ref": "#/$defs/text"}, "cpu_set": {"$ref": "#/$defs/text"},
++        "numa_nodes": {"$ref": "#/$defs/text"}, "memory_bytes": {"$ref": "#/$defs/positive"},
++        "media_models": {"$ref": "#/$defs/text_array"}, "media_firmware": {"$ref": "#/$defs/text_array"},
++        "media_device_ids": {"$ref": "#/$defs/text_array"}, "filesystem_fill_percent": {"type": "number", "minimum": 0, "maximum": 100},
++        "kernel_release": {"$ref": "#/$defs/text"}, "nic_model": {"$ref": "#/$defs/text"},
++        "nic_firmware": {"$ref": "#/$defs/text"}, "link_speed_bps": {"$ref": "#/$defs/positive"},
++        "mtu_bytes": {"$ref": "#/$defs/positive"}, "network_topology": {"$ref": "#/$defs/text"},
++        "client_count": {"$ref": "#/$defs/positive"}, "server_count": {"$ref": "#/$defs/positive"},
++        "protection_profile": {"$ref": "#/$defs/text"}, "durability_profile": {"$ref": "#/$defs/text"},
++        "mount_options": {"$ref": "#/$defs/text_array"}, "queue_depth": {"$ref": "#/$defs/positive"},
++        "cache_reset_argv": {"$ref": "#/$defs/text_array"}, "dataset_uri": {"$ref": "#/$defs/text"},
++        "dataset_bytes": {"$ref": "#/$defs/positive"}, "dataset_sha256": {"$ref": "#/$defs/digest"}, "expected_content_sha256": {"$ref": "#/$defs/digest"},
++        "tool_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/text"}},
++        "workload_argv": {"$ref": "#/$defs/exact_workload_argv"},
++        "fault_schedule": {"type": "array", "minItems": 5, "items": {"$ref": "#/$defs/text"}}
++      }
++    },
++    "workloads": {
++      "type": "object", "additionalProperties": false,
++      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
++      "properties": {
++        "git-clone": {"$ref": "#/$defs/workload_pin"}, "git-fetch": {"$ref": "#/$defs/workload_pin"},
++        "git-status": {"$ref": "#/$defs/workload_pin"}, "git-checkout": {"$ref": "#/$defs/workload_pin"},
++        "checkout-build-loop": {"$ref": "#/$defs/workload_pin"}, "archive-extract": {"$ref": "#/$defs/workload_pin"},
++        "tree-walk": {"$ref": "#/$defs/workload_pin"}, "artifact-publication": {"$ref": "#/$defs/workload_pin"},
++        "sequential-read": {"$ref": "#/$defs/workload_pin"}, "sequential-write": {"$ref": "#/$defs/workload_pin"},
++        "random-4k-read": {"$ref": "#/$defs/workload_pin"}, "random-4k-write": {"$ref": "#/$defs/workload_pin"},
++        "metadata-lookup": {"$ref": "#/$defs/workload_pin"}, "metadata-getattr": {"$ref": "#/$defs/workload_pin"},
++        "metadata-create-unlink": {"$ref": "#/$defs/workload_pin"}, "metadata-rename": {"$ref": "#/$defs/workload_pin"}
++      }
++    },
++    "dataset_pins": {
++      "type": "object", "additionalProperties": false,
++      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
++      "properties": {
++        "git-clone": {"$ref": "#/$defs/dataset_pin"}, "git-fetch": {"$ref": "#/$defs/dataset_pin"},
++        "git-status": {"$ref": "#/$defs/dataset_pin"}, "git-checkout": {"$ref": "#/$defs/dataset_pin"},
++        "checkout-build-loop": {"$ref": "#/$defs/dataset_pin"}, "archive-extract": {"$ref": "#/$defs/dataset_pin"},
++        "tree-walk": {"$ref": "#/$defs/dataset_pin"}, "artifact-publication": {"$ref": "#/$defs/dataset_pin"},
++        "sequential-read": {"$ref": "#/$defs/dataset_pin"}, "sequential-write": {"$ref": "#/$defs/dataset_pin"},
++        "random-4k-read": {"$ref": "#/$defs/dataset_pin"}, "random-4k-write": {"$ref": "#/$defs/dataset_pin"},
++        "metadata-lookup": {"$ref": "#/$defs/dataset_pin"}, "metadata-getattr": {"$ref": "#/$defs/dataset_pin"},
++        "metadata-create-unlink": {"$ref": "#/$defs/dataset_pin"}, "metadata-rename": {"$ref": "#/$defs/dataset_pin"}
++      }
++    },
++    "randomized_schedule_sha256": {"$ref": "#/$defs/digest"},
++    "fault_schedule_sha256": {"$ref": "#/$defs/digest"},
++    "sealed_at": {"$ref": "#/$defs/time"},
++    "scored_results_not_before": {"$ref": "#/$defs/time"}
++  },
++  "$defs": {
++    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
++    "text": {"type": "string", "minLength": 1},
++    "positive": {"type": "integer", "minimum": 1},
++    "text_array": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
++    "system_pin": {
++      "type": "object", "additionalProperties": false, "required": ["version", "adapter_sha256"],
++      "properties": {"version": {"$ref": "#/$defs/text"}, "adapter_sha256": {"$ref": "#/$defs/digest"}}
++    },
++    "exact_topology_pins": {
++      "type": "object", "additionalProperties": false,
++      "required": ["community-2-storage", "community-3-storage", "community-4-storage"],
++      "properties": {
++        "community-2-storage": {"$ref": "#/$defs/topology_pin_2"},
++        "community-3-storage": {"$ref": "#/$defs/topology_pin_3"},
++        "community-4-storage": {"$ref": "#/$defs/topology_pin_4"}
++      }
++    },
++    "topology_pin": {
++      "type": "object", "additionalProperties": false,
++      "required": ["storage_count", "server_host_ids", "client_host_ids", "storage_device_ids", "failure_identities"],
++      "properties": {
++        "storage_count": {"type": "integer", "minimum": 2, "maximum": 4},
++        "server_host_ids": {"$ref": "#/$defs/text_array"},
++        "client_host_ids": {"$ref": "#/$defs/text_array"},
++        "storage_device_ids": {"$ref": "#/$defs/text_array"},
++        "failure_identities": {"$ref": "#/$defs/text_array"}
++      }
++    },
++    "topology_pin_2": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 2}, "server_host_ids": {"minItems": 2, "maxItems": 2, "uniqueItems": true}, "storage_device_ids": {"minItems": 2, "maxItems": 2, "uniqueItems": true}, "failure_identities": {"minItems": 2, "maxItems": 2, "uniqueItems": true}}}]},
++    "topology_pin_3": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 3}, "server_host_ids": {"minItems": 3, "maxItems": 3, "uniqueItems": true}, "storage_device_ids": {"minItems": 3, "maxItems": 3, "uniqueItems": true}, "failure_identities": {"minItems": 3, "maxItems": 3, "uniqueItems": true}}}]},
++    "topology_pin_4": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 4}, "server_host_ids": {"minItems": 4, "maxItems": 4, "uniqueItems": true}, "storage_device_ids": {"minItems": 4, "maxItems": 4, "uniqueItems": true}, "failure_identities": {"minItems": 4, "maxItems": 4, "uniqueItems": true}}}]},
++    "workload_names": {
++      "enum": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"]
++    },
++    "exact_workload_argv": {
++      "type": "object", "minProperties": 16, "maxProperties": 16,
++      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
++      "propertyNames": {"$ref": "#/$defs/workload_names"},
++      "additionalProperties": {"$ref": "#/$defs/text_array"}
++    },
++    "exact_workload_pins": {
++      "type": "object", "minProperties": 16, "maxProperties": 16,
++      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
++      "propertyNames": {"$ref": "#/$defs/workload_names"},
++      "additionalProperties": {"$ref": "#/$defs/workload_pin"}
++    },
++    "exact_dataset_pins": {
++      "type": "object", "minProperties": 16, "maxProperties": 16,
++      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
++      "propertyNames": {"$ref": "#/$defs/workload_names"},
++      "additionalProperties": {"$ref": "#/$defs/dataset_pin"}
++    },
++    "workload_pin": {
++      "type": "object", "additionalProperties": false, "required": ["argv", "tool_version", "dataset_sha256", "content_sha256"],
++      "properties": {"argv": {"$ref": "#/$defs/text_array"}, "tool_version": {"$ref": "#/$defs/text"}, "dataset_sha256": {"$ref": "#/$defs/digest"}, "content_sha256": {"$ref": "#/$defs/digest"}}
++    },
++    "dataset_pin": {
++      "type": "object", "additionalProperties": false, "required": ["uri", "bytes", "sha256", "expected_content_sha256"],
++      "properties": {"uri": {"$ref": "#/$defs/text"}, "bytes": {"$ref": "#/$defs/positive"}, "sha256": {"$ref": "#/$defs/digest"}, "expected_content_sha256": {"$ref": "#/$defs/digest"}}
++    }
++  }
++}
+diff --git a/benchmarks/protocol/community-scored-sample.v1.schema.json b/benchmarks/protocol/community-scored-sample.v1.schema.json
+new file mode 100644
+index 0000000..cba3f66
+--- /dev/null
++++ b/benchmarks/protocol/community-scored-sample.v1.schema.json
+@@ -0,0 +1,52 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/community-scored-sample.v1.schema.json",
++  "title": "HarnessFS Community scored benchmark sample v1",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "manifest_sha256", "case_id", "run_id", "observed_at", "topology", "storage_count", "system",
++    "workload", "cache_state", "condition", "repetition", "fault_identity", "status",
++    "equivalence", "correctness", "metrics", "environment_digest", "raw_sample_digest",
++    "parser_input_digest"
++  ],
++  "properties": {
++    "schema_version": {"const": "harnessfs.community-scored-sample.v1"},
++    "manifest_sha256": {"$ref": "#/$defs/digest"},
++    "case_id": {"$ref": "#/$defs/digest"},
++    "run_id": {"$ref": "#/$defs/digest"},
++    "observed_at": {"$ref": "#/$defs/time"},
++    "topology": {"enum": ["community-2-storage", "community-3-storage", "community-4-storage"]},
++    "storage_count": {"enum": [2, 3, 4]},
++    "system": {"enum": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]},
++    "workload": {"type": "string", "minLength": 1},
++    "cache_state": {"enum": ["cold", "warm"]},
++    "condition": {"enum": ["healthy", "one-storage-failure", "repair", "scrub"]},
++    "repetition": {"type": "integer", "minimum": 0},
++    "fault_identity": {"type": ["string", "null"]},
++    "status": {"enum": ["completed", "failed", "timed_out"]},
++    "equivalence": {"enum": ["equivalent", "diagnostic_non_equivalent"]},
++    "correctness": {"enum": ["passed", "failed", "not_completed"]},
++    "metrics": {
++      "type": "object",
++      "additionalProperties": {"type": ["number", "integer", "string", "boolean", "null"]},
++      "required": [
++        "completion_time_ms_or_throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns",
++        "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes", "network_bytes_per_logical_byte",
++        "ec_amplification", "rebuild_time_ms", "foreground_latency_p99_under_repair_ns", "error_outcome"
++      ]
++    },
++    "environment_digest": {"$ref": "#/$defs/digest"},
++    "raw_sample_digest": {"$ref": "#/$defs/digest"},
++    "parser_input_digest": {"$ref": "#/$defs/digest"}
++  },
++  "allOf": [
++    {"if": {"properties": {"topology": {"const": "community-2-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 2}}}},
++    {"if": {"properties": {"topology": {"const": "community-3-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 3}}}},
++    {"if": {"properties": {"topology": {"const": "community-4-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 4}}}}
++  ],
++  "$defs": {
++    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}
++  }
++}
+diff --git a/benchmarks/runner/core/Cargo.lock b/benchmarks/runner/core/Cargo.lock
+new file mode 100644
+index 0000000..9b440d2
+--- /dev/null
++++ b/benchmarks/runner/core/Cargo.lock
+@@ -0,0 +1,7 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "harnessfs-benchmark-runner-core"
++version = "0.1.0"
+diff --git a/benchmarks/runner/core/Cargo.toml b/benchmarks/runner/core/Cargo.toml
+new file mode 100644
+index 0000000..fcf117d
+--- /dev/null
++++ b/benchmarks/runner/core/Cargo.toml
+@@ -0,0 +1,12 @@
++[package]
++name = "harnessfs-benchmark-runner-core"
++version = "0.1.0"
++edition = "2021"
++publish = false
++description = "Deterministic resumable kernel for the HarnessFS Community benchmark protocol"
++license = "Apache-2.0"
++
++[lib]
++path = "src/lib.rs"
++
++[dependencies]
+diff --git a/benchmarks/runner/core/README.md b/benchmarks/runner/core/README.md
+new file mode 100644
+index 0000000..05fa074
+--- /dev/null
++++ b/benchmarks/runner/core/README.md
+@@ -0,0 +1,25 @@
++# Benchmark runner core
++
++This dependency-free Rust crate implements the deterministic, fail-closed
++kernel for the sealed Community protocol. It deliberately does not invoke a
++filesystem adapter; later items can bind adapters through process argv without
++changing case identity, schedule order, lease accounting, or journal recovery.
++
++The kernel provides:
++
++- versioned SHA-256 case and run identities with unambiguous length framing;
++- canonical Cartesian cell expansion and stable SplitMix64/Fisher-Yates block
++  schedules independent of caller enumeration;
++- a finite resource pool whose leases cannot exceed the frozen ceiling;
++- an append-only digest-chained journal and state reconstruction after restart;
++- durable pending/running/completed/failed/timed-out transitions;
++- deterministic timeout recovery from the injected monotonic clock;
++- a completion audit that fails on missing cells, repetitions, metrics,
++  equivalence, correctness, competitor evidence, or nonterminal runs; and
++- the frozen competitive confidence-interval classification.
++
++Run all fixtures offline with:
++
++```sh
++cargo test --manifest-path benchmarks/runner/core/Cargo.toml --locked --offline
++```
+diff --git a/benchmarks/runner/core/src/lib.rs b/benchmarks/runner/core/src/lib.rs
+new file mode 100644
+index 0000000..57e9cda
+--- /dev/null
++++ b/benchmarks/runner/core/src/lib.rs
+@@ -0,0 +1,1144 @@
++//! Deterministic, resumable Community benchmark runner kernel.
++
++#![forbid(unsafe_code)]
++
++use std::collections::{BTreeMap, BTreeSet};
++use std::fmt;
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, BufRead, BufReader, Write};
++use std::path::{Path, PathBuf};
++
++pub const IDENTITY_ENCODING: &str = "hfs-case-v1-length-prefixed-utf8";
++const JOURNAL_VERSION: u8 = 1;
++const GENESIS_DIGEST: Digest = Digest([0; 32]);
++
++#[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
++pub struct Digest([u8; 32]);
++
++impl Digest {
++    pub fn from_hex(value: &str) -> Result<Self, RunnerError> {
++        if value.len() != 64 {
++            return Err(RunnerError::Malformed("digest must contain 64 hexadecimal characters".into()));
++        }
++        let mut bytes = [0; 32];
++        for (index, output) in bytes.iter_mut().enumerate() {
++            let begin = index * 2;
++            *output = u8::from_str_radix(&value[begin..begin + 2], 16)
++                .map_err(|_| RunnerError::Malformed("digest contains non-hexadecimal bytes".into()))?;
++        }
++        Ok(Self(bytes))
++    }
++
++    pub fn to_hex(self) -> String {
++        let mut output = String::with_capacity(64);
++        for byte in self.0 {
++            use fmt::Write as _;
++            write!(&mut output, "{byte:02x}").expect("writing to String cannot fail");
++        }
++        output
++    }
++}
++
++impl fmt::Debug for Digest {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter.write_str(&self.to_hex())
++    }
++}
++
++impl fmt::Display for Digest {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter.write_str(&self.to_hex())
++    }
++}
++
++#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
++pub struct Cell {
++    pub protocol_id: String,
++    pub topology: String,
++    pub storage_count: u32,
++    pub system: String,
++    pub workload: String,
++    pub cache_state: String,
++    pub condition: String,
++    pub protection_profile: String,
++    pub durability_profile: String,
++    pub workload_class: WorkloadClass,
++}
++
++impl Cell {
++    pub fn id(&self) -> Digest {
++        let storage_count = self.storage_count.to_string();
++        digest_fields(
++            b"hfs-case-v1",
++            [
++                self.protocol_id.as_bytes(),
++                self.topology.as_bytes(),
++                storage_count.as_bytes(),
++                self.system.as_bytes(),
++                self.workload.as_bytes(),
++                self.cache_state.as_bytes(),
++                self.condition.as_bytes(),
++                self.protection_profile.as_bytes(),
++                self.durability_profile.as_bytes(),
++            ],
++        )
++    }
++
++    pub fn requires_fault_identities(&self) -> bool {
++        matches!(self.condition.as_str(), "one-storage-failure" | "repair" | "scrub")
++    }
++}
++
++#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
++pub enum WorkloadClass {
++    Micro,
++    Real,
++}
++
++#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
++pub struct RunSpec {
++    pub cell_id: Digest,
++    pub repetition: u32,
++    pub fault_identity: Option<String>,
++}
++
++impl RunSpec {
++    pub fn id(&self) -> Digest {
++        let repetition = self.repetition.to_be_bytes();
++        digest_fields(
++            b"hfs-run-v1",
++            [
++                &self.cell_id.0[..],
++                &repetition[..],
++                self.fault_identity.as_deref().unwrap_or("").as_bytes(),
++            ],
++        )
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ProtocolPlan {
++    pub cells: Vec<Cell>,
++    pub runs: Vec<RunSpec>,
++    pub schedule: Vec<Digest>,
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct PlanRules {
++    pub micro_blocks: u32,
++    pub real_repetitions: u32,
++    pub fault_repetitions: u32,
++    pub fault_identities_by_topology: BTreeMap<String, Vec<String>>,
++    pub seed: u64,
++}
++
++impl PlanRules {
++    pub fn validate(&self) -> Result<(), RunnerError> {
++        if self.micro_blocks < 7 || self.real_repetitions < 10 || self.fault_repetitions < 5 {
++            return Err(RunnerError::InvalidPlan("repetition minimum violates the sealed protocol".into()));
++        }
++        let mut qualified_identities = BTreeSet::new();
++        for (topology, identities) in &self.fault_identities_by_topology {
++            if topology.is_empty() || identities.is_empty() {
++                return Err(RunnerError::InvalidPlan("topology fault-identity sets must be nonempty".into()));
++            }
++            let unique: BTreeSet<_> = identities.iter().collect();
++            if unique.len() != identities.len() || identities.iter().any(String::is_empty) {
++                return Err(RunnerError::InvalidPlan("fault identities must be nonempty and unique per topology".into()));
++            }
++            qualified_identities.extend(identities.iter().map(|identity| (topology, identity)));
++        }
++        if qualified_identities.len() < 5 {
++            return Err(RunnerError::InvalidPlan("at least five topology-scoped fault identities are required".into()));
++        }
++        Ok(())
++    }
++}
++
++pub fn expand_cells(
++    protocol_id: &str,
++    topologies: &[(String, u32)],
++    systems: &[String],
++    workloads: &[(String, WorkloadClass)],
++    cache_states: &[String],
++    conditions: &[String],
++    protection_profile: &str,
++    durability_profile: &str,
++) -> Result<Vec<Cell>, RunnerError> {
++    if protocol_id.is_empty()
++        || protection_profile.is_empty()
++        || durability_profile.is_empty()
++        || topologies.is_empty()
++        || systems.is_empty()
++        || workloads.is_empty()
++        || cache_states.is_empty()
++        || conditions.is_empty()
++    {
++        return Err(RunnerError::InvalidPlan("every Cartesian axis and identity field is required".into()));
++    }
++    require_unique("topology", topologies.iter().map(|(name, _)| name.as_str()))?;
++    if topologies.iter().any(|(_, storage_count)| !(2..=4).contains(storage_count)) {
++        return Err(RunnerError::InvalidPlan("Community topology storage count must be two, three, or four".into()));
++    }
++    require_unique("system", systems.iter().map(String::as_str))?;
++    require_unique("workload", workloads.iter().map(|(name, _)| name.as_str()))?;
++    require_unique("cache state", cache_states.iter().map(String::as_str))?;
++    require_unique("condition", conditions.iter().map(String::as_str))?;
++
++    let mut cells = Vec::new();
++    for (topology, storage_count) in topologies {
++        for system in systems {
++            for (workload, workload_class) in workloads {
++                for cache_state in cache_states {
++                    for condition in conditions {
++                        cells.push(Cell {
++                            protocol_id: protocol_id.into(),
++                            topology: topology.clone(),
++                            storage_count: *storage_count,
++                            system: system.clone(),
++                            workload: workload.clone(),
++                            cache_state: cache_state.clone(),
++                            condition: condition.clone(),
++                            protection_profile: protection_profile.into(),
++                            durability_profile: durability_profile.into(),
++                            workload_class: *workload_class,
++                        });
++                    }
++                }
++            }
++        }
++    }
++    cells.sort_by_key(Cell::id);
++    let identities: BTreeSet<_> = cells.iter().map(Cell::id).collect();
++    if identities.len() != cells.len() {
++        return Err(RunnerError::InvalidPlan("stable cell identity collision".into()));
++    }
++    Ok(cells)
++}
++
++pub fn build_plan(mut cells: Vec<Cell>, rules: &PlanRules) -> Result<ProtocolPlan, RunnerError> {
++    rules.validate()?;
++    cells.sort_by_key(Cell::id);
++    let cell_ids: BTreeSet<_> = cells.iter().map(Cell::id).collect();
++    if cell_ids.len() != cells.len() {
++        return Err(RunnerError::InvalidPlan("duplicate cell identity".into()));
++    }
++    let mut topology_counts = BTreeMap::new();
++    for cell in &cells {
++        if let Some(previous) = topology_counts.insert(cell.topology.clone(), cell.storage_count) {
++            if previous != cell.storage_count {
++                return Err(RunnerError::InvalidPlan("one topology cannot have multiple storage counts".into()));
++            }
++        }
++    }
++    if topology_counts.len() != rules.fault_identities_by_topology.len()
++        || topology_counts.keys().any(|topology| !rules.fault_identities_by_topology.contains_key(topology))
++    {
++        return Err(RunnerError::InvalidPlan("fault identity sets must exactly match planned topologies".into()));
++    }
++    for (topology, storage_count) in &topology_counts {
++        if rules.fault_identities_by_topology[topology].len() != *storage_count as usize {
++            return Err(RunnerError::InvalidPlan("every storage identity in each topology is required".into()));
++        }
++    }
++    let mut runs = Vec::new();
++    for cell in &cells {
++        if cell.requires_fault_identities() {
++            let mut identities = rules.fault_identities_by_topology[&cell.topology].clone();
++            identities.sort();
++            for fault_identity in identities {
++                for repetition in 0..rules.fault_repetitions {
++                    runs.push(RunSpec { cell_id: cell.id(), repetition, fault_identity: Some(fault_identity.clone()) });
++                }
++            }
++        } else {
++            let count = match cell.workload_class {
++                WorkloadClass::Micro => rules.micro_blocks,
++                WorkloadClass::Real => rules.real_repetitions,
++            };
++            for repetition in 0..count {
++                runs.push(RunSpec { cell_id: cell.id(), repetition, fault_identity: None });
++            }
++        }
++    }
++    runs.sort_by_key(RunSpec::id);
++    let run_ids: BTreeSet<_> = runs.iter().map(RunSpec::id).collect();
++    if run_ids.len() != runs.len() {
++        return Err(RunnerError::InvalidPlan("duplicate run identity".into()));
++    }
++    // Each independently reset repetition is its own randomized block.  Fault
++    // identities remain distinct blocks so one failed device never changes the
++    // order or membership of another device's repetitions.
++    let mut blocks: BTreeMap<(bool, Option<String>, u32), Vec<Digest>> = BTreeMap::new();
++    for run in &runs {
++        blocks
++            .entry((run.fault_identity.is_some(), run.fault_identity.clone(), run.repetition))
++            .or_default()
++            .push(run.id());
++    }
++    let mut schedule = Vec::with_capacity(runs.len());
++    for (block, mut run_ids) in blocks {
++        run_ids.sort();
++        let block_seed = rules.seed ^ block_seed(&block);
++        deterministic_shuffle(&mut run_ids, block_seed);
++        schedule.extend(run_ids);
++    }
++    Ok(ProtocolPlan { cells, runs, schedule })
++}
++
++fn require_unique<'a>(label: &str, values: impl Iterator<Item = &'a str>) -> Result<(), RunnerError> {
++    let mut seen = BTreeSet::new();
++    for value in values {
++        if value.is_empty() || !seen.insert(value) {
++            return Err(RunnerError::InvalidPlan(format!("{label} values must be nonempty and unique")));
++        }
++    }
++    Ok(())
++}
++
++fn deterministic_shuffle(values: &mut [Digest], seed: u64) {
++    let mut generator = SplitMix64(seed);
++    for upper in (1..values.len()).rev() {
++        let selected = unbiased_index(&mut generator, upper + 1);
++        values.swap(upper, selected);
++    }
++}
++
++fn block_seed(block: &(bool, Option<String>, u32)) -> u64 {
++    let repetition = block.2.to_be_bytes();
++    let digest = digest_fields(
++        b"hfs-randomized-block-v1",
++        [
++            if block.0 { &b"fault"[..] } else { &b"healthy"[..] },
++            block.1.as_deref().unwrap_or("").as_bytes(),
++            &repetition[..],
++        ],
++    );
++    u64::from_be_bytes(digest.0[..8].try_into().expect("eight digest bytes"))
++}
++
++fn unbiased_index(generator: &mut SplitMix64, bound: usize) -> usize {
++    let bound = bound as u64;
++    let threshold = bound.wrapping_neg() % bound;
++    loop {
++        let candidate = generator.next();
++        if candidate >= threshold {
++            return (candidate % bound) as usize;
++        }
++    }
++}
++
++struct SplitMix64(u64);
++
++impl SplitMix64 {
++    fn next(&mut self) -> u64 {
++        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
++        let mut value = self.0;
++        value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
++        value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
++        value ^ (value >> 31)
++    }
++}
++
++#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
++pub struct Resources {
++    pub slots: u32,
++    pub cpu_cores: u32,
++    pub memory_bytes: u64,
++    pub scratch_bytes: u64,
++    pub network_bits_per_second: u64,
++    pub media_devices: u32,
++}
++
++impl Resources {
++    fn checked_add(self, other: Self) -> Option<Self> {
++        Some(Self {
++            slots: self.slots.checked_add(other.slots)?,
++            cpu_cores: self.cpu_cores.checked_add(other.cpu_cores)?,
++            memory_bytes: self.memory_bytes.checked_add(other.memory_bytes)?,
++            scratch_bytes: self.scratch_bytes.checked_add(other.scratch_bytes)?,
++            network_bits_per_second: self.network_bits_per_second.checked_add(other.network_bits_per_second)?,
++            media_devices: self.media_devices.checked_add(other.media_devices)?,
++        })
++    }
++
++    fn checked_sub(self, other: Self) -> Option<Self> {
++        Some(Self {
++            slots: self.slots.checked_sub(other.slots)?,
++            cpu_cores: self.cpu_cores.checked_sub(other.cpu_cores)?,
++            memory_bytes: self.memory_bytes.checked_sub(other.memory_bytes)?,
++            scratch_bytes: self.scratch_bytes.checked_sub(other.scratch_bytes)?,
++            network_bits_per_second: self.network_bits_per_second.checked_sub(other.network_bits_per_second)?,
++            media_devices: self.media_devices.checked_sub(other.media_devices)?,
++        })
++    }
++
++    fn fits_within(self, ceiling: Self) -> bool {
++        self.slots <= ceiling.slots
++            && self.cpu_cores <= ceiling.cpu_cores
++            && self.memory_bytes <= ceiling.memory_bytes
++            && self.scratch_bytes <= ceiling.scratch_bytes
++            && self.network_bits_per_second <= ceiling.network_bits_per_second
++            && self.media_devices <= ceiling.media_devices
++    }
++
++    fn encode(self) -> String {
++        format!("{},{},{},{},{},{}", self.slots, self.cpu_cores, self.memory_bytes, self.scratch_bytes, self.network_bits_per_second, self.media_devices)
++    }
++
++    fn decode(value: &str) -> Result<Self, RunnerError> {
++        let fields: Vec<_> = value.split(',').collect();
++        if fields.len() != 6 {
++            return Err(RunnerError::Malformed("resource record field count".into()));
++        }
++        Ok(Self {
++            slots: parse(fields[0], "slots")?, cpu_cores: parse(fields[1], "cpu cores")?,
++            memory_bytes: parse(fields[2], "memory bytes")?, scratch_bytes: parse(fields[3], "scratch bytes")?,
++            network_bits_per_second: parse(fields[4], "network bits")?, media_devices: parse(fields[5], "media devices")?,
++        })
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ResourcePool {
++    ceiling: Resources,
++    allocated: Resources,
++}
++
++impl ResourcePool {
++    pub fn new(ceiling: Resources) -> Result<Self, RunnerError> {
++        if ceiling.slots == 0 || ceiling.cpu_cores == 0 || ceiling.memory_bytes == 0 {
++            return Err(RunnerError::InvalidPlan("resource ceiling requires slots, CPU, and memory".into()));
++        }
++        Ok(Self { ceiling, allocated: Resources::default() })
++    }
++
++    fn reserve(&mut self, requested: Resources) -> Result<(), RunnerError> {
++        let next = self.allocated.checked_add(requested).ok_or(RunnerError::ResourceCeiling)?;
++        if !next.fits_within(self.ceiling) {
++            return Err(RunnerError::ResourceCeiling);
++        }
++        self.allocated = next;
++        Ok(())
++    }
++
++    fn release(&mut self, resources: Resources) -> Result<(), RunnerError> {
++        self.allocated = self.allocated.checked_sub(resources)
++            .ok_or_else(|| RunnerError::JournalInvariant("resource release exceeds allocation".into()))?;
++        Ok(())
++    }
++
++    pub fn allocated(&self) -> Resources { self.allocated }
++    pub fn ceiling(&self) -> Resources { self.ceiling }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub enum RunState {
++    Pending,
++    Running { started_ms: u64, deadline_ms: u64, resources: Resources },
++    Completed { result_digest: Digest, equivalent: bool, correct: bool, metrics: BTreeSet<String> },
++    Failed { reason: String },
++    TimedOut { deadline_ms: u64 },
++}
++
++impl RunState {
++    pub fn is_terminal(&self) -> bool {
++        matches!(self, Self::Completed { .. } | Self::Failed { .. } | Self::TimedOut { .. })
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct DurabilityProfile {
++    pub acknowledgement_point: String,
++    pub flush_primitive: String,
++    pub stable_media_required: bool,
++    pub protection_profile: String,
++    pub tolerated_storage_failures: u32,
++    pub degraded_write_policy: String,
++    pub client_write_cache: String,
++    pub server_write_cache: String,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum EquivalenceDisposition {
++    RankedEquivalent,
++    DiagnosticNonEquivalent,
++}
++
++pub fn durability_equivalence(
++    frozen: &DurabilityProfile,
++    observed: &DurabilityProfile,
++) -> EquivalenceDisposition {
++    if frozen == observed {
++        EquivalenceDisposition::RankedEquivalent
++    } else {
++        EquivalenceDisposition::DiagnosticNonEquivalent
++    }
++}
++
++/// Fairness requires the complete preregistered environment, without missing,
++/// changed, empty, or post-hoc fields.
++pub fn verify_fair_environment(
++    frozen: &BTreeMap<String, String>,
++    observed: &BTreeMap<String, String>,
++    required_fields: &BTreeSet<String>,
++) -> Result<(), RunnerError> {
++    if frozen.keys().cloned().collect::<BTreeSet<_>>() != *required_fields
++        || frozen.values().any(String::is_empty)
++        || frozen != observed
++    {
++        return Err(RunnerError::FairnessMismatch);
++    }
++    Ok(())
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++enum Transition {
++    Configure { ceiling: Resources, timeout_ms: u64 },
++    Enqueue { run: Digest },
++    Start { run: Digest, started_ms: u64, deadline_ms: u64, resources: Resources },
++    Complete { run: Digest, result_digest: Digest, equivalent: bool, correct: bool, metrics: BTreeSet<String> },
++    Fail { run: Digest, reason: String },
++    Timeout { run: Digest, deadline_ms: u64 },
++}
++
++impl Transition {
++    fn encode(&self) -> String {
++        match self {
++            Self::Configure { ceiling, timeout_ms } => format!("configure|{}|{timeout_ms}", ceiling.encode()),
++            Self::Enqueue { run } => format!("enqueue|{run}"),
++            Self::Start { run, started_ms, deadline_ms, resources } => format!("start|{run}|{started_ms}|{deadline_ms}|{}", resources.encode()),
++            Self::Complete { run, result_digest, equivalent, correct, metrics } => format!("complete|{run}|{result_digest}|{}|{}|{}", bit(*equivalent), bit(*correct), metrics.iter().cloned().collect::<Vec<_>>().join(",")),
++            Self::Fail { run, reason } => format!("fail|{run}|{}", hex_encode(reason.as_bytes())),
++            Self::Timeout { run, deadline_ms } => format!("timeout|{run}|{deadline_ms}"),
++        }
++    }
++
++    fn decode(value: &str) -> Result<Self, RunnerError> {
++        let fields: Vec<_> = value.split('|').collect();
++        match fields.as_slice() {
++            ["configure", ceiling, timeout_ms] => Ok(Self::Configure {
++                ceiling: Resources::decode(ceiling)?, timeout_ms: parse(timeout_ms, "timeout")?,
++            }),
++            ["enqueue", run] => Ok(Self::Enqueue { run: Digest::from_hex(run)? }),
++            ["start", run, started, deadline, resources] => Ok(Self::Start {
++                run: Digest::from_hex(run)?, started_ms: parse(started, "start time")?,
++                deadline_ms: parse(deadline, "deadline")?, resources: Resources::decode(resources)?,
++            }),
++            ["complete", run, result, equivalent, correct, metrics] => Ok(Self::Complete {
++                run: Digest::from_hex(run)?, result_digest: Digest::from_hex(result)?,
++                equivalent: parse_bit(equivalent)?, correct: parse_bit(correct)?,
++                metrics: if metrics.is_empty() { BTreeSet::new() } else { metrics.split(',').map(str::to_string).collect() },
++            }),
++            ["fail", run, reason] => Ok(Self::Fail { run: Digest::from_hex(run)?, reason: String::from_utf8(hex_decode(reason)?).map_err(|_| RunnerError::Malformed("failure reason is not UTF-8".into()))? }),
++            ["timeout", run, deadline] => Ok(Self::Timeout { run: Digest::from_hex(run)?, deadline_ms: parse(deadline, "deadline")? }),
++            _ => Err(RunnerError::Malformed("unknown transition or field count".into())),
++        }
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++struct JournalEntry {
++    sequence: u64,
++    previous: Digest,
++    transition: Transition,
++    digest: Digest,
++}
++
++impl JournalEntry {
++    fn create(sequence: u64, previous: Digest, transition: Transition) -> Self {
++        let payload = format!("{JOURNAL_VERSION}|{sequence}|{previous}|{}", transition.encode());
++        let digest = sha256(payload.as_bytes());
++        Self { sequence, previous, transition, digest }
++    }
++
++    fn encode(&self) -> String {
++        format!("{JOURNAL_VERSION}|{}|{}|{}|{}\n", self.sequence, self.previous, self.transition.encode(), self.digest)
++    }
++
++    fn decode(line: &str) -> Result<Self, RunnerError> {
++        let mut fields = line.rsplitn(2, '|');
++        let digest = fields.next().ok_or_else(|| RunnerError::Malformed("missing journal digest".into()))?;
++        let payload = fields.next().ok_or_else(|| RunnerError::Malformed("missing journal payload".into()))?;
++        let digest = Digest::from_hex(digest)?;
++        if sha256(payload.as_bytes()) != digest {
++            return Err(RunnerError::JournalDigest);
++        }
++        let mut header = payload.splitn(4, '|');
++        if parse::<u8>(header.next().unwrap_or(""), "journal version")? != JOURNAL_VERSION {
++            return Err(RunnerError::Malformed("unsupported journal version".into()));
++        }
++        let sequence = parse(header.next().unwrap_or(""), "journal sequence")?;
++        let previous = Digest::from_hex(header.next().unwrap_or(""))?;
++        let transition = Transition::decode(header.next().unwrap_or(""))?;
++        Ok(Self { sequence, previous, transition, digest })
++    }
++}
++
++pub struct Runner {
++    path: PathBuf,
++    states: BTreeMap<Digest, RunState>,
++    pool: ResourcePool,
++    timeout_ms: u64,
++    next_sequence: u64,
++    journal_head: Digest,
++}
++
++impl Runner {
++    pub fn create(path: impl AsRef<Path>, run_ids: impl IntoIterator<Item = Digest>, ceiling: Resources, timeout_ms: u64) -> Result<Self, RunnerError> {
++        if timeout_ms == 0 { return Err(RunnerError::InvalidPlan("timeout must be nonzero".into())); }
++        let path = path.as_ref().to_path_buf();
++        if path.exists() { return Err(RunnerError::JournalExists); }
++        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
++        File::create(&path)?.sync_all()?;
++        let mut runner = Self { path, states: BTreeMap::new(), pool: ResourcePool::new(ceiling)?, timeout_ms, next_sequence: 0, journal_head: GENESIS_DIGEST };
++        runner.record(Transition::Configure { ceiling, timeout_ms })?;
++        let mut ids: Vec<_> = run_ids.into_iter().collect();
++        ids.sort();
++        if ids.is_empty() { return Err(RunnerError::InvalidPlan("runner requires at least one run".into())); }
++        if ids.windows(2).any(|pair| pair[0] == pair[1]) {
++            return Err(RunnerError::InvalidPlan("runner identities must be unique".into()));
++        }
++        for run in ids { runner.record(Transition::Enqueue { run })?; }
++        Ok(runner)
++    }
++
++    pub fn resume(path: impl AsRef<Path>, now_ms: u64) -> Result<Self, RunnerError> {
++        let path = path.as_ref().to_path_buf();
++        let file = File::open(&path)?;
++        let mut entries = Vec::new();
++        let mut next_sequence = 0;
++        let mut journal_head = GENESIS_DIGEST;
++        for line in BufReader::new(file).lines() {
++            let line = line?;
++            if line.is_empty() { return Err(RunnerError::Malformed("blank journal line".into())); }
++            let entry = JournalEntry::decode(&line)?;
++            if entry.sequence != next_sequence || entry.previous != journal_head {
++                return Err(RunnerError::JournalChain);
++            }
++            next_sequence += 1;
++            journal_head = entry.digest;
++            entries.push(entry);
++        }
++        let (ceiling, timeout_ms) = match entries.first().map(|entry| &entry.transition) {
++            Some(Transition::Configure { ceiling, timeout_ms }) if *timeout_ms > 0 => (*ceiling, *timeout_ms),
++            _ => return Err(RunnerError::Malformed("journal must begin with a valid frozen configuration".into())),
++        };
++        let mut runner = Self { path, states: BTreeMap::new(), pool: ResourcePool::new(ceiling)?, timeout_ms, next_sequence: 0, journal_head: GENESIS_DIGEST };
++        for entry in entries {
++            runner.apply(&entry.transition)?;
++            runner.next_sequence += 1;
++            runner.journal_head = entry.digest;
++        }
++        if runner.states.is_empty() { return Err(RunnerError::Malformed("journal contains no runs".into())); }
++        runner.expire(now_ms)?;
++        Ok(runner)
++    }
++
++    pub fn start(&mut self, run: Digest, now_ms: u64, resources: Resources) -> Result<(), RunnerError> {
++        let deadline_ms = now_ms.checked_add(self.timeout_ms).ok_or(RunnerError::ClockOverflow)?;
++        self.record(Transition::Start { run, started_ms: now_ms, deadline_ms, resources })
++    }
++
++    pub fn complete(&mut self, run: Digest, result_digest: Digest, equivalent: bool, correct: bool, metrics: BTreeSet<String>) -> Result<(), RunnerError> {
++        self.record(Transition::Complete { run, result_digest, equivalent, correct, metrics })
++    }
++
++    pub fn fail(&mut self, run: Digest, reason: impl Into<String>) -> Result<(), RunnerError> {
++        let reason = reason.into();
++        if reason.is_empty() { return Err(RunnerError::Malformed("failure reason cannot be empty".into())); }
++        self.record(Transition::Fail { run, reason })
++    }
++
++    pub fn expire(&mut self, now_ms: u64) -> Result<Vec<Digest>, RunnerError> {
++        let expired: Vec<_> = self.states.iter().filter_map(|(run, state)| match state {
++            RunState::Running { deadline_ms, .. } if now_ms >= *deadline_ms => Some((*run, *deadline_ms)),
++            _ => None,
++        }).collect();
++        for (run, deadline_ms) in &expired { self.record(Transition::Timeout { run: *run, deadline_ms: *deadline_ms })?; }
++        Ok(expired.into_iter().map(|(run, _)| run).collect())
++    }
++
++    pub fn state(&self, run: Digest) -> Option<&RunState> { self.states.get(&run) }
++    pub fn states(&self) -> &BTreeMap<Digest, RunState> { &self.states }
++    pub fn allocated_resources(&self) -> Resources { self.pool.allocated() }
++    pub fn journal_head(&self) -> Digest { self.journal_head }
++
++    fn record(&mut self, transition: Transition) -> Result<(), RunnerError> {
++        match &transition {
++            Transition::Configure { .. } if self.next_sequence != 0 => return Err(RunnerError::JournalInvariant("configuration may appear only at genesis".into())),
++            Transition::Configure { .. } => {}
++            _ if self.next_sequence == 0 => return Err(RunnerError::JournalInvariant("journal configuration is missing".into())),
++            _ => {}
++        }
++        let mut staged_states = self.states.clone();
++        let mut staged_pool = self.pool.clone();
++        apply_transition(&mut staged_states, &mut staged_pool, self.timeout_ms, &transition)?;
++        let entry = JournalEntry::create(self.next_sequence, self.journal_head, transition);
++        let mut file = OpenOptions::new().append(true).open(&self.path)?;
++        file.write_all(entry.encode().as_bytes())?;
++        file.sync_all()?;
++        self.states = staged_states;
++        self.pool = staged_pool;
++        self.next_sequence += 1;
++        self.journal_head = entry.digest;
++        Ok(())
++    }
++
++    fn apply(&mut self, transition: &Transition) -> Result<(), RunnerError> {
++        match transition {
++            Transition::Configure { .. } if self.next_sequence != 0 => return Err(RunnerError::JournalInvariant("configuration may appear only at genesis".into())),
++            Transition::Configure { .. } => {}
++            _ if self.next_sequence == 0 => return Err(RunnerError::JournalInvariant("journal configuration is missing".into())),
++            _ => {}
++        }
++        apply_transition(&mut self.states, &mut self.pool, self.timeout_ms, transition)
++    }
++}
++
++fn apply_transition(states: &mut BTreeMap<Digest, RunState>, pool: &mut ResourcePool, timeout_ms: u64, transition: &Transition) -> Result<(), RunnerError> {
++    match transition {
++        Transition::Configure { ceiling, timeout_ms: frozen_timeout } => {
++            if !states.is_empty() || pool.allocated() != Resources::default() || pool.ceiling() != *ceiling || timeout_ms != *frozen_timeout {
++                return Err(RunnerError::JournalInvariant("frozen runner configuration changed".into()));
++            }
++        }
++        Transition::Enqueue { run } => {
++            if states.insert(*run, RunState::Pending).is_some() { return Err(RunnerError::InvalidTransition("duplicate enqueue".into())); }
++        }
++        Transition::Start { run, started_ms, deadline_ms, resources } => {
++            if *deadline_ms <= *started_ms { return Err(RunnerError::InvalidTransition("deadline must follow start".into())); }
++            match states.get(run) { Some(RunState::Pending) => {}, _ => return Err(RunnerError::InvalidTransition("only a pending run may start".into())) }
++            pool.reserve(*resources)?;
++            states.insert(*run, RunState::Running { started_ms: *started_ms, deadline_ms: *deadline_ms, resources: *resources });
++        }
++        Transition::Complete { run, result_digest, equivalent, correct, metrics } => {
++            let resources = running_resources(states, *run)?;
++            pool.release(resources)?;
++            states.insert(*run, RunState::Completed { result_digest: *result_digest, equivalent: *equivalent, correct: *correct, metrics: metrics.clone() });
++        }
++        Transition::Fail { run, reason } => {
++            let resources = running_resources(states, *run)?;
++            pool.release(resources)?;
++            states.insert(*run, RunState::Failed { reason: reason.clone() });
++        }
++        Transition::Timeout { run, deadline_ms } => {
++            let (resources, recorded_deadline) = match states.get(run) {
++                Some(RunState::Running { resources, deadline_ms, .. }) => (*resources, *deadline_ms),
++                _ => return Err(RunnerError::InvalidTransition("only a running run may time out".into())),
++            };
++            if recorded_deadline != *deadline_ms { return Err(RunnerError::JournalInvariant("timeout deadline changed".into())); }
++            pool.release(resources)?;
++            states.insert(*run, RunState::TimedOut { deadline_ms: *deadline_ms });
++        }
++    }
++    Ok(())
++}
++
++fn running_resources(states: &BTreeMap<Digest, RunState>, run: Digest) -> Result<Resources, RunnerError> {
++    match states.get(&run) {
++        Some(RunState::Running { resources, .. }) => Ok(*resources),
++        _ => Err(RunnerError::InvalidTransition("only a running run may become terminal".into())),
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct CompletionAudit {
++    pub complete: bool,
++    pub issues: Vec<AuditIssue>,
++}
++
++#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
++pub enum AuditIssue {
++    MissingRun(Digest),
++    UnexpectedRun(Digest),
++    NonTerminal(Digest),
++    Failed(Digest),
++    TimedOut(Digest),
++    NonEquivalent(Digest),
++    Incorrect(Digest),
++    MissingMetric { run: Digest, metric: String },
++    MissingSystem(String),
++}
++
++pub fn audit_completion(
++    required_runs: impl IntoIterator<Item = Digest>,
++    states: &BTreeMap<Digest, RunState>,
++    required_metrics: &BTreeSet<String>,
++    required_systems: &BTreeSet<String>,
++    observed_systems: &BTreeSet<String>,
++) -> CompletionAudit {
++    let required: BTreeSet<_> = required_runs.into_iter().collect();
++    let mut issues = Vec::new();
++    for run in &required {
++        match states.get(run) {
++            None => issues.push(AuditIssue::MissingRun(*run)),
++            Some(RunState::Pending | RunState::Running { .. }) => issues.push(AuditIssue::NonTerminal(*run)),
++            Some(RunState::Failed { .. }) => issues.push(AuditIssue::Failed(*run)),
++            Some(RunState::TimedOut { .. }) => issues.push(AuditIssue::TimedOut(*run)),
++            Some(RunState::Completed { equivalent, correct, metrics, .. }) => {
++                if !equivalent { issues.push(AuditIssue::NonEquivalent(*run)); }
++                if !correct { issues.push(AuditIssue::Incorrect(*run)); }
++                for metric in required_metrics.difference(metrics) {
++                    issues.push(AuditIssue::MissingMetric { run: *run, metric: metric.clone() });
++                }
++            }
++        }
++    }
++    for run in states.keys().filter(|run| !required.contains(run)) { issues.push(AuditIssue::UnexpectedRun(*run)); }
++    for system in required_systems.difference(observed_systems) { issues.push(AuditIssue::MissingSystem(system.clone())); }
++    issues.sort();
++    CompletionAudit { complete: issues.is_empty(), issues }
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum CompetitiveConclusion { HarnessFsSuperior, HarnessFsRegression, Tie, Inconclusive }
++
++pub fn classify_confidence_interval(lower: f64, upper: f64, practical_margin: f64) -> Result<CompetitiveConclusion, RunnerError> {
++    if !lower.is_finite() || !upper.is_finite() || !practical_margin.is_finite() || practical_margin <= 0.0 || lower > upper {
++        return Err(RunnerError::Malformed("invalid confidence interval or practical margin".into()));
++    }
++    Ok(if lower > practical_margin {
++        CompetitiveConclusion::HarnessFsSuperior
++    } else if upper < -practical_margin {
++        CompetitiveConclusion::HarnessFsRegression
++    } else if lower >= -practical_margin && upper <= practical_margin {
++        CompetitiveConclusion::Tie
++    } else {
++        CompetitiveConclusion::Inconclusive
++    })
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum MetricDirection {
++    HigherIsBetter,
++    LowerIsBetter,
++}
++
++/// Deterministic paired percentile bootstrap used by the competitive oracle.
++pub fn paired_bootstrap_confidence_interval(
++    harnessfs: &[f64],
++    competitor: &[f64],
++    direction: MetricDirection,
++    resamples: usize,
++    seed: u64,
++) -> Result<(f64, f64), RunnerError> {
++    if harnessfs.is_empty() || harnessfs.len() != competitor.len() || resamples < 10_000 {
++        return Err(RunnerError::Malformed("paired bootstrap requires equal nonempty samples and at least 10000 resamples".into()));
++    }
++    if harnessfs.iter().chain(competitor).any(|sample| !sample.is_finite() || *sample <= 0.0) {
++        return Err(RunnerError::Malformed("competitive samples must be finite and strictly positive".into()));
++    }
++    let mut generator = SplitMix64(seed);
++    let mut effects = Vec::with_capacity(resamples);
++    for _ in 0..resamples {
++        let mut harness_sum = 0.0;
++        let mut competitor_sum = 0.0;
++        for _ in 0..harnessfs.len() {
++            let index = unbiased_index(&mut generator, harnessfs.len());
++            harness_sum += harnessfs[index];
++            competitor_sum += competitor[index];
++        }
++        let effect = match direction {
++            MetricDirection::HigherIsBetter => harness_sum / competitor_sum - 1.0,
++            MetricDirection::LowerIsBetter => competitor_sum / harness_sum - 1.0,
++        };
++        effects.push(effect);
++    }
++    effects.sort_by(f64::total_cmp);
++    let lower_index = (resamples as f64 * 0.025).floor() as usize;
++    let upper_index = (resamples as f64 * 0.975).ceil() as usize - 1;
++    Ok((effects[lower_index], effects[upper_index]))
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct PreregistrationSeal {
++    pub manifest_digest: Digest,
++    pub sealed_at: String,
++    pub scored_results_not_before: String,
++}
++
++impl PreregistrationSeal {
++    pub fn validate(&self) -> Result<(), RunnerError> {
++        let sealed = parse_canonical_utc(&self.sealed_at)?;
++        let not_before = parse_canonical_utc(&self.scored_results_not_before)?;
++        if sealed >= not_before {
++            return Err(RunnerError::SealOrder);
++        }
++        Ok(())
++    }
++}
++
++#[derive(Clone, Debug, Eq, PartialEq)]
++pub struct ScoredSampleEnvelope {
++    pub manifest_digest: Digest,
++    pub case_id: Digest,
++    pub run_id: Digest,
++    pub observed_at: String,
++}
++
++/// Enforce digest and timestamp order before a scored result can enter state.
++pub fn validate_scored_sample(
++    seal: &PreregistrationSeal,
++    expected_case: Digest,
++    expected_run: Digest,
++    sample: &ScoredSampleEnvelope,
++) -> Result<(), RunnerError> {
++    seal.validate()?;
++    if sample.manifest_digest != seal.manifest_digest {
++        return Err(RunnerError::ManifestDigest);
++    }
++    if sample.case_id != expected_case || sample.run_id != expected_run {
++        return Err(RunnerError::SampleIdentity);
++    }
++    let observed = parse_canonical_utc(&sample.observed_at)?;
++    let not_before = parse_canonical_utc(&seal.scored_results_not_before)?;
++    if observed < not_before {
++        return Err(RunnerError::ScoredBeforeSeal);
++    }
++    Ok(())
++}
++
++fn parse_canonical_utc(value: &str) -> Result<i64, RunnerError> {
++    let bytes = value.as_bytes();
++    if bytes.len() != 20
++        || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T'
++        || bytes[13] != b':' || bytes[16] != b':' || bytes[19] != b'Z'
++        || bytes.iter().enumerate().any(|(index, byte)| {
++            !matches!(index, 4 | 7 | 10 | 13 | 16 | 19) && !byte.is_ascii_digit()
++        })
++    {
++        return Err(RunnerError::Malformed("timestamp must use canonical YYYY-MM-DDTHH:MM:SSZ UTC".into()));
++    }
++    let number = |begin: usize, end: usize| -> Result<i64, RunnerError> {
++        std::str::from_utf8(&bytes[begin..end])
++            .map_err(|_| RunnerError::Malformed("timestamp is not UTF-8".into()))?
++            .parse()
++            .map_err(|_| RunnerError::Malformed("timestamp contains an invalid number".into()))
++    };
++    let year=number(0,4)?; let month=number(5,7)?; let day=number(8,10)?;
++    let hour=number(11,13)?; let minute=number(14,16)?; let second=number(17,19)?;
++    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
++    let month_days = [31,if leap {29}else{28},31,30,31,30,31,31,30,31,30,31];
++    if !(1..=12).contains(&month) || day < 1 || day > month_days[month as usize - 1]
++        || hour > 23 || minute > 59 || second > 59
++    {
++        return Err(RunnerError::Malformed("timestamp fields are outside the UTC calendar".into()));
++    }
++    let adjusted_year = year - i64::from(month <= 2);
++    let era = adjusted_year.div_euclid(400);
++    let year_of_era = adjusted_year - era * 400;
++    let shifted_month = month + if month > 2 {-3} else {9};
++    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
++    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
++    let days = era * 146097 + day_of_era - 719468;
++    Ok(days * 86400 + hour * 3600 + minute * 60 + second)
++}
++
++#[derive(Debug)]
++pub enum RunnerError {
++    Io(io::Error), InvalidPlan(String), Malformed(String), InvalidTransition(String), JournalInvariant(String),
++    JournalExists, JournalDigest, JournalChain, ResourceCeiling, ClockOverflow,
++    SealOrder, ManifestDigest, SampleIdentity, ScoredBeforeSeal, FairnessMismatch,
++}
++
++impl fmt::Display for RunnerError {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { write!(formatter, "{self:?}") }
++}
++impl std::error::Error for RunnerError {}
++impl From<io::Error> for RunnerError { fn from(value: io::Error) -> Self { Self::Io(value) } }
++
++fn parse<T: std::str::FromStr>(value: &str, label: &str) -> Result<T, RunnerError> {
++    value.parse().map_err(|_| RunnerError::Malformed(format!("invalid {label}")))
++}
++fn bit(value: bool) -> u8 { u8::from(value) }
++fn parse_bit(value: &str) -> Result<bool, RunnerError> { match value { "0" => Ok(false), "1" => Ok(true), _ => Err(RunnerError::Malformed("invalid Boolean bit".into())) } }
++fn hex_encode(value: &[u8]) -> String { value.iter().map(|byte| format!("{byte:02x}")).collect() }
++fn hex_decode(value: &str) -> Result<Vec<u8>, RunnerError> {
++    if value.len() % 2 != 0 { return Err(RunnerError::Malformed("odd hexadecimal length".into())); }
++    (0..value.len()).step_by(2).map(|index| u8::from_str_radix(&value[index..index + 2], 16).map_err(|_| RunnerError::Malformed("invalid hexadecimal byte".into()))).collect()
++}
++
++fn digest_fields<'a>(domain: &[u8], fields: impl IntoIterator<Item = &'a [u8]>) -> Digest {
++    let mut bytes = Vec::new();
++    bytes.extend_from_slice(&(domain.len() as u64).to_be_bytes());
++    bytes.extend_from_slice(domain);
++    for field in fields {
++        bytes.extend_from_slice(&(field.len() as u64).to_be_bytes());
++        bytes.extend_from_slice(field);
++    }
++    sha256(&bytes)
++}
++
++fn sha256(input: &[u8]) -> Digest {
++    const INITIAL: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
++    const K: [u32; 64] = [
++        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
++        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
++        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
++        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
++        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
++        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
++        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
++        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
++    ];
++    let bit_len = (input.len() as u64).wrapping_mul(8);
++    let mut padded = input.to_vec(); padded.push(0x80);
++    while padded.len() % 64 != 56 { padded.push(0); }
++    padded.extend_from_slice(&bit_len.to_be_bytes());
++    let mut state = INITIAL;
++    for chunk in padded.chunks_exact(64) {
++        let mut words = [0u32; 64];
++        for (index, word) in words[..16].iter_mut().enumerate() { *word = u32::from_be_bytes(chunk[index*4..index*4+4].try_into().expect("four bytes")); }
++        for index in 16..64 {
++            let s0 = words[index-15].rotate_right(7) ^ words[index-15].rotate_right(18) ^ (words[index-15] >> 3);
++            let s1 = words[index-2].rotate_right(17) ^ words[index-2].rotate_right(19) ^ (words[index-2] >> 10);
++            words[index] = words[index-16].wrapping_add(s0).wrapping_add(words[index-7]).wrapping_add(s1);
++        }
++        let [mut a,mut b,mut c,mut d,mut e,mut f,mut g,mut h] = state;
++        for index in 0..64 {
++            let s1=e.rotate_right(6)^e.rotate_right(11)^e.rotate_right(25); let choice=(e&f)^(!e&g);
++            let temp1=h.wrapping_add(s1).wrapping_add(choice).wrapping_add(K[index]).wrapping_add(words[index]);
++            let s0=a.rotate_right(2)^a.rotate_right(13)^a.rotate_right(22); let majority=(a&b)^(a&c)^(b&c);
++            let temp2=s0.wrapping_add(majority); h=g; g=f; f=e; e=d.wrapping_add(temp1); d=c; c=b; b=a; a=temp1.wrapping_add(temp2);
++        }
++        for (slot, value) in state.iter_mut().zip([a,b,c,d,e,f,g,h]) { *slot=slot.wrapping_add(value); }
++    }
++    let mut output=[0u8;32]; for (index,value) in state.iter().enumerate(){output[index*4..index*4+4].copy_from_slice(&value.to_be_bytes());} Digest(output)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::{SystemTime, UNIX_EPOCH};
++
++    fn temp_journal(label: &str) -> PathBuf {
++        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
++        std::env::temp_dir().join(format!("hfs-benchmark-{label}-{}-{nonce}.journal", std::process::id()))
++    }
++    fn ceiling() -> Resources { Resources { slots:1,cpu_cores:4,memory_bytes:1024,scratch_bytes:2048,network_bits_per_second:1000,media_devices:1 } }
++    fn lease() -> Resources { Resources { slots:1,cpu_cores:2,memory_bytes:512,scratch_bytes:1024,network_bits_per_second:500,media_devices:1 } }
++    fn run(value: &str) -> Digest { sha256(value.as_bytes()) }
++    fn fault_identities(topologies: &[(String,u32)]) -> BTreeMap<String,Vec<String>> {
++        topologies.iter().map(|(topology,count)|(topology.clone(),(0..*count).map(|index|format!("{topology}-storage-{index}")).collect())).collect()
++    }
++
++    #[test]
++    fn sha256_and_identity_are_stable_and_unambiguous() {
++        assert_eq!(sha256(b"abc").to_hex(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
++        let base = Cell { protocol_id:"p".into(),topology:"community-2-storage".into(),storage_count:2,system:"hfs".into(),workload:"ab".into(),cache_state:"c".into(),condition:"healthy".into(),protection_profile:"2+2".into(),durability_profile:"stable".into(),workload_class:WorkloadClass::Real };
++        let mut other=base.clone(); other.workload="a".into(); other.cache_state="bc".into();
++        assert_ne!(base.id(), other.id()); assert_eq!(base.id(), base.clone().id());
++        let mut other_topology=base.clone(); other_topology.topology="community-3-storage".into(); other_topology.storage_count=3;
++        assert_ne!(base.id(),other_topology.id());
++    }
++
++    #[test]
++    fn plan_order_is_reproducible_and_input_order_independent() {
++        let topologies=[("community-2-storage".into(),2),("community-3-storage".into(),3)];
++        let mut cells=expand_cells("p", &topologies, &["b".into(),"a".into()], &[("real".into(),WorkloadClass::Real),("micro".into(),WorkloadClass::Micro)], &["warm".into(),"cold".into()], &["healthy".into()], "layout", "stable").unwrap();
++        let rules=PlanRules { micro_blocks:7,real_repetitions:10,fault_repetitions:5,fault_identities_by_topology:fault_identities(&topologies),seed:42 };
++        let first=build_plan(cells.clone(),&rules).unwrap(); cells.reverse(); let second=build_plan(cells,&rules).unwrap();
++        assert_eq!(first,second); assert_eq!(first.cells.len(),16); assert_eq!(first.runs.len(),136); assert_ne!(first.schedule,first.runs.iter().map(RunSpec::id).collect::<Vec<_>>());
++    }
++
++    #[test]
++    fn community_master_expands_every_frozen_cell_and_repetition() {
++        let systems=["harnessfs-community","local-nvme","nfsv4.2","beegfs","cephfs"].map(str::to_string);
++        let topologies=[("community-2-storage".into(),2),("community-3-storage".into(),3),("community-4-storage".into(),4)];
++        let names=["git-clone","git-fetch","git-status","git-checkout","checkout-build-loop","archive-extract","tree-walk","artifact-publication","sequential-read","sequential-write","random-4k-read","random-4k-write","metadata-lookup","metadata-getattr","metadata-create-unlink","metadata-rename"];
++        let workloads:Vec<_>=names.into_iter().enumerate().map(|(index,name)|(name.to_string(),if index<12 {WorkloadClass::Real}else{WorkloadClass::Micro})).collect();
++        let cells=expand_cells("hfs-community-competitive-2026q3",&topologies,&systems,&workloads,&["cold".into(),"warm".into()],&["healthy".into(),"one-storage-failure".into(),"repair".into(),"scrub".into()],"declared-layout-all-members","stable-all-required-members-v1").unwrap();
++        let rules=PlanRules { micro_blocks:7,real_repetitions:10,fault_repetitions:5,fault_identities_by_topology:fault_identities(&topologies),seed:75239429 };
++        let plan=build_plan(cells,&rules).unwrap();
++        assert_eq!(plan.cells.len(),1_920); assert_eq!(plan.runs.len(),26_040); assert_eq!(plan.schedule.len(),26_040);
++        assert_eq!(plan.schedule.iter().copied().collect::<BTreeSet<_>>().len(),26_040);
++    }
++
++    #[test]
++    fn fault_cells_require_every_identity_and_repetition() {
++        let topologies=[("community-2-storage".into(),2),("community-3-storage".into(),3)];
++        let cells=expand_cells("p", &topologies, &["hfs".into()], &[("git".into(),WorkloadClass::Real)], &["cold".into()], &["repair".into()], "layout", "stable").unwrap();
++        let rules=PlanRules { micro_blocks:7,real_repetitions:10,fault_repetitions:5,fault_identities_by_topology:fault_identities(&topologies),seed:1 };
++        let plan=build_plan(cells,&rules).unwrap(); assert_eq!(plan.runs.len(),25);
++        let topology_by_cell:BTreeMap<_,_>=plan.cells.iter().map(|cell|(cell.id(),cell.topology.as_str())).collect();
++        assert_eq!(plan.runs.iter().filter_map(|run|run.fault_identity.as_ref().map(|identity|(topology_by_cell[&run.cell_id],identity))).collect::<BTreeSet<_>>().len(),5);
++    }
++
++    #[test]
++    fn resume_preserves_state_and_resources() {
++        let path=temp_journal("resume"); let first=run("first"); let second=run("second");
++        let mut runner=Runner::create(&path,[first,second],ceiling(),100).unwrap(); runner.start(first,10,lease()).unwrap();
++        let head=runner.journal_head(); drop(runner);
++        let resumed=Runner::resume(&path,50).unwrap(); assert_eq!(resumed.journal_head(),head); assert!(matches!(resumed.state(first),Some(RunState::Running{started_ms:10,deadline_ms:110,..}))); assert_eq!(resumed.allocated_resources(),lease());
++        fs::remove_file(path).unwrap();
++    }
++
++    #[test]
++    fn timeout_is_durable_and_releases_the_lease() {
++        let path=temp_journal("timeout"); let id=run("timeout"); let mut runner=Runner::create(&path,[id],ceiling(),100).unwrap(); runner.start(id,20,lease()).unwrap(); drop(runner);
++        let resumed=Runner::resume(&path,120).unwrap(); assert!(matches!(resumed.state(id),Some(RunState::TimedOut{deadline_ms:120}))); assert_eq!(resumed.allocated_resources(),Resources::default()); let head=resumed.journal_head(); drop(resumed);
++        let resumed_again=Runner::resume(&path,999).unwrap(); assert_eq!(resumed_again.journal_head(),head); fs::remove_file(path).unwrap();
++    }
++
++    #[test]
++    fn resource_oversubscription_and_invalid_transitions_fail_closed() {
++        let path=temp_journal("lease"); let a=run("a"); let b=run("b"); let mut runner=Runner::create(&path,[a,b],ceiling(),100).unwrap(); runner.start(a,0,lease()).unwrap();
++        assert!(matches!(runner.start(b,0,lease()),Err(RunnerError::ResourceCeiling))); assert!(matches!(runner.complete(b,run("result"),true,true,BTreeSet::new()),Err(RunnerError::InvalidTransition(_)))); fs::remove_file(path).unwrap();
++    }
++
++    #[test]
++    fn corrupt_or_reordered_journal_is_rejected() {
++        let path=temp_journal("corrupt"); let id=run("a"); drop(Runner::create(&path,[id],ceiling(),100).unwrap());
++        let mut bytes=fs::read(&path).unwrap(); let position=bytes.iter().position(|byte|*byte==b'e').unwrap(); bytes[position]=b'E'; fs::write(&path,&bytes).unwrap(); assert!(matches!(Runner::resume(&path,0),Err(RunnerError::JournalDigest))); fs::remove_file(path).unwrap();
++    }
++
++    #[test]
++    fn incomplete_cells_fail_closed_for_every_reason() {
++        let required=[run("a"),run("b"),run("c")]; let mut states=BTreeMap::new(); states.insert(required[0],RunState::Completed { result_digest:run("r"),equivalent:false,correct:false,metrics:BTreeSet::new() }); states.insert(required[1],RunState::TimedOut { deadline_ms:1 });
++        let metrics=["latency_p99_ns".to_string()].into_iter().collect(); let required_systems=["harnessfs-community".to_string(),"beegfs".to_string()].into_iter().collect(); let observed=["harnessfs-community".to_string()].into_iter().collect();
++        let audit=audit_completion(required,&states,&metrics,&required_systems,&observed); assert!(!audit.complete); assert!(audit.issues.contains(&AuditIssue::MissingRun(required[2]))); assert!(audit.issues.contains(&AuditIssue::TimedOut(required[1]))); assert!(audit.issues.contains(&AuditIssue::NonEquivalent(required[0]))); assert!(audit.issues.contains(&AuditIssue::Incorrect(required[0]))); assert!(audit.issues.contains(&AuditIssue::MissingSystem("beegfs".into())));
++    }
++
++    #[test]
++    fn fairness_and_durability_require_exact_equivalence() {
++        let frozen=DurabilityProfile { acknowledgement_point:"all-stable".into(),flush_primitive:"fsync".into(),stable_media_required:true,protection_profile:"2+2".into(),tolerated_storage_failures:1,degraded_write_policy:"block".into(),client_write_cache:"disabled".into(),server_write_cache:"power-safe".into() };
++        assert_eq!(durability_equivalence(&frozen,&frozen),EquivalenceDisposition::RankedEquivalent);
++        let mut diagnostic=frozen.clone(); diagnostic.stable_media_required=false;
++        assert_eq!(durability_equivalence(&frozen,&diagnostic),EquivalenceDisposition::DiagnosticNonEquivalent);
++        let required=["cpu".to_string(),"dataset".to_string()].into_iter().collect();
++        let environment=[("cpu".to_string(),"0-3".to_string()),("dataset".to_string(),"sha256:x".to_string())].into_iter().collect();
++        assert!(verify_fair_environment(&environment,&environment,&required).is_ok());
++        let changed=[("cpu".to_string(),"4-7".to_string()),("dataset".to_string(),"sha256:x".to_string())].into_iter().collect();
++        assert!(matches!(verify_fair_environment(&environment,&changed,&required),Err(RunnerError::FairnessMismatch)));
++    }
++
++    #[test]
++    fn competitive_oracle_uses_strict_frozen_boundaries() {
++        use CompetitiveConclusion::*;
++        assert_eq!(classify_confidence_interval(0.051,0.1,0.05).unwrap(),HarnessFsSuperior); assert_eq!(classify_confidence_interval(-0.1,-0.051,0.05).unwrap(),HarnessFsRegression); assert_eq!(classify_confidence_interval(-0.05,0.05,0.05).unwrap(),Tie); assert_eq!(classify_confidence_interval(0.05,0.1,0.05).unwrap(),Inconclusive); assert_eq!(classify_confidence_interval(-0.1,0.0,0.05).unwrap(),Inconclusive);
++    }
++
++    #[test]
++    fn bootstrap_is_paired_deterministic_and_direction_aware() {
++        let fast=[120.0,125.0,130.0,135.0,140.0,145.0,150.0,155.0,160.0,165.0];
++        let slow=[100.0;10];
++        let higher=paired_bootstrap_confidence_interval(&fast,&slow,MetricDirection::HigherIsBetter,10_000,7).unwrap();
++        assert_eq!(higher,paired_bootstrap_confidence_interval(&fast,&slow,MetricDirection::HigherIsBetter,10_000,7).unwrap());
++        assert!(higher.0 > 0.05);
++        let lower=paired_bootstrap_confidence_interval(&slow,&fast,MetricDirection::LowerIsBetter,10_000,7).unwrap();
++        assert!(lower.0 > 0.05);
++        assert!(paired_bootstrap_confidence_interval(&[],&[],MetricDirection::HigherIsBetter,10_000,7).is_err());
++    }
++
++    #[test]
++    fn scored_samples_require_bound_digest_identity_and_timestamp_order() {
++        let manifest=run("manifest"); let case=run("case"); let run_id=run("run");
++        let seal=PreregistrationSeal { manifest_digest:manifest,sealed_at:"2026-08-11T15:14:59Z".into(),scored_results_not_before:"2026-08-11T15:15:00Z".into() };
++        let mut sample=ScoredSampleEnvelope { manifest_digest:manifest,case_id:case,run_id,observed_at:"2026-08-11T15:15:00Z".into() };
++        assert!(validate_scored_sample(&seal,case,run_id,&sample).is_ok());
++        sample.observed_at="2026-08-11T15:14:59Z".into(); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::ScoredBeforeSeal)));
++        sample.observed_at="2026-02-30T00:00:00Z".into(); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::Malformed(_))));
++        sample.observed_at="2026-08-11T15:15:01Z".into(); sample.manifest_digest=run("changed"); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::ManifestDigest)));
++    }
++}

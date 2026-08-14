@@ -1,0 +1,271 @@
+{
+  "acceptance": "a valid session commits and replays successful mutations, advances a durable contiguous ACK floor, and compacts only after the documented fence/tombstone rules; retries across lost replies and leader changes never double-commit or become ambiguous",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/session/session.hpp",
+    "src/session/hfs-module.cmake",
+    "src/session/session.cc",
+    "tests/cpp/session/hfs-module.cmake",
+    "tests/cpp/session/session_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/session/session.hpp",
+    "src/session/hfs-module.cmake",
+    "src/session/session.cc",
+    "tests/cpp/session/hfs-module.cmake",
+    "tests/cpp/session/session_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0023-1786401483-50d8c521af",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-cpp-build.Oas0Pz",
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including the newly self-registered hfs_session static library and every previously registered C++ product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-cpp-unit.fHbiYm",
+      "result": "All 49/49 freshly configured and built C++ unit, property, conformance, lifecycle, storage, publication, Raft, and build-contract tests passed, including cpp.session_contract."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0023/hfs-c-0023-1786401483-50d8c521af/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0023/hfs-c-0023-1786401483-50d8c521af/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0023/hfs-c-0023-1786401483-50d8c521af/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 f5be03c80136094c75a94bd25e37001cead698c3299466df6af21f99b1d37e39 with valid=true and errors=[]; additions=1220, deletions=0, total=1220, total<=planned_max 4250, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^session-model$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "session-model",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-cpp-unit.fHbiYm",
+      "result": "The proposed registry selector selected exactly cpp.session_contract (1/1) and it passed every lost-reply, election, checkpoint, fencing, ACK-floor, bounded-window, compaction, corruption, and no-reexecution assertion."
+    },
+    {
+      "argv": [
+        "/bin/sh",
+        "<inline 10000-repetition runner for cpp.session_contract>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "session-contract-repetition",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-cpp-unit.fHbiYm",
+      "result": "The freshly built cpp.session_contract executable passed 10000/10000 consecutive process executions."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<warning-clean ASan/UBSan build and execution of cpp.session_contract>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "session-contract-sanitizers",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-session-sanitize.EJtitR",
+      "result": "A separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 build executed the complete session contract with no compiler diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "model/session/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--target-dir",
+        "<fresh-target-root>"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "session-reference-model",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/fresh-rust-session-model.PZnHlP",
+      "result": "The independent deterministic Rust session reference passed 10/10 contract tests covering lost replies, callback loss, election, durable ACK/compaction, expiry tombstones, authorization fencing, and deterministic fixtures."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[] for all 103 items, 295 edges, 103-node topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact-patch reconstruction, handoff, dependency, preimage, pending-item, registry, evidence, Git-head, and unrelated-dirty-state audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "All five canonical postimages equal the immutable patch reconstructed from stored preimages. Blueprint sha256 b0ab4d6a6560e62e4df13dcd775f187b535890ca904a2df71e3b6d05ac037b3a and registry sha256 2806ef84b2ab1bb9bb77dcf68460906a165fb014465efca6b250cd941664f1c6 retain exact card preimages; HFS-C-0023 remains [_], final evidence and acceptance candidate are absent, session-model remains absent from the live registry, dependency evidence is exact, Git HEAD remains cf74c55552df5fdec8fd51a3b9b6eba870f72030, and all 768 unrelated dirty status entries retain the pre-apply status digest c70a7008ce9effe4b92a85e1f22376f876144548455dd1390ae31895db2c6ae4."
+    }
+  ],
+  "deliverable": "fenced sessions with bounded durable result replay",
+  "handoff_digest": "42c5003b5a3509805dbdfe8a0a3728c539e8485bd314af2c6cc9b4ca42af6f47",
+  "integration_card_sha256": "4e4762ebe8df28d7c484635830ddd8b867865488dc99d118a2e9f8c996f70458",
+  "integration_id": "master-hfs-c-0023-1786402492-e7c6ec47",
+  "item_id": "HFS-C-0023",
+  "loc_report": {
+    "additions": 1220,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+    "planned_max": 4250,
+    "total": 1220,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0023/1786402492-e7c6ec47/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "session-model": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^session-model$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/session/session.hpp",
+        "src/session/**",
+        "tests/cpp/session/**"
+      ],
+      "oracle": "exit 0; exactly cpp.session_contract passes, proving exact lost-reply replay across leader changes and installed checkpoints, stable conflicting-retry rejection, contiguous durable ACK-floor advancement, ACK-fenced compaction, bounded replay windows, and tombstone/replacement fencing without mutation reexecution",
+      "producer": "HFS-C-0023"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "validated_at": "2026-08-10T23:02:14Z",
+  "validation_registry_digest": "0586440481f48793d888179de8bfe6853092d532110b73d06ec09a82a88df52a",
+  "worker_claim_sha256": "6f665c14aa8a25a1221480a5202e18e773bdefda95b6445e6c45a994b64a70ea",
+  "worker_loc_auditor_sha256": "f5be03c80136094c75a94bd25e37001cead698c3299466df6af21f99b1d37e39",
+  "worker_patch_sha256": "d3b6dc7ddd595d77f87b8e5b4683872045c71a705b8f7f4a8dcf8157f1c540e7",
+  "worker_result_sha256": "4940e375a12b34c29ac267a3e5a1ae2bfcb8f932492c2e23a880108f834ddee7"
+}

@@ -1,0 +1,12 @@
+if(HFS_ENABLE_CPP)
+  hfs_add_cpp_module(
+    NAME repair_scrub
+    TYPE STATIC_LIBRARY
+    SOURCES scrub.cc
+    MODULE_DEPENDENCIES repair_verify
+  )
+  target_include_directories(
+    hfs_repair_scrub
+    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
+  )
+endif()

@@ -1,0 +1,1512 @@
+diff --git a/include/harnessfs/file/core/core.hpp b/include/harnessfs/file/core/core.hpp
+new file mode 100644
+index 0000000..5a61968
+--- /dev/null
++++ b/include/harnessfs/file/core/core.hpp
+@@ -0,0 +1,294 @@
++#pragma once
++
++#include <array>
++#include <compare>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <set>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::file::core {
++
++using Byte = std::uint8_t;
++using Bytes = std::vector<Byte>;
++using ObjectId = std::array<Byte, 32>;
++
++inline constexpr std::uint16_t kCanonicalFormatVersion = 1;
++inline constexpr std::uint16_t kManifestFormatVersion = 1;
++inline constexpr std::uint32_t kMaximumExtentSize = 4U * 1024U * 1024U;
++
++enum class PublicationErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_inode,
++  invalid_argument,
++  empty_protection_set,
++  invalid_protection_domain,
++  unknown_extent,
++  immutable_conflict,
++  malformed_manifest,
++  unknown_stage,
++  unexpected_receipt,
++  incomplete_protection,
++  stale_cluster_epoch,
++  stale_term,
++  stale_write_epoch,
++  wrong_authority_inode,
++  term_not_increasing,
++  cluster_epoch_not_increasing,
++  generation_conflict,
++  counter_exhausted,
++  no_visible_generation,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    PublicationErrc error) noexcept {
++  switch (error) {
++    case PublicationErrc::none: return "none";
++    case PublicationErrc::invalid_config: return "invalid_config";
++    case PublicationErrc::invalid_inode: return "invalid_inode";
++    case PublicationErrc::invalid_argument: return "invalid_argument";
++    case PublicationErrc::empty_protection_set: return "empty_protection_set";
++    case PublicationErrc::invalid_protection_domain:
++      return "invalid_protection_domain";
++    case PublicationErrc::unknown_extent: return "unknown_extent";
++    case PublicationErrc::immutable_conflict: return "immutable_conflict";
++    case PublicationErrc::malformed_manifest: return "malformed_manifest";
++    case PublicationErrc::unknown_stage: return "unknown_stage";
++    case PublicationErrc::unexpected_receipt: return "unexpected_receipt";
++    case PublicationErrc::incomplete_protection: return "incomplete_protection";
++    case PublicationErrc::stale_cluster_epoch: return "stale_cluster_epoch";
++    case PublicationErrc::stale_term: return "stale_term";
++    case PublicationErrc::stale_write_epoch: return "stale_write_epoch";
++    case PublicationErrc::wrong_authority_inode:
++      return "wrong_authority_inode";
++    case PublicationErrc::term_not_increasing: return "term_not_increasing";
++    case PublicationErrc::cluster_epoch_not_increasing:
++      return "cluster_epoch_not_increasing";
++    case PublicationErrc::generation_conflict: return "generation_conflict";
++    case PublicationErrc::counter_exhausted: return "counter_exhausted";
++    case PublicationErrc::no_visible_generation:
++      return "no_visible_generation";
++    case PublicationErrc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct PublicationError {
++  PublicationErrc code{PublicationErrc::none};
++  std::uint64_t subject{};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  std::vector<std::uint64_t> details;
++
++  friend bool operator==(const PublicationError&,
++                         const PublicationError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(PublicationErrc code, std::uint64_t subject = 0,
++                        std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        std::vector<std::uint64_t> details = {}) {
++    Result result;
++    result.error_ = {code, subject, expected, actual, std::move(details)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const PublicationError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  PublicationError error_{};
++};
++
++struct Status {
++  PublicationError error{};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == PublicationErrc::none;
++  }
++};
++
++struct ObjectKey {
++  ObjectId content_id{};
++  std::uint64_t object_generation{};
++
++  friend constexpr bool operator==(const ObjectKey&,
++                                   const ObjectKey&) = default;
++  friend constexpr auto operator<=>(const ObjectKey&,
++                                    const ObjectKey&) = default;
++};
++
++// The integrity layer supplies content_id and content_root after checking the
++// object. This catalog adds the publication invariant: a logical object key is
++// insert-only and can never be rebound to different bytes or metadata.
++struct ExtentObject {
++  ObjectKey key;
++  ObjectId content_root{};
++  Bytes payload;
++
++  friend bool operator==(const ExtentObject&, const ExtentObject&) = default;
++};
++
++struct ManifestLeaf {
++  ObjectKey extent;
++  std::uint64_t logical_offset{};
++  std::uint64_t logical_length{};
++  ObjectId content_root{};
++
++  friend constexpr bool operator==(const ManifestLeaf&,
++                                   const ManifestLeaf&) = default;
++};
++
++struct Manifest {
++  ObjectId root{};
++  std::uint64_t logical_size{};
++  std::vector<ManifestLeaf> leaves;
++
++  friend bool operator==(const Manifest&, const Manifest&) = default;
++};
++
++struct PublicationConfig {
++  std::uint64_t cluster_epoch{1};
++  std::uint64_t term{1};
++  // Retained in canonical state for byte agreement with the publication model.
++  std::uint64_t cleanup_grace_sequences{1};
++  std::size_t maximum_manifest_extents{65'536};
++};
++
++struct ControlAuthority {
++  std::uint64_t cluster_epoch{};
++  std::uint64_t term{};
++
++  friend constexpr bool operator==(const ControlAuthority&,
++                                   const ControlAuthority&) = default;
++};
++
++struct WriteAuthority {
++  std::uint64_t cluster_epoch{};
++  std::uint64_t term{};
++  std::uint64_t inode{};
++  std::uint64_t write_epoch{};
++
++  [[nodiscard]] constexpr ControlAuthority control() const noexcept {
++    return {cluster_epoch, term};
++  }
++  friend constexpr bool operator==(const WriteAuthority&,
++                                   const WriteAuthority&) = default;
++};
++
++struct StagedGeneration {
++  std::uint64_t id{};
++  std::uint64_t inode{};
++  Manifest manifest;
++  Bytes manifest_bytes;
++  std::set<std::uint64_t> required_domains;
++  std::set<std::uint64_t> durable_receipts;
++
++  [[nodiscard]] bool fully_protected() const noexcept;
++  [[nodiscard]] std::vector<std::uint64_t> missing_domains() const;
++  friend bool operator==(const StagedGeneration&,
++                         const StagedGeneration&) = default;
++};
++
++struct FileGeneration {
++  std::uint64_t inode{};
++  std::uint64_t data_generation{};
++  Manifest manifest;
++  Bytes manifest_bytes;
++  std::uint64_t published_at_sequence{};
++
++  friend bool operator==(const FileGeneration&,
++                         const FileGeneration&) = default;
++};
++
++// Deterministic encoding used as the opaque manifest payload in the reference
++// publication model. Callers use the protected root as identity; this function
++// does not claim to calculate that cryptographic identity.
++[[nodiscard]] Bytes encode_manifest(const Manifest& manifest);
++
++// PublicationCore is a thread-safe, deterministic state machine. Registered
++// objects and staged roots are deliberately absent from namespace lookups.
++// publish() performs one fenced compare-and-swap while holding the state lock,
++// so every observer receives either the complete old generation or the
++// complete new generation.
++class PublicationCore {
++ public:
++  PublicationCore() noexcept;
++  ~PublicationCore();
++  PublicationCore(PublicationCore&&) noexcept;
++  PublicationCore& operator=(PublicationCore&&) noexcept;
++  PublicationCore(const PublicationCore&) = delete;
++  PublicationCore& operator=(const PublicationCore&) = delete;
++
++  [[nodiscard]] static Result<PublicationCore> create(
++      PublicationConfig config = {});
++
++  [[nodiscard]] Result<bool> register_extent(ExtentObject extent);
++  // required_domains is the complete selected layout for every object in the
++  // generation, including the immutable manifest object.
++  [[nodiscard]] Result<StagedGeneration> stage(
++      std::uint64_t inode, Manifest manifest,
++      std::span<const std::uint64_t> required_domains);
++  // The storage layer calls this only after verifying that domain durably
++  // sealed its complete share of the staged extents and manifest blocks.
++  [[nodiscard]] Result<bool> record_receipt(std::uint64_t stage,
++                                            std::uint64_t domain);
++  [[nodiscard]] Result<StagedGeneration> discard_stage(std::uint64_t stage);
++
++  [[nodiscard]] Result<WriteAuthority> acquire_write(std::uint64_t inode);
++  [[nodiscard]] Status elect(std::uint64_t proposed_term);
++  [[nodiscard]] Status recover(std::uint64_t proposed_cluster_epoch);
++  [[nodiscard]] Result<FileGeneration> publish(
++      std::uint64_t stage, std::uint64_t expected_generation,
++      WriteAuthority authority);
++
++  [[nodiscard]] std::optional<StagedGeneration> stage_state(
++      std::uint64_t stage) const;
++  [[nodiscard]] std::optional<FileGeneration> visible(
++      std::uint64_t inode) const;
++  [[nodiscard]] std::optional<FileGeneration> generation(
++      std::uint64_t inode, std::uint64_t data_generation) const;
++  [[nodiscard]] Result<Bytes> read(std::uint64_t inode,
++                                   std::uint64_t logical_offset,
++                                   std::size_t length) const;
++  [[nodiscard]] bool extent_reachable(const ObjectKey& extent) const;
++  [[nodiscard]] bool manifest_root_reachable(const ObjectId& root) const;
++
++  [[nodiscard]] std::uint64_t cluster_epoch() const noexcept;
++  [[nodiscard]] std::uint64_t term() const noexcept;
++  [[nodiscard]] std::uint64_t namespace_sequence() const noexcept;
++  [[nodiscard]] ControlAuthority control_authority() const noexcept;
++
++  // Byte-for-byte compatible with PublicationModel::canonical_bytes() for the
++  // construction/publication surface implemented by this core.
++  [[nodiscard]] Bytes canonical_bytes() const;
++
++ private:
++  struct Impl;
++  explicit PublicationCore(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::file::core
+diff --git a/src/file/core/core.cc b/src/file/core/core.cc
+new file mode 100644
+index 0000000..e7aeb0c
+--- /dev/null
++++ b/src/file/core/core.cc
+@@ -0,0 +1,615 @@
++#include <harnessfs/file/core/core.hpp>
++
++#include <algorithm>
++#include <iterator>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <shared_mutex>
++
++namespace harnessfs::file::core {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++class Encoder {
++ public:
++  void raw(std::span<const Byte> value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++
++  void u16(std::uint16_t value) {
++    bytes_.push_back(static_cast<Byte>(value >> 8U));
++    bytes_.push_back(static_cast<Byte>(value));
++  }
++
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 64; shift != 0; shift -= 8) {
++      bytes_.push_back(static_cast<Byte>(value >> (shift - 8)));
++    }
++  }
++
++  void length(std::size_t value) { u64(static_cast<std::uint64_t>(value)); }
++
++  void bytes(std::span<const Byte> value) {
++    length(value.size());
++    raw(value);
++  }
++
++  void values(const std::set<std::uint64_t>& value) {
++    length(value.size());
++    for (const auto element : value) {
++      u64(element);
++    }
++  }
++
++  [[nodiscard]] Bytes finish() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++Status failure(PublicationErrc code, std::uint64_t subject = 0,
++               std::uint64_t expected = 0, std::uint64_t actual = 0) {
++  return {{code, subject, expected, actual, {}}};
++}
++
++}  // namespace
++
++bool StagedGeneration::fully_protected() const noexcept {
++  return required_domains == durable_receipts;
++}
++
++std::vector<std::uint64_t> StagedGeneration::missing_domains() const {
++  std::vector<std::uint64_t> missing;
++  std::set_difference(required_domains.begin(), required_domains.end(),
++                      durable_receipts.begin(), durable_receipts.end(),
++                      std::back_inserter(missing));
++  return missing;
++}
++
++Bytes encode_manifest(const Manifest& manifest) {
++  Encoder encoder;
++  constexpr std::array<Byte, 4> magic{'H', 'F', 'S', 'M'};
++  encoder.raw(magic);
++  encoder.u16(kManifestFormatVersion);
++  encoder.raw(manifest.root);
++  encoder.u64(manifest.logical_size);
++  encoder.length(manifest.leaves.size());
++  for (const auto& leaf : manifest.leaves) {
++    encoder.raw(leaf.extent.content_id);
++    encoder.u64(leaf.extent.object_generation);
++    encoder.u64(leaf.logical_offset);
++    encoder.u64(leaf.logical_length);
++    encoder.raw(leaf.content_root);
++  }
++  return std::move(encoder).finish();
++}
++
++struct PublicationCore::Impl {
++  explicit Impl(PublicationConfig initial_config)
++      : config(initial_config), cluster_epoch(initial_config.cluster_epoch),
++        term(initial_config.term) {}
++
++  PublicationConfig config;
++  mutable std::shared_mutex mutex;
++  std::uint64_t cluster_epoch;
++  std::uint64_t term;
++  std::uint64_t namespace_sequence{};
++  std::uint64_t next_stage{1};
++  std::map<ObjectKey, ExtentObject> extents;
++  std::map<ObjectId, Bytes> manifest_objects;
++  std::map<std::uint64_t, std::uint64_t> write_epochs;
++  std::map<std::uint64_t, StagedGeneration> staging;
++  std::map<std::uint64_t, std::map<std::uint64_t, FileGeneration>> generations;
++
++  [[nodiscard]] std::uint64_t visible_generation_number(
++      std::uint64_t inode) const {
++    const auto found = generations.find(inode);
++    if (found == generations.end() || found->second.empty()) {
++      return 0;
++    }
++    return found->second.rbegin()->first;
++  }
++
++  [[nodiscard]] Status validate_control(ControlAuthority authority) const {
++    if (authority.cluster_epoch != cluster_epoch) {
++      return failure(PublicationErrc::stale_cluster_epoch, 0, cluster_epoch,
++                     authority.cluster_epoch);
++    }
++    if (authority.term != term) {
++      return failure(PublicationErrc::stale_term, 0, term, authority.term);
++    }
++    return {};
++  }
++
++  [[nodiscard]] Status validate_write(WriteAuthority authority,
++                                      std::uint64_t inode) const {
++    if (const auto status = validate_control(authority.control()); !status) {
++      return status;
++    }
++    if (authority.inode != inode) {
++      return failure(PublicationErrc::wrong_authority_inode, inode, inode,
++                     authority.inode);
++    }
++    const auto found = write_epochs.find(inode);
++    const auto current = found == write_epochs.end() ? 0 : found->second;
++    if (current == 0 || authority.write_epoch != current) {
++      return failure(PublicationErrc::stale_write_epoch, inode, current,
++                     authority.write_epoch);
++    }
++    return {};
++  }
++};
++
++PublicationCore::PublicationCore() noexcept = default;
++PublicationCore::~PublicationCore() = default;
++PublicationCore::PublicationCore(PublicationCore&&) noexcept = default;
++PublicationCore& PublicationCore::operator=(PublicationCore&&) noexcept = default;
++
++PublicationCore::PublicationCore(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<PublicationCore> PublicationCore::create(PublicationConfig config) {
++  if (config.cluster_epoch == 0 || config.term == 0 ||
++      config.maximum_manifest_extents == 0) {
++    return Result<PublicationCore>::failure(PublicationErrc::invalid_config);
++  }
++  return Result<PublicationCore>::success(
++      PublicationCore(std::make_unique<Impl>(config)));
++}
++
++Result<bool> PublicationCore::register_extent(ExtentObject extent) {
++  if (!impl_ || all_zero(extent.key.content_id) ||
++      extent.key.object_generation == 0 || all_zero(extent.content_root) ||
++      extent.payload.empty()) {
++    return Result<bool>::failure(PublicationErrc::invalid_argument);
++  }
++  if (extent.payload.size() > kMaximumExtentSize) {
++    return Result<bool>::failure(PublicationErrc::resource_limit, 0,
++                                 kMaximumExtentSize, extent.payload.size());
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->extents.find(extent.key);
++  if (found != impl_->extents.end()) {
++    if (found->second == extent) {
++      return Result<bool>::success(false);
++    }
++    return Result<bool>::failure(PublicationErrc::immutable_conflict,
++                                 extent.key.object_generation);
++  }
++  impl_->extents.emplace(extent.key, std::move(extent));
++  return Result<bool>::success(true);
++}
++
++Result<StagedGeneration> PublicationCore::stage(
++    std::uint64_t inode, Manifest manifest,
++    std::span<const std::uint64_t> required_domains) {
++  if (!impl_ || inode == 0) {
++    return Result<StagedGeneration>::failure(PublicationErrc::invalid_inode,
++                                             inode);
++  }
++  if (required_domains.empty()) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::empty_protection_set);
++  }
++  std::set<std::uint64_t> domains(required_domains.begin(),
++                                  required_domains.end());
++  if (domains.contains(0)) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::invalid_protection_domain);
++  }
++  if (all_zero(manifest.root)) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::malformed_manifest);
++  }
++
++  std::unique_lock lock(impl_->mutex);
++  if (manifest.leaves.size() > impl_->config.maximum_manifest_extents) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::resource_limit, inode,
++        impl_->config.maximum_manifest_extents, manifest.leaves.size());
++  }
++  std::uint64_t previous_end = 0;
++  bool first = true;
++  for (const auto& leaf : manifest.leaves) {
++    if (leaf.logical_length == 0 ||
++        leaf.logical_offset >
++            std::numeric_limits<std::uint64_t>::max() - leaf.logical_length) {
++      return Result<StagedGeneration>::failure(
++          PublicationErrc::malformed_manifest, inode);
++    }
++    const auto leaf_end = leaf.logical_offset + leaf.logical_length;
++    if ((!first && leaf.logical_offset < previous_end) ||
++        leaf_end > manifest.logical_size) {
++      return Result<StagedGeneration>::failure(
++          PublicationErrc::malformed_manifest, inode);
++    }
++    const auto object = impl_->extents.find(leaf.extent);
++    if (object == impl_->extents.end()) {
++      return Result<StagedGeneration>::failure(PublicationErrc::unknown_extent,
++                                               leaf.extent.object_generation);
++    }
++    if (leaf.content_root != object->second.content_root ||
++        leaf.logical_length != object->second.payload.size()) {
++      return Result<StagedGeneration>::failure(
++          PublicationErrc::malformed_manifest,
++          leaf.extent.object_generation);
++    }
++    first = false;
++    previous_end = leaf_end;
++  }
++
++  auto manifest_bytes = encode_manifest(manifest);
++  const auto existing_root = impl_->manifest_objects.find(manifest.root);
++  if (existing_root != impl_->manifest_objects.end() &&
++      existing_root->second != manifest_bytes) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::immutable_conflict);
++  }
++  if (impl_->next_stage == std::numeric_limits<std::uint64_t>::max()) {
++    return Result<StagedGeneration>::failure(
++        PublicationErrc::counter_exhausted);
++  }
++
++  const auto id = impl_->next_stage;
++  StagedGeneration staged{id, inode, std::move(manifest),
++                          std::move(manifest_bytes), std::move(domains), {}};
++  if (existing_root == impl_->manifest_objects.end()) {
++    impl_->manifest_objects.emplace(staged.manifest.root,
++                                    staged.manifest_bytes);
++  }
++  impl_->staging.emplace(id, staged);
++  ++impl_->next_stage;
++  return Result<StagedGeneration>::success(std::move(staged));
++}
++
++Result<bool> PublicationCore::record_receipt(std::uint64_t stage,
++                                             std::uint64_t domain) {
++  if (!impl_) {
++    return Result<bool>::failure(PublicationErrc::unknown_stage, stage);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<bool>::failure(PublicationErrc::unknown_stage, stage);
++  }
++  if (!found->second.required_domains.contains(domain)) {
++    return Result<bool>::failure(PublicationErrc::unexpected_receipt, stage,
++                                 0, domain);
++  }
++  return Result<bool>::success(
++      found->second.durable_receipts.insert(domain).second);
++}
++
++Result<StagedGeneration> PublicationCore::discard_stage(std::uint64_t stage) {
++  if (!impl_) {
++    return Result<StagedGeneration>::failure(PublicationErrc::unknown_stage,
++                                             stage);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<StagedGeneration>::failure(PublicationErrc::unknown_stage,
++                                             stage);
++  }
++  auto discarded = std::move(found->second);
++  impl_->staging.erase(found);
++  return Result<StagedGeneration>::success(std::move(discarded));
++}
++
++Result<WriteAuthority> PublicationCore::acquire_write(std::uint64_t inode) {
++  if (!impl_ || inode == 0) {
++    return Result<WriteAuthority>::failure(PublicationErrc::invalid_inode,
++                                           inode);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->write_epochs.find(inode);
++  const auto current = found == impl_->write_epochs.end() ? 0 : found->second;
++  if (current == std::numeric_limits<std::uint64_t>::max()) {
++    return Result<WriteAuthority>::failure(
++        PublicationErrc::counter_exhausted, inode);
++  }
++  const auto next = current + 1;
++  impl_->write_epochs[inode] = next;
++  return Result<WriteAuthority>::success(
++      {impl_->cluster_epoch, impl_->term, inode, next});
++}
++
++Status PublicationCore::elect(std::uint64_t proposed_term) {
++  if (!impl_) {
++    return failure(PublicationErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  if (proposed_term <= impl_->term) {
++    return failure(PublicationErrc::term_not_increasing, 0, impl_->term + 1,
++                   proposed_term);
++  }
++  impl_->term = proposed_term;
++  return {};
++}
++
++Status PublicationCore::recover(std::uint64_t proposed_cluster_epoch) {
++  if (!impl_) {
++    return failure(PublicationErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  if (proposed_cluster_epoch <= impl_->cluster_epoch) {
++    return failure(PublicationErrc::cluster_epoch_not_increasing, 0,
++                   impl_->cluster_epoch + 1, proposed_cluster_epoch);
++  }
++  impl_->cluster_epoch = proposed_cluster_epoch;
++  return {};
++}
++
++Result<FileGeneration> PublicationCore::publish(
++    std::uint64_t stage, std::uint64_t expected_generation,
++    WriteAuthority authority) {
++  if (!impl_) {
++    return Result<FileGeneration>::failure(PublicationErrc::unknown_stage,
++                                           stage);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto staged = impl_->staging.find(stage);
++  if (staged == impl_->staging.end()) {
++    return Result<FileGeneration>::failure(PublicationErrc::unknown_stage,
++                                           stage);
++  }
++  if (const auto status = impl_->validate_write(authority, staged->second.inode);
++      !status) {
++    return Result<FileGeneration>::failure(
++        status.error.code, status.error.subject, status.error.expected,
++        status.error.actual, status.error.details);
++  }
++  if (!staged->second.fully_protected()) {
++    return Result<FileGeneration>::failure(
++        PublicationErrc::incomplete_protection, stage, 0, 0,
++        staged->second.missing_domains());
++  }
++  const auto current =
++      impl_->visible_generation_number(staged->second.inode);
++  if (current != expected_generation) {
++    return Result<FileGeneration>::failure(PublicationErrc::generation_conflict,
++                                           staged->second.inode,
++                                           expected_generation, current);
++  }
++  if (current == std::numeric_limits<std::uint64_t>::max() ||
++      impl_->namespace_sequence == std::numeric_limits<std::uint64_t>::max()) {
++    return Result<FileGeneration>::failure(
++        PublicationErrc::counter_exhausted, staged->second.inode);
++  }
++
++  const auto data_generation = current + 1;
++  const auto sequence = impl_->namespace_sequence + 1;
++  FileGeneration generation{staged->second.inode, data_generation,
++                            staged->second.manifest,
++                            staged->second.manifest_bytes, sequence};
++  // try_emplace is the only potentially allocating state change. On failure,
++  // the old root, sequence, and stage remain intact. Readers cannot observe the
++  // insertion until this exclusive lock is released.
++  auto& versions = impl_->generations[generation.inode];
++  const auto [position, inserted] =
++      versions.try_emplace(data_generation, generation);
++  if (!inserted) {
++    return Result<FileGeneration>::failure(PublicationErrc::generation_conflict,
++                                           generation.inode, data_generation,
++                                           position->first);
++  }
++  impl_->staging.erase(staged);
++  impl_->namespace_sequence = sequence;
++  return Result<FileGeneration>::success(std::move(generation));
++}
++
++std::optional<StagedGeneration> PublicationCore::stage_state(
++    std::uint64_t stage) const {
++  if (!impl_) {
++    return std::nullopt;
++  }
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  return found == impl_->staging.end()
++             ? std::nullopt
++             : std::optional<StagedGeneration>(found->second);
++}
++
++std::optional<FileGeneration> PublicationCore::visible(
++    std::uint64_t inode) const {
++  if (!impl_) {
++    return std::nullopt;
++  }
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->generations.find(inode);
++  return found == impl_->generations.end() || found->second.empty()
++             ? std::nullopt
++             : std::optional<FileGeneration>(found->second.rbegin()->second);
++}
++
++std::optional<FileGeneration> PublicationCore::generation(
++    std::uint64_t inode, std::uint64_t data_generation) const {
++  if (!impl_) {
++    return std::nullopt;
++  }
++  std::shared_lock lock(impl_->mutex);
++  const auto versions = impl_->generations.find(inode);
++  if (versions == impl_->generations.end()) {
++    return std::nullopt;
++  }
++  const auto found = versions->second.find(data_generation);
++  return found == versions->second.end()
++             ? std::nullopt
++             : std::optional<FileGeneration>(found->second);
++}
++
++Result<Bytes> PublicationCore::read(std::uint64_t inode,
++                                    std::uint64_t logical_offset,
++                                    std::size_t length) const {
++  if (!impl_) {
++    return Result<Bytes>::failure(PublicationErrc::no_visible_generation,
++                                  inode);
++  }
++  std::shared_lock lock(impl_->mutex);
++  const auto versions = impl_->generations.find(inode);
++  if (versions == impl_->generations.end() || versions->second.empty()) {
++    return Result<Bytes>::failure(PublicationErrc::no_visible_generation,
++                                  inode);
++  }
++  const auto& manifest = versions->second.rbegin()->second.manifest;
++  if (logical_offset >= manifest.logical_size || length == 0) {
++    return Result<Bytes>::success({});
++  }
++  const auto available = manifest.logical_size - logical_offset;
++  const auto requested = static_cast<std::uint64_t>(length);
++  const auto result_length = std::min(available, requested);
++  if (result_length > std::numeric_limits<std::size_t>::max()) {
++    return Result<Bytes>::failure(PublicationErrc::resource_limit, inode);
++  }
++  Bytes result(static_cast<std::size_t>(result_length), 0);
++  const auto read_end = logical_offset + result_length;
++  for (const auto& leaf : manifest.leaves) {
++    const auto leaf_end = leaf.logical_offset + leaf.logical_length;
++    const auto overlap_start = std::max(logical_offset, leaf.logical_offset);
++    const auto overlap_end = std::min(read_end, leaf_end);
++    if (overlap_start >= overlap_end) {
++      continue;
++    }
++    const auto object = impl_->extents.find(leaf.extent);
++    if (object == impl_->extents.end()) {
++      return Result<Bytes>::failure(PublicationErrc::unknown_extent,
++                                    leaf.extent.object_generation);
++    }
++    const auto source_offset = overlap_start - leaf.logical_offset;
++    const auto destination_offset = overlap_start - logical_offset;
++    const auto count = overlap_end - overlap_start;
++    std::copy_n(object->second.payload.begin() +
++                    static_cast<std::ptrdiff_t>(source_offset),
++                static_cast<std::ptrdiff_t>(count),
++                result.begin() +
++                    static_cast<std::ptrdiff_t>(destination_offset));
++  }
++  return Result<Bytes>::success(std::move(result));
++}
++
++bool PublicationCore::extent_reachable(const ObjectKey& extent) const {
++  if (!impl_) {
++    return false;
++  }
++  std::shared_lock lock(impl_->mutex);
++  for (const auto& [inode, versions] : impl_->generations) {
++    static_cast<void>(inode);
++    for (const auto& [number, generation] : versions) {
++      static_cast<void>(number);
++      if (std::any_of(generation.manifest.leaves.begin(),
++                      generation.manifest.leaves.end(),
++                      [&](const ManifestLeaf& leaf) {
++                        return leaf.extent == extent;
++                      })) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++bool PublicationCore::manifest_root_reachable(const ObjectId& root) const {
++  if (!impl_) {
++    return false;
++  }
++  std::shared_lock lock(impl_->mutex);
++  for (const auto& [inode, versions] : impl_->generations) {
++    static_cast<void>(inode);
++    for (const auto& [number, generation] : versions) {
++      static_cast<void>(number);
++      if (generation.manifest.root == root) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++std::uint64_t PublicationCore::cluster_epoch() const noexcept {
++  if (!impl_) {
++    return 0;
++  }
++  std::shared_lock lock(impl_->mutex);
++  return impl_->cluster_epoch;
++}
++
++std::uint64_t PublicationCore::term() const noexcept {
++  if (!impl_) {
++    return 0;
++  }
++  std::shared_lock lock(impl_->mutex);
++  return impl_->term;
++}
++
++std::uint64_t PublicationCore::namespace_sequence() const noexcept {
++  if (!impl_) {
++    return 0;
++  }
++  std::shared_lock lock(impl_->mutex);
++  return impl_->namespace_sequence;
++}
++
++ControlAuthority PublicationCore::control_authority() const noexcept {
++  if (!impl_) {
++    return {};
++  }
++  std::shared_lock lock(impl_->mutex);
++  return {impl_->cluster_epoch, impl_->term};
++}
++
++Bytes PublicationCore::canonical_bytes() const {
++  if (!impl_) {
++    return {};
++  }
++  std::shared_lock lock(impl_->mutex);
++  Encoder encoder;
++  constexpr std::array<Byte, 4> magic{'H', 'F', 'S', 'P'};
++  encoder.raw(magic);
++  encoder.u16(kCanonicalFormatVersion);
++  encoder.u64(impl_->cluster_epoch);
++  encoder.u64(impl_->term);
++  encoder.u64(impl_->config.cleanup_grace_sequences);
++  encoder.u64(impl_->namespace_sequence);
++  encoder.u64(impl_->next_stage);
++  encoder.u64(1);  // next snapshot id in the reference model
++  encoder.u64(1);  // next open-pin id in the reference model
++  encoder.u64(1);  // next delete-intent id in the reference model
++
++  encoder.length(impl_->write_epochs.size());
++  for (const auto& [inode, epoch] : impl_->write_epochs) {
++    encoder.u64(inode);
++    encoder.u64(epoch);
++  }
++  encoder.length(impl_->staging.size());
++  for (const auto& [id, stage] : impl_->staging) {
++    encoder.u64(id);
++    encoder.u64(stage.inode);
++    encoder.bytes(stage.manifest_bytes);
++    encoder.values(stage.required_domains);
++    encoder.values(stage.durable_receipts);
++  }
++  encoder.length(impl_->generations.size());
++  for (const auto& [inode, versions] : impl_->generations) {
++    encoder.u64(inode);
++    encoder.length(versions.size());
++    for (const auto& [number, generation] : versions) {
++      encoder.u64(number);
++      encoder.bytes(generation.manifest_bytes);
++      encoder.u64(generation.published_at_sequence);
++    }
++  }
++  encoder.length(0);  // snapshots
++  encoder.length(0);  // open pins
++  encoder.length(0);  // tombstones
++  encoder.length(0);  // delete intents
++  encoder.length(0);  // deleted generations
++  return std::move(encoder).finish();
++}
++
++}  // namespace harnessfs::file::core
+diff --git a/src/file/core/hfs-module.cmake b/src/file/core/hfs-module.cmake
+new file mode 100644
+index 0000000..0ee4c68
+--- /dev/null
++++ b/src/file/core/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME file_core
++    TYPE STATIC_LIBRARY
++    SOURCES core.cc
++  )
++  target_include_directories(
++    hfs_file_core
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/publication/core/hfs-module.cmake b/tests/cpp/publication/core/hfs-module.cmake
+new file mode 100644
+index 0000000..1d1dece
+--- /dev/null
++++ b/tests/cpp/publication/core/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME publication_core_contract
++  TYPE TEST
++  SOURCES publication_core_contract_test.cc
++  MODULE_DEPENDENCIES file_core
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.publication_core_contract
++    PROPERTIES LABELS "cpp;unit;publication;file-core" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/publication/core/publication_core_contract_test.cc b/tests/cpp/publication/core/publication_core_contract_test.cc
+new file mode 100644
+index 0000000..f214773
+--- /dev/null
++++ b/tests/cpp/publication/core/publication_core_contract_test.cc
+@@ -0,0 +1,549 @@
++#include <harnessfs/file/core/core.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <iostream>
++#include <map>
++#include <set>
++#include <span>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace publication = harnessfs::file::core;
++
++int failures = 0;
++
++void expect(bool condition, const std::string& description) {
++  if (!condition) {
++    std::cerr << "FAIL: " << description << '\n';
++    ++failures;
++  }
++}
++
++publication::ObjectId id(publication::Byte seed) {
++  publication::ObjectId result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    result[index] = static_cast<publication::Byte>(seed + index);
++  }
++  return result;
++}
++
++publication::Bytes bytes(std::size_t size, publication::Byte value) {
++  return publication::Bytes(size, value);
++}
++
++publication::ExtentObject extent(publication::Byte object_seed,
++                                 std::uint64_t object_generation,
++                                 publication::Byte root_seed,
++                                 publication::Bytes payload) {
++  return {{id(object_seed), object_generation}, id(root_seed),
++          std::move(payload)};
++}
++
++publication::Manifest manifest(publication::Byte root_seed,
++                               std::uint64_t logical_size,
++                               std::vector<publication::ManifestLeaf> leaves) {
++  return {id(root_seed), logical_size, std::move(leaves)};
++}
++
++publication::ManifestLeaf leaf(const publication::ExtentObject& object,
++                               std::uint64_t offset) {
++  return {object.key, offset, object.payload.size(), object.content_root};
++}
++
++publication::PublicationCore new_core() {
++  auto result = publication::PublicationCore::create();
++  expect(static_cast<bool>(result), "valid publication configuration creates");
++  return result ? std::move(result).value() : publication::PublicationCore{};
++}
++
++void immutable_objects_and_receipts_gate_reachability() {
++  auto core = new_core();
++  const auto first_extent = extent(1, 41, 51, bytes(4, 'A'));
++  auto inserted = core.register_extent(first_extent);
++  expect(inserted && inserted.value(), "new immutable extent registers");
++  auto repeated = core.register_extent(first_extent);
++  expect(repeated && !repeated.value(), "byte-identical extent retry is idempotent");
++
++  auto conflicting_extent = first_extent;
++  conflicting_extent.payload[0] = 'X';
++  const auto conflict = core.register_extent(conflicting_extent);
++  expect(!conflict && conflict.error().code ==
++                          publication::PublicationErrc::immutable_conflict,
++         "an extent key cannot be rebound to different bytes");
++
++  const auto first_manifest =
++      manifest(71, 4, {leaf(first_extent, 0)});
++  const std::array<std::uint64_t, 2> protection{2, 1};
++  auto staged = core.stage(7, first_manifest, protection);
++  expect(static_cast<bool>(staged), "valid immutable generation stages");
++  if (!staged) {
++    return;
++  }
++  expect(!core.visible(7) && !core.extent_reachable(first_extent.key) &&
++             !core.manifest_root_reachable(first_manifest.root),
++         "staged extents and roots have no namespace reachability");
++  const auto invisible_read = core.read(7, 0, 4);
++  expect(!invisible_read && invisible_read.error().code ==
++                                publication::PublicationErrc::no_visible_generation,
++         "uncommitted bytes cannot be read through an inode");
++
++  auto authority = core.acquire_write(7);
++  expect(static_cast<bool>(authority), "write authority is acquired");
++  expect(static_cast<bool>(core.record_receipt(staged.value().id, 1)),
++         "one durable receipt records");
++  const auto before_incomplete = core.canonical_bytes();
++  auto incomplete = core.publish(staged.value().id, 0, authority.value());
++  expect(!incomplete && incomplete.error().code ==
++                            publication::PublicationErrc::incomplete_protection &&
++             incomplete.error().details == std::vector<std::uint64_t>{2},
++         "publication reports every missing protection domain");
++  expect(core.canonical_bytes() == before_incomplete && !core.visible(7),
++         "a rejected publication has no partial state mutation");
++
++  auto second_receipt = core.record_receipt(staged.value().id, 2);
++  auto duplicate_receipt = core.record_receipt(staged.value().id, 2);
++  expect(second_receipt && second_receipt.value() && duplicate_receipt &&
++             !duplicate_receipt.value(),
++         "durable receipt retries are idempotent");
++  auto published = core.publish(staged.value().id, 0, authority.value());
++  expect(published && published.value().data_generation == 1 &&
++             published.value().published_at_sequence == 1,
++         "the complete receipted generation publishes once");
++  const auto read = core.read(7, 0, 4);
++  expect(read && read.value() == bytes(4, 'A'),
++         "published manifest resolves exactly its immutable bytes");
++  expect(core.extent_reachable(first_extent.key) &&
++             core.manifest_root_reachable(first_manifest.root) &&
++             !core.stage_state(staged.value().id),
++         "one atomic commit makes only the complete generation reachable");
++
++  const auto orphan_extent = extent(2, 42, 52, bytes(4, 'B'));
++  expect(static_cast<bool>(core.register_extent(orphan_extent)),
++         "orphan candidate extent registers outside the namespace");
++  const auto orphan_manifest = manifest(72, 4, {leaf(orphan_extent, 0)});
++  auto orphan = core.stage(7, orphan_manifest, protection);
++  expect(static_cast<bool>(orphan), "orphan generation stages");
++  if (orphan) {
++    expect(static_cast<bool>(core.record_receipt(orphan.value().id, 1)) &&
++               static_cast<bool>(core.record_receipt(orphan.value().id, 2)),
++           "orphan may become fully durable without becoming reachable");
++    expect(!core.extent_reachable(orphan_extent.key) &&
++               !core.manifest_root_reachable(orphan_manifest.root),
++           "even a fully receipted stage is invisible before root commit");
++    expect(static_cast<bool>(core.discard_stage(orphan.value().id)),
++           "uncommitted orphan discards cleanly");
++    expect(!core.extent_reachable(orphan_extent.key) &&
++               !core.manifest_root_reachable(orphan_manifest.root),
++           "discarded extent and root remain unreachable");
++  }
++
++  auto root_alias = manifest(71, 4, {leaf(orphan_extent, 0)});
++  const auto root_conflict = core.stage(7, root_alias, protection);
++  expect(!root_conflict && root_conflict.error().code ==
++                               publication::PublicationErrc::immutable_conflict,
++         "a manifest root cannot be rebound to different leaves");
++}
++
++void every_interruption_cut_exposes_only_one_whole_generation() {
++  const auto old_extent = extent(11, 1, 31, bytes(4, 'O'));
++  const auto old_tail = extent(13, 1, 33, bytes(4, 'o'));
++  const auto new_extent = extent(12, 2, 32, bytes(4, 'N'));
++  const auto new_tail = extent(14, 2, 34, bytes(4, 'n'));
++  const auto old_manifest =
++      manifest(81, 8, {leaf(old_extent, 0), leaf(old_tail, 4)});
++  const auto new_manifest =
++      manifest(82, 8, {leaf(new_extent, 0), leaf(new_tail, 4)});
++  const publication::Bytes old_bytes{'O', 'O', 'O', 'O', 'o', 'o', 'o', 'o'};
++  const publication::Bytes new_bytes{'N', 'N', 'N', 'N', 'n', 'n', 'n', 'n'};
++  const std::array<std::uint64_t, 2> protection{11, 12};
++
++  // Each cut is a possible process interruption between two state-machine
++  // events. Replaying only that durable prefix must expose none, old, or new.
++  for (std::size_t cut = 1; cut <= 9; ++cut) {
++    auto core = new_core();
++    expect(static_cast<bool>(core.register_extent(old_extent)) &&
++               static_cast<bool>(core.register_extent(old_tail)) &&
++               static_cast<bool>(core.register_extent(new_extent)) &&
++               static_cast<bool>(core.register_extent(new_tail)),
++           "interruption fixture extents register");
++    publication::WriteAuthority writer{};
++    if (cut >= 1) {
++      expect(static_cast<bool>(core.stage(99, old_manifest, protection)),
++             "old generation stage event replays");
++    }
++    if (cut >= 2) {
++      expect(static_cast<bool>(core.record_receipt(1, 11)),
++             "old first receipt event replays");
++    }
++    if (cut >= 3) {
++      auto acquired = core.acquire_write(99);
++      expect(static_cast<bool>(acquired), "write acquisition event replays");
++      if (acquired) {
++        writer = acquired.value();
++      }
++    }
++    if (cut >= 4) {
++      expect(static_cast<bool>(core.record_receipt(1, 12)),
++             "old final receipt event replays");
++    }
++    if (cut >= 5) {
++      expect(static_cast<bool>(core.publish(1, 0, writer)),
++             "old root commit event replays");
++    }
++    if (cut >= 6) {
++      expect(static_cast<bool>(core.stage(99, new_manifest, protection)),
++             "new generation stage event replays");
++    }
++    if (cut >= 7) {
++      expect(static_cast<bool>(core.record_receipt(2, 11)),
++             "new first receipt event replays");
++    }
++    if (cut >= 8) {
++      expect(static_cast<bool>(core.record_receipt(2, 12)),
++             "new final receipt event replays");
++    }
++    if (cut >= 9) {
++      expect(static_cast<bool>(core.publish(2, 1, writer)),
++             "new root commit event replays");
++    }
++
++    const auto visible = core.visible(99);
++    if (cut < 5) {
++      expect(!visible, "pre-commit interruption exposes no generation");
++      expect(!core.extent_reachable(old_extent.key),
++             "pre-commit old extent is unreachable");
++    } else if (cut < 9) {
++      const auto read = core.read(99, 0, 8);
++      expect(visible && visible->data_generation == 1 && read &&
++                 read.value() == old_bytes,
++             "mid-construction interruption exposes the whole old generation");
++      expect(!core.extent_reachable(new_extent.key) &&
++                 !core.extent_reachable(new_tail.key) &&
++                 !core.manifest_root_reachable(new_manifest.root),
++             "new staged generation is unreachable at every pre-commit cut");
++    } else {
++      const auto read = core.read(99, 0, 8);
++      expect(visible && visible->data_generation == 2 && read &&
++                 read.value() == new_bytes,
++             "post-commit history exposes the whole new generation");
++      const auto retained = core.generation(99, 1);
++      expect(retained && retained->manifest.root == old_manifest.root,
++             "atomic replacement retains an internally whole old generation");
++    }
++  }
++}
++
++void empty_and_sparse_generations_are_complete_manifests() {
++  auto core = new_core();
++  const std::array<std::uint64_t, 1> protection{4};
++  const auto empty_manifest = manifest(83, 0, {});
++  auto empty = core.stage(44, empty_manifest, protection);
++  auto writer = core.acquire_write(44);
++  expect(empty && writer &&
++             static_cast<bool>(core.record_receipt(empty.value().id, 4)) &&
++             static_cast<bool>(core.publish(empty.value().id, 0,
++                                            writer.value())),
++         "a protected zero-length manifest publishes as a whole generation");
++  const auto empty_read = core.read(44, 0, 100);
++  expect(empty_read && empty_read.value().empty(),
++         "zero-length generation exposes no stale bytes");
++
++  const auto sparse_extent = extent(13, 3, 33, bytes(2, 'S'));
++  expect(static_cast<bool>(core.register_extent(sparse_extent)),
++         "sparse generation extent registers");
++  const auto sparse_manifest =
++      manifest(84, 5, {leaf(sparse_extent, 2)});
++  auto sparse = core.stage(44, sparse_manifest, protection);
++  expect(sparse &&
++             static_cast<bool>(core.record_receipt(sparse.value().id, 4)) &&
++             static_cast<bool>(core.publish(sparse.value().id, 1,
++                                            writer.value())),
++         "a sparse manifest atomically replaces the empty root");
++  const auto sparse_read = core.read(44, 0, 20);
++  expect(sparse_read &&
++             sparse_read.value() == publication::Bytes({0, 0, 'S', 'S', 0}),
++         "sparse holes read as zero and the read is clamped at logical EOF");
++
++  auto unknown_leaf = leaf(sparse_extent, 0);
++  unknown_leaf.extent.object_generation = 999;
++  const auto before_invalid = core.canonical_bytes();
++  const auto invalid =
++      core.stage(44, manifest(85, 2, {unknown_leaf}), protection);
++  expect(!invalid && invalid.error().code ==
++                         publication::PublicationErrc::unknown_extent &&
++             core.canonical_bytes() == before_invalid,
++         "a manifest cannot make an unknown extent reachable");
++
++  const std::array<std::uint64_t, 2> invalid_domains{4, 0};
++  const auto invalid_protection =
++      core.stage(44, manifest(86, 2, {leaf(sparse_extent, 0)}),
++                 invalid_domains);
++  expect(!invalid_protection && invalid_protection.error().code ==
++                                    publication::PublicationErrc::
++                                        invalid_protection_domain,
++         "zero is never accepted as a protection domain");
++}
++
++class ReferenceEncoder {
++ public:
++  void raw(std::span<const publication::Byte> bytes) {
++    bytes_.insert(bytes_.end(), bytes.begin(), bytes.end());
++  }
++  void u16(std::uint16_t value) {
++    bytes_.push_back(static_cast<publication::Byte>(value >> 8U));
++    bytes_.push_back(static_cast<publication::Byte>(value));
++  }
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 64; shift != 0; shift -= 8) {
++      bytes_.push_back(static_cast<publication::Byte>(value >> (shift - 8)));
++    }
++  }
++  void length(std::size_t value) { u64(value); }
++  void bytes(std::span<const publication::Byte> value) {
++    length(value.size());
++    raw(value);
++  }
++  void values(const std::set<std::uint64_t>& values) {
++    length(values.size());
++    for (const auto value : values) {
++      u64(value);
++    }
++  }
++  publication::Bytes finish() { return std::move(bytes_); }
++
++ private:
++  publication::Bytes bytes_;
++};
++
++struct ReferenceStage {
++  std::uint64_t inode{};
++  publication::Bytes manifest;
++  std::set<std::uint64_t> required;
++  std::set<std::uint64_t> receipts;
++};
++
++struct ReferenceGeneration {
++  publication::Bytes manifest;
++  std::uint64_t sequence{};
++};
++
++struct PublicationReference {
++  std::uint64_t cluster_epoch{1};
++  std::uint64_t term{1};
++  std::uint64_t sequence{};
++  std::uint64_t next_stage{1};
++  std::map<std::uint64_t, std::uint64_t> write_epochs;
++  std::map<std::uint64_t, ReferenceStage> staging;
++  std::map<std::uint64_t,
++           std::map<std::uint64_t, ReferenceGeneration>> generations;
++
++  publication::Bytes canonical() const {
++    ReferenceEncoder encoder;
++    constexpr std::array<publication::Byte, 4> magic{'H', 'F', 'S', 'P'};
++    encoder.raw(magic);
++    encoder.u16(1);
++    encoder.u64(cluster_epoch);
++    encoder.u64(term);
++    encoder.u64(1);
++    encoder.u64(sequence);
++    encoder.u64(next_stage);
++    encoder.u64(1);
++    encoder.u64(1);
++    encoder.u64(1);
++    encoder.length(write_epochs.size());
++    for (const auto& [inode, epoch] : write_epochs) {
++      encoder.u64(inode);
++      encoder.u64(epoch);
++    }
++    encoder.length(staging.size());
++    for (const auto& [stage, value] : staging) {
++      encoder.u64(stage);
++      encoder.u64(value.inode);
++      encoder.bytes(value.manifest);
++      encoder.values(value.required);
++      encoder.values(value.receipts);
++    }
++    encoder.length(generations.size());
++    for (const auto& [inode, versions] : generations) {
++      encoder.u64(inode);
++      encoder.length(versions.size());
++      for (const auto& [generation, value] : versions) {
++        encoder.u64(generation);
++        encoder.bytes(value.manifest);
++        encoder.u64(value.sequence);
++      }
++    }
++    for (int unused_collection = 0; unused_collection != 5;
++         ++unused_collection) {
++      encoder.length(0);
++    }
++    return encoder.finish();
++  }
++
++  std::uint64_t stage(std::uint64_t inode, publication::Bytes manifest_bytes,
++                      std::set<std::uint64_t> required) {
++    const auto stage_id = next_stage++;
++    staging.emplace(stage_id,
++                    ReferenceStage{inode, std::move(manifest_bytes),
++                                   std::move(required), {}});
++    return stage_id;
++  }
++
++  void receipt(std::uint64_t stage_id, std::uint64_t domain) {
++    staging.at(stage_id).receipts.insert(domain);
++  }
++
++  publication::WriteAuthority acquire(std::uint64_t inode) {
++    const auto write_epoch = ++write_epochs[inode];
++    return {cluster_epoch, term, inode, write_epoch};
++  }
++
++  void publish(std::uint64_t stage_id, std::uint64_t generation) {
++    auto stage_value = std::move(staging.at(stage_id));
++    staging.erase(stage_id);
++    ++sequence;
++    generations[stage_value.inode].emplace(
++        generation,
++        ReferenceGeneration{std::move(stage_value.manifest), sequence});
++  }
++};
++
++void implementation_trace_matches_publication_reference_model() {
++  auto core = new_core();
++  PublicationReference reference;
++  const auto first_extent = extent(21, 7, 41, bytes(3, 'a'));
++  const auto second_extent = extent(22, 8, 42, bytes(3, 'b'));
++  expect(static_cast<bool>(core.register_extent(first_extent)) &&
++             static_cast<bool>(core.register_extent(second_extent)),
++         "reference trace objects register");
++  expect(core.canonical_bytes() == reference.canonical(),
++         "catalog-only work is absent from reference publication state");
++
++  const auto first_manifest = manifest(91, 3, {leaf(first_extent, 0)});
++  const auto second_manifest = manifest(92, 3, {leaf(second_extent, 0)});
++  const std::array<std::uint64_t, 2> domains{12, 11};
++  auto first = core.stage(5, first_manifest, domains);
++  const auto reference_first = reference.stage(
++      5, publication::encode_manifest(first_manifest), {11, 12});
++  expect(first && first.value().id == reference_first &&
++             core.canonical_bytes() == reference.canonical(),
++         "stage trace is byte-identical to the independent Rust model encoding");
++
++  expect(static_cast<bool>(core.record_receipt(reference_first, 12)),
++         "reference first receipt records");
++  reference.receipt(reference_first, 12);
++  expect(core.canonical_bytes() == reference.canonical(),
++         "partial receipt trace agrees byte-for-byte with the reference");
++
++  auto writer = core.acquire_write(5);
++  const auto reference_writer = reference.acquire(5);
++  expect(writer && writer.value() == reference_writer &&
++             core.canonical_bytes() == reference.canonical(),
++         "write fencing trace agrees byte-for-byte with the reference");
++
++  const auto before_failed_publish = reference.canonical();
++  expect(!core.publish(reference_first, 0, writer.value()) &&
++             core.canonical_bytes() == before_failed_publish,
++         "reference and implementation both make failed publish atomic");
++
++  expect(static_cast<bool>(core.record_receipt(reference_first, 11)),
++         "reference final receipt records");
++  reference.receipt(reference_first, 11);
++  expect(core.canonical_bytes() == reference.canonical(),
++         "full receipt trace agrees byte-for-byte with the reference");
++  expect(static_cast<bool>(core.publish(reference_first, 0, writer.value())),
++         "reference first publication succeeds");
++  reference.publish(reference_first, 1);
++  expect(core.canonical_bytes() == reference.canonical(),
++         "first atomic root publication agrees byte-for-byte with the reference");
++
++  auto second = core.stage(5, second_manifest, domains);
++  const auto reference_second = reference.stage(
++      5, publication::encode_manifest(second_manifest), {11, 12});
++  expect(second && second.value().id == reference_second,
++         "reference second stage ids agree");
++  expect(static_cast<bool>(core.record_receipt(reference_second, 11)) &&
++             static_cast<bool>(core.record_receipt(reference_second, 12)),
++         "reference second receipts record");
++  reference.receipt(reference_second, 11);
++  reference.receipt(reference_second, 12);
++  expect(static_cast<bool>(core.publish(reference_second, 1, writer.value())),
++         "reference second publication succeeds");
++  reference.publish(reference_second, 2);
++  expect(core.canonical_bytes() == reference.canonical(),
++         "complete healthy history is byte-identical to the publication model");
++
++  expect(static_cast<bool>(core.elect(2)), "implementation election advances");
++  reference.term = 2;
++  expect(core.canonical_bytes() == reference.canonical(),
++         "term transition agrees with the publication model");
++  expect(static_cast<bool>(core.recover(2)), "implementation recovery advances");
++  reference.cluster_epoch = 2;
++  expect(core.canonical_bytes() == reference.canonical(),
++         "cluster epoch transition agrees with the publication model");
++}
++
++void stale_authority_and_generation_cas_do_not_mutate() {
++  auto core = new_core();
++  const auto object = extent(31, 1, 61, bytes(1, 'x'));
++  expect(static_cast<bool>(core.register_extent(object)),
++         "fencing object registers");
++  const std::array<std::uint64_t, 1> protection{1};
++  auto staged = core.stage(3, manifest(101, 1, {leaf(object, 0)}), protection);
++  auto old_writer = core.acquire_write(3);
++  auto new_writer = core.acquire_write(3);
++  expect(staged && old_writer && new_writer &&
++             static_cast<bool>(core.record_receipt(staged.value().id, 1)),
++         "fencing fixture constructs");
++  const auto before_stale = core.canonical_bytes();
++  const auto stale = core.publish(staged.value().id, 0, old_writer.value());
++  expect(!stale && stale.error().code ==
++                       publication::PublicationErrc::stale_write_epoch &&
++             core.canonical_bytes() == before_stale,
++         "stale writer cannot mutate publication state");
++  expect(static_cast<bool>(core.publish(staged.value().id, 0,
++                                        new_writer.value())),
++         "current writer publishes fixture");
++
++  const auto next_object = extent(32, 2, 62, bytes(1, 'y'));
++  expect(static_cast<bool>(core.register_extent(next_object)),
++         "CAS object registers");
++  auto next = core.stage(3, manifest(102, 1, {leaf(next_object, 0)}), protection);
++  expect(next && static_cast<bool>(core.record_receipt(next.value().id, 1)),
++         "CAS stage fully protects");
++  const auto before_conflict = core.canonical_bytes();
++  const auto conflict = core.publish(next.value().id, 0, new_writer.value());
++  expect(!conflict && conflict.error().code ==
++                          publication::PublicationErrc::generation_conflict &&
++             core.canonical_bytes() == before_conflict,
++         "wrong expected generation leaves old root and stage unchanged");
++
++  expect(static_cast<bool>(core.elect(2)), "term advances for fencing test");
++  const auto before_term_stale = core.canonical_bytes();
++  const auto term_stale = core.publish(next.value().id, 1, new_writer.value());
++  expect(!term_stale && term_stale.error().code ==
++                            publication::PublicationErrc::stale_term &&
++             core.canonical_bytes() == before_term_stale,
++         "old-term writer cannot publish a protected root");
++}
++
++}  // namespace
++
++int main() {
++  immutable_objects_and_receipts_gate_reachability();
++  every_interruption_cut_exposes_only_one_whole_generation();
++  empty_and_sparse_generations_are_complete_manifests();
++  implementation_trace_matches_publication_reference_model();
++  stale_authority_and_generation_cas_do_not_mutate();
++  if (failures != 0) {
++    std::cerr << failures << " publication core assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "publication core contract passed\n";
++  return 0;
++}

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "evidence_kind": "corruption_injection_exact_repair_v1",
+  "item_id": "HFS-C-0051",
+  "claim_id": "hfs-c-0051-1786460528-ed431b5ca7",
+  "design_ref": "section 12.1 gate 5",
+  "acceptance": "random shard-block corruption is detected and reconstruction matches the original BLAKE3 root",
+  "deliverable": "corruption-injection corpus and exact-repair evidence manifest",
+  "implementation_language": "C++20",
+  "dependency_evidence": {
+    "HFS-C-0027": "sha256:56ebc3bf61474a0123de9bc37fdcd963b15846b30486f2153b48f5a7fbca7934@Artifacts/evidence/HFS-C-0027/acceptance.yaml",
+    "HFS-C-0040": "sha256:443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123@Artifacts/evidence/HFS-C-0040/acceptance.yaml"
+  },
+  "corpus": {
+    "path": "tests/release/HFS-C-0051/corruption-corpus.tsv",
+    "sha256": "b7a76e374b2d50de4b2efaae5316b5c913a9735cef0bdfddbad1d10f045cda61",
+    "schema_version": 1,
+    "case_count": 32,
+    "payload_generator": "SplitMix64 seeded independently by each corpus row",
+    "verification_block_bytes": 16384,
+    "injection": "one nonzero XOR mutation at block_index * 16384 + byte_in_block",
+    "root_oracle": "each row freezes the lowercase hexadecimal BLAKE3-256 root of the uncorrupted logical payload",
+    "additional_erasure_policy": "one distinct missing shard is combined with each corruption only for two-parity geometries"
+  },
+  "oracle": {
+    "registered_test": "cpp.hfs_c0051_exact_repair",
+    "source_path": "tests/release/HFS-C-0051/corruption_repair_test.cc",
+    "source_sha256": "cbe1b1a8964140d5af3ad0c2ebfee132957ea0f2bcc224eb68260f942e5c6f6b",
+    "module_path": "tests/release/HFS-C-0051/hfs-module.cmake",
+    "module_sha256": "ba058e62f128db4bca7db2f2c9fbb0cade9735318057a1b4833f9572be7b1e9f",
+    "labels": [
+      "corruption",
+      "distributed-repair",
+      "fault",
+      "release",
+      "repair"
+    ],
+    "success_summary": "HFS-C-0051 exact repair: ok; cases=32; matrices=8; verification_block_bytes=16384"
+  },
+  "coverage": {
+    "codec_geometries": [
+      "rep2_v1",
+      "rep3_v1",
+      "xor_2_1_v1",
+      "xor_3_1_v1",
+      "xor_4_1_v1",
+      "pq_2_2_v1",
+      "pq_3_2_v1",
+      "pq_4_2_v1"
+    ],
+    "verification_blocks": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "shard_roles": [
+      "data",
+      "replica",
+      "parity-P",
+      "parity-Q"
+    ],
+    "logical_payload_bytes": {
+      "minimum": 262147,
+      "maximum": 524287
+    },
+    "two_fault_cases": 16,
+    "single_corruption_cases": 16
+  },
+  "proof_obligations": [
+    {
+      "id": "detected-before-return",
+      "oracle": "the corrupted candidate is classified checksum_mismatch and is absent from the verified source set before logical decode"
+    },
+    {
+      "id": "verified-read-root",
+      "oracle": "decoding only the checksum-verified source proofs reproduces the frozen logical bytes and corpus BLAKE3-256 root"
+    },
+    {
+      "id": "exact-shard-repair",
+      "oracle": "repair source selection and the durable reconstruction executor produce the byte-exact original canonical shard"
+    },
+    {
+      "id": "distinct-eligible-domain",
+      "oracle": "the executor completes one physical seal and one logical locator commit to an eligible node and device distinct from every original shard domain"
+    },
+    {
+      "id": "post-repair-root",
+      "oracle": "decoding the committed repaired shard with verified surviving sources reproduces the original bytes and exact frozen BLAKE3-256 root"
+    }
+  ],
+  "focused_execution": {
+    "outcome": "passed",
+    "cases_passed": 32,
+    "cases_failed": 0,
+    "physical_repairs_per_case": 1,
+    "locator_commits_per_case": 1
+  }
+}

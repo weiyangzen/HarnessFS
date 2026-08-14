@@ -1,0 +1,1891 @@
+diff --git a/include/harnessfs/restore/restore.hpp b/include/harnessfs/restore/restore.hpp
+new file mode 100644
+index 0000000..9041ff4
+--- /dev/null
++++ b/include/harnessfs/restore/restore.hpp
+@@ -0,0 +1,280 @@
++#pragma once
++
++#include <harnessfs/backup/sink/sink.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <map>
++#include <optional>
++#include <set>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::restore {
++
++using backup::inventory::BoundState;
++using backup::inventory::Bytes;
++using backup::inventory::Digest256;
++using backup::inventory::Entry;
++using backup::inventory::LogicalObjectId;
++using backup::inventory::Uuid;
++
++inline constexpr std::uint32_t kMinimumCommunityTopology = 2;
++inline constexpr std::uint32_t kMaximumCommunityTopology = 4;
++inline constexpr std::uint64_t kMetadataRpoTargetSeconds = 24U * 60U * 60U;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  unsupported_topology,
++  repository_io,
++  corrupt_repository,
++  no_valid_chain,
++  ambiguous_chain,
++  target_not_empty,
++  source_mismatch,
++  stale_credential,
++  not_serving,
++  conflict,
++  key_reuse,
++  epoch_exhausted,
++  incomplete,
++  interrupted,
++  rpo_exceeded,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::unsupported_topology: return "unsupported_topology";
++    case Errc::repository_io: return "repository_io";
++    case Errc::corrupt_repository: return "corrupt_repository";
++    case Errc::no_valid_chain: return "no_valid_chain";
++    case Errc::ambiguous_chain: return "ambiguous_chain";
++    case Errc::target_not_empty: return "target_not_empty";
++    case Errc::source_mismatch: return "source_mismatch";
++    case Errc::stale_credential: return "stale_credential";
++    case Errc::not_serving: return "not_serving";
++    case Errc::conflict: return "conflict";
++    case Errc::key_reuse: return "key_reuse";
++    case Errc::epoch_exhausted: return "epoch_exhausted";
++    case Errc::incomplete: return "incomplete";
++    case Errc::interrupted: return "interrupted";
++    case Errc::rpo_exceeded: return "rpo_exceeded";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::size_t index{};
++  std::string detail;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::size_t index = 0,
++                        std::string detail = {}) {
++    Result result;
++    result.error_ = {code, index, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct RecoveryTiming {
++  std::uint64_t selected_backup_completed_unix_seconds{};
++  std::uint64_t disaster_declared_unix_seconds{};
++  std::uint64_t restore_started_unix_seconds{};
++  std::uint64_t serving_unix_seconds{};
++  std::uint64_t maximum_measured_schedule_gap_seconds{};
++
++  friend constexpr bool operator==(const RecoveryTiming&,
++                                   const RecoveryTiming&) = default;
++};
++
++struct RecoveryObjectives {
++  std::uint64_t metadata_rpo_seconds{};
++  std::uint64_t restore_rto_seconds{};
++  std::uint64_t maximum_schedule_gap_seconds{};
++  std::uint64_t metadata_rpo_target_seconds{kMetadataRpoTargetSeconds};
++  bool rpo_target_met{};
++};
++
++[[nodiscard]] Result<RecoveryObjectives> evaluate_objectives(
++    const RecoveryTiming&);
++
++struct Selection {
++  Digest256 manifest_digest{};
++  Digest256 selected_root{};
++  BoundState state;
++  std::vector<Entry> entries;
++  std::size_t chain_length{};
++  std::size_t invalid_candidates{};
++  std::uint64_t bytes_verified{};
++};
++
++// Every listed manifest is treated as a possible retained-chain head. Each
++// candidate is independently signature-, ancestry-, inventory-, and content-
++// verified. Selection fails on a tie at the newest namespace sequence.
++[[nodiscard]] Result<Selection> select_newest_valid(
++    const backup::sink::Protocol&, const backup::exporter::RootVerifier&,
++    const Uuid& expected_source_cluster);
++
++enum class Phase : std::uint8_t {
++  empty = 0,
++  restoring,
++  read_only,
++  serving,
++  fenced,
++};
++
++enum class MutationKind : std::uint8_t {
++  namespace_update = 1,
++  content_write,
++  repair,
++  deletion,
++  publication,
++};
++
++struct Credential {
++  Uuid cluster_uuid{};
++  std::uint64_t configuration_epoch{};
++  Digest256 credential_key_id{};
++
++  friend constexpr bool operator==(const Credential&,
++                                   const Credential&) = default;
++};
++
++struct MutationRequest {
++  Credential credential;
++  Digest256 operation_id{};
++  MutationKind kind{MutationKind::namespace_update};
++};
++
++struct MutationReceipt {
++  bool changed{};
++  std::uint64_t committed_mutations{};
++};
++
++struct ClusterStatus {
++  Phase phase{Phase::empty};
++  std::uint32_t topology_nodes{};
++  Uuid cluster_uuid{};
++  Uuid restored_source_cluster{};
++  std::uint64_t configuration_epoch{};
++  Digest256 credential_key_id{};
++  Digest256 fencing_key_id{};
++  Digest256 selected_manifest{};
++  Digest256 selected_root{};
++  Digest256 restoration_id{};
++  std::uint64_t namespace_sequence{};
++  std::size_t imported_objects{};
++  std::size_t expected_objects{};
++  std::uint64_t committed_mutations{};
++};
++
++// Cluster is the deterministic restore/fencing state machine used by the
++// daemon control adapter. Empty targets have no UUID, epoch, keys, or content.
++class Cluster final {
++ public:
++  [[nodiscard]] static Result<Cluster> make_active(
++      Uuid cluster_uuid, std::uint64_t configuration_epoch,
++      Digest256 credential_key_id, Digest256 fencing_key_id,
++      std::uint32_t topology_nodes);
++  [[nodiscard]] static Result<Cluster> make_empty(
++      std::uint32_t topology_nodes);
++
++  [[nodiscard]] ClusterStatus status() const;
++  [[nodiscard]] Result<Credential> current_credential() const;
++  [[nodiscard]] Result<MutationReceipt> authorize_and_apply(
++      const MutationRequest&);
++  [[nodiscard]] const std::optional<BoundState>& restored_state() const
++      noexcept;
++  [[nodiscard]] const std::vector<Entry>& restored_entries() const noexcept;
++
++ private:
++  friend class Engine;
++
++  [[nodiscard]] Result<bool> fence(const Digest256& restoration_id);
++  [[nodiscard]] Result<bool> begin_restore(
++      const Selection&, const Digest256& restoration_id,
++      const Uuid& new_cluster_uuid, std::uint64_t new_epoch,
++      const Digest256& new_credential_key,
++      const Digest256& new_fencing_key);
++  [[nodiscard]] Result<bool> import_object(
++      const Entry&, std::span<const std::uint8_t>);
++  [[nodiscard]] Result<bool> reconcile(const Selection&);
++  [[nodiscard]] Result<bool> activate(const Selection&);
++
++  Phase phase_{Phase::empty};
++  std::uint32_t topology_nodes_{};
++  Uuid cluster_uuid_{};
++  Uuid restored_source_cluster_{};
++  std::uint64_t configuration_epoch_{};
++  Digest256 credential_key_id_{};
++  Digest256 fencing_key_id_{};
++  Digest256 selected_manifest_{};
++  Digest256 selected_root_{};
++  Digest256 restoration_id_{};
++  std::optional<BoundState> restored_state_;
++  std::vector<Entry> restored_entries_;
++  std::map<LogicalObjectId, Entry> imported_;
++  std::set<Digest256> applied_operations_;
++  std::uint64_t committed_mutations_{};
++};
++
++struct BootstrapRequest {
++  Digest256 operation_id{};
++  Digest256 rotation_entropy{};
++  RecoveryTiming timing;
++  bool interrupt_after_source_fence{};
++  std::optional<std::size_t> interrupt_after_imported_objects;
++};
++
++struct BootstrapReport {
++  bool changed{};
++  Selection selection;
++  RecoveryObjectives objectives;
++  Credential replacement_credential;
++  Digest256 replacement_fencing_key_id{};
++  Digest256 restoration_id{};
++  std::size_t objects_imported{};
++  std::uint32_t topology_nodes{};
++};
++
++class Engine final {
++ public:
++  // Verification and all preflight gates precede mutation. Once admitted, the
++  // old cluster is durably fenced before the replacement receives an identity.
++  // A retry with the same operation ID and entropy resumes each transition;
++  // different retry material conflicts and cannot revive either side.
++  [[nodiscard]] Result<BootstrapReport> bootstrap(
++      const backup::sink::Protocol& repository,
++      const backup::exporter::RootVerifier& trust,
++      const BootstrapRequest&, Cluster& source, Cluster& replacement) const;
++};
++
++[[nodiscard]] bool community_restore_control_contract() noexcept;
++
++}  // namespace harnessfs::restore
+diff --git a/src/cli/extensions/HFS-C-0087/hfs-module.cmake b/src/cli/extensions/HFS-C-0087/hfs-module.cmake
+new file mode 100644
+index 0000000..ff2de87
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0087/hfs-module.cmake
+@@ -0,0 +1,10 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0087_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0087/restore_command.cc"
++    )
++  endfunction()
++  cmake_language(DEFER CALL hfs_c0087_install_cli_extension)
++endif()
+diff --git a/src/cli/extensions/HFS-C-0087/restore_command.cc b/src/cli/extensions/HFS-C-0087/restore_command.cc
+new file mode 100644
+index 0000000..cbfd21f
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0087/restore_command.cc
+@@ -0,0 +1,128 @@
++#include <harnessfs/control/control.hpp>
++
++#include <charconv>
++#include <ostream>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::restore {
++namespace {
++
++int usage(std::ostream& error, std::string_view detail = {}) {
++  if (!detail.empty()) error << "hfs: invalid_argument: " << detail << '\n';
++  error << "usage: hfs restore verify SOURCE --plan\n"
++           "       hfs restore bootstrap SOURCE --topology 2|3|4 "
++           "--force-new-cluster --plan\n"
++           "       hfs force-new-cluster SOURCE --topology 2|3|4 --plan\n";
++  return 2;
++}
++
++bool source_ok(std::string_view source) {
++  if (source.empty() || source.starts_with("--") || source.size() > 4096) {
++    return false;
++  }
++  for (const unsigned char byte : source) {
++    if (byte < 0x21U || byte == 0x7fU || byte == '"') return false;
++  }
++  return true;
++}
++
++bool parse_topology(std::string_view input, std::uint32_t& result) {
++  const auto [end, error] =
++      std::from_chars(input.data(), input.data() + input.size(), result);
++  return error == std::errc{} && end == input.data() + input.size() &&
++         result >= 2 && result <= 4;
++}
++
++int verify(control::Arguments arguments, std::ostream& output,
++           std::ostream& error) {
++  if (arguments.size() != 2 || !source_ok(arguments[0]) ||
++      arguments[1] != "--plan") {
++    return usage(error, "verify requires SOURCE and --plan");
++  }
++  output << "RESTORE_VERIFY_PLAN\n"
++         << "SOURCE \"" << arguments[0] << "\"\n"
++         << "CHAIN newest-unique-valid-signed-full-plus-incrementals\n"
++         << "ROOTS checkpoint,exact-raft-tail,namespace,manifest,content\n"
++         << "BOUND_STATE identities,format-features,policy-catalog\n"
++         << "FAILURE_MODE fail-closed\n"
++         << "LIVE_CLUSTER_MUTATIONS none\nNO_CHANGES_APPLIED\n";
++  return 0;
++}
++
++int bootstrap(control::Arguments arguments, std::ostream& output,
++              std::ostream& error) {
++  if (arguments.size() != 5 || !source_ok(arguments[0]) ||
++      arguments[1] != "--topology" ||
++      arguments[3] != "--force-new-cluster" || arguments[4] != "--plan") {
++    return usage(error, "bootstrap requires SOURCE, topology, force-new-cluster, and --plan");
++  }
++  std::uint32_t topology = 0;
++  if (!parse_topology(arguments[2], topology)) {
++    return usage(error, "Community topology must be 2, 3, or 4");
++  }
++  output << "RESTORE_BOOTSTRAP_PLAN\n"
++         << "SOURCE \"" << arguments[0] << "\"\n"
++         << "TOPOLOGY " << topology << " Community\n"
++         << "TARGET empty-cluster-required\n"
++         << "ORDER verify-chain,fence-source,rotate-uuid-epoch-keys,"
++            "import-read-only,reconcile-all-roots,activate\n"
++         << "RETRY operation-idempotent\n"
++         << "STALE_AUTHORITY reject-old-epoch-credentials-and-delayed-requests\n"
++         << "RPO_GATE maximum-measured-schedule-gap<=86400s\n"
++         << "RPO_RTO publish-measured-seconds\n"
++         << "NO_CHANGES_APPLIED\n";
++  return 0;
++}
++
++int restore_command(control::Arguments arguments, std::ostream& output,
++                    std::ostream& error) {
++  if (arguments.empty()) return usage(error);
++  if (arguments[0] == "verify") return verify(arguments.subspan(1), output, error);
++  if (arguments[0] == "bootstrap") {
++    return bootstrap(arguments.subspan(1), output, error);
++  }
++  return usage(error, "unknown restore operation");
++}
++
++int force_new_cluster(control::Arguments arguments, std::ostream& output,
++                      std::ostream& error) {
++  if (arguments.size() != 4 || !source_ok(arguments[0]) ||
++      arguments[1] != "--topology" || arguments[3] != "--plan") {
++    return usage(error, "force-new-cluster requires SOURCE, topology, and --plan");
++  }
++  std::uint32_t topology = 0;
++  if (!parse_topology(arguments[2], topology)) {
++    return usage(error, "Community topology must be 2, 3, or 4");
++  }
++  output << "FORCE_NEW_CLUSTER_PLAN\n"
++         << "SOURCE \"" << arguments[0] << "\"\n"
++         << "TOPOLOGY " << topology << " Community\n"
++         << "SOURCE_FENCE before-replacement-identity\n"
++         << "ROTATE cluster-uuid,configuration-epoch,credential-key,fencing-key\n"
++         << "INITIAL_MODE read-only\n"
++         << "ACTIVATION explicit-after-complete-reconciliation\n"
++         << "NO_CHANGES_APPLIED\n";
++  return 0;
++}
++
++void install(control::CommandRegistry& registry, control::ControlPlane&) {
++  (void)registry.add(
++      "restore", "verify or bootstrap an empty replacement cluster",
++      [](control::Arguments arguments, std::ostream& output,
++         std::ostream& error) {
++        return restore_command(arguments, output, error);
++      });
++  (void)registry.add(
++      "force-new-cluster", "plan epoch/key rotation and old-cluster fencing",
++      [](control::Arguments arguments, std::ostream& output,
++         std::ostream& error) {
++        return force_new_cluster(arguments, output, error);
++      });
++}
++
++const control::ExtensionRegistration registration{
++    "community.disaster-restore-cli.v1", install};
++
++}  // namespace
++}  // namespace harnessfs::restore
+diff --git a/src/control/extensions/HFS-C-0087/hfs-module.cmake b/src/control/extensions/HFS-C-0087/hfs-module.cmake
+new file mode 100644
+index 0000000..3b73128
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0087/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME restore_control
++    TYPE STATIC_LIBRARY
++    SOURCES restore_contract.cc
++    MODULE_DEPENDENCIES restore
++  )
++  target_include_directories(
++    hfs_restore_control
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/control/extensions/HFS-C-0087/restore_contract.cc b/src/control/extensions/HFS-C-0087/restore_contract.cc
+new file mode 100644
+index 0000000..4cdf0dc
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0087/restore_contract.cc
+@@ -0,0 +1,12 @@
++#include <harnessfs/restore/restore.hpp>
++
++namespace harnessfs::restore {
++
++// Daemon adapters link this module to pin the Community topology and release
++// RPO constants to the same implementation used by the restore coordinator.
++bool community_restore_control_contract() noexcept {
++  return kMinimumCommunityTopology == 2 && kMaximumCommunityTopology == 4 &&
++         kMetadataRpoTargetSeconds == 86'400;
++}
++
++}  // namespace harnessfs::restore
+diff --git a/src/restore/hfs-module.cmake b/src/restore/hfs-module.cmake
+new file mode 100644
+index 0000000..0a7ec5a
+--- /dev/null
++++ b/src/restore/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME restore
++    TYPE STATIC_LIBRARY
++    SOURCES restore.cc
++    MODULE_DEPENDENCIES backup_sink backup_chain backup_export backup_inventory
++  )
++  target_include_directories(
++    hfs_restore
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/restore/restore.cc b/src/restore/restore.cc
+new file mode 100644
+index 0000000..2aad6af
+--- /dev/null
++++ b/src/restore/restore.cc
+@@ -0,0 +1,581 @@
++#include <harnessfs/restore/restore.hpp>
++
++#include <algorithm>
++#include <array>
++#include <limits>
++
++namespace harnessfs::restore {
++namespace {
++
++template <class T>
++bool zero(const T& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](auto byte) { return byte == 0; });
++}
++
++bool valid_topology(std::uint32_t nodes) noexcept {
++  return nodes >= kMinimumCommunityTopology &&
++         nodes <= kMaximumCommunityTopology;
++}
++
++bool known(MutationKind kind) noexcept {
++  return kind >= MutationKind::namespace_update &&
++         kind <= MutationKind::publication;
++}
++
++class CandidateView final : public backup::sink::Protocol {
++ public:
++  CandidateView(const backup::sink::Protocol& repository, Digest256 head)
++      : repository_(repository), head_(head) {}
++
++  backup::sink::Result<backup::sink::RepositoryStatus> status()
++      const override {
++    auto status = repository_.status();
++    if (!status) return status;
++    status.value().head = head_;
++    return status;
++  }
++  backup::sink::Result<std::optional<Bytes>> get_object(
++      const Digest256& digest) const override {
++    return repository_.get_object(digest);
++  }
++  backup::sink::Result<std::optional<Bytes>> get_manifest(
++      const Digest256& digest) const override {
++    return repository_.get_manifest(digest);
++  }
++  backup::sink::Result<std::vector<Digest256>> list_objects() const override {
++    return repository_.list_objects();
++  }
++  backup::sink::Result<std::vector<Digest256>> list_manifests() const override {
++    return repository_.list_manifests();
++  }
++  backup::sink::Result<backup::sink::PutReceipt> put_object(
++      const Digest256&, std::span<const std::uint8_t>) override {
++    return backup::sink::Result<backup::sink::PutReceipt>::failure(
++        backup::sink::Errc::invalid_argument);
++  }
++  backup::sink::Result<backup::sink::CommitReceipt> commit(
++      const Digest256&, std::span<const std::uint8_t>) override {
++    return backup::sink::Result<backup::sink::CommitReceipt>::failure(
++        backup::sink::Errc::invalid_argument);
++  }
++
++ private:
++  const backup::sink::Protocol& repository_;
++  Digest256 head_;
++};
++
++bool transient(backup::sink::Errc error) noexcept {
++  return error == backup::sink::Errc::unavailable ||
++         error == backup::sink::Errc::lost_reply;
++}
++
++Result<Bytes> load_object(const backup::sink::Protocol& repository,
++                          const Digest256& digest) {
++  auto loaded = repository.get_object(digest);
++  if (!loaded) {
++    return Result<Bytes>::failure(
++        transient(loaded.error().code) ? Errc::repository_io
++                                       : Errc::corrupt_repository,
++        0, std::string(backup::sink::to_string(loaded.error().code)));
++  }
++  if (!loaded.value() || backup::inventory::digest(*loaded.value()) != digest) {
++    return Result<Bytes>::failure(Errc::corrupt_repository, 0,
++                                  backup::inventory::digest_hex(digest));
++  }
++  return Result<Bytes>::success(std::move(*loaded.value()));
++}
++
++void append(Bytes& output, std::string_view text) {
++  output.insert(output.end(), text.begin(), text.end());
++}
++
++template <std::size_t Size>
++void append(Bytes& output, const std::array<std::uint8_t, Size>& bytes) {
++  output.insert(output.end(), bytes.begin(), bytes.end());
++}
++
++Digest256 derive(std::string_view domain, const BootstrapRequest& request,
++                 const ClusterStatus& source, const Selection& selection) {
++  Bytes input;
++  input.reserve(domain.size() + 1 + 32 * 5 + 16 + 8);
++  append(input, domain);
++  input.push_back(0);
++  append(input, request.operation_id);
++  append(input, request.rotation_entropy);
++  append(input, source.cluster_uuid);
++  append(input, source.credential_key_id);
++  append(input, source.fencing_key_id);
++  append(input, selection.manifest_digest);
++  for (int shift = 56; shift >= 0; shift -= 8) {
++    input.push_back(
++        static_cast<std::uint8_t>(source.configuration_epoch >> shift));
++  }
++  return backup::inventory::digest(input);
++}
++
++Uuid uuid_from(const Digest256& digest) {
++  Uuid result{};
++  std::copy_n(digest.begin(), result.size(), result.begin());
++  return result;
++}
++
++bool same_restore(const ClusterStatus& target, const Selection& selection,
++                  const Digest256& restoration_id, const Uuid& cluster,
++                  std::uint64_t epoch, const Digest256& credential,
++                  const Digest256& fencing) noexcept {
++  return target.restoration_id == restoration_id &&
++         target.restored_source_cluster == selection.state.cluster_uuid &&
++         target.selected_manifest == selection.manifest_digest &&
++         target.selected_root == selection.selected_root &&
++         target.cluster_uuid == cluster &&
++         target.configuration_epoch == epoch &&
++         target.credential_key_id == credential &&
++         target.fencing_key_id == fencing;
++}
++
++}  // namespace
++
++Result<RecoveryObjectives> evaluate_objectives(const RecoveryTiming& value) {
++  if (value.maximum_measured_schedule_gap_seconds == 0 ||
++      value.selected_backup_completed_unix_seconds >
++          value.disaster_declared_unix_seconds ||
++      value.disaster_declared_unix_seconds >
++          value.restore_started_unix_seconds ||
++      value.restore_started_unix_seconds > value.serving_unix_seconds) {
++    return Result<RecoveryObjectives>::failure(Errc::invalid_argument);
++  }
++  RecoveryObjectives result;
++  result.metadata_rpo_seconds = value.disaster_declared_unix_seconds -
++                                value.selected_backup_completed_unix_seconds;
++  result.restore_rto_seconds =
++      value.serving_unix_seconds - value.restore_started_unix_seconds;
++  result.maximum_schedule_gap_seconds =
++      value.maximum_measured_schedule_gap_seconds;
++  result.rpo_target_met =
++      result.metadata_rpo_seconds <= kMetadataRpoTargetSeconds &&
++      result.maximum_schedule_gap_seconds <= kMetadataRpoTargetSeconds;
++  return Result<RecoveryObjectives>::success(result);
++}
++
++Result<Selection> select_newest_valid(
++    const backup::sink::Protocol& repository,
++    const backup::exporter::RootVerifier& trust,
++    const Uuid& expected_source_cluster) {
++  if (zero(expected_source_cluster)) {
++    return Result<Selection>::failure(Errc::invalid_argument);
++  }
++  auto listed = repository.list_manifests();
++  if (!listed) {
++    return Result<Selection>::failure(
++        transient(listed.error().code) ? Errc::repository_io
++                                       : Errc::corrupt_repository,
++        0, std::string(backup::sink::to_string(listed.error().code)));
++  }
++  auto candidates = std::move(listed).value();
++  if (candidates.empty()) {
++    return Result<Selection>::failure(Errc::no_valid_chain);
++  }
++  if (!std::is_sorted(candidates.begin(), candidates.end()) ||
++      std::adjacent_find(candidates.begin(), candidates.end()) !=
++          candidates.end() ||
++      std::any_of(candidates.begin(), candidates.end(),
++                  [](const Digest256& value) { return zero(value); })) {
++    return Result<Selection>::failure(Errc::corrupt_repository);
++  }
++
++  std::optional<Selection> selected;
++  bool selected_ambiguous = false;
++  std::size_t invalid = 0;
++  for (const auto& candidate : candidates) {
++    CandidateView view(repository, candidate);
++    auto verified = backup::sink::verify_repository(view, trust, false);
++    if (!verified) {
++      if (transient(verified.error().code)) {
++        return Result<Selection>::failure(
++            Errc::repository_io, 0,
++            std::string(backup::sink::to_string(verified.error().code)));
++      }
++      ++invalid;
++      continue;
++    }
++    if (verified.value().roots.empty()) {
++      ++invalid;
++      continue;
++    }
++    const auto& newest = verified.value().roots.back();
++    auto root_bytes = load_object(repository, newest.selected_root);
++    if (!root_bytes) {
++      if (root_bytes.error().code == Errc::repository_io) {
++        return Result<Selection>::failure(Errc::repository_io, 0,
++                                          root_bytes.error().detail);
++      }
++      ++invalid;
++      continue;
++    }
++    auto root = backup::inventory::decode_root(root_bytes.value());
++    if (!root || root.value().state.cluster_uuid != expected_source_cluster ||
++        root.value().state.boundary.namespace_sequence !=
++            newest.namespace_sequence) {
++      ++invalid;
++      continue;
++    }
++    Selection current{candidate,
++                      newest.selected_root,
++                      root.value().state,
++                      newest.entries,
++                      verified.value().roots.size(),
++                      0,
++                      verified.value().bytes_verified};
++    if (!selected || current.state.boundary.namespace_sequence >
++                         selected->state.boundary.namespace_sequence) {
++      selected = std::move(current);
++      selected_ambiguous = false;
++    } else if (current.state.boundary.namespace_sequence ==
++                   selected->state.boundary.namespace_sequence &&
++               current.manifest_digest != selected->manifest_digest) {
++      selected_ambiguous = true;
++    }
++  }
++  if (!selected) {
++    return Result<Selection>::failure(Errc::no_valid_chain, invalid);
++  }
++  if (selected_ambiguous) {
++    return Result<Selection>::failure(Errc::ambiguous_chain);
++  }
++  selected->invalid_candidates = invalid;
++  return Result<Selection>::success(std::move(*selected));
++}
++
++Result<Cluster> Cluster::make_active(Uuid cluster_uuid,
++                                     std::uint64_t configuration_epoch,
++                                     Digest256 credential_key_id,
++                                     Digest256 fencing_key_id,
++                                     std::uint32_t topology_nodes) {
++  if (!valid_topology(topology_nodes)) {
++    return Result<Cluster>::failure(Errc::unsupported_topology);
++  }
++  if (zero(cluster_uuid) || configuration_epoch == 0 ||
++      zero(credential_key_id) || zero(fencing_key_id) ||
++      credential_key_id == fencing_key_id) {
++    return Result<Cluster>::failure(Errc::invalid_argument);
++  }
++  Cluster result;
++  result.phase_ = Phase::serving;
++  result.topology_nodes_ = topology_nodes;
++  result.cluster_uuid_ = cluster_uuid;
++  result.configuration_epoch_ = configuration_epoch;
++  result.credential_key_id_ = credential_key_id;
++  result.fencing_key_id_ = fencing_key_id;
++  return Result<Cluster>::success(std::move(result));
++}
++
++Result<Cluster> Cluster::make_empty(std::uint32_t topology_nodes) {
++  if (!valid_topology(topology_nodes)) {
++    return Result<Cluster>::failure(Errc::unsupported_topology);
++  }
++  Cluster result;
++  result.topology_nodes_ = topology_nodes;
++  return Result<Cluster>::success(std::move(result));
++}
++
++ClusterStatus Cluster::status() const {
++  return {phase_,
++          topology_nodes_,
++          cluster_uuid_,
++          restored_source_cluster_,
++          configuration_epoch_,
++          credential_key_id_,
++          fencing_key_id_,
++          selected_manifest_,
++          selected_root_,
++          restoration_id_,
++          restored_state_
++              ? restored_state_->boundary.namespace_sequence
++              : 0,
++          imported_.size(),
++          restored_entries_.size(),
++          committed_mutations_};
++}
++
++Result<Credential> Cluster::current_credential() const {
++  if (phase_ != Phase::serving) {
++    return Result<Credential>::failure(Errc::not_serving);
++  }
++  return Result<Credential>::success(
++      {cluster_uuid_, configuration_epoch_, credential_key_id_});
++}
++
++Result<MutationReceipt> Cluster::authorize_and_apply(
++    const MutationRequest& request) {
++  if (!known(request.kind) || zero(request.operation_id)) {
++    return Result<MutationReceipt>::failure(Errc::invalid_argument);
++  }
++  if (phase_ != Phase::serving) {
++    return Result<MutationReceipt>::failure(Errc::not_serving);
++  }
++  const Credential current{cluster_uuid_, configuration_epoch_,
++                           credential_key_id_};
++  if (request.credential != current) {
++    return Result<MutationReceipt>::failure(Errc::stale_credential);
++  }
++  if (!applied_operations_.insert(request.operation_id).second) {
++    return Result<MutationReceipt>::success(
++        {false, committed_mutations_});
++  }
++  if (committed_mutations_ == std::numeric_limits<std::uint64_t>::max()) {
++    applied_operations_.erase(request.operation_id);
++    return Result<MutationReceipt>::failure(Errc::epoch_exhausted);
++  }
++  ++committed_mutations_;
++  return Result<MutationReceipt>::success({true, committed_mutations_});
++}
++
++const std::optional<BoundState>& Cluster::restored_state() const noexcept {
++  return restored_state_;
++}
++
++const std::vector<Entry>& Cluster::restored_entries() const noexcept {
++  return restored_entries_;
++}
++
++Result<bool> Cluster::fence(const Digest256& restoration_id) {
++  if (zero(restoration_id)) {
++    return Result<bool>::failure(Errc::invalid_argument);
++  }
++  if (phase_ == Phase::fenced) {
++    return restoration_id_ == restoration_id
++               ? Result<bool>::success(false)
++               : Result<bool>::failure(Errc::conflict);
++  }
++  if (phase_ != Phase::serving || zero(cluster_uuid_) ||
++      configuration_epoch_ == 0) {
++    return Result<bool>::failure(Errc::not_serving);
++  }
++  phase_ = Phase::fenced;
++  restoration_id_ = restoration_id;
++  return Result<bool>::success(true);
++}
++
++Result<bool> Cluster::begin_restore(
++    const Selection& selection, const Digest256& restoration_id,
++    const Uuid& new_cluster_uuid, std::uint64_t new_epoch,
++    const Digest256& new_credential_key, const Digest256& new_fencing_key) {
++  if (phase_ != Phase::empty) {
++    return same_restore(status(), selection, restoration_id, new_cluster_uuid,
++                        new_epoch, new_credential_key, new_fencing_key)
++               ? Result<bool>::success(false)
++               : Result<bool>::failure(Errc::target_not_empty);
++  }
++  if (!imported_.empty() || restored_state_ || !restored_entries_.empty() ||
++      !zero(cluster_uuid_) || configuration_epoch_ != 0 ||
++      zero(new_cluster_uuid) || new_epoch == 0 ||
++      zero(new_credential_key) || zero(new_fencing_key) ||
++      new_credential_key == new_fencing_key) {
++    return Result<bool>::failure(Errc::target_not_empty);
++  }
++  phase_ = Phase::restoring;
++  cluster_uuid_ = new_cluster_uuid;
++  restored_source_cluster_ = selection.state.cluster_uuid;
++  configuration_epoch_ = new_epoch;
++  credential_key_id_ = new_credential_key;
++  fencing_key_id_ = new_fencing_key;
++  selected_manifest_ = selection.manifest_digest;
++  selected_root_ = selection.selected_root;
++  restoration_id_ = restoration_id;
++  restored_state_ = selection.state;
++  restored_entries_ = selection.entries;
++  return Result<bool>::success(true);
++}
++
++Result<bool> Cluster::import_object(
++    const Entry& entry, std::span<const std::uint8_t> bytes) {
++  if (phase_ != Phase::restoring && phase_ != Phase::read_only &&
++      phase_ != Phase::serving) {
++    return Result<bool>::failure(Errc::not_serving);
++  }
++  if (bytes.size() != entry.byte_length ||
++      backup::inventory::digest(bytes) != entry.content_digest) {
++    return Result<bool>::failure(Errc::incomplete);
++  }
++  const auto found = imported_.find(entry.logical_id);
++  if (found != imported_.end()) {
++    return found->second == entry ? Result<bool>::success(false)
++                                  : Result<bool>::failure(Errc::conflict);
++  }
++  if (phase_ != Phase::restoring) {
++    return Result<bool>::failure(Errc::incomplete);
++  }
++  imported_.emplace(entry.logical_id, entry);
++  return Result<bool>::success(true);
++}
++
++Result<bool> Cluster::reconcile(const Selection& selection) {
++  if (!same_restore(status(), selection, restoration_id_, cluster_uuid_,
++                    configuration_epoch_, credential_key_id_,
++                    fencing_key_id_) ||
++      !restored_state_ || *restored_state_ != selection.state ||
++      backup::inventory::validate_state(*restored_state_) !=
++          backup::inventory::Errc::none) {
++    return Result<bool>::failure(Errc::conflict);
++  }
++  if (phase_ == Phase::read_only || phase_ == Phase::serving) {
++    return Result<bool>::success(false);
++  }
++  if (phase_ != Phase::restoring || imported_.size() != selection.entries.size()) {
++    return Result<bool>::failure(Errc::incomplete);
++  }
++  for (const auto& entry : selection.entries) {
++    const auto found = imported_.find(entry.logical_id);
++    if (found == imported_.end() || found->second != entry) {
++      return Result<bool>::failure(Errc::incomplete);
++    }
++  }
++  phase_ = Phase::read_only;
++  return Result<bool>::success(true);
++}
++
++Result<bool> Cluster::activate(const Selection& selection) {
++  if (!same_restore(status(), selection, restoration_id_, cluster_uuid_,
++                    configuration_epoch_, credential_key_id_,
++                    fencing_key_id_)) {
++    return Result<bool>::failure(Errc::conflict);
++  }
++  if (phase_ == Phase::serving) return Result<bool>::success(false);
++  if (phase_ != Phase::read_only || imported_.size() != selection.entries.size()) {
++    return Result<bool>::failure(Errc::incomplete);
++  }
++  phase_ = Phase::serving;
++  return Result<bool>::success(true);
++}
++
++Result<BootstrapReport> Engine::bootstrap(
++    const backup::sink::Protocol& repository,
++    const backup::exporter::RootVerifier& trust,
++    const BootstrapRequest& request, Cluster& source,
++    Cluster& replacement) const {
++  if (zero(request.operation_id) || zero(request.rotation_entropy)) {
++    return Result<BootstrapReport>::failure(Errc::invalid_argument);
++  }
++  const auto source_status = source.status();
++  if (!valid_topology(source_status.topology_nodes) ||
++      !valid_topology(replacement.status().topology_nodes) ||
++      zero(source_status.cluster_uuid) || source_status.configuration_epoch == 0 ||
++      zero(source_status.credential_key_id) ||
++      zero(source_status.fencing_key_id)) {
++    return Result<BootstrapReport>::failure(Errc::source_mismatch);
++  }
++  auto objectives = evaluate_objectives(request.timing);
++  if (!objectives) {
++    return Result<BootstrapReport>::failure(objectives.error().code);
++  }
++  if (!objectives.value().rpo_target_met) {
++    return Result<BootstrapReport>::failure(Errc::rpo_exceeded);
++  }
++  auto selection =
++      select_newest_valid(repository, trust, source_status.cluster_uuid);
++  if (!selection) {
++    return Result<BootstrapReport>::failure(
++        selection.error().code, selection.error().index,
++        selection.error().detail);
++  }
++  if (source_status.configuration_epoch ==
++      std::numeric_limits<std::uint64_t>::max()) {
++    return Result<BootstrapReport>::failure(Errc::epoch_exhausted);
++  }
++  const std::uint64_t new_epoch = source_status.configuration_epoch + 1;
++  const auto restoration_id =
++      derive("harnessfs.restore.operation.v1", request, source_status,
++             selection.value());
++  const auto cluster_material =
++      derive("harnessfs.restore.cluster.v1", request, source_status,
++             selection.value());
++  const auto new_cluster = uuid_from(cluster_material);
++  const auto new_credential =
++      derive("harnessfs.restore.credentials.v1", request, source_status,
++             selection.value());
++  const auto new_fencing =
++      derive("harnessfs.restore.fencing.v1", request, source_status,
++             selection.value());
++  if (zero(restoration_id) || zero(new_cluster) ||
++      new_cluster == source_status.cluster_uuid || zero(new_credential) ||
++      zero(new_fencing) || new_credential == new_fencing ||
++      new_credential == source_status.credential_key_id ||
++      new_credential == source_status.fencing_key_id ||
++      new_fencing == source_status.credential_key_id ||
++      new_fencing == source_status.fencing_key_id) {
++    return Result<BootstrapReport>::failure(Errc::key_reuse);
++  }
++
++  const auto target_status = replacement.status();
++  if (target_status.phase != Phase::empty &&
++      !same_restore(target_status, selection.value(), restoration_id,
++                    new_cluster, new_epoch, new_credential, new_fencing)) {
++    return Result<BootstrapReport>::failure(Errc::target_not_empty);
++  }
++  if (source_status.phase != Phase::serving &&
++      !(source_status.phase == Phase::fenced &&
++        source_status.restoration_id == restoration_id)) {
++    return Result<BootstrapReport>::failure(Errc::conflict);
++  }
++
++  bool changed = false;
++  auto fenced = source.fence(restoration_id);
++  if (!fenced) {
++    return Result<BootstrapReport>::failure(fenced.error().code);
++  }
++  changed = changed || fenced.value();
++  if (request.interrupt_after_source_fence) {
++    return Result<BootstrapReport>::failure(Errc::interrupted);
++  }
++  auto begun = replacement.begin_restore(
++      selection.value(), restoration_id, new_cluster, new_epoch,
++      new_credential, new_fencing);
++  if (!begun) {
++    return Result<BootstrapReport>::failure(begun.error().code);
++  }
++  changed = changed || begun.value();
++
++  std::size_t imported_this_attempt = 0;
++  for (std::size_t index = 0; index != selection.value().entries.size();
++       ++index) {
++    const auto& entry = selection.value().entries[index];
++    auto object = load_object(repository, entry.content_digest);
++    if (!object) {
++      return Result<BootstrapReport>::failure(object.error().code, index,
++                                               object.error().detail);
++    }
++    auto imported = replacement.import_object(entry, object.value());
++    if (!imported) {
++      return Result<BootstrapReport>::failure(imported.error().code, index);
++    }
++    changed = changed || imported.value();
++    if (imported.value()) ++imported_this_attempt;
++    if (request.interrupt_after_imported_objects &&
++        imported_this_attempt >= *request.interrupt_after_imported_objects) {
++      return Result<BootstrapReport>::failure(Errc::interrupted, index);
++    }
++  }
++  auto reconciled = replacement.reconcile(selection.value());
++  if (!reconciled) {
++    return Result<BootstrapReport>::failure(reconciled.error().code);
++  }
++  changed = changed || reconciled.value();
++  auto activated = replacement.activate(selection.value());
++  if (!activated) {
++    return Result<BootstrapReport>::failure(activated.error().code);
++  }
++  changed = changed || activated.value();
++
++  return Result<BootstrapReport>::success(
++      {changed,
++       std::move(selection).value(),
++       objectives.value(),
++       {new_cluster, new_epoch, new_credential},
++       new_fencing,
++       restoration_id,
++       replacement.status().imported_objects,
++       replacement.status().topology_nodes});
++}
++
++}  // namespace harnessfs::restore
+diff --git a/tests/disaster_recovery/restore/hfs-module.cmake b/tests/disaster_recovery/restore/hfs-module.cmake
+new file mode 100644
+index 0000000..eb55b4c
+--- /dev/null
++++ b/tests/disaster_recovery/restore/hfs-module.cmake
+@@ -0,0 +1,30 @@
++hfs_add_cpp_module(
++  NAME disaster_restore_contract
++  TYPE TEST
++  SOURCES restore_contract_test.cc
++  MODULE_DEPENDENCIES restore backup_sink backup_chain backup_export
++                      backup_inventory
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  target_include_directories(
++    hfs_disaster_restore_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.disaster_restore_contract
++    PROPERTIES LABELS "cpp;unit;restore;disaster-recovery;fencing-fault"
++               TIMEOUT 60
++  )
++  add_test(
++    NAME cpp.disaster_restore_cli_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            "-DHFS_RUNNER=$<TARGET_FILE:hfs_disaster_recovery_runner>"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/restore_cli_contract.cmake"
++  )
++  set_tests_properties(
++    cpp.disaster_restore_cli_contract
++    PROPERTIES LABELS "cpp;unit;restore;cli;disaster-recovery" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/disaster_recovery/restore/restore_cli_contract.cmake b/tests/disaster_recovery/restore/restore_cli_contract.cmake
+new file mode 100644
+index 0000000..bcf02f2
+--- /dev/null
++++ b/tests/disaster_recovery/restore/restore_cli_contract.cmake
+@@ -0,0 +1,74 @@
++foreach(required HFS_CLI HFS_RUNNER)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++execute_process(
++  COMMAND "${HFS_CLI}" restore verify ssh://backup/harnessfs --plan
++  RESULT_VARIABLE verify_status
++  OUTPUT_VARIABLE verify_output
++  ERROR_VARIABLE verify_error
++)
++if(NOT verify_status EQUAL 0)
++  message(FATAL_ERROR "restore verify plan failed: ${verify_error}")
++endif()
++foreach(required "newest-unique-valid-signed-full-plus-incrementals"
++                 "checkpoint,exact-raft-tail,namespace,manifest,content"
++                 "identities,format-features,policy-catalog"
++                 "FAILURE_MODE fail-closed" "NO_CHANGES_APPLIED")
++  string(FIND "${verify_output}" "${required}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "restore verify plan omitted '${required}'")
++  endif()
++endforeach()
++
++execute_process(
++  COMMAND "${HFS_CLI}" restore bootstrap s3://backup/harnessfs --topology 4
++          --force-new-cluster --plan
++  RESULT_VARIABLE bootstrap_status
++  OUTPUT_VARIABLE bootstrap_output
++  ERROR_VARIABLE bootstrap_error
++)
++if(NOT bootstrap_status EQUAL 0)
++  message(FATAL_ERROR "restore bootstrap plan failed: ${bootstrap_error}")
++endif()
++foreach(required "TARGET empty-cluster-required"
++                 "fence-source,rotate-uuid-epoch-keys"
++                 "STALE_AUTHORITY reject-old-epoch-credentials-and-delayed-requests"
++                 "maximum-measured-schedule-gap<=86400s"
++                 "RPO_RTO publish-measured-seconds")
++  string(FIND "${bootstrap_output}" "${required}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "restore bootstrap plan omitted '${required}'")
++  endif()
++endforeach()
++
++execute_process(
++  COMMAND "${HFS_RUNNER}" --backup-completed 1000 --disaster-declared 4600
++          --restore-started 4700 --serving 5000 --maximum-schedule-gap 86400
++  RESULT_VARIABLE runner_status
++  OUTPUT_VARIABLE runner_output
++  ERROR_VARIABLE runner_error
++)
++if(NOT runner_status EQUAL 0)
++  message(FATAL_ERROR "disaster recovery runner failed: ${runner_error}")
++endif()
++foreach(required "RPO_SECONDS 3600" "RPO_TARGET_SECONDS 86400"
++                 "MAXIMUM_SCHEDULE_GAP_SECONDS 86400" "RTO_SECONDS 300"
++                 "RPO_TARGET_MET yes" "PUBLISHED yes")
++  string(FIND "${runner_output}" "${required}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "runner omitted '${required}'")
++  endif()
++endforeach()
++
++execute_process(
++  COMMAND "${HFS_RUNNER}" --backup-completed 1000 --disaster-declared 87401
++          --restore-started 87500 --serving 88000 --maximum-schedule-gap 86401
++  RESULT_VARIABLE missed_status
++  OUTPUT_VARIABLE missed_output
++)
++if(NOT missed_status EQUAL 1 OR NOT missed_output MATCHES "RPO_TARGET_MET no")
++  message(FATAL_ERROR "runner did not fail a missed 24-hour RPO gate")
++endif()
+diff --git a/tests/disaster_recovery/restore/restore_contract_test.cc b/tests/disaster_recovery/restore/restore_contract_test.cc
+new file mode 100644
+index 0000000..8d441bc
+--- /dev/null
++++ b/tests/disaster_recovery/restore/restore_contract_test.cc
+@@ -0,0 +1,594 @@
++#include <harnessfs/restore/restore.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <map>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace restore = harnessfs::restore;
++namespace chain = harnessfs::backup::chain;
++namespace exporter = harnessfs::backup::exporter;
++namespace inventory = harnessfs::backup::inventory;
++namespace sink = harnessfs::backup::sink;
++
++namespace {
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++inventory::Bytes bytes(std::string_view text) {
++  return {text.begin(), text.end()};
++}
++
++template <class T>
++T filled(std::uint8_t seed) {
++  T result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    result[index] = static_cast<std::uint8_t>(seed + index * 7U);
++  }
++  return result;
++}
++
++class Crypto final : public exporter::RootSigner,
++                     public exporter::RootVerifier {
++ public:
++  explicit Crypto(std::uint8_t key = 0x6d) : key_(key) {}
++
++  std::string_view signer_id() const noexcept override {
++    return "community-backup-trust-v1";
++  }
++  exporter::Result<inventory::Bytes> sign(
++      std::span<const std::uint8_t> canonical) const override {
++    inventory::Bytes input{key_};
++    input.insert(input.end(), canonical.begin(), canonical.end());
++    const auto digest = inventory::digest(input);
++    return exporter::Result<inventory::Bytes>::success(
++        {digest.begin(), digest.end()});
++  }
++  bool verify(std::string_view signer,
++              std::span<const std::uint8_t> canonical,
++              std::span<const std::uint8_t> signature) const noexcept override {
++    auto expected = sign(canonical);
++    return signer == signer_id() && expected &&
++           signature.size() == expected.value().size() &&
++           std::equal(expected.value().begin(), expected.value().end(),
++                      signature.begin());
++  }
++
++ private:
++  std::uint8_t key_;
++};
++
++class Repository final : public sink::Protocol {
++ public:
++  sink::Result<sink::RepositoryStatus> status() const override {
++    if (unavailable) {
++      return sink::Result<sink::RepositoryStatus>::failure(
++          sink::Errc::unavailable);
++    }
++    return sink::Result<sink::RepositoryStatus>::success(
++        {head, objects.size(), manifests.size()});
++  }
++  sink::Result<std::optional<inventory::Bytes>> get_object(
++      const inventory::Digest256& digest) const override {
++    if (unavailable) {
++      return sink::Result<std::optional<inventory::Bytes>>::failure(
++          sink::Errc::unavailable);
++    }
++    const auto found = objects.find(digest);
++    return sink::Result<std::optional<inventory::Bytes>>::success(
++        found == objects.end() ? std::optional<inventory::Bytes>{}
++                               : std::optional<inventory::Bytes>{found->second});
++  }
++  sink::Result<std::optional<inventory::Bytes>> get_manifest(
++      const inventory::Digest256& digest) const override {
++    if (unavailable) {
++      return sink::Result<std::optional<inventory::Bytes>>::failure(
++          sink::Errc::unavailable);
++    }
++    const auto found = manifests.find(digest);
++    return sink::Result<std::optional<inventory::Bytes>>::success(
++        found == manifests.end()
++            ? std::optional<inventory::Bytes>{}
++            : std::optional<inventory::Bytes>{found->second});
++  }
++  sink::Result<std::vector<inventory::Digest256>> list_objects()
++      const override {
++    if (unavailable) {
++      return sink::Result<std::vector<inventory::Digest256>>::failure(
++          sink::Errc::unavailable);
++    }
++    std::vector<inventory::Digest256> result;
++    for (const auto& [digest, ignored] : objects) {
++      (void)ignored;
++      result.push_back(digest);
++    }
++    return sink::Result<std::vector<inventory::Digest256>>::success(
++        std::move(result));
++  }
++  sink::Result<std::vector<inventory::Digest256>> list_manifests()
++      const override {
++    if (unavailable) {
++      return sink::Result<std::vector<inventory::Digest256>>::failure(
++          sink::Errc::unavailable);
++    }
++    std::vector<inventory::Digest256> result;
++    for (const auto& [digest, ignored] : manifests) {
++      (void)ignored;
++      result.push_back(digest);
++    }
++    return sink::Result<std::vector<inventory::Digest256>>::success(
++        std::move(result));
++  }
++  sink::Result<sink::PutReceipt> put_object(
++      const inventory::Digest256& digest,
++      std::span<const std::uint8_t> value) override {
++    if (inventory::digest(value) != digest) {
++      return sink::Result<sink::PutReceipt>::failure(
++          sink::Errc::object_digest);
++    }
++    const auto [found, inserted] = objects.emplace(
++        digest, inventory::Bytes(value.begin(), value.end()));
++    if (!inserted && found->second != inventory::Bytes(value.begin(), value.end())) {
++      return sink::Result<sink::PutReceipt>::failure(
++          sink::Errc::immutable_conflict);
++    }
++    return sink::Result<sink::PutReceipt>::success({digest, inserted});
++  }
++  sink::Result<sink::CommitReceipt> commit(
++      const inventory::Digest256& digest,
++      std::span<const std::uint8_t> value) override {
++    if (inventory::digest(value) != digest) {
++      return sink::Result<sink::CommitReceipt>::failure(
++          sink::Errc::object_digest);
++    }
++    auto decoded = chain::decode(value);
++    if (!decoded) {
++      return sink::Result<sink::CommitReceipt>::failure(
++          sink::Errc::malformed_manifest);
++    }
++    const auto [found, inserted] = manifests.emplace(
++        digest, inventory::Bytes(value.begin(), value.end()));
++    if (!inserted && found->second != inventory::Bytes(value.begin(), value.end())) {
++      return sink::Result<sink::CommitReceipt>::failure(
++          sink::Errc::immutable_conflict);
++    }
++    head = digest;
++    return sink::Result<sink::CommitReceipt>::success(
++        {digest, decoded.value().ordinal, inserted});
++  }
++
++  void add_object(const inventory::Digest256& digest,
++                  const inventory::Bytes& value) {
++    REQUIRE(put_object(digest, value));
++  }
++  void add_manifest(const inventory::Digest256& digest,
++                    const inventory::Bytes& value) {
++    REQUIRE(commit(digest, value));
++  }
++
++  std::map<inventory::Digest256, inventory::Bytes> objects;
++  std::map<inventory::Digest256, inventory::Bytes> manifests;
++  std::optional<inventory::Digest256> head;
++  bool unavailable{};
++};
++
++inventory::BoundState state(const inventory::Uuid& cluster,
++                            std::uint64_t sequence) {
++  inventory::BoundState result;
++  result.cluster_uuid = cluster;
++  result.boundary = {sequence, sequence, 7, 11, 0, 0};
++  result.format_features = {"manifest.v1", "raft.v1"};
++  result.policy_catalog = bytes("policy-sequence-" + std::to_string(sequence));
++  result.identities = bytes("identities-sequence-" + std::to_string(sequence));
++  return result;
++}
++
++struct Material {
++  inventory::Entry entry;
++  inventory::Bytes payload;
++};
++
++Material material(inventory::ObjectKind kind, std::uint8_t id_seed,
++                  std::uint64_t generation, std::uint64_t extent,
++                  std::string_view payload) {
++  const auto value = bytes(payload);
++  return {{{kind, filled<inventory::Digest256>(id_seed), generation, extent},
++           inventory::digest(value), value.size()},
++          value};
++}
++
++struct Node {
++  chain::Snapshot snapshot;
++  chain::Manifest manifest;
++  inventory::Digest256 manifest_digest{};
++};
++
++class Fixture {
++ public:
++  Fixture() : source_cluster(filled<inventory::Uuid>(0x31)) {
++    const auto stable_manifest =
++        material(inventory::ObjectKind::manifest_block, 0x41, 1, 0,
++                 "manifest-root-one");
++    const auto stable_content =
++        material(inventory::ObjectKind::content, 0x51, 1, 0,
++                 "content-root-one");
++    base = add(
++        10, nullptr,
++        {material(inventory::ObjectKind::metadata_checkpoint, 0x10, 10, 7,
++                  "checkpoint-ten"),
++         material(inventory::ObjectKind::namespace_metadata, 0x20, 10, 0,
++                  "namespace-ten"),
++         stable_manifest, stable_content});
++    const auto second_content =
++        material(inventory::ObjectKind::content, 0x52, 2, 0,
++                 "content-root-two");
++    middle = add(
++        20, &base,
++        {material(inventory::ObjectKind::metadata_checkpoint, 0x11, 20, 7,
++                  "checkpoint-twenty"),
++         material(inventory::ObjectKind::namespace_metadata, 0x21, 20, 0,
++                  "namespace-twenty"),
++         stable_manifest, stable_content, second_content});
++    newest = add(
++        30, &middle,
++        {material(inventory::ObjectKind::metadata_checkpoint, 0x12, 30, 7,
++                  "checkpoint-thirty"),
++         material(inventory::ObjectKind::namespace_metadata, 0x22, 30, 0,
++                  "namespace-thirty"),
++         stable_manifest, stable_content, second_content,
++         material(inventory::ObjectKind::content, 0x53, 3, 0,
++                  "content-root-three")});
++  }
++
++  Node add(std::uint64_t sequence, const Node* parent,
++           std::vector<Material> materials) {
++    inventory::Inventory document;
++    document.state = state(source_cluster, sequence);
++    if (parent) document.parent_root = parent->snapshot.root_digest;
++    for (const auto& item : materials) {
++      repository.add_object(item.entry.content_digest, item.payload);
++      document.entries.push_back(item.entry);
++    }
++    std::sort(document.entries.begin(), document.entries.end());
++    const auto inventory_bytes = inventory::encode_inventory(document);
++    REQUIRE(inventory_bytes);
++    const auto inventory_digest = inventory::digest(inventory_bytes.value());
++    repository.add_object(inventory_digest, inventory_bytes.value());
++
++    inventory::BackupRoot root;
++    root.state = document.state;
++    root.parent_root = document.parent_root;
++    root.inventory_digest = inventory_digest;
++    root.signature.signer_id = std::string(crypto.signer_id());
++    const auto signing = inventory::root_signing_bytes(root);
++    REQUIRE(signing);
++    root.signature.bytes = crypto.sign(signing.value()).value();
++    const auto root_bytes = inventory::encode_root(root);
++    REQUIRE(root_bytes);
++    const auto root_digest = inventory::digest(root_bytes.value());
++    repository.add_object(root_digest, root_bytes.value());
++
++    Node result;
++    result.snapshot = {root_digest, root, document};
++    auto manifest = parent
++                        ? chain::make_incremental(parent->manifest,
++                                                  parent->snapshot,
++                                                  result.snapshot, crypto)
++                        : chain::make_full(result.snapshot, crypto);
++    REQUIRE(manifest);
++    result.manifest = std::move(manifest).value();
++    const auto manifest_bytes = chain::encode(result.manifest);
++    REQUIRE(manifest_bytes);
++    result.manifest_digest = chain::digest(manifest_bytes.value());
++    repository.add_manifest(result.manifest_digest, manifest_bytes.value());
++    return result;
++  }
++
++  Repository repository;
++  Crypto crypto;
++  inventory::Uuid source_cluster;
++  Node base;
++  Node middle;
++  Node newest;
++};
++
++restore::RecoveryTiming timing() {
++  return {1'000'000, 1'003'600, 1'003'900, 1'004'500, 86'400};
++}
++
++restore::BootstrapRequest request(std::uint8_t seed = 0x91) {
++  return {filled<inventory::Digest256>(seed),
++          filled<inventory::Digest256>(static_cast<std::uint8_t>(seed + 1)),
++          timing(), false, std::nullopt};
++}
++
++restore::Cluster source(const Fixture& fixture, std::uint32_t topology = 3) {
++  auto result = restore::Cluster::make_active(
++      fixture.source_cluster, 41, filled<inventory::Digest256>(0xa1),
++      filled<inventory::Digest256>(0xb1), topology);
++  REQUIRE(result);
++  return std::move(result).value();
++}
++
++restore::Cluster empty(std::uint32_t topology) {
++  auto result = restore::Cluster::make_empty(topology);
++  REQUIRE(result);
++  return std::move(result).value();
++}
++
++void newest_chain_restores_every_community_topology() {
++  constexpr std::array kinds{
++      restore::MutationKind::namespace_update,
++      restore::MutationKind::content_write,
++      restore::MutationKind::repair,
++      restore::MutationKind::deletion,
++      restore::MutationKind::publication};
++  for (std::uint32_t topology = 2; topology <= 4; ++topology) {
++    Fixture fixture;
++    auto old_cluster = source(fixture, topology);
++    auto replacement = empty(topology);
++    const auto old_credential = old_cluster.current_credential();
++    REQUIRE(old_credential);
++    const auto before = old_cluster.authorize_and_apply(
++        {old_credential.value(), filled<inventory::Digest256>(0xc0),
++         restore::MutationKind::publication});
++    REQUIRE(before && before.value().changed);
++
++    restore::Engine engine;
++    auto restored = engine.bootstrap(fixture.repository, fixture.crypto,
++                                     request(), old_cluster, replacement);
++    REQUIRE(restored);
++    REQUIRE(restored.value().changed);
++    REQUIRE(restored.value().selection.manifest_digest ==
++            fixture.newest.manifest_digest);
++    REQUIRE(restored.value().selection.chain_length == 3);
++    REQUIRE(restored.value().selection.state.boundary.namespace_sequence == 30);
++    REQUIRE(restored.value().topology_nodes == topology);
++    REQUIRE(restored.value().objectives.metadata_rpo_seconds == 3'600);
++    REQUIRE(restored.value().objectives.restore_rto_seconds == 600);
++    REQUIRE(restored.value().objectives.rpo_target_met);
++    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
++    REQUIRE(replacement.status().phase == restore::Phase::serving);
++    REQUIRE(replacement.status().configuration_epoch == 42);
++    REQUIRE(replacement.status().cluster_uuid != fixture.source_cluster);
++    REQUIRE(replacement.status().credential_key_id !=
++            old_credential.value().credential_key_id);
++    REQUIRE(replacement.restored_state() &&
++            *replacement.restored_state() == fixture.newest.snapshot.root.state);
++    REQUIRE(replacement.restored_entries() ==
++            fixture.newest.snapshot.inventory.entries);
++    REQUIRE(replacement.status().imported_objects ==
++            fixture.newest.snapshot.inventory.entries.size());
++
++    const auto delayed = restore::MutationRequest{
++        old_credential.value(), filled<inventory::Digest256>(0xc1),
++        restore::MutationKind::content_write};
++    REQUIRE(!old_cluster.authorize_and_apply(delayed));
++    REQUIRE(!replacement.authorize_and_apply(delayed));
++    REQUIRE(old_cluster.status().committed_mutations == 1);
++    REQUIRE(replacement.status().committed_mutations == 0);
++
++    const auto fresh = replacement.current_credential();
++    REQUIRE(fresh);
++    for (std::size_t index = 0; index != kinds.size(); ++index) {
++      auto operation = filled<inventory::Digest256>(
++          static_cast<std::uint8_t>(0xd0 + index));
++      auto applied = replacement.authorize_and_apply(
++          {fresh.value(), operation, kinds[index]});
++      REQUIRE(applied && applied.value().changed);
++      auto retry = replacement.authorize_and_apply(
++          {fresh.value(), operation, kinds[index]});
++      REQUIRE(retry && !retry.value().changed);
++    }
++    REQUIRE(replacement.status().committed_mutations == kinds.size());
++    REQUIRE(!old_cluster.authorize_and_apply(
++        {fresh.value(), filled<inventory::Digest256>(0xe0),
++         restore::MutationKind::publication}));
++    REQUIRE(old_cluster.status().committed_mutations == 1);
++  }
++}
++
++void corrupt_incomplete_and_ambiguous_chains_fail_closed() {
++  {
++    Fixture fixture;
++    fixture.repository.objects.erase(
++        fixture.base.snapshot.inventory.entries.front().content_digest);
++    auto old_cluster = source(fixture);
++    auto replacement = empty(3);
++    restore::Engine engine;
++    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
++                                         request(), old_cluster, replacement);
++    REQUIRE(!result && result.error().code == restore::Errc::no_valid_chain);
++    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++  }
++  {
++    Fixture fixture;
++    auto& corrupt =
++        fixture.repository.manifests.at(fixture.newest.manifest_digest);
++    corrupt.front() ^= 0x80U;
++    const auto selected = restore::select_newest_valid(
++        fixture.repository, fixture.crypto, fixture.source_cluster);
++    REQUIRE(selected);
++    REQUIRE(selected.value().manifest_digest == fixture.middle.manifest_digest);
++    REQUIRE(selected.value().state.boundary.namespace_sequence == 20);
++    REQUIRE(selected.value().invalid_candidates >= 1);
++  }
++  {
++    Fixture fixture;
++    const auto newest_content =
++        fixture.newest.snapshot.inventory.entries.back().content_digest;
++    fixture.repository.objects.at(newest_content).front() ^= 1U;
++    const auto selected = restore::select_newest_valid(
++        fixture.repository, fixture.crypto, fixture.source_cluster);
++    REQUIRE(selected && selected.value().manifest_digest ==
++                            fixture.middle.manifest_digest);
++  }
++  {
++    Fixture fixture;
++    Crypto untrusted(0x44);
++    auto old_cluster = source(fixture);
++    auto replacement = empty(3);
++    restore::Engine engine;
++    const auto result = engine.bootstrap(fixture.repository, untrusted,
++                                         request(), old_cluster, replacement);
++    REQUIRE(!result && result.error().code == restore::Errc::no_valid_chain);
++    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++  }
++  {
++    Fixture fixture;
++    fixture.add(
++        30, nullptr,
++        {material(inventory::ObjectKind::metadata_checkpoint, 0x61, 30, 7,
++                  "alternate-checkpoint"),
++         material(inventory::ObjectKind::namespace_metadata, 0x62, 30, 0,
++                  "alternate-namespace"),
++         material(inventory::ObjectKind::content, 0x63, 1, 0,
++                  "alternate-content")});
++    const auto selected = restore::select_newest_valid(
++        fixture.repository, fixture.crypto, fixture.source_cluster);
++    REQUIRE(!selected &&
++            selected.error().code == restore::Errc::ambiguous_chain);
++  }
++}
++
++void fencing_and_import_interruptions_resume_idempotently() {
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto replacement = empty(4);
++    restore::Engine engine;
++    auto interrupted_request = request();
++    interrupted_request.interrupt_after_source_fence = true;
++    const auto interrupted = engine.bootstrap(
++        fixture.repository, fixture.crypto, interrupted_request, old_cluster,
++        replacement);
++    REQUIRE(!interrupted &&
++            interrupted.error().code == restore::Errc::interrupted);
++    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++
++    auto resumed_request = interrupted_request;
++    resumed_request.interrupt_after_source_fence = false;
++    const auto resumed = engine.bootstrap(fixture.repository, fixture.crypto,
++                                          resumed_request, old_cluster,
++                                          replacement);
++    REQUIRE(resumed && replacement.status().phase == restore::Phase::serving);
++    const auto replacement_credential = replacement.current_credential();
++    const auto replacement_key = replacement.status().fencing_key_id;
++    const auto retried = engine.bootstrap(fixture.repository, fixture.crypto,
++                                          resumed_request, old_cluster,
++                                          replacement);
++    REQUIRE(retried && !retried.value().changed);
++    REQUIRE(replacement.current_credential().value() ==
++            replacement_credential.value());
++    REQUIRE(replacement.status().fencing_key_id == replacement_key);
++  }
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto replacement = empty(2);
++    restore::Engine engine;
++    auto interrupted_request = request(0x81);
++    interrupted_request.interrupt_after_imported_objects = 2;
++    const auto interrupted = engine.bootstrap(
++        fixture.repository, fixture.crypto, interrupted_request, old_cluster,
++        replacement);
++    REQUIRE(!interrupted &&
++            interrupted.error().code == restore::Errc::interrupted);
++    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
++    REQUIRE(replacement.status().phase == restore::Phase::restoring);
++    REQUIRE(replacement.status().imported_objects == 2);
++    interrupted_request.interrupt_after_imported_objects.reset();
++    const auto resumed = engine.bootstrap(fixture.repository, fixture.crypto,
++                                          interrupted_request, old_cluster,
++                                          replacement);
++    REQUIRE(resumed && replacement.status().phase == restore::Phase::serving);
++  }
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto replacement = empty(3);
++    restore::Engine engine;
++    auto first = request(0x71);
++    first.interrupt_after_source_fence = true;
++    REQUIRE(!engine.bootstrap(fixture.repository, fixture.crypto, first,
++                              old_cluster, replacement));
++    auto conflicting = request(0x72);
++    const auto rejected = engine.bootstrap(fixture.repository, fixture.crypto,
++                                           conflicting, old_cluster,
++                                           replacement);
++    REQUIRE(!rejected && rejected.error().code == restore::Errc::conflict);
++    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++  }
++}
++
++void preflight_guards_preserve_the_live_source() {
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto nonempty = restore::Cluster::make_active(
++        filled<inventory::Uuid>(0xf1), 3,
++        filled<inventory::Digest256>(0xf2),
++        filled<inventory::Digest256>(0xf3), 3);
++    REQUIRE(nonempty);
++    restore::Engine engine;
++    const auto result = engine.bootstrap(
++        fixture.repository, fixture.crypto, request(), old_cluster,
++        nonempty.value());
++    REQUIRE(!result && result.error().code == restore::Errc::target_not_empty);
++    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
++  }
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto replacement = empty(3);
++    auto missed = request();
++    missed.timing.maximum_measured_schedule_gap_seconds = 86'401;
++    restore::Engine engine;
++    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
++                                         missed, old_cluster, replacement);
++    REQUIRE(!result && result.error().code == restore::Errc::rpo_exceeded);
++    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++  }
++  {
++    Fixture fixture;
++    auto old_cluster = source(fixture);
++    auto replacement = empty(3);
++    fixture.repository.unavailable = true;
++    restore::Engine engine;
++    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
++                                         request(), old_cluster, replacement);
++    REQUIRE(!result && result.error().code == restore::Errc::repository_io);
++    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
++    REQUIRE(replacement.status().phase == restore::Phase::empty);
++  }
++  REQUIRE(!restore::Cluster::make_empty(1));
++  REQUIRE(!restore::Cluster::make_empty(5));
++}
++
++}  // namespace
++
++int main() {
++  newest_chain_restores_every_community_topology();
++  corrupt_incomplete_and_ambiguous_chains_fail_closed();
++  fencing_and_import_interruptions_resume_idempotently();
++  preflight_guards_preserve_the_live_source();
++  return 0;
++}
+diff --git a/tools/disaster_recovery/hfs-module.cmake b/tools/disaster_recovery/hfs-module.cmake
+new file mode 100644
+index 0000000..c9913d5
+--- /dev/null
++++ b/tools/disaster_recovery/hfs-module.cmake
+@@ -0,0 +1,17 @@
++hfs_add_cpp_module(
++  NAME disaster_recovery_runner
++  TYPE EXECUTABLE
++  SOURCES runner.cc
++  MODULE_DEPENDENCIES restore
++)
++
++if(HFS_ENABLE_CPP)
++  target_include_directories(
++    hfs_disaster_recovery_runner
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_target_properties(
++    hfs_disaster_recovery_runner
++    PROPERTIES OUTPUT_NAME hfs-disaster-recovery-runner
++  )
++endif()
+diff --git a/tools/disaster_recovery/runner.cc b/tools/disaster_recovery/runner.cc
+new file mode 100644
+index 0000000..ee91e8c
+--- /dev/null
++++ b/tools/disaster_recovery/runner.cc
+@@ -0,0 +1,69 @@
++#include <harnessfs/restore/restore.hpp>
++
++#include <charconv>
++#include <cstdint>
++#include <iostream>
++#include <map>
++#include <string_view>
++
++namespace {
++
++bool number(std::string_view input, std::uint64_t& output) {
++  const auto [end, error] =
++      std::from_chars(input.data(), input.data() + input.size(), output);
++  return error == std::errc{} && end == input.data() + input.size();
++}
++
++int usage(std::string_view detail = {}) {
++  if (!detail.empty()) std::cerr << "disaster-recovery: " << detail << '\n';
++  std::cerr <<
++      "usage: hfs-disaster-recovery-runner --backup-completed SEC "
++      "--disaster-declared SEC --restore-started SEC --serving SEC "
++      "--maximum-schedule-gap SEC\n";
++  return 2;
++}
++
++}  // namespace
++
++int main(int argc, char** argv) {
++  if (argc != 11) return usage("five timestamp/interval options are required");
++  std::map<std::string_view, std::uint64_t*> options;
++  harnessfs::restore::RecoveryTiming timing;
++  options.emplace("--backup-completed",
++                  &timing.selected_backup_completed_unix_seconds);
++  options.emplace("--disaster-declared",
++                  &timing.disaster_declared_unix_seconds);
++  options.emplace("--restore-started", &timing.restore_started_unix_seconds);
++  options.emplace("--serving", &timing.serving_unix_seconds);
++  options.emplace("--maximum-schedule-gap",
++                  &timing.maximum_measured_schedule_gap_seconds);
++  for (int index = 1; index < argc; index += 2) {
++    const auto found = options.find(argv[index]);
++    if (found == options.end() || found->second == nullptr ||
++        !number(argv[index + 1], *found->second)) {
++      return usage("unknown, duplicate, or nonnumeric option");
++    }
++    found->second = nullptr;
++  }
++  for (const auto& [name, value] : options) {
++    (void)name;
++    if (value != nullptr) return usage("missing option");
++  }
++  auto report = harnessfs::restore::evaluate_objectives(timing);
++  if (!report) {
++    std::cerr << "disaster-recovery: "
++              << harnessfs::restore::to_string(report.error().code) << '\n';
++    return 2;
++  }
++  std::cout << "DISASTER_RECOVERY_OBJECTIVES v1\n"
++            << "RPO_SECONDS " << report.value().metadata_rpo_seconds << '\n'
++            << "RPO_TARGET_SECONDS "
++            << report.value().metadata_rpo_target_seconds << '\n'
++            << "MAXIMUM_SCHEDULE_GAP_SECONDS "
++            << report.value().maximum_schedule_gap_seconds << '\n'
++            << "RTO_SECONDS " << report.value().restore_rto_seconds << '\n'
++            << "RPO_TARGET_MET "
++            << (report.value().rpo_target_met ? "yes" : "no") << '\n'
++            << "PUBLISHED yes\n";
++  return report.value().rpo_target_met ? 0 : 1;
++}

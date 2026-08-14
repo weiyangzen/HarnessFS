@@ -1,0 +1,206 @@
+{
+  "acceptance": "a positive rebalance plan moves and verifies an eligible generation, advances only its locator without rewriting file manifests, respects placement/reserve limits, and resumes idempotently after crash or membership change while pinned old readers remain valid",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/rebalance/rebalance.hpp",
+    "src/rebalance/hfs-module.cmake",
+    "src/rebalance/rebalance.cc",
+    "tests/cpp/rebalance/hfs-module.cmake",
+    "tests/cpp/rebalance/rebalance_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/rebalance/rebalance.hpp",
+    "src/rebalance/hfs-module.cmake",
+    "src/rebalance/rebalance.cc",
+    "tests/cpp/rebalance/hfs-module.cmake",
+    "tests/cpp/rebalance/rebalance_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0034-1786427234-0656c039f1",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<immutable-card, recursive-handoff, ownership, preimage, dependency, authority, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 23132b3f348ac89295041795450878381ababb2e42c448873aa3b215d5d633e9. The handoff, claim, worker result, exact patch, and LOC auditor matched every recursive digest and authority pin. The patch declared exactly five unique owned paths; every product preimage and final evidence were absent as declared; the blueprint matched its pinned preimage; all four dependency manifests matched their pinned acceptance digests; and git apply --check passed before integration."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0034-master-cpp-build.tTfOms",
+      "result": "A fresh pinned-environment C++20 configure and aggregate product build reached 100%, including hfs_rebalance and every registered product target; the profile reported validation profile 'cpp-build' passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0034-master-cpp-unit.pMVNLY",
+      "result": "A separately fresh pinned-environment C++20 configure/build passed all 78/78 tests with zero failures, including cpp.rebalance_contract and the complete existing unit, fault, property, conformance, recovery, and build-contract suite; the profile reported validation profile 'cpp-unit' passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.rebalance_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rebalance-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0034-master-cpp-unit.pMVNLY",
+      "result": "The exact rebalance contract passed 1/1 in isolation. Its nonempty scenarios proved verified immutable copy before one locator CAS, no file-manifest mutation, old-reader pin validity, placement watermark, repair reserve, capacity, failure-domain and movement limits, copy and receipt corruption rejection before CAS, durable crash-after-CAS resume, membership-change resume, partial-copy idempotence, and completed-plan replay without duplicate physical mutation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0034/hfs-c-0034-1786427234-0656c039f1/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0034/hfs-c-0034-1786427234-0656c039f1/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0034/hfs-c-0034-1786427234-0656c039f1/changes.patch"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent LOC replay returned valid=true and errors=[] with additions=1684, deletions=0, total=1684, total<=planned_max 4650, and total<max_exclusive 5000, reproducing the pinned immutable worker auditor sha256 eae8b833eaf59bd53ca0a5a4374b34686d12982c48760f38e80a16302a02efbb."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges, and every generation-10 selector pin matched."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<controller exact-postimage reconstruction, authenticated supersession, reverse-check, protected-surface, and candidate-absence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all five postimages byte-for-byte and mode-for-mode, authenticated_integration_supersessions returned exactly those five paths with errors=[], and git apply --reverse --check passed. HFS-C-0034 remained [_]; blueprint sha256 77aec9ae39332db328697fbbeeeb5a29cbb709c8bb760c5fc2bbf48e4686aae5, validation-registry sha256 8608d6f61cabf5ab954bd96156d5ec874b5082d96e5febe5052dfa97edeb5c33, and Gantt sha256 7e065adf1ab1934149157793523b99fde4964484510de3ea3ecdd81bef03c20d were not changed by Master; final evidence and acceptance candidate remained absent; and exactly the five granted canonical product paths were added."
+    }
+  ],
+  "deliverable": "restart-safe immutable relocation to eligible targets with verification and atomic locator advance",
+  "handoff_digest": "9e9b9f09ce94a771135b723ab6c26d6dd3f27738e08e9dee4095eb8a669a7b8b",
+  "integration_card_sha256": "23132b3f348ac89295041795450878381ababb2e42c448873aa3b215d5d633e9",
+  "integration_id": "master-hfs-c-0034-1786427714-cfae1f7d",
+  "item_id": "HFS-C-0034",
+  "loc_report": {
+    "additions": 1684,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "178223e5c9486a3723f89dc7a919c4aa204cac368234e533ed5fa4c0ebb12e76",
+    "planned_max": 4650,
+    "total": 1684,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0034/1786427714-cfae1f7d/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0034/1786427714-cfae1f7d/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0034/1786427714-cfae1f7d/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0034/1786427714-cfae1f7d/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0034/1786427714-cfae1f7d/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "validated_at": "2026-08-11T06:02:33Z",
+  "validation_registry_digest": "9e191b026e0fdded5d73339179c3561ad9ac26b3bee34e3d4c0fec904c0a3e7a",
+  "worker_claim_sha256": "bd59ab95a8ec50403034afab08c160c4a0e21ca226d4e3a0f3b8139365351061",
+  "worker_loc_auditor_sha256": "eae8b833eaf59bd53ca0a5a4374b34686d12982c48760f38e80a16302a02efbb",
+  "worker_patch_sha256": "19172f355bedbbbc172eef18ea3bd3f24425faea7ad9da91e092734f4490aed1",
+  "worker_result_sha256": "b893948885aec0b18fc84016738f0757b19730aa4f9a377731a2f3806a9ffe42"
+}

@@ -1,0 +1,164 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "changed_paths": [
+    "include/harnessfs/client/security/security.hpp",
+    "src/client/security/hfs-module.cmake",
+    "src/client/security/security.cc",
+    "tests/cpp/client/security/hfs-module.cmake",
+    "tests/cpp/client/security/security_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0070-1786326362-6f1942886d",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    }
+  ],
+  "completed_at_epoch": 1786327019,
+  "item_id": "HFS-C-0070",
+  "loc_report": {
+    "additions": 1447,
+    "current_patch": {
+      "additions": 1447,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 207,
+          "deletions": 0,
+          "path": "include/harnessfs/client/security/security.hpp"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/client/security/hfs-module.cmake"
+        },
+        {
+          "additions": 753,
+          "deletions": 0,
+          "path": "src/client/security/security.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/client/security/hfs-module.cmake"
+        },
+        {
+          "additions": 462,
+          "deletions": 0,
+          "path": "tests/cpp/client/security/security_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "9ff949aac52629bf040b7e391db10f39cf3305d44c7e89dfe7ad5ff9c4be13ee"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1447,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 207,
+            "deletions": 0,
+            "path": "include/harnessfs/client/security/security.hpp"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/client/security/hfs-module.cmake"
+          },
+          {
+            "additions": 753,
+            "deletions": 0,
+            "path": "src/client/security/security.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/client/security/hfs-module.cmake"
+          },
+          {
+            "additions": 462,
+            "deletions": 0,
+            "path": "tests/cpp/client/security/security_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "9ff949aac52629bf040b7e391db10f39cf3305d44c7e89dfe7ad5ff9c4be13ee",
+        "total": 1447
+      }
+    ],
+    "files": [
+      {
+        "additions": 207,
+        "deletions": 0,
+        "path": "include/harnessfs/client/security/security.hpp"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/client/security/hfs-module.cmake"
+      },
+      {
+        "additions": 753,
+        "deletions": 0,
+        "path": "src/client/security/security.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/client/security/hfs-module.cmake"
+      },
+      {
+        "additions": 462,
+        "deletions": 0,
+        "path": "tests/cpp/client/security/security_contract_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4000,
+    "total": 1447
+  },
+  "patch_sha256": "9ff949aac52629bf040b7e391db10f39cf3305d44c7e89dfe7ad5ff9c4be13ee",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786326362-6f1942886d",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "self_tested",
+  "validation_registry_digest": "368e25433a5e850cd44b0b32cf47a39cb28bf5520b6f9ec611728fdaaf638659"
+}

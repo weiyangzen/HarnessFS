@@ -1,0 +1,57 @@
+{
+  "acceptance_transaction_path": "m/0096/1786434243-7ba0ff52/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0096/acceptance.yaml",
+  "accepted_evidence_sha256": "b3bced73cc27b0c3537da28aec521cc5552ba672d09b45909499a270e9da4646",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0096-1786431603-7f891aa6e3",
+  "committed_at": "2026-08-11T07:58:02+00:00",
+  "integration_card_sha256": "f5969cf308e5689ac000b0f75804cbaf4f46d4b01e581d443f871e04a3bd2143",
+  "integration_id": "master-hfs-c-0096-1786434243-7ba0ff52",
+  "item_id": "HFS-C-0096",
+  "new_registry_digest": "268e9881311bdfeece6b2ad42bf2651b609fde49cbffe76d95fab7ed3918f82a",
+  "old_registry_digest": "8b089eb5585179b5ffc9049281d83656a8fe90de969376e51124cf24be200a6c",
+  "profile_entries": {
+    "extension-repair-spi": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and the strict C11 ABI compile artifact beneath that build tree; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/extensions/repair/extension.h",
+        "include/harnessfs/extensions/repair/extension.hpp",
+        "include/harnessfs/extensions/repair/dispatcher.hpp",
+        "include/harnessfs/metrics/repair_throttle.hpp",
+        "include/harnessfs/repair/reconstruction/reconstruction.hpp",
+        "include/harnessfs/repair/scheduler/scheduler.hpp",
+        "src/extensions/repair/HFS-C-0096/**",
+        "src/repair/scheduler_extensions/HFS-C-0096/**",
+        "tests/cpp/extensions/repair/HFS-C-0096/**"
+      ],
+      "oracle": "exit 0; exactly cpp.repair_extension_contract and repair_extension.abi_c11_contract pass, proving a strict C11-compatible versioned advisory ABI with copied descriptor and retained borrowed-context lifetime plus one serialized in-process C++20 dispatcher; publication reserve is never exposed or leased, priority cannot displace the Community fair eligible head, resource and foreground-p99 advice can only reduce Community-safe limits, and progress is output-free and derived only from Community executor and verification results; absent, untrusted, incompatible, missing-hook, retain-failed, callback-failed, stale, malformed, over-limit, cancellation, and adversarial candidates deterministically fall back before repair mutation, while concurrent calls are race-safe and restart replay remains idempotent without an extension-facing allocator, executor, journal, verifier, receipt, process, file descriptor, key, socket, endpoint, or independent authority",
+      "producer": "HFS-C-0096"
+    }
+  },
+  "profile_names": [
+    "extension-repair-spi"
+  ],
+  "record_digest": "71e9ae83dc75537cc29761bccb7959c5c5dd14a86ab48d1dfa4837918fab34f4",
+  "registry_after_sha256": "1760c2fef027f2f26b43d54a384aeb7a5ac9d6133a0a986b2869a2febd23b372",
+  "registry_before_sha256": "2c1f28fcbce2637bf5edf3237efb9a74f0304816eccd887743855dca07203491",
+  "schema_version": 1,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "committed"
+}

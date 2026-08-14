@@ -1,0 +1,57 @@
+{
+  "acceptance_transaction_path": "m/0097/1786304786-386e6584/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0097/acceptance.yaml",
+  "accepted_evidence_sha256": "caf1944f7942bab542bef976ab4921d037689ea23a100001d091352f6398193e",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "claim_id": "hfs-c-0097-1786304297-75f8d6d3bb",
+  "committed_at": "2026-08-09T19:54:57+00:00",
+  "integration_card_sha256": "2472674d3a1abb55269fcf574bb6e1bc1e11c32de42ef134e5f2ab2a78d0b94c",
+  "integration_id": "master-hfs-c-0097-1786304786-386e6584",
+  "item_id": "HFS-C-0097",
+  "new_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb",
+  "old_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f",
+  "profile_entries": {
+    "planner-reference": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.planner_reference$"
+      ],
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit and the frozen Python sources; writes only Cargo and CTest artifacts beneath that fresh build root; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered rust-unit profile output at <fresh-build-root>/rust-unit/tree",
+        "tools/placement_reference/HFS-C-0097/Cargo.toml",
+        "tools/placement_reference/HFS-C-0097/Cargo.lock",
+        "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+        "tools/placement_reference/HFS-C-0097/src/**",
+        "tools/placement_reference/HFS-C-0097/tests/**",
+        "tests/fixtures/placement_reference/HFS-C-0097/**",
+        "tools/hfs_plan.py",
+        "tests/test_hfs_plan.py"
+      ],
+      "oracle": "exit 0; exactly the rust.planner_reference test passes exhaustive and adversarial Community geometry differentials, deterministic calculation-only post-Community labeling, fail-closed malformed/ambiguous differential cases, fixed-false authorization labels, and byte-exact frozen Python blob checks",
+      "producer": "HFS-C-0097"
+    }
+  },
+  "profile_names": [
+    "planner-reference"
+  ],
+  "record_digest": "f62ae2eb3f94a555c2db5f935630fa3c7603ce152a711fd84e5eb8a340c5187f",
+  "registry_after_sha256": "45ea785d8711df08cd3eaa22b3ec86222442b9ec103fd4f5d31b507df2cc3ba4",
+  "registry_before_sha256": "594ab773958d42dea3eef993deda7fff6058a1b45e6907cc964afe4ce5829673",
+  "schema_version": 1,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "committed"
+}

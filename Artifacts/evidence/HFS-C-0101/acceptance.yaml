@@ -1,0 +1,179 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0101",
+  "claim_id": "hfs-c-0101-1786303100-506018c0d4",
+  "integration_id": "master-hfs-c-0101-1786303246-1b9025c5",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 6,
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f",
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "integration_card_sha256": "311ccf02f89db06ccec2f4becf11e61f889ef592e01ce2d455546598aebaa136",
+  "handoff_digest": "c0280eb2cf0186b3d9719dc265a30d99e55033d81c2e1e4972cac319e2ddc8bc",
+  "worker_claim_sha256": "1f671253d3fe00b0733fa733a113313875c7e0164295a7d1c2620fd2e3f0b2fc",
+  "worker_result_sha256": "4afa7d90295f3effa026fd79df57c023439b16e069db73c220317e6b7bbf5eba",
+  "worker_patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "worker_loc_auditor_sha256": "e970b230f224f3d3eb74c3756d5f4628dca87f54d81022151aaffb8f41c31d8b",
+  "deliverable": "append-only generation-6 authority plus a generation-gate regression fixture whose pending and accepted phases are explicit test inputs rather than accidental reads of mutable live checklist marks",
+  "acceptance": "the generation-6 WAL preserves every predecessor byte, the regression deterministically proves `HFS-C-0100` then `HFS-C-0101` then `HFS-C-0099` admission across explicit mark/gate transitions, the full canonical controller suite plus `validate-authority` and `validate-only` pass before and after `HFS-C-0101` acceptance, and the validation worker changes no canonical source",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [],
+  "changed_canonical_product_paths": [],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, exact-patch, dependency, and frozen-source verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The read-only integration card matched sha256 311ccf02f89db06ccec2f4becf11e61f889ef592e01ce2d455546598aebaa136. The handoff, claim, worker result, exact zero-byte patch, and worker LOC-auditor digests matched every binding; authority pins, validation_only ownership, changed_paths=[], commands=[], dependency evidence, blueprint preimage bf928972f068b909d7509747ffba3a78930e49a0c2cbbc32d72497054023fad3, absent final evidence, and Controller.verify_integrated_worker_patch all matched. All 64 frozen canonical-source entries and git head matched snapshot 6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0101/hfs-c-0101-1786303100-506018c0d4/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0101/hfs-c-0101-1786303100-506018c0d4/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0101/hfs-c-0101-1786303100-506018c0d4/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 e970b230f224f3d3eb74c3756d5f4628dca87f54d81022151aaffb8f41c31d8b with valid=true and errors=[]. The exact empty current patch has additions=0, deletions=0, files=[], and sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855; cumulative additions=1947, deletions=93, total=2040, total<=3200, and total<5000."
+    },
+    {
+      "profile": "preacceptance-full-controller-suite",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_harnessfs_execution_controller"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "All 38 canonical controller tests passed with HFS-C-0101 pending, including generation-6/control-2 staged-byte and predecessor validation, explicit generation-gate phases, acceptance persistence, exact-empty-patch integration, LOC replay, and frozen-binary validate-only coverage."
+    },
+    {
+      "profile": "preacceptance-authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "authority valid=true with errors=[]; Community generation 6 has 99 nodes and 280 edges, Enterprise successor remains sealed at 67 nodes and 242 edges, and every selector pin matches the immutable card."
+    },
+    {
+      "profile": "preacceptance-controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "controller valid=true with errors=[]; 99 items, 280 edges, 99-node topological closure, the single HFS-C-0001 root, frozen route/caps/cadence, and embedded authority validation all passed."
+    },
+    {
+      "profile": "explicit-generation-gate-transition-regression",
+      "argv": [
+        "/usr/bin/python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_harnessfs_execution_controller.BoundaryTests.test_generation_gate_admission_uses_explicit_phase_fixture"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The explicit, live-state-independent three-phase fixture passed and deterministically admitted HFS-C-0100, then HFS-C-0101, then HFS-C-0099 while observing the expected downstream generation-gate blocks at each transition."
+    },
+    {
+      "profile": "generation-6-wal-and-source-lineage-audit",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline recursive WAL, source-snapshot, and forbidden-canonical-write audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The selected 6-control-2.wal pointer, every WAL self-digest, and all 12 predecessor byte hashes matched recursively through 6-control-1, 5-6, 5-control-1, 4-5, 4-control-3, 4-control-2, 4-control-1, 3-4, 3-graph-1, 3-control-1, 2-3, and 1-2. The schema-2 frozen source snapshot self-digest, all 64 canonical-source entries, and git head cf74c55552df5fdec8fd51a3b9b6eba870f72030 remained exact; the blueprint and registry retained their card-pinned bytes and final evidence remained absent."
+    },
+    {
+      "profile": "postacceptance-shadow-full-validation",
+      "argv": [
+        "python3",
+        "<disposable repository mirror: advance only HFS-C-0101 to [x] and its generation-6 gate to accepted, then run the full suite, validate-authority, and validate-only>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "In a disposable mirror whose HFS-C-0101 mark and generation-6 gate were explicit accepted-phase inputs, all 38 controller tests passed, validate-authority returned valid=true with errors=[] at 99 Community nodes/280 edges and 67 sealed Enterprise nodes/242 edges, and validate-only returned valid=true with errors=[] at 99 items/280 edges/99 topological nodes. The canonical claim, SSOT, registry, Gantt, evidence, and controller state were not written by this fixture."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0101/1786303246-1b9025c5/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T19:25:05Z"
+}

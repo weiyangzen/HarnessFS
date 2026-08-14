@@ -1,0 +1,1702 @@
+diff --git a/include/harnessfs/extensions/repair/dispatcher.hpp b/include/harnessfs/extensions/repair/dispatcher.hpp
+new file mode 100644
+index 0000000..4394abb
+--- /dev/null
++++ b/include/harnessfs/extensions/repair/dispatcher.hpp
+@@ -0,0 +1,141 @@
++#pragma once
++
++#include <harnessfs/extensions/repair/extension.hpp>
++#include <harnessfs/metrics/repair_throttle.hpp>
++
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <span>
++#include <utility>
++
++namespace harnessfs::extensions::repair {
++
++namespace metrics = ::harnessfs::metrics;
++namespace reconstruction = ::harnessfs::repair::reconstruction;
++namespace scheduler = ::harnessfs::repair::scheduler;
++namespace throttle = ::harnessfs::repair::throttle;
++
++inline constexpr std::size_t kMaximumPriorityCandidates = 4096;
++
++class Cancellation final {
++ public:
++  void request() noexcept { requested_.store(true, std::memory_order_release); }
++  [[nodiscard]] bool requested() const noexcept {
++    return requested_.load(std::memory_order_acquire);
++  }
++
++ private:
++  std::atomic<bool> requested_{};
++};
++
++// `total` is the caller's current resource view. Publication-reserved bytes
++// are removed by the dispatcher before any extension or Community scheduler
++// sees a grant.
++struct ResourceEnvelope {
++  scheduler::ResourceSnapshot total;
++  std::uint64_t publication_reserve_bytes{};
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_task_set,
++  journal_failure,
++  community_scheduler_failure,
++};
++
++struct RunReport {
++  scheduler::RunReport community;
++  throttle::Decision throttle_decision;
++  scheduler::ResourceSnapshot community_resources;
++  scheduler::ResourceSnapshot leased_resources;
++  std::uint64_t publication_reserve_preserved_bytes{};
++  HookDisposition priority_hook{HookDisposition::absent};
++  HookDisposition resource_hook{HookDisposition::absent};
++  HookDisposition progress_hook{HookDisposition::absent};
++  HookDisposition foreground_p99_hook{HookDisposition::absent};
++  std::size_t progress_notifications{};
++  bool cancelled{};
++};
++
++class RunResult final {
++ public:
++  [[nodiscard]] static RunResult success(RunReport report) {
++    RunResult result;
++    result.report_.emplace(std::move(report));
++    return result;
++  }
++  [[nodiscard]] static RunResult failure(Errc error,
++                                         scheduler::Errc scheduler_error) {
++    RunResult result;
++    result.error_ = error;
++    result.scheduler_error_ = scheduler_error;
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return report_.has_value();
++  }
++  [[nodiscard]] RunReport& value() & { return *report_; }
++  [[nodiscard]] const RunReport& value() const& { return *report_; }
++  [[nodiscard]] RunReport&& value() && { return std::move(*report_); }
++  [[nodiscard]] Errc error() const noexcept { return error_; }
++  [[nodiscard]] scheduler::Errc scheduler_error() const noexcept {
++    return scheduler_error_;
++  }
++
++ private:
++  std::optional<RunReport> report_;
++  Errc error_{Errc::none};
++  scheduler::Errc scheduler_error_{scheduler::Errc::none};
++};
++
++// Invariant authority remains in reconstruction::Executor and the Community
++// scheduler. This dispatcher only chooses a bounded order and intersects
++// advisory leases with reserve- and p99-safe Community resources.
++class Dispatcher final {
++ public:
++  [[nodiscard]] static scheduler::Result<std::unique_ptr<Dispatcher>> create(
++      scheduler::FrozenLimits limits,
++      reconstruction::Executor& executor,
++      reconstruction::Journal& journal,
++      throttle::Controller throttle_controller,
++      std::uint64_t scheduler_epoch,
++      Candidate candidate = {});
++
++  ~Dispatcher();
++  Dispatcher(const Dispatcher&) = delete;
++  Dispatcher& operator=(const Dispatcher&) = delete;
++
++  [[nodiscard]] RunResult run(
++      std::span<const reconstruction::RepairTask> tasks,
++      const ResourceEnvelope& resources,
++      const metrics::LatencyQuantiles& foreground,
++      const Cancellation* cancellation = nullptr);
++
++  [[nodiscard]] HookDisposition extension_availability() const noexcept {
++    return extension_.availability();
++  }
++
++ private:
++  Dispatcher(scheduler::Scheduler scheduler,
++             reconstruction::Executor& executor,
++             reconstruction::Journal& journal,
++             throttle::Controller throttle_controller,
++             std::uint64_t scheduler_epoch,
++             Candidate candidate) noexcept;
++
++  scheduler::Scheduler scheduler_;
++  reconstruction::Executor* executor_;
++  reconstruction::Journal* journal_;
++  throttle::Controller throttle_;
++  std::uint64_t scheduler_epoch_{};
++  std::uint64_t request_sequence_{};
++  Extension extension_;
++  std::mutex run_mutex_;
++};
++
++}  // namespace harnessfs::extensions::repair
+diff --git a/include/harnessfs/extensions/repair/extension.h b/include/harnessfs/extensions/repair/extension.h
+new file mode 100644
+index 0000000..a45c50a
+--- /dev/null
++++ b/include/harnessfs/extensions/repair/extension.h
+@@ -0,0 +1,199 @@
++#ifndef HARNESSFS_EXTENSIONS_REPAIR_EXTENSION_H
++#define HARNESSFS_EXTENSIONS_REPAIR_EXTENSION_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Stable, allocation-free repair scheduler advisory ABI.
++ *
++ * Every pointer is borrowed only for the synchronous call in which it is
++ * supplied. An extension must not retain it. The host copies the descriptor
++ * and retains context before the descriptor's storage may be released. The
++ * host serializes calls for one context and calls release only after the last
++ * call returns. A callback returns zero on success; every other return value
++ * selects the Community policy for that hook. Resource leases are valid only
++ * for the surrounding dispatcher call and confer no direct I/O authority.
++ *
++ * Extensions receive no executor, journal, verification object, publication
++ * reserve, allocator, or mutation authority. All output is advisory and is
++ * validated and bounded again by the Community dispatcher.
++ */
++#define HFS_REPAIR_EXTENSION_ABI_V1 UINT32_C(0x00010000)
++#define HFS_REPAIR_PARTS_PER_MILLION UINT32_C(1000000)
++
++typedef uint32_t hfs_repair_phase_v1;
++#define HFS_REPAIR_PHASE_PENDING UINT32_C(1)
++#define HFS_REPAIR_PHASE_RECONSTRUCTED UINT32_C(2)
++#define HFS_REPAIR_PHASE_SEALED UINT32_C(3)
++#define HFS_REPAIR_PHASE_COMMITTED UINT32_C(4)
++#define HFS_REPAIR_PHASE_STOPPED UINT32_C(5)
++
++typedef uint32_t hfs_repair_progress_outcome_v1;
++#define HFS_REPAIR_PROGRESS_WAITING UINT32_C(1)
++#define HFS_REPAIR_PROGRESS_ADVANCED UINT32_C(2)
++#define HFS_REPAIR_PROGRESS_EXECUTOR_FAILED UINT32_C(3)
++
++typedef struct hfs_repair_priority_candidate_v1 {
++  uint64_t operation_id;
++  uint64_t estimated_bytes;
++  uint64_t estimated_read_bytes;
++  uint64_t estimated_write_bytes;
++  uint64_t estimated_inflight_bytes;
++  uint32_t estimated_read_ios;
++  uint32_t estimated_write_ios;
++  uint32_t estimated_concurrency;
++  uint32_t community_rank;
++  uint8_t reserved[32];
++} hfs_repair_priority_candidate_v1;
++
++typedef struct hfs_repair_priority_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint32_t cancel_requested;
++  uint32_t candidate_count;
++  const hfs_repair_priority_candidate_v1* candidates;
++  uint8_t reserved[32];
++} hfs_repair_priority_request_v1;
++
++typedef struct hfs_repair_priority_response_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint64_t preferred_operation_id;
++  uint8_t reserved[32];
++} hfs_repair_priority_response_v1;
++
++/* Every maximum below already excludes publication-reserved capacity. */
++typedef struct hfs_repair_resource_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint32_t cancel_requested;
++  uint32_t maximum_additional_concurrency;
++  uint64_t maximum_bytes;
++  uint64_t maximum_read_ios;
++  uint64_t maximum_write_ios;
++  uint64_t maximum_inflight_bytes;
++  uint64_t maximum_urgent_repair_bytes;
++  uint8_t reserved[32];
++} hfs_repair_resource_request_v1;
++
++typedef struct hfs_repair_resource_lease_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint32_t additional_concurrency;
++  uint32_t reserved0;
++  uint64_t bytes;
++  uint64_t read_ios;
++  uint64_t write_ios;
++  uint64_t inflight_bytes;
++  uint64_t urgent_repair_bytes;
++  uint8_t reserved[32];
++} hfs_repair_resource_lease_v1;
++
++typedef struct hfs_repair_foreground_p99_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint32_t cancel_requested;
++  uint32_t community_repair_share_parts_per_million;
++  uint64_t sample_count;
++  uint64_t p50_nanoseconds;
++  uint64_t p95_nanoseconds;
++  uint64_t p99_nanoseconds;
++  uint64_t backoff_guard_nanoseconds;
++  uint64_t admission_threshold_nanoseconds;
++  uint8_t reserved[32];
++} hfs_repair_foreground_p99_v1;
++
++typedef struct hfs_repair_foreground_p99_response_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint32_t requested_repair_share_parts_per_million;
++  uint32_t reserved0;
++  uint8_t reserved[32];
++} hfs_repair_foreground_p99_response_v1;
++
++/* Progress is a host-produced notification. There is deliberately no output. */
++typedef struct hfs_repair_progress_event_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t request_sequence;
++  uint64_t scheduler_epoch;
++  uint64_t operation_id;
++  uint64_t durable_budget_sequence;
++  uint32_t cancel_requested;
++  hfs_repair_progress_outcome_v1 outcome;
++  hfs_repair_phase_v1 phase;
++  uint32_t verification_complete;
++  uint64_t charged_bytes;
++  uint64_t charged_read_bytes;
++  uint64_t charged_write_bytes;
++  uint8_t reserved[32];
++} hfs_repair_progress_event_v1;
++
++typedef int32_t (*hfs_repair_context_retain_v1_fn)(void* context);
++typedef void (*hfs_repair_context_release_v1_fn)(void* context);
++typedef int32_t (*hfs_repair_prioritize_v1_fn)(
++    void* context, const hfs_repair_priority_request_v1* request,
++    hfs_repair_priority_response_v1* response);
++typedef int32_t (*hfs_repair_acquire_resources_v1_fn)(
++    void* context, const hfs_repair_resource_request_v1* request,
++    hfs_repair_resource_lease_v1* lease);
++typedef int32_t (*hfs_repair_observe_progress_v1_fn)(
++    void* context, const hfs_repair_progress_event_v1* event);
++typedef int32_t (*hfs_repair_foreground_p99_v1_fn)(
++    void* context, const hfs_repair_foreground_p99_v1* feedback,
++    hfs_repair_foreground_p99_response_v1* response);
++
++typedef struct hfs_repair_extension_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t flags;
++  uint32_t reserved0;
++  void* context;
++  hfs_repair_context_retain_v1_fn retain;
++  hfs_repair_context_release_v1_fn release;
++  hfs_repair_prioritize_v1_fn prioritize;
++  hfs_repair_acquire_resources_v1_fn acquire_resources;
++  hfs_repair_observe_progress_v1_fn observe_progress;
++  hfs_repair_foreground_p99_v1_fn foreground_p99;
++  uint8_t reserved[64];
++} hfs_repair_extension_v1;
++
++#define HFS_REPAIR_PRIORITY_REQUEST_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_priority_request_v1))
++#define HFS_REPAIR_PRIORITY_RESPONSE_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_priority_response_v1))
++#define HFS_REPAIR_RESOURCE_REQUEST_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_resource_request_v1))
++#define HFS_REPAIR_RESOURCE_LEASE_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_resource_lease_v1))
++#define HFS_REPAIR_FOREGROUND_P99_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_foreground_p99_v1))
++#define HFS_REPAIR_FOREGROUND_P99_RESPONSE_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_foreground_p99_response_v1))
++#define HFS_REPAIR_PROGRESS_EVENT_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_progress_event_v1))
++#define HFS_REPAIR_EXTENSION_V1_SIZE \
++  ((uint32_t)sizeof(hfs_repair_extension_v1))
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/include/harnessfs/extensions/repair/extension.hpp b/include/harnessfs/extensions/repair/extension.hpp
+new file mode 100644
+index 0000000..511d2be
+--- /dev/null
++++ b/include/harnessfs/extensions/repair/extension.hpp
+@@ -0,0 +1,59 @@
++#pragma once
++
++#include <harnessfs/extensions/repair/extension.h>
++
++#include <cstdint>
++#include <memory>
++
++namespace harnessfs::extensions::repair {
++
++enum class Trust : std::uint8_t { untrusted = 0, trusted = 1 };
++
++struct Candidate {
++  const hfs_repair_extension_v1* descriptor{};
++  Trust trust{Trust::untrusted};
++};
++
++enum class HookDisposition : std::uint8_t {
++  absent = 0,
++  untrusted,
++  incompatible,
++  retain_failed,
++  ready,
++  applied,
++  failed,
++  stale,
++  malformed,
++  cancelled,
++};
++
++class Extension final {
++ public:
++  explicit Extension(Candidate candidate = {}) noexcept;
++  ~Extension();
++  Extension(Extension&&) noexcept;
++  Extension& operator=(Extension&&) noexcept;
++  Extension(const Extension&) = delete;
++  Extension& operator=(const Extension&) = delete;
++
++  [[nodiscard]] HookDisposition availability() const noexcept;
++  [[nodiscard]] bool callable() const noexcept;
++
++  [[nodiscard]] HookDisposition prioritize(
++      const hfs_repair_priority_request_v1& request,
++      hfs_repair_priority_response_v1& response) noexcept;
++  [[nodiscard]] HookDisposition acquire_resources(
++      const hfs_repair_resource_request_v1& request,
++      hfs_repair_resource_lease_v1& lease) noexcept;
++  [[nodiscard]] HookDisposition observe_progress(
++      const hfs_repair_progress_event_v1& event) noexcept;
++  [[nodiscard]] HookDisposition foreground_p99(
++      const hfs_repair_foreground_p99_v1& feedback,
++      hfs_repair_foreground_p99_response_v1& response) noexcept;
++
++ private:
++  class Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::extensions::repair
+diff --git a/src/extensions/repair/HFS-C-0096/extension.cc b/src/extensions/repair/HFS-C-0096/extension.cc
+new file mode 100644
+index 0000000..83a7b28
+--- /dev/null
++++ b/src/extensions/repair/HFS-C-0096/extension.cc
+@@ -0,0 +1,150 @@
++#include <harnessfs/extensions/repair/extension.hpp>
++
++#include <algorithm>
++#include <array>
++#include <mutex>
++#include <span>
++#include <type_traits>
++
++namespace harnessfs::extensions::repair {
++namespace {
++
++static_assert(std::is_standard_layout_v<hfs_repair_extension_v1>);
++static_assert(std::is_standard_layout_v<hfs_repair_priority_request_v1>);
++static_assert(std::is_standard_layout_v<hfs_repair_resource_lease_v1>);
++static_assert(sizeof(std::uint32_t) == 4);
++static_assert(sizeof(std::uint64_t) == 8);
++
++template <std::size_t Size>
++bool all_zero(const std::uint8_t (&values)[Size]) noexcept {
++  return std::all_of(std::begin(values), std::end(values),
++                     [](std::uint8_t value) { return value == 0; });
++}
++
++}  // namespace
++
++class Extension::Impl final {
++ public:
++  explicit Impl(Candidate candidate) noexcept {
++    const auto* supplied = candidate.descriptor;
++    if (supplied == nullptr) {
++      disposition_ = HookDisposition::absent;
++      return;
++    }
++    if (candidate.trust != Trust::trusted) {
++      disposition_ = HookDisposition::untrusted;
++      return;
++    }
++    if (supplied->struct_size < HFS_REPAIR_EXTENSION_V1_SIZE ||
++        supplied->abi_version != HFS_REPAIR_EXTENSION_ABI_V1 ||
++        supplied->flags != 0 || supplied->reserved0 != 0 ||
++        !all_zero(supplied->reserved) || supplied->prioritize == nullptr ||
++        supplied->acquire_resources == nullptr ||
++        supplied->observe_progress == nullptr ||
++        supplied->foreground_p99 == nullptr ||
++        ((supplied->retain == nullptr) != (supplied->release == nullptr)) ||
++        (supplied->context != nullptr && supplied->retain == nullptr)) {
++      disposition_ = HookDisposition::incompatible;
++      return;
++    }
++    descriptor_ = *supplied;
++    if (descriptor_.retain != nullptr) {
++      try {
++        if (descriptor_.retain(descriptor_.context) != 0) {
++          disposition_ = HookDisposition::retain_failed;
++          return;
++        }
++      } catch (...) {
++        disposition_ = HookDisposition::retain_failed;
++        return;
++      }
++      retained_ = true;
++    }
++    disposition_ = HookDisposition::ready;
++  }
++
++  ~Impl() {
++    if (retained_) {
++      std::scoped_lock lock(callback_mutex_);
++      try {
++        descriptor_.release(descriptor_.context);
++      } catch (...) {
++        // Destructors and the C ABI never propagate an extension exception.
++      }
++    }
++  }
++
++  [[nodiscard]] HookDisposition availability() const noexcept {
++    return disposition_;
++  }
++
++  template <class Function, class... Arguments>
++  [[nodiscard]] HookDisposition invoke(Function function,
++                                       Arguments*... arguments) noexcept {
++    if (disposition_ != HookDisposition::ready) return disposition_;
++    std::scoped_lock lock(callback_mutex_);
++    try {
++      return function(descriptor_.context, arguments...) == 0
++                 ? HookDisposition::applied
++                 : HookDisposition::failed;
++    } catch (...) {
++      return HookDisposition::failed;
++    }
++  }
++
++  hfs_repair_extension_v1 descriptor_{};
++  HookDisposition disposition_{HookDisposition::absent};
++  bool retained_{};
++  std::mutex callback_mutex_;
++};
++
++Extension::Extension(Candidate candidate) noexcept {
++  try {
++    impl_ = std::make_unique<Impl>(candidate);
++  } catch (...) {
++    impl_.reset();
++  }
++}
++
++Extension::~Extension() = default;
++Extension::Extension(Extension&&) noexcept = default;
++Extension& Extension::operator=(Extension&&) noexcept = default;
++
++HookDisposition Extension::availability() const noexcept {
++  return impl_ == nullptr ? HookDisposition::retain_failed
++                          : impl_->availability();
++}
++
++bool Extension::callable() const noexcept {
++  return availability() == HookDisposition::ready;
++}
++
++HookDisposition Extension::prioritize(
++    const hfs_repair_priority_request_v1& request,
++    hfs_repair_priority_response_v1& response) noexcept {
++  if (impl_ == nullptr) return HookDisposition::retain_failed;
++  return impl_->invoke(impl_->descriptor_.prioritize, &request, &response);
++}
++
++HookDisposition Extension::acquire_resources(
++    const hfs_repair_resource_request_v1& request,
++    hfs_repair_resource_lease_v1& lease) noexcept {
++  if (impl_ == nullptr) return HookDisposition::retain_failed;
++  return impl_->invoke(impl_->descriptor_.acquire_resources, &request, &lease);
++}
++
++HookDisposition Extension::observe_progress(
++    const hfs_repair_progress_event_v1& event) noexcept {
++  if (impl_ == nullptr) return HookDisposition::retain_failed;
++  return impl_->invoke(impl_->descriptor_.observe_progress, &event);
++}
++
++HookDisposition Extension::foreground_p99(
++    const hfs_repair_foreground_p99_v1& feedback,
++    hfs_repair_foreground_p99_response_v1& response) noexcept {
++  if (impl_ == nullptr) return HookDisposition::retain_failed;
++  return impl_->invoke(impl_->descriptor_.foreground_p99, &feedback,
++                       &response);
++}
++
++}  // namespace harnessfs::extensions::repair
+diff --git a/src/extensions/repair/HFS-C-0096/hfs-module.cmake b/src/extensions/repair/HFS-C-0096/hfs-module.cmake
+new file mode 100644
+index 0000000..e17f94f
+--- /dev/null
++++ b/src/extensions/repair/HFS-C-0096/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_extension_abi
++    TYPE STATIC_LIBRARY
++    SOURCES extension.cc
++  )
++  target_include_directories(
++    hfs_repair_extension_abi
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc b/src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc
+new file mode 100644
+index 0000000..87d2c66
+--- /dev/null
++++ b/src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc
+@@ -0,0 +1,539 @@
++#include <harnessfs/extensions/repair/dispatcher.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <vector>
++
++namespace harnessfs::extensions::repair {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::uint8_t (&values)[Size]) noexcept {
++  return std::all_of(std::begin(values), std::end(values),
++                     [](std::uint8_t value) { return value == 0; });
++}
++
++std::uint64_t subtract_reserve(std::uint64_t available,
++                               std::uint64_t reserve) noexcept {
++  return available > reserve ? available - reserve : 0;
++}
++
++bool has_cost(const reconstruction::ResourceCost& cost) noexcept {
++  return cost.bytes != 0 || cost.read_ios != 0 || cost.write_ios != 0 ||
++         cost.concurrency != 0 || cost.inflight_bytes != 0;
++}
++
++bool fits(const reconstruction::ResourceCost& cost,
++          const scheduler::ResourceSnapshot& resources) noexcept {
++  if (!has_cost(cost)) return true;
++  const auto slots = resources.available_concurrency >= resources.active_jobs
++                         ? resources.available_concurrency -
++                               resources.active_jobs
++                         : 0;
++  return cost.bytes <= resources.available_bytes &&
++         cost.read_ios <= resources.available_read_ios &&
++         cost.write_ios <= resources.available_write_ios &&
++         cost.concurrency <= slots &&
++         cost.inflight_bytes <= resources.available_inflight_bytes &&
++         cost.write_bytes <= resources.urgent_reserve_available_bytes;
++}
++
++bool same_resources(const scheduler::ResourceSnapshot& left,
++                    const scheduler::ResourceSnapshot& right) noexcept {
++  return left.now_tick == right.now_tick &&
++         left.available_bytes == right.available_bytes &&
++         left.available_read_ios == right.available_read_ios &&
++         left.available_write_ios == right.available_write_ios &&
++         left.available_concurrency == right.available_concurrency &&
++         left.active_jobs == right.active_jobs &&
++         left.available_inflight_bytes == right.available_inflight_bytes &&
++         left.urgent_reserve_available_bytes ==
++             right.urgent_reserve_available_bytes;
++}
++
++bool preserves_fair_head(
++    bool estimate_known,
++    const reconstruction::ResourceCost& head_cost,
++    const scheduler::ResourceSnapshot& community,
++    const scheduler::ResourceSnapshot& candidate) noexcept {
++  if (!estimate_known) return same_resources(community, candidate);
++  return !fits(head_cost, community) || fits(head_cost, candidate);
++}
++
++hfs_repair_phase_v1 abi_phase(reconstruction::Phase phase) noexcept {
++  switch (phase) {
++    case reconstruction::Phase::pending: return HFS_REPAIR_PHASE_PENDING;
++    case reconstruction::Phase::reconstructed:
++      return HFS_REPAIR_PHASE_RECONSTRUCTED;
++    case reconstruction::Phase::sealed: return HFS_REPAIR_PHASE_SEALED;
++    case reconstruction::Phase::committed: return HFS_REPAIR_PHASE_COMMITTED;
++    case reconstruction::Phase::stopped: return HFS_REPAIR_PHASE_STOPPED;
++  }
++  return HFS_REPAIR_PHASE_PENDING;
++}
++
++bool verified_phase(reconstruction::Phase phase) noexcept {
++  return phase == reconstruction::Phase::reconstructed ||
++         phase == reconstruction::Phase::sealed ||
++         phase == reconstruction::Phase::committed;
++}
++
++void consume(scheduler::ResourceSnapshot& resources,
++             const reconstruction::ResourceCost& cost) noexcept {
++  resources.available_bytes -= cost.bytes;
++  resources.available_read_ios -= cost.read_ios;
++  resources.available_write_ios -= cost.write_ios;
++  resources.available_inflight_bytes -= cost.inflight_bytes;
++  resources.urgent_reserve_available_bytes -= cost.write_bytes;
++  if (resources.available_concurrency > resources.active_jobs) {
++    --resources.available_concurrency;
++  }
++}
++
++}  // namespace
++
++Dispatcher::Dispatcher(scheduler::Scheduler scheduler,
++                       reconstruction::Executor& executor,
++                       reconstruction::Journal& journal,
++                       throttle::Controller throttle_controller,
++                       std::uint64_t scheduler_epoch,
++                       Candidate candidate) noexcept
++    : scheduler_(std::move(scheduler)),
++      executor_(&executor),
++      journal_(&journal),
++      throttle_(std::move(throttle_controller)),
++      scheduler_epoch_(scheduler_epoch),
++      extension_(candidate) {}
++
++Dispatcher::~Dispatcher() = default;
++
++scheduler::Result<std::unique_ptr<Dispatcher>> Dispatcher::create(
++    scheduler::FrozenLimits limits,
++    reconstruction::Executor& executor,
++    reconstruction::Journal& journal,
++    throttle::Controller throttle_controller,
++    std::uint64_t scheduler_epoch,
++    Candidate candidate) {
++  if (scheduler_epoch == 0) {
++    return scheduler::Result<std::unique_ptr<Dispatcher>>::failure(
++        scheduler::Errc::invalid_limits);
++  }
++  auto community = scheduler::Scheduler::create(limits, executor, journal);
++  if (!community) {
++    return scheduler::Result<std::unique_ptr<Dispatcher>>::failure(
++        community.error());
++  }
++  try {
++    return scheduler::Result<std::unique_ptr<Dispatcher>>::success(
++        std::unique_ptr<Dispatcher>(new Dispatcher(
++            std::move(community).value(), executor, journal,
++            std::move(throttle_controller), scheduler_epoch, candidate)));
++  } catch (...) {
++    return scheduler::Result<std::unique_ptr<Dispatcher>>::failure(
++        scheduler::Errc::invalid_limits);
++  }
++}
++
++RunResult Dispatcher::run(
++    std::span<const reconstruction::RepairTask> tasks,
++    const ResourceEnvelope& envelope,
++    const metrics::LatencyQuantiles& foreground,
++    const Cancellation* cancellation) {
++  std::scoped_lock run_lock(run_mutex_);
++  RunReport report;
++  report.priority_hook = extension_.availability();
++  report.resource_hook = extension_.availability();
++  report.progress_hook = extension_.availability();
++  report.foreground_p99_hook = extension_.availability();
++  const auto is_cancelled = [&] {
++    return cancellation != nullptr && cancellation->requested();
++  };
++  if (is_cancelled()) {
++    report.cancelled = true;
++    if (extension_.callable()) {
++      report.priority_hook = HookDisposition::cancelled;
++      report.resource_hook = HookDisposition::cancelled;
++      report.progress_hook = HookDisposition::cancelled;
++      report.foreground_p99_hook = HookDisposition::cancelled;
++    }
++    return RunResult::success(std::move(report));
++  }
++  if (envelope.total.active_jobs > envelope.total.available_concurrency ||
++      envelope.total.active_jobs >
++          scheduler_.limits().maximum_concurrent_jobs) {
++    return RunResult::failure(Errc::community_scheduler_failure,
++                              scheduler::Errc::invalid_resources);
++  }
++
++  std::vector<const reconstruction::RepairTask*> ordered;
++  ordered.reserve(tasks.size());
++  for (const auto& task : tasks) {
++    if (task.operation_id == 0) {
++      return RunResult::failure(Errc::invalid_task_set,
++                                scheduler::Errc::invalid_task_set);
++    }
++    ordered.push_back(&task);
++  }
++  std::sort(ordered.begin(), ordered.end(), [](const auto* left,
++                                                const auto* right) {
++    return left->operation_id < right->operation_id;
++  });
++  if (std::adjacent_find(ordered.begin(), ordered.end(),
++                         [](const auto* left, const auto* right) {
++                           return left->operation_id == right->operation_id;
++                         }) != ordered.end()) {
++    return RunResult::failure(Errc::invalid_task_set,
++                              scheduler::Errc::invalid_task_set);
++  }
++
++  auto loaded_budget = journal_->load_budget();
++  if (!loaded_budget) {
++    return RunResult::failure(Errc::journal_failure,
++                              scheduler::Errc::journal_failure);
++  }
++  if (!ordered.empty() && loaded_budget.value() &&
++      loaded_budget.value()->last_operation_id != 0) {
++    const auto start = std::upper_bound(
++        ordered.begin(), ordered.end(),
++        loaded_budget.value()->last_operation_id,
++        [](reconstruction::OperationId id, const auto* task) {
++          return id < task->operation_id;
++        });
++    std::rotate(ordered.begin(), start, ordered.end());
++  }
++
++  std::vector<reconstruction::ResourceCost> estimates(ordered.size());
++  bool head_estimate_known = ordered.empty();
++  for (std::size_t index = 0; index != ordered.size(); ++index) {
++    if (auto estimated = executor_->next_cost(*ordered[index]); estimated) {
++      estimates[index] = estimated.value();
++      if (index == 0) head_estimate_known = true;
++    }
++  }
++  const auto head_cost = estimates.empty() ? reconstruction::ResourceCost{}
++                                           : estimates.front();
++
++  auto reserve_safe = envelope.total;
++  report.publication_reserve_preserved_bytes =
++      std::min(envelope.publication_reserve_bytes,
++               envelope.total.available_bytes);
++  reserve_safe.available_bytes = subtract_reserve(
++      reserve_safe.available_bytes, envelope.publication_reserve_bytes);
++  reserve_safe.available_inflight_bytes = subtract_reserve(
++      reserve_safe.available_inflight_bytes,
++      envelope.publication_reserve_bytes);
++  reserve_safe.urgent_reserve_available_bytes = subtract_reserve(
++      reserve_safe.urgent_reserve_available_bytes,
++      envelope.publication_reserve_bytes);
++  report.throttle_decision = throttle_.update(foreground);
++  report.community_resources =
++      throttle::apply(report.throttle_decision, reserve_safe);
++  auto advised_resources = report.community_resources;
++
++  auto next_sequence = [&]() -> std::optional<std::uint64_t> {
++    if (request_sequence_ == std::numeric_limits<std::uint64_t>::max()) {
++      return std::nullopt;
++    }
++    return ++request_sequence_;
++  };
++
++  if (extension_.callable()) {
++    if (const auto sequence = next_sequence()) {
++      hfs_repair_foreground_p99_v1 feedback{};
++      feedback.struct_size = HFS_REPAIR_FOREGROUND_P99_V1_SIZE;
++      feedback.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      feedback.request_sequence = *sequence;
++      feedback.scheduler_epoch = scheduler_epoch_;
++      feedback.cancel_requested = is_cancelled() ? 1U : 0U;
++      feedback.community_repair_share_parts_per_million =
++          report.throttle_decision.repair_share_parts_per_million;
++      feedback.sample_count = foreground.sample_count;
++      feedback.p50_nanoseconds = foreground.p50_nanoseconds;
++      feedback.p95_nanoseconds = foreground.p95_nanoseconds;
++      feedback.p99_nanoseconds = foreground.p99_nanoseconds;
++      feedback.backoff_guard_nanoseconds =
++          report.throttle_decision.backoff_guard_nanoseconds;
++      feedback.admission_threshold_nanoseconds =
++          report.throttle_decision.admission_threshold_nanoseconds;
++      hfs_repair_foreground_p99_response_v1 response{};
++      response.struct_size = HFS_REPAIR_FOREGROUND_P99_RESPONSE_V1_SIZE;
++      response.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      response.request_sequence = *sequence;
++      response.scheduler_epoch = scheduler_epoch_;
++      response.requested_repair_share_parts_per_million =
++          report.throttle_decision.repair_share_parts_per_million;
++      report.foreground_p99_hook =
++          extension_.foreground_p99(feedback, response);
++      if (report.foreground_p99_hook == HookDisposition::applied) {
++        if (response.request_sequence != *sequence ||
++            response.scheduler_epoch != scheduler_epoch_) {
++          report.foreground_p99_hook = HookDisposition::stale;
++        } else if (
++            response.struct_size !=
++                HFS_REPAIR_FOREGROUND_P99_RESPONSE_V1_SIZE ||
++            response.abi_version != HFS_REPAIR_EXTENSION_ABI_V1 ||
++            response.reserved0 != 0 || !all_zero(response.reserved) ||
++            response.requested_repair_share_parts_per_million >
++                report.throttle_decision
++                    .repair_share_parts_per_million ||
++            response.requested_repair_share_parts_per_million >
++                HFS_REPAIR_PARTS_PER_MILLION) {
++          report.foreground_p99_hook = HookDisposition::malformed;
++        } else {
++          auto reduced = report.throttle_decision;
++          reduced.repair_share_parts_per_million =
++              response.requested_repair_share_parts_per_million;
++          reduced.repair_allowed =
++              response.requested_repair_share_parts_per_million != 0;
++          const auto candidate = throttle::apply(reduced, reserve_safe);
++          if (!preserves_fair_head(head_estimate_known, head_cost,
++                                   report.community_resources, candidate)) {
++            report.foreground_p99_hook = HookDisposition::malformed;
++          } else {
++            advised_resources = candidate;
++          }
++        }
++      }
++    } else {
++      report.foreground_p99_hook = HookDisposition::stale;
++    }
++  }
++
++  if (is_cancelled()) {
++    report.cancelled = true;
++    report.leased_resources = advised_resources;
++    report.resource_hook = HookDisposition::cancelled;
++    report.priority_hook = HookDisposition::cancelled;
++    report.progress_hook = HookDisposition::cancelled;
++    return RunResult::success(std::move(report));
++  }
++
++  if (extension_.callable()) {
++    if (const auto sequence = next_sequence()) {
++      const auto additional =
++          advised_resources.available_concurrency >=
++                  advised_resources.active_jobs
++              ? advised_resources.available_concurrency -
++                    advised_resources.active_jobs
++              : 0;
++      hfs_repair_resource_request_v1 request{};
++      request.struct_size = HFS_REPAIR_RESOURCE_REQUEST_V1_SIZE;
++      request.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      request.request_sequence = *sequence;
++      request.scheduler_epoch = scheduler_epoch_;
++      request.cancel_requested = is_cancelled() ? 1U : 0U;
++      request.maximum_additional_concurrency = additional;
++      request.maximum_bytes = advised_resources.available_bytes;
++      request.maximum_read_ios = advised_resources.available_read_ios;
++      request.maximum_write_ios = advised_resources.available_write_ios;
++      request.maximum_inflight_bytes =
++          advised_resources.available_inflight_bytes;
++      request.maximum_urgent_repair_bytes =
++          advised_resources.urgent_reserve_available_bytes;
++      hfs_repair_resource_lease_v1 lease{};
++      lease.struct_size = HFS_REPAIR_RESOURCE_LEASE_V1_SIZE;
++      lease.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      lease.request_sequence = *sequence;
++      lease.scheduler_epoch = scheduler_epoch_;
++      lease.additional_concurrency = additional;
++      lease.bytes = request.maximum_bytes;
++      lease.read_ios = request.maximum_read_ios;
++      lease.write_ios = request.maximum_write_ios;
++      lease.inflight_bytes = request.maximum_inflight_bytes;
++      lease.urgent_repair_bytes = request.maximum_urgent_repair_bytes;
++      report.resource_hook = extension_.acquire_resources(request, lease);
++      if (report.resource_hook == HookDisposition::applied) {
++        if (lease.request_sequence != *sequence ||
++            lease.scheduler_epoch != scheduler_epoch_) {
++          report.resource_hook = HookDisposition::stale;
++        } else if (lease.struct_size != HFS_REPAIR_RESOURCE_LEASE_V1_SIZE ||
++                   lease.abi_version != HFS_REPAIR_EXTENSION_ABI_V1 ||
++                   lease.reserved0 != 0 || !all_zero(lease.reserved) ||
++                   lease.additional_concurrency > additional ||
++                   lease.bytes > request.maximum_bytes ||
++                   lease.read_ios > request.maximum_read_ios ||
++                   lease.write_ios > request.maximum_write_ios ||
++                   lease.inflight_bytes > request.maximum_inflight_bytes ||
++                   lease.urgent_repair_bytes >
++                       request.maximum_urgent_repair_bytes) {
++          report.resource_hook = HookDisposition::malformed;
++        } else {
++          auto candidate = advised_resources;
++          candidate.available_concurrency =
++              candidate.active_jobs + lease.additional_concurrency;
++          candidate.available_bytes = lease.bytes;
++          candidate.available_read_ios = lease.read_ios;
++          candidate.available_write_ios = lease.write_ios;
++          candidate.available_inflight_bytes = lease.inflight_bytes;
++          candidate.urgent_reserve_available_bytes =
++              lease.urgent_repair_bytes;
++          if (!preserves_fair_head(head_estimate_known, head_cost,
++                                   advised_resources, candidate)) {
++            report.resource_hook = HookDisposition::malformed;
++          } else {
++            advised_resources = candidate;
++          }
++        }
++      }
++    } else {
++      report.resource_hook = HookDisposition::stale;
++    }
++  }
++  report.leased_resources = advised_resources;
++
++  if (is_cancelled()) {
++    report.cancelled = true;
++    report.priority_hook = HookDisposition::cancelled;
++    report.progress_hook = HookDisposition::cancelled;
++    return RunResult::success(std::move(report));
++  }
++
++  if (extension_.callable() && !ordered.empty()) {
++    if (ordered.size() > kMaximumPriorityCandidates) {
++      report.priority_hook = HookDisposition::malformed;
++    } else if (const auto sequence = next_sequence()) {
++      std::vector<hfs_repair_priority_candidate_v1> candidates(
++          ordered.size());
++      for (std::size_t index = 0; index != ordered.size(); ++index) {
++        auto& candidate = candidates[index];
++        const auto& cost = estimates[index];
++        candidate.operation_id = ordered[index]->operation_id;
++        candidate.estimated_bytes = cost.bytes;
++        candidate.estimated_read_bytes = cost.read_bytes;
++        candidate.estimated_write_bytes = cost.write_bytes;
++        candidate.estimated_inflight_bytes = cost.inflight_bytes;
++        candidate.estimated_read_ios = cost.read_ios;
++        candidate.estimated_write_ios = cost.write_ios;
++        candidate.estimated_concurrency = cost.concurrency;
++        candidate.community_rank = static_cast<std::uint32_t>(index);
++      }
++      hfs_repair_priority_request_v1 request{};
++      request.struct_size = HFS_REPAIR_PRIORITY_REQUEST_V1_SIZE;
++      request.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      request.request_sequence = *sequence;
++      request.scheduler_epoch = scheduler_epoch_;
++      request.cancel_requested = is_cancelled() ? 1U : 0U;
++      request.candidate_count = static_cast<std::uint32_t>(candidates.size());
++      request.candidates = candidates.data();
++      hfs_repair_priority_response_v1 response{};
++      response.struct_size = HFS_REPAIR_PRIORITY_RESPONSE_V1_SIZE;
++      response.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++      response.request_sequence = *sequence;
++      response.scheduler_epoch = scheduler_epoch_;
++      response.preferred_operation_id = ordered.front()->operation_id;
++      report.priority_hook = extension_.prioritize(request, response);
++      if (report.priority_hook == HookDisposition::applied) {
++        if (response.request_sequence != *sequence ||
++            response.scheduler_epoch != scheduler_epoch_) {
++          report.priority_hook = HookDisposition::stale;
++        } else if (response.struct_size !=
++                       HFS_REPAIR_PRIORITY_RESPONSE_V1_SIZE ||
++                   response.abi_version != HFS_REPAIR_EXTENSION_ABI_V1 ||
++                   !all_zero(response.reserved)) {
++          report.priority_hook = HookDisposition::malformed;
++        } else {
++          const auto preferred = std::find_if(
++              ordered.begin(), ordered.end(), [&](const auto* task) {
++                return task->operation_id == response.preferred_operation_id;
++              });
++          if (preferred == ordered.end()) {
++            report.priority_hook = HookDisposition::malformed;
++          } else if (preferred != ordered.begin()) {
++            // The fair Community head is mandatory. The extension may choose
++            // which remaining repair gets the next opportunity.
++            std::rotate(ordered.begin() + 1, preferred, preferred + 1);
++          }
++        }
++      }
++    } else {
++      report.priority_hook = HookDisposition::stale;
++    }
++  }
++
++  if (is_cancelled()) {
++    report.cancelled = true;
++    report.progress_hook = HookDisposition::cancelled;
++    return RunResult::success(std::move(report));
++  }
++
++  auto live_resources = advised_resources;
++  const auto merge = [&](scheduler::RunReport&& partial) {
++    report.community.window_id = partial.window_id;
++    report.community.durable_budget = partial.durable_budget;
++    report.community.advanced_jobs += partial.advanced_jobs;
++    report.community.waiting_jobs += partial.waiting_jobs;
++    for (auto& dispatch : partial.dispatches) {
++      report.community.dispatches.push_back(std::move(dispatch));
++    }
++  };
++
++  if (ordered.empty()) {
++    auto empty = scheduler_.run({}, live_resources);
++    if (!empty) {
++      return RunResult::failure(Errc::community_scheduler_failure,
++                                empty.error());
++    }
++    merge(std::move(empty).value());
++  }
++
++  for (const auto* task : ordered) {
++    if (is_cancelled()) {
++      report.cancelled = true;
++      break;
++    }
++    auto partial = scheduler_.run(
++        std::span<const reconstruction::RepairTask>(task, 1),
++        live_resources);
++    if (!partial) {
++      return RunResult::failure(Errc::community_scheduler_failure,
++                                partial.error());
++    }
++    auto completed = std::move(partial).value();
++    if (!completed.dispatches.empty()) {
++      const auto& dispatch = completed.dispatches.front();
++      if (has_cost(dispatch.cost) &&
++          dispatch.wait_reason == scheduler::WaitReason::none) {
++        consume(live_resources, dispatch.cost);
++      }
++      if (extension_.callable()) {
++        if (const auto sequence = next_sequence()) {
++          hfs_repair_progress_event_v1 event{};
++          event.struct_size = HFS_REPAIR_PROGRESS_EVENT_V1_SIZE;
++          event.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++          event.request_sequence = *sequence;
++          event.scheduler_epoch = scheduler_epoch_;
++          event.operation_id = dispatch.operation_id;
++          event.durable_budget_sequence =
++              completed.durable_budget.sequence;
++          event.cancel_requested = is_cancelled() ? 1U : 0U;
++          event.outcome = dispatch.result
++                              ? HFS_REPAIR_PROGRESS_ADVANCED
++                              : (dispatch.executor_error !=
++                                         reconstruction::Errc::none
++                                     ? HFS_REPAIR_PROGRESS_EXECUTOR_FAILED
++                                     : HFS_REPAIR_PROGRESS_WAITING);
++          event.phase = dispatch.result ? abi_phase(dispatch.result->phase)
++                                        : HFS_REPAIR_PHASE_PENDING;
++          event.verification_complete =
++              dispatch.result && verified_phase(dispatch.result->phase) ? 1U
++                                                                         : 0U;
++          event.charged_bytes = dispatch.cost.bytes;
++          event.charged_read_bytes = dispatch.cost.read_bytes;
++          event.charged_write_bytes = dispatch.cost.write_bytes;
++          const auto observed = extension_.observe_progress(event);
++          ++report.progress_notifications;
++          if (report.progress_hook == HookDisposition::ready ||
++              report.progress_hook == HookDisposition::applied) {
++            report.progress_hook = observed;
++          }
++        } else {
++          report.progress_hook = HookDisposition::stale;
++        }
++      }
++    }
++    merge(std::move(completed));
++  }
++  return RunResult::success(std::move(report));
++}
++
++}  // namespace harnessfs::extensions::repair
+diff --git a/src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake b/src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake
+new file mode 100644
+index 0000000..c527ce8
+--- /dev/null
++++ b/src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_scheduler_extension
++    TYPE STATIC_LIBRARY
++    SOURCES dispatcher.cc
++    MODULE_DEPENDENCIES repair_extension_abi repair_scheduler repair_throttle
++  )
++  target_include_directories(
++    hfs_repair_scheduler_extension
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c b/tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c
+new file mode 100644
+index 0000000..ce30218
+--- /dev/null
++++ b/tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c
+@@ -0,0 +1,55 @@
++#include <harnessfs/extensions/repair/extension.h>
++
++static int32_t retain(void* context) {
++  (void)context;
++  return 0;
++}
++
++static void release(void* context) { (void)context; }
++
++static int32_t prioritize(void* context,
++                          const hfs_repair_priority_request_v1* request,
++                          hfs_repair_priority_response_v1* response) {
++  (void)context;
++  if (request->abi_version != HFS_REPAIR_EXTENSION_ABI_V1) return -1;
++  if (request->candidate_count != 0) {
++    response->preferred_operation_id = request->candidates[0].operation_id;
++  }
++  return 0;
++}
++
++static int32_t acquire(void* context,
++                       const hfs_repair_resource_request_v1* request,
++                       hfs_repair_resource_lease_v1* lease) {
++  (void)context;
++  lease->bytes = request->maximum_bytes;
++  return 0;
++}
++
++static int32_t observe(void* context,
++                       const hfs_repair_progress_event_v1* event) {
++  (void)context;
++  return event->struct_size == HFS_REPAIR_PROGRESS_EVENT_V1_SIZE ? 0 : -1;
++}
++
++static int32_t feedback(void* context,
++                        const hfs_repair_foreground_p99_v1* input,
++                        hfs_repair_foreground_p99_response_v1* output) {
++  (void)context;
++  output->requested_repair_share_parts_per_million =
++      input->community_repair_share_parts_per_million;
++  return 0;
++}
++
++int main(void) {
++  hfs_repair_extension_v1 extension = {0};
++  extension.struct_size = HFS_REPAIR_EXTENSION_V1_SIZE;
++  extension.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++  extension.retain = retain;
++  extension.release = release;
++  extension.prioritize = prioritize;
++  extension.acquire_resources = acquire;
++  extension.observe_progress = observe;
++  extension.foreground_p99 = feedback;
++  return extension.struct_size == sizeof(extension) ? 0 : 1;
++}
+diff --git a/tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake b/tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake
+new file mode 100644
+index 0000000..db9e183
+--- /dev/null
++++ b/tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake
+@@ -0,0 +1,32 @@
++hfs_add_cpp_module(
++  NAME repair_extension_contract
++  TYPE TEST
++  SOURCES repair_extension_contract_test.cc
++  MODULE_DEPENDENCIES repair_scheduler_extension repair_reconstruction repair_verify repair_throttle codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  target_include_directories(
++    hfs_repair_extension_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.repair_extension_contract
++    PROPERTIES LABELS "cpp;unit;extension-repair-spi;distributed-repair;metrics-integration"
++               TIMEOUT 120
++  )
++
++  find_program(HFS_C0096_C11_COMPILER NAMES cc clang gcc REQUIRED)
++  add_test(
++    NAME repair_extension.abi_c11_contract
++    COMMAND "${HFS_C0096_C11_COMPILER}" -std=c11 -Wall -Wextra -Werror
++            -pedantic-errors -I "${HFS_REPOSITORY_ROOT}/include"
++            "${CMAKE_CURRENT_LIST_DIR}/abi_c11_contract.c"
++            -o "${CMAKE_CURRENT_BINARY_DIR}/repair-extension-abi-c11-contract"
++  )
++  set_tests_properties(
++    repair_extension.abi_c11_contract
++    PROPERTIES LABELS "cpp;unit;extension-repair-spi;distributed-repair;metrics-integration"
++               TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc b/tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc
+new file mode 100644
+index 0000000..c24b3f8
+--- /dev/null
++++ b/tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc
+@@ -0,0 +1,444 @@
++#include <harnessfs/extensions/repair/dispatcher.hpp>
++
++#include "../../../repair/reconstruction/test_support.hpp"
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <iostream>
++#include <limits>
++#include <string_view>
++#include <thread>
++
++namespace extension = harnessfs::extensions::repair;
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace scheduler = harnessfs::repair::scheduler;
++namespace support = harnessfs::repair::reconstruction::test_support;
++namespace throttle = harnessfs::repair::throttle;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++enum class Mode {
++  normal,
++  malformed,
++  stale,
++  failed,
++  zero_lease,
++  cancel_in_priority,
++};
++
++struct Context {
++  Mode mode{Mode::normal};
++  extension::Cancellation* cancellation{};
++  std::atomic<unsigned> retains{};
++  std::atomic<unsigned> releases{};
++  std::atomic<unsigned> callbacks{};
++  std::atomic<unsigned> active{};
++  std::atomic<unsigned> maximum_active{};
++  std::atomic<unsigned> progress_events{};
++  std::atomic<std::uint32_t> last_verification{};
++  std::atomic<hfs_repair_phase_v1> last_phase{};
++};
++
++class ActiveCall final {
++ public:
++  explicit ActiveCall(Context& context) : context_(context) {
++    const auto active = ++context_.active;
++    auto maximum = context_.maximum_active.load();
++    while (maximum < active &&
++           !context_.maximum_active.compare_exchange_weak(maximum, active)) {
++    }
++    ++context_.callbacks;
++    std::this_thread::yield();
++  }
++  ~ActiveCall() { --context_.active; }
++
++ private:
++  Context& context_;
++};
++
++int32_t retain(void* opaque) {
++  ++static_cast<Context*>(opaque)->retains;
++  return 0;
++}
++
++void release(void* opaque) { ++static_cast<Context*>(opaque)->releases; }
++
++int32_t prioritize(void* opaque,
++                   const hfs_repair_priority_request_v1* request,
++                   hfs_repair_priority_response_v1* response) {
++  auto& context = *static_cast<Context*>(opaque);
++  ActiveCall active(context);
++  if (context.mode == Mode::failed) return -1;
++  if (context.mode == Mode::cancel_in_priority) {
++    context.cancellation->request();
++    return 0;
++  }
++  if (context.mode == Mode::malformed) {
++    response->preferred_operation_id = std::numeric_limits<std::uint64_t>::max();
++  } else if (request->candidate_count != 0) {
++    response->preferred_operation_id =
++        request->candidates[request->candidate_count - 1].operation_id;
++  }
++  if (context.mode == Mode::stale) --response->request_sequence;
++  return 0;
++}
++
++int32_t resources(void* opaque,
++                  const hfs_repair_resource_request_v1* request,
++                  hfs_repair_resource_lease_v1* lease) {
++  auto& context = *static_cast<Context*>(opaque);
++  ActiveCall active(context);
++  if (context.mode == Mode::failed) return -1;
++  if (context.mode == Mode::zero_lease) {
++    lease->additional_concurrency = 0;
++    lease->bytes = 0;
++    lease->read_ios = 0;
++    lease->write_ios = 0;
++    lease->inflight_bytes = 0;
++    lease->urgent_repair_bytes = 0;
++  } else if (context.mode == Mode::malformed) {
++    lease->bytes = request->maximum_bytes + 1;
++  } else if (context.mode == Mode::stale) {
++    ++lease->scheduler_epoch;
++  }
++  return 0;
++}
++
++int32_t progress(void* opaque,
++                 const hfs_repair_progress_event_v1* event) {
++  auto& context = *static_cast<Context*>(opaque);
++  ActiveCall active(context);
++  ++context.progress_events;
++  context.last_verification = event->verification_complete;
++  context.last_phase = event->phase;
++  return context.mode == Mode::failed ? -1 : 0;
++}
++
++int32_t p99(void* opaque, const hfs_repair_foreground_p99_v1* feedback,
++            hfs_repair_foreground_p99_response_v1* response) {
++  auto& context = *static_cast<Context*>(opaque);
++  ActiveCall active(context);
++  if (context.mode == Mode::failed) return -1;
++  if (context.mode == Mode::malformed) {
++    response->requested_repair_share_parts_per_million =
++        feedback->community_repair_share_parts_per_million + 1;
++  } else if (context.mode == Mode::stale) {
++    ++response->scheduler_epoch;
++  }
++  return 0;
++}
++
++hfs_repair_extension_v1 descriptor(Context& context,
++                                   bool future_sized = false) {
++  hfs_repair_extension_v1 result{};
++  result.struct_size = HFS_REPAIR_EXTENSION_V1_SIZE +
++                       (future_sized ? 32U : 0U);
++  result.abi_version = HFS_REPAIR_EXTENSION_ABI_V1;
++  result.context = &context;
++  result.retain = retain;
++  result.release = release;
++  result.prioritize = prioritize;
++  result.acquire_resources = resources;
++  result.observe_progress = progress;
++  result.foreground_p99 = p99;
++  return result;
++}
++
++scheduler::FrozenLimits limits() {
++  return {100,
++          64U * 1024U * 1024U,
++          64,
++          16,
++          4,
++          16U * 1024U * 1024U,
++          16U * 1024U * 1024U};
++}
++
++throttle::Controller controller() {
++  throttle::Config config;
++  config.foreground_p99_admission_threshold_nanoseconds = 100'000;
++  config.backoff_guard_parts_per_million = 900'000;
++  config.recovery_parts_per_million = 500'000;
++  config.initial_repair_share_parts_per_million = 1'000'000;
++  config.minimum_repair_share_parts_per_million = 1'000'000;
++  config.maximum_repair_share_parts_per_million = 1'000'000;
++  config.minimum_latency_samples = 1;
++  return *throttle::Controller::create(config);
++}
++
++extension::ResourceEnvelope available(std::uint32_t concurrency = 4) {
++  constexpr std::uint64_t reserve = 4U * 1024U * 1024U;
++  return {{100,
++           64U * 1024U * 1024U + reserve,
++           64,
++           16,
++           concurrency,
++           0,
++           16U * 1024U * 1024U + reserve,
++           16U * 1024U * 1024U + reserve},
++          reserve};
++}
++
++harnessfs::metrics::LatencyQuantiles latency(std::uint64_t p99 = 60'000) {
++  return {1, p99 / 2, p99 * 3 / 4, p99};
++}
++
++struct Fixture {
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor{journal, store, locator};
++};
++
++std::unique_ptr<extension::Dispatcher> make_dispatcher(
++    Fixture& fixture, hfs_repair_extension_v1* abi = nullptr,
++    extension::Trust trust = extension::Trust::trusted) {
++  auto created = extension::Dispatcher::create(
++      limits(), fixture.executor, fixture.journal, controller(), 17,
++      {abi, trust});
++  CHECK(created);
++  return created ? std::move(created).value() : nullptr;
++}
++
++void priority_is_bounded_and_publication_reserve_is_invisible() {
++  auto one = support::task(harnessfs::codec::MatrixId::rep3_v1, 1, 101);
++  auto two = support::task(harnessfs::codec::MatrixId::rep3_v1, 2, 102);
++  auto three = support::task(harnessfs::codec::MatrixId::rep3_v1, 3, 103);
++  std::array tasks{one.task, two.task, three.task};
++  Fixture fixture;
++  Context context;
++  auto abi = descriptor(context, true);
++  {
++    auto dispatcher = make_dispatcher(fixture, &abi);
++    CHECK(dispatcher->extension_availability() ==
++          extension::HookDisposition::ready);
++    auto result = dispatcher->run(tasks, available(2), latency());
++    CHECK(result);
++    if (result) {
++      const auto& report = result.value();
++      CHECK(report.publication_reserve_preserved_bytes ==
++            available().publication_reserve_bytes);
++      CHECK(report.community_resources.available_bytes ==
++            limits().maximum_bytes_per_window);
++      CHECK(report.priority_hook == extension::HookDisposition::applied);
++      CHECK(report.resource_hook == extension::HookDisposition::applied);
++      CHECK(report.foreground_p99_hook == extension::HookDisposition::applied);
++      CHECK(report.community.dispatches.size() == 3);
++      CHECK(report.community.dispatches[0].operation_id == 101);
++      CHECK(report.community.dispatches[1].operation_id == 103);
++      CHECK(report.community.dispatches[2].operation_id == 102);
++      CHECK(report.community.advanced_jobs == 2);
++    }
++    CHECK(context.retains == 1);
++    CHECK(context.releases == 0);
++  }
++  CHECK(context.releases == 1);
++}
++
++void adversarial_and_failed_hooks_use_the_community_policy() {
++  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 4, 201);
++  Fixture fixture;
++  Context context{Mode::malformed};
++  auto abi = descriptor(context);
++  auto dispatcher = make_dispatcher(fixture, &abi);
++  auto result = dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency());
++  CHECK(result);
++  if (result) {
++    CHECK(result.value().priority_hook ==
++          extension::HookDisposition::malformed);
++    CHECK(result.value().resource_hook ==
++          extension::HookDisposition::malformed);
++    CHECK(result.value().foreground_p99_hook ==
++          extension::HookDisposition::malformed);
++    CHECK(result.value().community.advanced_jobs == 1);
++  }
++
++  Fixture failed_fixture;
++  Context failed{Mode::failed};
++  auto failed_abi = descriptor(failed);
++  auto failed_dispatcher = make_dispatcher(failed_fixture, &failed_abi);
++  result = failed_dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency());
++  CHECK(result);
++  CHECK(result.value().priority_hook == extension::HookDisposition::failed);
++  CHECK(result.value().community.advanced_jobs == 1);
++
++  Fixture absent_fixture;
++  auto absent = make_dispatcher(absent_fixture);
++  result = absent->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency());
++  CHECK(result);
++  CHECK(result.value().priority_hook == extension::HookDisposition::absent);
++  CHECK(result.value().community.advanced_jobs == 1);
++}
++
++void a_lease_cannot_starve_the_fair_eligible_head() {
++  auto first = support::task(harnessfs::codec::MatrixId::rep2_v1, 5, 301);
++  auto second = support::task(harnessfs::codec::MatrixId::rep2_v1, 6, 302);
++  std::array tasks{first.task, second.task};
++  Fixture fixture;
++  Context context{Mode::zero_lease};
++  auto abi = descriptor(context);
++  auto dispatcher = make_dispatcher(fixture, &abi);
++  auto result = dispatcher->run(tasks, available(1), latency());
++  CHECK(result);
++  CHECK(result.value().resource_hook == extension::HookDisposition::malformed);
++  CHECK(result.value().community.dispatches.front().operation_id == 301);
++  CHECK(result.value().community.advanced_jobs == 1);
++
++  auto next = dispatcher->run(tasks, available(1), latency());
++  CHECK(next);
++  CHECK(next.value().community.dispatches.front().operation_id == 302);
++  CHECK(next.value().community.advanced_jobs == 1);
++}
++
++void p99_stop_and_stale_answers_cannot_expand_resources() {
++  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 7, 401);
++  Fixture fixture;
++  Context adversary{Mode::malformed};
++  auto abi = descriptor(adversary);
++  auto dispatcher = make_dispatcher(fixture, &abi);
++  auto stopped = dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency(100'000));
++  CHECK(stopped);
++  CHECK(!stopped.value().throttle_decision.repair_allowed);
++  CHECK(stopped.value().leased_resources.available_bytes == 0);
++  CHECK(stopped.value().community.advanced_jobs == 0);
++
++  Fixture stale_fixture;
++  Context stale{Mode::stale};
++  auto stale_abi = descriptor(stale);
++  auto stale_dispatcher = make_dispatcher(stale_fixture, &stale_abi);
++  auto fallback = stale_dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency());
++  CHECK(fallback);
++  CHECK(fallback.value().priority_hook == extension::HookDisposition::stale);
++  CHECK(fallback.value().resource_hook == extension::HookDisposition::stale);
++  CHECK(fallback.value().foreground_p99_hook ==
++        extension::HookDisposition::stale);
++  CHECK(fallback.value().community.advanced_jobs == 1);
++}
++
++void cancellation_and_concurrent_calls_are_lifetime_safe() {
++  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 8, 501);
++  Fixture cancelled_fixture;
++  extension::Cancellation cancellation;
++  Context cancelling{Mode::cancel_in_priority, &cancellation};
++  auto cancelling_abi = descriptor(cancelling);
++  auto cancelling_dispatcher = make_dispatcher(cancelled_fixture,
++                                                &cancelling_abi);
++  auto cancelled = cancelling_dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&work.task, 1),
++      available(1), latency(), &cancellation);
++  CHECK(cancelled);
++  CHECK(cancelled.value().cancelled);
++  CHECK(cancelled.value().community.dispatches.empty());
++  CHECK(cancelled_fixture.store.calls == 0);
++
++  Fixture concurrent_fixture;
++  Context concurrent;
++  auto concurrent_abi = descriptor(concurrent);
++  auto dispatcher = make_dispatcher(concurrent_fixture, &concurrent_abi);
++  std::atomic<unsigned> successes{};
++  std::array<std::thread, 4> threads;
++  for (auto& thread : threads) {
++    thread = std::thread([&] {
++      auto result = dispatcher->run(
++          std::span<const reconstruction::RepairTask>(&work.task, 1),
++          available(1), latency());
++      if (result) ++successes;
++    });
++  }
++  for (auto& thread : threads) thread.join();
++  CHECK(successes == threads.size());
++  CHECK(concurrent.maximum_active == 1);
++}
++
++void progress_is_community_derived_and_restart_remains_idempotent() {
++  auto corrupt = support::task(harnessfs::codec::MatrixId::rep2_v1, 9, 601);
++  for (auto& candidate : corrupt.task.candidates) {
++    if (candidate && !candidate->payload.empty()) candidate->payload[0] ^= 1U;
++  }
++  Fixture corrupt_fixture;
++  Context observed;
++  auto abi = descriptor(observed);
++  auto dispatcher = make_dispatcher(corrupt_fixture, &abi);
++  auto stopped = dispatcher->run(
++      std::span<const reconstruction::RepairTask>(&corrupt.task, 1),
++      available(1), latency());
++  CHECK(stopped);
++  CHECK(observed.progress_events == 1);
++  CHECK(observed.last_phase == HFS_REPAIR_PHASE_STOPPED);
++  CHECK(observed.last_verification == 0);
++  CHECK(corrupt_fixture.store.calls == 0);
++
++  auto work = support::task(harnessfs::codec::MatrixId::xor_3_1_v1, 10, 602);
++  Fixture restart_fixture;
++  {
++    auto first = make_dispatcher(restart_fixture);
++    CHECK(first->run(
++        std::span<const reconstruction::RepairTask>(&work.task, 1),
++        available(1), latency()));
++  }
++  for (unsigned attempt = 0; attempt != 5; ++attempt) {
++    auto restarted = make_dispatcher(restart_fixture);
++    CHECK(restarted->run(
++        std::span<const reconstruction::RepairTask>(&work.task, 1),
++        available(1), latency()));
++  }
++  CHECK(restart_fixture.store.physical_mutations == 1);
++  CHECK(restart_fixture.locator.logical_mutations == 1);
++}
++
++void incompatible_candidates_are_never_called() {
++  Fixture fixture;
++  Context context;
++  auto abi = descriptor(context);
++  abi.abi_version += 1;
++  auto dispatcher = make_dispatcher(fixture, &abi);
++  CHECK(dispatcher->extension_availability() ==
++        extension::HookDisposition::incompatible);
++  CHECK(context.retains == 0);
++
++  auto trusted_abi = descriptor(context);
++  auto untrusted = make_dispatcher(fixture, &trusted_abi,
++                                   extension::Trust::untrusted);
++  CHECK(untrusted->extension_availability() ==
++        extension::HookDisposition::untrusted);
++  CHECK(context.retains == 0);
++}
++
++}  // namespace
++
++int main() {
++  priority_is_bounded_and_publication_reserve_is_invisible();
++  adversarial_and_failed_hooks_use_the_community_policy();
++  a_lease_cannot_starve_the_fair_eligible_head();
++  p99_stop_and_stale_answers_cannot_expand_resources();
++  cancellation_and_concurrent_calls_are_lifetime_safe();
++  progress_is_community_derived_and_restart_remains_idempotent();
++  incompatible_candidates_are_never_called();
++  if (failures == 0) {
++    std::cout << "repair extension contract passed\n";
++  }
++  return failures == 0 ? 0 : 1;
++}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "edition": "Community",
+  "product_executables": [
+    "/usr/bin/hfs",
+    "/usr/bin/hfsd"
+  ],
+  "hfsd_modes": [
+    "server",
+    "mount"
+  ],
+  "optional_supervisor": {
+    "shipped": false,
+    "only_permitted_executable": "/usr/bin/hfsd"
+  },
+  "forbidden_product_artifacts": [
+    "hfs.ko",
+    "extra-daemon",
+    "sidecar",
+    "web-server",
+    "mount-binary",
+    "supervisor-binary"
+  ]
+}

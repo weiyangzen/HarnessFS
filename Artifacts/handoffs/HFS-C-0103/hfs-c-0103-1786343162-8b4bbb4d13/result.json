@@ -1,0 +1,519 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "d7196a8e6eecf6c644c9e1f52e4d60ea03b6f8f5262ea95b6d9dde550f6e4311",
+  "blueprint_generation": 8,
+  "changed_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/control/control.hpp",
+    "include/harnessfs/one_host/assembly.hpp",
+    "src/cli/commands.cc",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/control/control.cc",
+    "src/control/hfs-module.cmake",
+    "src/daemon/core/hfs-module.cmake",
+    "src/daemon/core/main.cc",
+    "src/one_host/assembly.cc",
+    "src/one_host/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/cli/cli_integration_test.cmake",
+    "tests/cpp/cli/command_contract_test.cc",
+    "tests/cpp/cli/control_contract_test.cc",
+    "tests/cpp/one_host/hfs-module.cmake",
+    "tests/cpp/one_host/one_host_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0103-1786343162-8b4bbb4d13",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "storage-restart"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^mount-smoke$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "mount-smoke"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration"
+    }
+  ],
+  "completed_at_epoch": 1786344277,
+  "item_id": "HFS-C-0103",
+  "loc_report": {
+    "additions": 3741,
+    "current_patch": {
+      "additions": 2172,
+      "deletions": 65,
+      "files": [
+        {
+          "additions": 36,
+          "deletions": 0,
+          "path": "include/harnessfs/client/core/core.hpp"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "include/harnessfs/control/control.hpp"
+        },
+        {
+          "additions": 89,
+          "deletions": 0,
+          "path": "include/harnessfs/one_host/assembly.hpp"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "src/cli/commands.cc"
+        },
+        {
+          "additions": 114,
+          "deletions": 0,
+          "path": "src/client/core/core.cc"
+        },
+        {
+          "additions": 106,
+          "deletions": 5,
+          "path": "src/client/mount/mount.cc"
+        },
+        {
+          "additions": 256,
+          "deletions": 8,
+          "path": "src/control/control.cc"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "src/control/hfs-module.cmake"
+        },
+        {
+          "additions": 1,
+          "deletions": 1,
+          "path": "src/daemon/core/hfs-module.cmake"
+        },
+        {
+          "additions": 90,
+          "deletions": 1,
+          "path": "src/daemon/core/main.cc"
+        },
+        {
+          "additions": 941,
+          "deletions": 0,
+          "path": "src/one_host/assembly.cc"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "src/one_host/hfs-module.cmake"
+        },
+        {
+          "additions": 18,
+          "deletions": 0,
+          "path": "tests/acceptance/m1/deployment/hfs-module.cmake"
+        },
+        {
+          "additions": 264,
+          "deletions": 0,
+          "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 8,
+          "path": "tests/cpp/cli/cli_integration_test.cmake"
+        },
+        {
+          "additions": 8,
+          "deletions": 2,
+          "path": "tests/cpp/cli/command_contract_test.cc"
+        },
+        {
+          "additions": 14,
+          "deletions": 40,
+          "path": "tests/cpp/cli/control_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/one_host/hfs-module.cmake"
+        },
+        {
+          "additions": 171,
+          "deletions": 0,
+          "path": "tests/cpp/one_host/one_host_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "ee9c1df4bdcc3e2163bc248bcb4dc1058fa15bee6930a9ea5ae5b21da0b2a3aa"
+    },
+    "deletions": 240,
+    "events": [
+      {
+        "additions": 1098,
+        "attempt": -1,
+        "deletions": 163,
+        "files": [
+          {
+            "additions": 886,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 32,
+            "deletions": 0,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 176,
+            "deletions": 163,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "58cc11780c9f0ebb345be361a2e0b6d69688363a1e39476c34a59891385389e9",
+        "structural_generation": 8,
+        "total": 1261
+      },
+      {
+        "additions": 471,
+        "attempt": -1,
+        "deletions": 12,
+        "files": [
+          {
+            "additions": 414,
+            "deletions": 7,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 53,
+            "deletions": 5,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "fa4ecbca612cec909eb683443ee75de9d8453de03878cf2d8b9507906d7739e7",
+        "structural_generation": 8,
+        "total": 483
+      },
+      {
+        "additions": 2172,
+        "attempt": 0,
+        "deletions": 65,
+        "files": [
+          {
+            "additions": 36,
+            "deletions": 0,
+            "path": "include/harnessfs/client/core/core.hpp"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "include/harnessfs/control/control.hpp"
+          },
+          {
+            "additions": 89,
+            "deletions": 0,
+            "path": "include/harnessfs/one_host/assembly.hpp"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "src/cli/commands.cc"
+          },
+          {
+            "additions": 114,
+            "deletions": 0,
+            "path": "src/client/core/core.cc"
+          },
+          {
+            "additions": 106,
+            "deletions": 5,
+            "path": "src/client/mount/mount.cc"
+          },
+          {
+            "additions": 256,
+            "deletions": 8,
+            "path": "src/control/control.cc"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "src/control/hfs-module.cmake"
+          },
+          {
+            "additions": 1,
+            "deletions": 1,
+            "path": "src/daemon/core/hfs-module.cmake"
+          },
+          {
+            "additions": 90,
+            "deletions": 1,
+            "path": "src/daemon/core/main.cc"
+          },
+          {
+            "additions": 941,
+            "deletions": 0,
+            "path": "src/one_host/assembly.cc"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "src/one_host/hfs-module.cmake"
+          },
+          {
+            "additions": 18,
+            "deletions": 0,
+            "path": "tests/acceptance/m1/deployment/hfs-module.cmake"
+          },
+          {
+            "additions": 264,
+            "deletions": 0,
+            "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 8,
+            "path": "tests/cpp/cli/cli_integration_test.cmake"
+          },
+          {
+            "additions": 8,
+            "deletions": 2,
+            "path": "tests/cpp/cli/command_contract_test.cc"
+          },
+          {
+            "additions": 14,
+            "deletions": 40,
+            "path": "tests/cpp/cli/control_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/one_host/hfs-module.cmake"
+          },
+          {
+            "additions": 171,
+            "deletions": 0,
+            "path": "tests/cpp/one_host/one_host_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "ee9c1df4bdcc3e2163bc248bcb4dc1058fa15bee6930a9ea5ae5b21da0b2a3aa",
+        "total": 2237
+      }
+    ],
+    "files": [
+      {
+        "additions": 176,
+        "deletions": 163,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      },
+      {
+        "additions": 36,
+        "deletions": 0,
+        "path": "include/harnessfs/client/core/core.hpp"
+      },
+      {
+        "additions": 4,
+        "deletions": 0,
+        "path": "include/harnessfs/control/control.hpp"
+      },
+      {
+        "additions": 89,
+        "deletions": 0,
+        "path": "include/harnessfs/one_host/assembly.hpp"
+      },
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "src/cli/commands.cc"
+      },
+      {
+        "additions": 114,
+        "deletions": 0,
+        "path": "src/client/core/core.cc"
+      },
+      {
+        "additions": 106,
+        "deletions": 5,
+        "path": "src/client/mount/mount.cc"
+      },
+      {
+        "additions": 256,
+        "deletions": 8,
+        "path": "src/control/control.cc"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "src/control/hfs-module.cmake"
+      },
+      {
+        "additions": 1,
+        "deletions": 1,
+        "path": "src/daemon/core/hfs-module.cmake"
+      },
+      {
+        "additions": 90,
+        "deletions": 1,
+        "path": "src/daemon/core/main.cc"
+      },
+      {
+        "additions": 941,
+        "deletions": 0,
+        "path": "src/one_host/assembly.cc"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "src/one_host/hfs-module.cmake"
+      },
+      {
+        "additions": 18,
+        "deletions": 0,
+        "path": "tests/acceptance/m1/deployment/hfs-module.cmake"
+      },
+      {
+        "additions": 264,
+        "deletions": 0,
+        "path": "tests/acceptance/m1/deployment/one_host_deployment_test.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 8,
+        "path": "tests/cpp/cli/cli_integration_test.cmake"
+      },
+      {
+        "additions": 8,
+        "deletions": 2,
+        "path": "tests/cpp/cli/command_contract_test.cc"
+      },
+      {
+        "additions": 14,
+        "deletions": 40,
+        "path": "tests/cpp/cli/control_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/one_host/hfs-module.cmake"
+      },
+      {
+        "additions": 171,
+        "deletions": 0,
+        "path": "tests/cpp/one_host/one_host_contract_test.cc"
+      },
+      {
+        "additions": 85,
+        "deletions": 5,
+        "path": "tests/test_harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 1300,
+        "deletions": 7,
+        "path": "tools/harnessfs_execution_authority.py"
+      },
+      {
+        "additions": 8,
+        "deletions": 0,
+        "path": "tools/harnessfs_execution_controller.py"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "31d9941a151ff0a3391be2b81b7ed60b115c1d7f3af69853c60f41edf009ed82",
+    "planned_max": 4800,
+    "total": 3981
+  },
+  "patch_sha256": "ee9c1df4bdcc3e2163bc248bcb4dc1058fa15bee6930a9ea5ae5b21da0b2a3aa",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786343162-8b4bbb4d13",
+  "schema_version": 2,
+  "spec_digest": "845080783d397d57cb4828addd97cb08401beeb60699fb8fc6ebd3aadb5092d6",
+  "status": "self_tested",
+  "validation_registry_digest": "4cfd307b5212b5625f02130fb0574b42df2b2373476a90f322a3da7ebf60e7ca"
+}

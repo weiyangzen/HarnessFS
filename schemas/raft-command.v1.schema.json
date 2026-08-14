@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/raft-command.v1.schema.json",
+  "title": "HarnessFS namespace Raft command envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "client_uuid", "session_epoch",
+    "request_sequence", "kind", "required_features", "body"
+  ],
+  "properties": {
+    "version": {"const": "1.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "client_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "session_epoch": {"type": "integer", "minimum": 1},
+    "request_sequence": {"type": "integer", "minimum": 1},
+    "kind": {
+      "enum": [
+        "create", "rename", "link", "unlink", "publish_manifest",
+        "acknowledge_result_floor", "expire_session", "update_cluster",
+        "commit_format_feature"
+      ]
+    },
+    "required_features": {"type": "integer", "minimum": 0},
+    "body": {"type": "string", "contentEncoding": "base64", "maxLength": 1398104}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSC",
+    "version": {"current": [1, 0], "accepted": [[1, 0]]},
+    "maximumBodyBytes": 1048576,
+    "fieldOrder": [
+      ["cluster_uuid", "bytes", 16], ["client_uuid", "bytes", 16],
+      ["session_epoch", "u64"], ["request_sequence", "u64"],
+      ["kind", "u16"], ["required_features", "u64"],
+      ["body_length", "u32"], ["body", "bytes", "body_length"]
+    ],
+    "rules": ["identities_nonzero", "request_identity_is_deduplication_key"]
+  }
+}

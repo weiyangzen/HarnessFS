@@ -1,0 +1,1634 @@
+diff --git a/include/harnessfs/security/ca/ca.hpp b/include/harnessfs/security/ca/ca.hpp
+new file mode 100644
+index 0000000..f38dc00
+--- /dev/null
++++ b/include/harnessfs/security/ca/ca.hpp
+@@ -0,0 +1,244 @@
++#pragma once
++
++#include "harnessfs/raft/core/core.hpp"
++#include "harnessfs/rpc/tls/tls.hpp"
++
++#include <array>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <variant>
++
++namespace harnessfs::security::ca {
++
++using Identity = rpc::tls::Identity;
++using Fingerprint = std::array<std::uint8_t, 32>;
++using CertificateSerial = std::array<std::uint8_t, 16>;
++
++struct Authority {
++  std::uint64_t generation{};
++  Fingerprint fingerprint{};
++
++  friend constexpr bool operator==(const Authority&, const Authority&) =
++      default;
++};
++
++struct RetiringAuthority {
++  Authority authority;
++  // The activation timestamp and rejection boundary are both committed plan
++  // facts, retained so every consumer can independently verify overlap bounds.
++  std::uint64_t activated_at_unix_seconds{};
++  // The old authority is accepted strictly before this committed boundary.
++  std::uint64_t accepted_before_unix_seconds{};
++
++  friend constexpr bool operator==(const RetiringAuthority&,
++                                   const RetiringAuthority&) = default;
++};
++
++// This is the complete trust input installed from committed Raft state. The
++// TLS implementation may use the fingerprints to build its trust store; the
++// application gate must additionally enforce accepted_before on every request.
++struct TrustSnapshot {
++  Identity cluster_id{};
++  Authority active_authority;
++  std::optional<RetiringAuthority> retiring_authority;
++  std::uint64_t maximum_certificate_lifetime_seconds{};
++  std::uint64_t maximum_rotation_overlap_seconds{};
++  raft::core::LogIndex commit_index{};
++
++  friend constexpr bool operator==(const TrustSnapshot&,
++                                   const TrustSnapshot&) = default;
++};
++
++[[nodiscard]] bool valid(const Authority& authority) noexcept;
++[[nodiscard]] bool valid(const TrustSnapshot& snapshot) noexcept;
++
++// Parsed, cryptographically checked facts supplied by the reviewed TLS
++// library. This layer owns policy validation, not ASN.1 or signature parsing.
++struct CertificateEvidence {
++  bool presented{};
++  bool chain_verified{};
++  Identity cluster_id{};
++  Identity subject_id{};
++  CertificateSerial serial{};
++  Authority issuer;
++  std::uint64_t not_before_unix_seconds{};
++  std::uint64_t not_after_unix_seconds{};
++};
++
++enum class CertificateErrc {
++  none = 0,
++  invalid_trust_snapshot,
++  certificate_absent,
++  certificate_chain_unverified,
++  malformed_certificate,
++  wrong_cluster,
++  certificate_not_yet_valid,
++  certificate_expired,
++  certificate_lifetime_too_long,
++  untrusted_authority,
++  retired_authority,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    CertificateErrc error) noexcept {
++  switch (error) {
++    case CertificateErrc::none:
++      return "none";
++    case CertificateErrc::invalid_trust_snapshot:
++      return "invalid_trust_snapshot";
++    case CertificateErrc::certificate_absent:
++      return "certificate_absent";
++    case CertificateErrc::certificate_chain_unverified:
++      return "certificate_chain_unverified";
++    case CertificateErrc::malformed_certificate:
++      return "malformed_certificate";
++    case CertificateErrc::wrong_cluster:
++      return "wrong_cluster";
++    case CertificateErrc::certificate_not_yet_valid:
++      return "certificate_not_yet_valid";
++    case CertificateErrc::certificate_expired:
++      return "certificate_expired";
++    case CertificateErrc::certificate_lifetime_too_long:
++      return "certificate_lifetime_too_long";
++    case CertificateErrc::untrusted_authority:
++      return "untrusted_authority";
++    case CertificateErrc::retired_authority:
++      return "retired_authority";
++  }
++  return "unknown";
++}
++
++struct CertificateStatus {
++  CertificateErrc code{CertificateErrc::none};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return code == CertificateErrc::none;
++  }
++};
++
++// Verifies all certificate policy before a subject can reach identity mapping.
++[[nodiscard]] CertificateStatus verify_certificate(
++    const TrustSnapshot& snapshot,
++    const CertificateEvidence& certificate,
++    std::uint64_t now_unix_seconds) noexcept;
++
++struct BootstrapCommand {
++  Identity cluster_id{};
++  Authority authority;
++  std::uint64_t maximum_certificate_lifetime_seconds{};
++  std::uint64_t maximum_rotation_overlap_seconds{};
++
++  friend constexpr bool operator==(const BootstrapCommand&,
++                                   const BootstrapCommand&) = default;
++};
++
++struct RotateCommand {
++  Identity cluster_id{};
++  std::uint64_t expected_active_generation{};
++  Authority next_authority;
++  // Both timestamps are leader-selected plan facts committed in the command.
++  // Their difference is checked against maximum_rotation_overlap_seconds.
++  std::uint64_t activated_at_unix_seconds{};
++  std::uint64_t old_accepted_before_unix_seconds{};
++
++  friend constexpr bool operator==(const RotateCommand&,
++                                   const RotateCommand&) = default;
++};
++
++struct RetireCommand {
++  Identity cluster_id{};
++  std::uint64_t expected_active_generation{};
++  std::uint64_t retiring_generation{};
++  // A retirement command is invalid unless this committed plan timestamp is
++  // at or beyond the overlap boundary established by RotateCommand.
++  std::uint64_t effective_at_unix_seconds{};
++
++  friend constexpr bool operator==(const RetireCommand&,
++                                   const RetireCommand&) = default;
++};
++
++using Command =
++    std::variant<BootstrapCommand, RotateCommand, RetireCommand>;
++
++[[nodiscard]] raft::core::Bytes encode_command(const Command& command);
++
++enum class StateErrc {
++  none = 0,
++  uncommitted_entry,
++  stale_entry,
++  malformed_command,
++  invalid_command,
++  not_bootstrapped,
++  already_bootstrapped,
++  wrong_cluster,
++  authority_generation_mismatch,
++  rotation_in_progress,
++  no_rotation_in_progress,
++  overlap_out_of_bounds,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(StateErrc error) noexcept {
++  switch (error) {
++    case StateErrc::none:
++      return "none";
++    case StateErrc::uncommitted_entry:
++      return "uncommitted_entry";
++    case StateErrc::stale_entry:
++      return "stale_entry";
++    case StateErrc::malformed_command:
++      return "malformed_command";
++    case StateErrc::invalid_command:
++      return "invalid_command";
++    case StateErrc::not_bootstrapped:
++      return "not_bootstrapped";
++    case StateErrc::already_bootstrapped:
++      return "already_bootstrapped";
++    case StateErrc::wrong_cluster:
++      return "wrong_cluster";
++    case StateErrc::authority_generation_mismatch:
++      return "authority_generation_mismatch";
++    case StateErrc::rotation_in_progress:
++      return "rotation_in_progress";
++    case StateErrc::no_rotation_in_progress:
++      return "no_rotation_in_progress";
++    case StateErrc::overlap_out_of_bounds:
++      return "overlap_out_of_bounds";
++  }
++  return "unknown";
++}
++
++struct StateStatus {
++  StateErrc code{StateErrc::none};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return code == StateErrc::none;
++  }
++};
++
++// Deterministic Raft state machine for cluster trust. Callers must pass the
++// durable Raft commit index alongside an entry: proposals cannot mutate trust.
++// Failed entries are atomic and never advance last_applied_index().
++class StateMachine final {
++ public:
++  StateMachine();
++  ~StateMachine();
++  StateMachine(StateMachine&&) noexcept;
++  StateMachine& operator=(StateMachine&&) noexcept;
++  StateMachine(const StateMachine&) = delete;
++  StateMachine& operator=(const StateMachine&) = delete;
++
++  [[nodiscard]] StateStatus apply_committed(
++      const raft::core::LogEntry& entry,
++      raft::core::LogIndex durable_commit_index);
++  [[nodiscard]] std::optional<TrustSnapshot> snapshot() const;
++  [[nodiscard]] std::optional<rpc::tls::AuthenticationPolicy>
++  authentication_policy() const;
++  [[nodiscard]] raft::core::LogIndex last_applied_index() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::security::ca
+diff --git a/include/harnessfs/security/identity/identity.hpp b/include/harnessfs/security/identity/identity.hpp
+new file mode 100644
+index 0000000..3823e86
+--- /dev/null
++++ b/include/harnessfs/security/identity/identity.hpp
+@@ -0,0 +1,153 @@
++#pragma once
++
++#include "harnessfs/security/ca/ca.hpp"
++
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::security::identity {
++
++using PrincipalId = ca::Identity;
++
++struct NumericIdentity {
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::vector<std::uint32_t> supplementary_groups;
++
++  friend bool operator==(const NumericIdentity&, const NumericIdentity&) =
++      default;
++};
++
++struct CertificateKey {
++  ca::Authority issuer;
++  ca::CertificateSerial serial{};
++
++  friend constexpr bool operator==(const CertificateKey&,
++                                   const CertificateKey&) = default;
++};
++
++enum class Errc {
++  none = 0,
++  invalid_update,
++  stale_commit,
++  unknown_identity,
++  revoked_credential,
++  stale_identity,
++  foreign_identity,
++  certificate_rejected,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none:
++      return "none";
++    case Errc::invalid_update:
++      return "invalid_update";
++    case Errc::stale_commit:
++      return "stale_commit";
++    case Errc::unknown_identity:
++      return "unknown_identity";
++    case Errc::revoked_credential:
++      return "revoked_credential";
++    case Errc::stale_identity:
++      return "stale_identity";
++    case Errc::foreign_identity:
++      return "foreign_identity";
++    case Errc::certificate_rejected:
++      return "certificate_rejected";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  ca::CertificateErrc certificate_error{ca::CertificateErrc::none};
++
++  friend constexpr bool operator==(const Error&, const Error&) = default;
++};
++
++struct Status {
++  Error error{};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == Errc::none;
++  }
++};
++
++template <class T>
++struct Result {
++  std::optional<T> value;
++  Error error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value.has_value();
++  }
++};
++
++// This token has no public constructor carrying trusted data. Authorization
++// code obtains its numeric IDs only through Directory::verify(), which checks
++// current CA boundaries, revocation, and mapping revision again.
++class AuthenticatedIdentity final {
++ public:
++  AuthenticatedIdentity() = default;
++
++  [[nodiscard]] const PrincipalId& principal() const noexcept;
++  [[nodiscard]] std::uint64_t expires_at_unix_seconds() const noexcept;
++  [[nodiscard]] bool authenticated() const noexcept;
++
++ private:
++  friend class Directory;
++  AuthenticatedIdentity(ca::CertificateEvidence certificate,
++                        NumericIdentity numeric,
++                        std::uint64_t mapping_revision,
++                        std::shared_ptr<const void> directory_authority);
++
++  ca::CertificateEvidence certificate_;
++  NumericIdentity numeric_;
++  std::uint64_t mapping_revision_{};
++  std::shared_ptr<const void> directory_authority_;
++};
++
++// A deterministic, commit-indexed principal-to-POSIX map. Every mutation must
++// carry a strictly newer committed index. Mapping changes and revocations make
++// previously issued tokens fail before their IDs reach authorization logic.
++class Directory final {
++ public:
++  static constexpr std::size_t kMaximumSupplementaryGroups = 64;
++
++  Directory();
++  ~Directory();
++  Directory(Directory&&) noexcept;
++  Directory& operator=(Directory&&) noexcept;
++  Directory(const Directory&) = delete;
++  Directory& operator=(const Directory&) = delete;
++
++  [[nodiscard]] Status upsert(PrincipalId principal,
++                              NumericIdentity identity,
++                              std::uint64_t committed_index);
++  [[nodiscard]] Status erase(PrincipalId principal,
++                             std::uint64_t committed_index);
++  [[nodiscard]] Status revoke(CertificateKey credential,
++                              std::uint64_t committed_index);
++
++  [[nodiscard]] Result<AuthenticatedIdentity> authenticate(
++      const ca::CertificateEvidence& certificate,
++      const ca::TrustSnapshot& trust,
++      std::uint64_t now_unix_seconds) const;
++  [[nodiscard]] Result<NumericIdentity> verify(
++      const AuthenticatedIdentity& identity,
++      const ca::TrustSnapshot& trust,
++      std::uint64_t now_unix_seconds) const;
++
++  [[nodiscard]] std::uint64_t last_applied_index() const noexcept;
++  [[nodiscard]] std::size_t mapping_count() const noexcept;
++  [[nodiscard]] std::size_t revocation_count() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::security::identity
+diff --git a/src/security/ca/ca.cc b/src/security/ca/ca.cc
+new file mode 100644
+index 0000000..6dbb5c8
+--- /dev/null
++++ b/src/security/ca/ca.cc
+@@ -0,0 +1,378 @@
++#include "harnessfs/security/ca/ca.hpp"
++
++#include <algorithm>
++#include <limits>
++#include <mutex>
++#include <shared_mutex>
++#include <type_traits>
++#include <utility>
++
++namespace harnessfs::security::ca {
++namespace {
++
++constexpr std::array<std::uint8_t, 4> kCommandMagic{'H', 'C', 'A', 1};
++constexpr std::uint8_t kBootstrap = 1;
++constexpr std::uint8_t kRotate = 2;
++constexpr std::uint8_t kRetire = 3;
++
++template <std::size_t Size>
++bool all_zero(const std::array<std::uint8_t, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++void put_u64(raft::core::Bytes& output, std::uint64_t value) {
++  for (unsigned shift = 0; shift < 64; shift += 8) {
++    output.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++template <std::size_t Size>
++void put_array(raft::core::Bytes& output,
++               const std::array<std::uint8_t, Size>& value) {
++  output.insert(output.end(), value.begin(), value.end());
++}
++
++class Reader {
++ public:
++  explicit Reader(std::span<const std::uint8_t> input) : input_(input) {}
++
++  bool u8(std::uint8_t& value) {
++    if (position_ == input_.size()) return false;
++    value = input_[position_++];
++    return true;
++  }
++
++  bool u64(std::uint64_t& value) {
++    if (input_.size() - position_ < 8) return false;
++    value = 0;
++    for (unsigned shift = 0; shift < 64; shift += 8) {
++      value |= static_cast<std::uint64_t>(input_[position_++]) << shift;
++    }
++    return true;
++  }
++
++  template <std::size_t Size>
++  bool array(std::array<std::uint8_t, Size>& value) {
++    if (input_.size() - position_ < Size) return false;
++    std::copy_n(input_.begin() + static_cast<std::ptrdiff_t>(position_), Size,
++                value.begin());
++    position_ += Size;
++    return true;
++  }
++
++  [[nodiscard]] bool empty() const noexcept {
++    return position_ == input_.size();
++  }
++
++ private:
++  std::span<const std::uint8_t> input_;
++  std::size_t position_{};
++};
++
++void put_authority(raft::core::Bytes& output, const Authority& authority) {
++  put_u64(output, authority.generation);
++  put_array(output, authority.fingerprint);
++}
++
++bool read_authority(Reader& reader, Authority& authority) {
++  return reader.u64(authority.generation) &&
++         reader.array(authority.fingerprint);
++}
++
++std::optional<Command> decode_command(
++    std::span<const std::uint8_t> encoded) {
++  Reader reader(encoded);
++  std::array<std::uint8_t, 4> magic{};
++  std::uint8_t type = 0;
++  if (!reader.array(magic) || magic != kCommandMagic || !reader.u8(type)) {
++    return std::nullopt;
++  }
++  if (type == kBootstrap) {
++    BootstrapCommand command;
++    if (!reader.array(command.cluster_id) ||
++        !read_authority(reader, command.authority) ||
++        !reader.u64(command.maximum_certificate_lifetime_seconds) ||
++        !reader.u64(command.maximum_rotation_overlap_seconds) ||
++        !reader.empty()) {
++      return std::nullopt;
++    }
++    return command;
++  }
++  if (type == kRotate) {
++    RotateCommand command;
++    if (!reader.array(command.cluster_id) ||
++        !reader.u64(command.expected_active_generation) ||
++        !read_authority(reader, command.next_authority) ||
++        !reader.u64(command.activated_at_unix_seconds) ||
++        !reader.u64(command.old_accepted_before_unix_seconds) ||
++        !reader.empty()) {
++      return std::nullopt;
++    }
++    return command;
++  }
++  if (type == kRetire) {
++    RetireCommand command;
++    if (!reader.array(command.cluster_id) ||
++        !reader.u64(command.expected_active_generation) ||
++        !reader.u64(command.retiring_generation) ||
++        !reader.u64(command.effective_at_unix_seconds) || !reader.empty()) {
++      return std::nullopt;
++    }
++    return command;
++  }
++  return std::nullopt;
++}
++
++StateStatus failure(StateErrc code) { return {code}; }
++
++StateStatus apply(TrustSnapshot& state, bool& bootstrapped,
++                  const BootstrapCommand& command) {
++  if (bootstrapped) return failure(StateErrc::already_bootstrapped);
++  TrustSnapshot candidate{command.cluster_id,
++                          command.authority,
++                          std::nullopt,
++                          command.maximum_certificate_lifetime_seconds,
++                          command.maximum_rotation_overlap_seconds,
++                          1};
++  if (!valid(candidate)) return failure(StateErrc::invalid_command);
++  state = std::move(candidate);
++  bootstrapped = true;
++  return {};
++}
++
++StateStatus require_cluster(const TrustSnapshot& state,
++                            const Identity& cluster_id) {
++  if (cluster_id != state.cluster_id) return failure(StateErrc::wrong_cluster);
++  return {};
++}
++
++StateStatus apply(TrustSnapshot& state, bool bootstrapped,
++                  const RotateCommand& command) {
++  if (!bootstrapped) return failure(StateErrc::not_bootstrapped);
++  if (auto status = require_cluster(state, command.cluster_id); !status) {
++    return status;
++  }
++  if (state.retiring_authority) {
++    return failure(StateErrc::rotation_in_progress);
++  }
++  if (command.expected_active_generation !=
++      state.active_authority.generation) {
++    return failure(StateErrc::authority_generation_mismatch);
++  }
++  if (!valid(command.next_authority) ||
++      state.active_authority.generation ==
++          std::numeric_limits<std::uint64_t>::max() ||
++      command.next_authority.generation !=
++          state.active_authority.generation + 1 ||
++      command.next_authority.fingerprint ==
++          state.active_authority.fingerprint) {
++    return failure(StateErrc::invalid_command);
++  }
++  if (command.activated_at_unix_seconds == 0 ||
++      command.old_accepted_before_unix_seconds <=
++          command.activated_at_unix_seconds ||
++      command.old_accepted_before_unix_seconds -
++              command.activated_at_unix_seconds >
++          state.maximum_rotation_overlap_seconds) {
++    return failure(StateErrc::overlap_out_of_bounds);
++  }
++  state.retiring_authority = RetiringAuthority{
++      state.active_authority, command.activated_at_unix_seconds,
++      command.old_accepted_before_unix_seconds};
++  state.active_authority = command.next_authority;
++  return {};
++}
++
++StateStatus apply(TrustSnapshot& state, bool bootstrapped,
++                  const RetireCommand& command) {
++  if (!bootstrapped) return failure(StateErrc::not_bootstrapped);
++  if (auto status = require_cluster(state, command.cluster_id); !status) {
++    return status;
++  }
++  if (!state.retiring_authority) {
++    return failure(StateErrc::no_rotation_in_progress);
++  }
++  if (command.expected_active_generation !=
++          state.active_authority.generation ||
++      command.retiring_generation !=
++          state.retiring_authority->authority.generation) {
++    return failure(StateErrc::authority_generation_mismatch);
++  }
++  if (command.effective_at_unix_seconds <
++      state.retiring_authority->accepted_before_unix_seconds) {
++    return failure(StateErrc::overlap_out_of_bounds);
++  }
++  state.retiring_authority.reset();
++  return {};
++}
++
++}  // namespace
++
++bool valid(const Authority& authority) noexcept {
++  return authority.generation != 0 && !all_zero(authority.fingerprint);
++}
++
++bool valid(const TrustSnapshot& snapshot) noexcept {
++  if (all_zero(snapshot.cluster_id) || !valid(snapshot.active_authority) ||
++      snapshot.maximum_certificate_lifetime_seconds == 0 ||
++      snapshot.maximum_rotation_overlap_seconds == 0 ||
++      snapshot.commit_index == 0) {
++    return false;
++  }
++  if (!snapshot.retiring_authority) return true;
++  return valid(snapshot.retiring_authority->authority) &&
++         snapshot.retiring_authority->authority.generation !=
++             snapshot.active_authority.generation &&
++         snapshot.retiring_authority->authority.fingerprint !=
++             snapshot.active_authority.fingerprint &&
++         snapshot.retiring_authority->activated_at_unix_seconds != 0 &&
++         snapshot.retiring_authority->accepted_before_unix_seconds >
++             snapshot.retiring_authority->activated_at_unix_seconds &&
++         snapshot.retiring_authority->accepted_before_unix_seconds -
++                 snapshot.retiring_authority->activated_at_unix_seconds <=
++             snapshot.maximum_rotation_overlap_seconds;
++}
++
++CertificateStatus verify_certificate(
++    const TrustSnapshot& snapshot,
++    const CertificateEvidence& certificate,
++    std::uint64_t now_unix_seconds) noexcept {
++  if (!valid(snapshot)) return {CertificateErrc::invalid_trust_snapshot};
++  if (!certificate.presented) return {CertificateErrc::certificate_absent};
++  if (!certificate.chain_verified) {
++    return {CertificateErrc::certificate_chain_unverified};
++  }
++  if (all_zero(certificate.cluster_id) ||
++      all_zero(certificate.subject_id) || all_zero(certificate.serial) ||
++      !valid(certificate.issuer) ||
++      certificate.not_after_unix_seconds <=
++          certificate.not_before_unix_seconds) {
++    return {CertificateErrc::malformed_certificate};
++  }
++  if (certificate.cluster_id != snapshot.cluster_id) {
++    return {CertificateErrc::wrong_cluster};
++  }
++  if (now_unix_seconds < certificate.not_before_unix_seconds) {
++    return {CertificateErrc::certificate_not_yet_valid};
++  }
++  if (now_unix_seconds >= certificate.not_after_unix_seconds) {
++    return {CertificateErrc::certificate_expired};
++  }
++  if (certificate.not_after_unix_seconds -
++          certificate.not_before_unix_seconds >
++      snapshot.maximum_certificate_lifetime_seconds) {
++    return {CertificateErrc::certificate_lifetime_too_long};
++  }
++  if (certificate.issuer == snapshot.active_authority) return {};
++  if (!snapshot.retiring_authority ||
++      certificate.issuer != snapshot.retiring_authority->authority) {
++    return {CertificateErrc::untrusted_authority};
++  }
++  if (now_unix_seconds >=
++      snapshot.retiring_authority->accepted_before_unix_seconds) {
++    return {CertificateErrc::retired_authority};
++  }
++  return {};
++}
++
++raft::core::Bytes encode_command(const Command& command) {
++  raft::core::Bytes output(kCommandMagic.begin(), kCommandMagic.end());
++  std::visit(
++      [&output](const auto& value) {
++        using T = std::decay_t<decltype(value)>;
++        if constexpr (std::is_same_v<T, BootstrapCommand>) {
++          output.push_back(kBootstrap);
++          put_array(output, value.cluster_id);
++          put_authority(output, value.authority);
++          put_u64(output, value.maximum_certificate_lifetime_seconds);
++          put_u64(output, value.maximum_rotation_overlap_seconds);
++        } else if constexpr (std::is_same_v<T, RotateCommand>) {
++          output.push_back(kRotate);
++          put_array(output, value.cluster_id);
++          put_u64(output, value.expected_active_generation);
++          put_authority(output, value.next_authority);
++          put_u64(output, value.activated_at_unix_seconds);
++          put_u64(output, value.old_accepted_before_unix_seconds);
++        } else {
++          output.push_back(kRetire);
++          put_array(output, value.cluster_id);
++          put_u64(output, value.expected_active_generation);
++          put_u64(output, value.retiring_generation);
++          put_u64(output, value.effective_at_unix_seconds);
++        }
++      },
++      command);
++  return output;
++}
++
++struct StateMachine::Impl {
++  mutable std::shared_mutex mutex;
++  TrustSnapshot state;
++  bool bootstrapped{};
++  raft::core::LogIndex last_applied{};
++};
++
++StateMachine::StateMachine() : impl_(std::make_unique<Impl>()) {}
++StateMachine::~StateMachine() = default;
++StateMachine::StateMachine(StateMachine&&) noexcept = default;
++StateMachine& StateMachine::operator=(StateMachine&&) noexcept = default;
++
++StateStatus StateMachine::apply_committed(
++    const raft::core::LogEntry& entry,
++    raft::core::LogIndex durable_commit_index) {
++  std::unique_lock lock(impl_->mutex);
++  if (entry.index == 0 || entry.term == 0 ||
++      entry.index > durable_commit_index) {
++    return failure(StateErrc::uncommitted_entry);
++  }
++  if (entry.index <= impl_->last_applied) {
++    return failure(StateErrc::stale_entry);
++  }
++  const auto command = decode_command(entry.command);
++  if (!command) return failure(StateErrc::malformed_command);
++
++  TrustSnapshot candidate = impl_->state;
++  bool bootstrapped = impl_->bootstrapped;
++  StateStatus status = std::visit(
++      [&](const auto& value) { return apply(candidate, bootstrapped, value); },
++      *command);
++  if (!status) return status;
++
++  candidate.commit_index = entry.index;
++  impl_->state = std::move(candidate);
++  impl_->bootstrapped = bootstrapped;
++  impl_->last_applied = entry.index;
++  return {};
++}
++
++std::optional<TrustSnapshot> StateMachine::snapshot() const {
++  std::shared_lock lock(impl_->mutex);
++  if (!impl_->bootstrapped) return std::nullopt;
++  return impl_->state;
++}
++
++std::optional<rpc::tls::AuthenticationPolicy>
++StateMachine::authentication_policy() const {
++  const auto current = snapshot();
++  if (!current) return std::nullopt;
++  std::optional<rpc::tls::RetiringAuthority> retiring;
++  if (current->retiring_authority) {
++    retiring = rpc::tls::RetiringAuthority{
++        current->retiring_authority->authority.generation,
++        current->retiring_authority->accepted_before_unix_seconds};
++  }
++  return rpc::tls::AuthenticationPolicy{
++      current->cluster_id,
++      current->active_authority.generation,
++      retiring,
++      current->maximum_certificate_lifetime_seconds,
++      current->commit_index};
++}
++
++raft::core::LogIndex StateMachine::last_applied_index() const noexcept {
++  std::shared_lock lock(impl_->mutex);
++  return impl_->last_applied;
++}
++
++}  // namespace harnessfs::security::ca
+diff --git a/src/security/ca/hfs-module.cmake b/src/security/ca/hfs-module.cmake
+new file mode 100644
+index 0000000..ee7f08e
+--- /dev/null
++++ b/src/security/ca/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME security_ca
++    TYPE STATIC_LIBRARY
++    SOURCES ca.cc
++    MODULE_DEPENDENCIES raft_core rpc_tls
++  )
++  target_include_directories(
++    hfs_security_ca
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/security/identity/hfs-module.cmake b/src/security/identity/hfs-module.cmake
+new file mode 100644
+index 0000000..8aa7c4e
+--- /dev/null
++++ b/src/security/identity/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME security_identity
++    TYPE STATIC_LIBRARY
++    SOURCES identity.cc
++    MODULE_DEPENDENCIES security_ca
++  )
++  target_include_directories(
++    hfs_security_identity
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/security/identity/identity.cc b/src/security/identity/identity.cc
+new file mode 100644
+index 0000000..ecfa9c6
+--- /dev/null
++++ b/src/security/identity/identity.cc
+@@ -0,0 +1,210 @@
++#include "harnessfs/security/identity/identity.hpp"
++
++#include <algorithm>
++#include <map>
++#include <mutex>
++#include <set>
++#include <shared_mutex>
++#include <tuple>
++#include <utility>
++
++namespace harnessfs::security::identity {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<std::uint8_t, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++Error error(Errc code) { return {code, ca::CertificateErrc::none}; }
++
++Error certificate_error(ca::CertificateErrc code) {
++  return {Errc::certificate_rejected, code};
++}
++
++template <class T>
++Result<T> failure(Error failure_error) {
++  return {std::nullopt, failure_error};
++}
++
++bool valid_key(const CertificateKey& key) {
++  return ca::valid(key.issuer) && !all_zero(key.serial);
++}
++
++CertificateKey key_for(const ca::CertificateEvidence& certificate) {
++  return {certificate.issuer, certificate.serial};
++}
++
++}  // namespace
++
++AuthenticatedIdentity::AuthenticatedIdentity(
++    ca::CertificateEvidence certificate, NumericIdentity numeric,
++    std::uint64_t mapping_revision,
++    std::shared_ptr<const void> directory_authority)
++    : certificate_(std::move(certificate)),
++      numeric_(std::move(numeric)),
++      mapping_revision_(mapping_revision),
++      directory_authority_(std::move(directory_authority)) {}
++
++const PrincipalId& AuthenticatedIdentity::principal() const noexcept {
++  return certificate_.subject_id;
++}
++
++std::uint64_t AuthenticatedIdentity::expires_at_unix_seconds() const noexcept {
++  return certificate_.not_after_unix_seconds;
++}
++
++bool AuthenticatedIdentity::authenticated() const noexcept {
++  return mapping_revision_ != 0 && directory_authority_ != nullptr;
++}
++
++struct Directory::Impl {
++  struct Mapping {
++    NumericIdentity numeric;
++    std::uint64_t revision{};
++  };
++
++  struct KeyLess {
++    bool operator()(const CertificateKey& left,
++                    const CertificateKey& right) const {
++      return std::tie(left.issuer.generation, left.issuer.fingerprint,
++                      left.serial) <
++             std::tie(right.issuer.generation, right.issuer.fingerprint,
++                      right.serial);
++    }
++  };
++
++  mutable std::shared_mutex mutex;
++  std::map<PrincipalId, Mapping> mappings;
++  std::set<CertificateKey, KeyLess> revocations;
++  std::uint64_t last_applied{};
++  std::shared_ptr<const void> authority = std::make_shared<const int>(0);
++};
++
++Directory::Directory() : impl_(std::make_unique<Impl>()) {}
++Directory::~Directory() = default;
++Directory::Directory(Directory&&) noexcept = default;
++Directory& Directory::operator=(Directory&&) noexcept = default;
++
++Status Directory::upsert(PrincipalId principal, NumericIdentity identity,
++                         std::uint64_t committed_index) {
++  if (all_zero(principal) ||
++      identity.supplementary_groups.size() >
++          kMaximumSupplementaryGroups) {
++    return {error(Errc::invalid_update)};
++  }
++  std::sort(identity.supplementary_groups.begin(),
++            identity.supplementary_groups.end());
++  identity.supplementary_groups.erase(
++      std::unique(identity.supplementary_groups.begin(),
++                  identity.supplementary_groups.end()),
++      identity.supplementary_groups.end());
++
++  std::unique_lock lock(impl_->mutex);
++  if (committed_index == 0 || committed_index <= impl_->last_applied) {
++    return {error(Errc::stale_commit)};
++  }
++  impl_->mappings.insert_or_assign(
++      std::move(principal),
++      Impl::Mapping{std::move(identity), committed_index});
++  impl_->last_applied = committed_index;
++  return {};
++}
++
++Status Directory::erase(PrincipalId principal,
++                        std::uint64_t committed_index) {
++  if (all_zero(principal)) return {error(Errc::invalid_update)};
++  std::unique_lock lock(impl_->mutex);
++  if (committed_index == 0 || committed_index <= impl_->last_applied) {
++    return {error(Errc::stale_commit)};
++  }
++  const auto found = impl_->mappings.find(principal);
++  if (found == impl_->mappings.end()) {
++    return {error(Errc::unknown_identity)};
++  }
++  impl_->mappings.erase(found);
++  impl_->last_applied = committed_index;
++  return {};
++}
++
++Status Directory::revoke(CertificateKey credential,
++                         std::uint64_t committed_index) {
++  if (!valid_key(credential)) return {error(Errc::invalid_update)};
++  std::unique_lock lock(impl_->mutex);
++  if (committed_index == 0 || committed_index <= impl_->last_applied) {
++    return {error(Errc::stale_commit)};
++  }
++  impl_->revocations.insert(std::move(credential));
++  impl_->last_applied = committed_index;
++  return {};
++}
++
++Result<AuthenticatedIdentity> Directory::authenticate(
++    const ca::CertificateEvidence& certificate,
++    const ca::TrustSnapshot& trust,
++    std::uint64_t now_unix_seconds) const {
++  const auto certificate_status =
++      ca::verify_certificate(trust, certificate, now_unix_seconds);
++  if (!certificate_status) {
++    return failure<AuthenticatedIdentity>(
++        certificate_error(certificate_status.code));
++  }
++
++  std::shared_lock lock(impl_->mutex);
++  if (impl_->revocations.contains(key_for(certificate))) {
++    return failure<AuthenticatedIdentity>(error(Errc::revoked_credential));
++  }
++  const auto found = impl_->mappings.find(certificate.subject_id);
++  if (found == impl_->mappings.end()) {
++    return failure<AuthenticatedIdentity>(error(Errc::unknown_identity));
++  }
++  return {AuthenticatedIdentity(certificate, found->second.numeric,
++                                found->second.revision, impl_->authority),
++          {}};
++}
++
++Result<NumericIdentity> Directory::verify(
++    const AuthenticatedIdentity& identity,
++    const ca::TrustSnapshot& trust,
++    std::uint64_t now_unix_seconds) const {
++  if (!identity.authenticated() ||
++      identity.directory_authority_.get() != impl_->authority.get()) {
++    return failure<NumericIdentity>(error(Errc::foreign_identity));
++  }
++  const auto certificate_status =
++      ca::verify_certificate(trust, identity.certificate_, now_unix_seconds);
++  if (!certificate_status) {
++    return failure<NumericIdentity>(
++        certificate_error(certificate_status.code));
++  }
++
++  std::shared_lock lock(impl_->mutex);
++  if (impl_->revocations.contains(key_for(identity.certificate_))) {
++    return failure<NumericIdentity>(error(Errc::revoked_credential));
++  }
++  const auto found = impl_->mappings.find(identity.certificate_.subject_id);
++  if (found == impl_->mappings.end() ||
++      found->second.revision != identity.mapping_revision_ ||
++      found->second.numeric != identity.numeric_) {
++    return failure<NumericIdentity>(error(Errc::stale_identity));
++  }
++  return {found->second.numeric, {}};
++}
++
++std::uint64_t Directory::last_applied_index() const noexcept {
++  std::shared_lock lock(impl_->mutex);
++  return impl_->last_applied;
++}
++
++std::size_t Directory::mapping_count() const noexcept {
++  std::shared_lock lock(impl_->mutex);
++  return impl_->mappings.size();
++}
++
++std::size_t Directory::revocation_count() const noexcept {
++  std::shared_lock lock(impl_->mutex);
++  return impl_->revocations.size();
++}
++
++}  // namespace harnessfs::security::identity
+diff --git a/tests/cpp/security/ca/ca_contract_test.cc b/tests/cpp/security/ca/ca_contract_test.cc
+new file mode 100644
+index 0000000..2a0b551
+--- /dev/null
++++ b/tests/cpp/security/ca/ca_contract_test.cc
+@@ -0,0 +1,308 @@
++#include "harnessfs/security/ca/ca.hpp"
++
++#include <atomic>
++#include <cstdint>
++#include <filesystem>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++
++#include <unistd.h>
++
++namespace {
++
++namespace ca = harnessfs::security::ca;
++namespace raft = harnessfs::raft::core;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++template <class T>
++T filled(std::uint8_t byte) {
++  T result{};
++  result.fill(byte);
++  return result;
++}
++
++ca::Identity identity(std::uint8_t byte) {
++  return filled<ca::Identity>(byte);
++}
++
++ca::Authority authority(std::uint64_t generation, std::uint8_t byte) {
++  return {generation, filled<ca::Fingerprint>(byte)};
++}
++
++ca::CertificateEvidence certificate(const ca::TrustSnapshot& trust,
++                                    ca::Authority issuer) {
++  return {true,
++          true,
++          trust.cluster_id,
++          identity(0x31),
++          filled<ca::CertificateSerial>(0x41),
++          issuer,
++          1'000,
++          1'200};
++}
++
++raft::LogEntry entry(raft::LogIndex index, const ca::Command& command,
++                     raft::Term term = 1) {
++  return {index, term, ca::encode_command(command)};
++}
++
++ca::BootstrapCommand bootstrap() {
++  return {identity(0x11), authority(1, 0x21), 300, 120};
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    static std::atomic<unsigned> sequence{};
++    path_ = std::filesystem::temp_directory_path() /
++            ("hfs-security-ca-" + std::to_string(::getpid()) + "-" +
++             std::to_string(sequence.fetch_add(1)));
++    REQUIRE(std::filesystem::create_directory(path_));
++  }
++
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path_, ignored);
++  }
++
++  [[nodiscard]] std::filesystem::path journal(unsigned node) const {
++    return path_ / ("node-" + std::to_string(node) + ".wal");
++  }
++
++ private:
++  std::filesystem::path path_;
++};
++
++std::unique_ptr<raft::Node> open_node(const std::filesystem::path& path,
++                                      std::uint64_t self,
++                                      std::uint64_t peer) {
++  auto opened = raft::Node::open({self, peer, path});
++  REQUIRE(opened);
++  return std::move(opened.value);
++}
++
++void elect(raft::Node& candidate, raft::Node& voter) {
++  auto vote = candidate.begin_election();
++  REQUIRE(vote);
++  auto response = voter.handle_vote_request(vote.value);
++  REQUIRE(response && response.value.granted);
++  REQUIRE(candidate.handle_vote_response(response.value));
++  REQUIRE(candidate.role() == raft::Role::leader);
++}
++
++raft::LogEntry commit(raft::Node& leader, raft::Node& follower,
++                      const ca::Command& command) {
++  auto proposed = leader.propose(ca::encode_command(command));
++  REQUIRE(proposed);
++  auto append = leader.make_append_request(proposed.value.index);
++  REQUIRE(append);
++  auto response = follower.handle_append_request(append.value);
++  REQUIRE(response && response.value.success);
++  auto committed = leader.handle_append_response(response.value);
++  REQUIRE(committed && committed.value.size() == 1);
++  REQUIRE(leader.commit_index() == proposed.value.index);
++  return proposed.value;
++}
++
++void proposals_do_not_change_trust_before_raft_commit() {
++  TemporaryDirectory directory;
++  auto leader = open_node(directory.journal(1), 1, 2);
++  auto follower = open_node(directory.journal(2), 2, 1);
++  elect(*leader, *follower);
++
++  ca::StateMachine state;
++  auto proposed = leader->propose(ca::encode_command(bootstrap()));
++  REQUIRE(proposed);
++  auto rejected = state.apply_committed(proposed.value,
++                                        leader->commit_index());
++  REQUIRE(!rejected);
++  REQUIRE(rejected.code == ca::StateErrc::uncommitted_entry);
++  REQUIRE(!state.snapshot());
++  REQUIRE(state.last_applied_index() == 0);
++
++  auto append = leader->make_append_request(proposed.value.index);
++  REQUIRE(append);
++  auto response = follower->handle_append_request(append.value);
++  REQUIRE(response && response.value.success);
++  auto committed = leader->handle_append_response(response.value);
++  REQUIRE(committed && committed.value.size() == 1);
++  REQUIRE(state.apply_committed(proposed.value, leader->commit_index()));
++  REQUIRE(state.snapshot());
++  REQUIRE(state.snapshot()->commit_index == proposed.value.index);
++}
++
++void committed_rotation_has_a_strict_bounded_overlap_and_replays() {
++  TemporaryDirectory directory;
++  auto leader = open_node(directory.journal(1), 1, 2);
++  auto follower = open_node(directory.journal(2), 2, 1);
++  elect(*leader, *follower);
++
++  const auto bootstrap_entry = commit(*leader, *follower, bootstrap());
++  const ca::RotateCommand rotation{identity(0x11), 1, authority(2, 0x22),
++                                   1'040, 1'100};
++  const auto rotation_entry = commit(*leader, *follower, rotation);
++
++  ca::StateMachine state;
++  REQUIRE(state.apply_committed(bootstrap_entry, leader->commit_index()));
++  const auto before = *state.snapshot();
++  REQUIRE(before.active_authority == authority(1, 0x21));
++  REQUIRE(!before.retiring_authority);
++  REQUIRE(state.apply_committed(rotation_entry, leader->commit_index()));
++  const auto overlap = *state.snapshot();
++  REQUIRE(overlap.active_authority == authority(2, 0x22));
++  REQUIRE(overlap.retiring_authority);
++  REQUIRE(overlap.retiring_authority->authority == authority(1, 0x21));
++  REQUIRE(overlap.retiring_authority->activated_at_unix_seconds == 1'040);
++  REQUIRE(overlap.retiring_authority->accepted_before_unix_seconds == 1'100);
++  REQUIRE(overlap.commit_index == rotation_entry.index);
++
++  auto old_certificate = certificate(overlap, authority(1, 0x21));
++  auto new_certificate = certificate(overlap, authority(2, 0x22));
++  REQUIRE(ca::verify_certificate(overlap, old_certificate, 1'099));
++  REQUIRE(ca::verify_certificate(overlap, new_certificate, 1'099));
++  REQUIRE(ca::verify_certificate(overlap, new_certificate, 1'100));
++  const auto boundary =
++      ca::verify_certificate(overlap, old_certificate, 1'100);
++  REQUIRE(!boundary);
++  REQUIRE(boundary.code == ca::CertificateErrc::retired_authority);
++
++  const auto policy = state.authentication_policy();
++  REQUIRE(policy);
++  REQUIRE(policy->active_authority_generation == 2);
++  REQUIRE(policy->retiring_authority);
++  REQUIRE(policy->retiring_authority->generation == 1);
++  REQUIRE(policy->retiring_authority->accepted_before_unix_seconds == 1'100);
++  REQUIRE(policy->commit_index == rotation_entry.index);
++
++  const ca::RetireCommand retirement{identity(0x11), 2, 1, 1'100};
++  const auto retirement_entry = commit(*leader, *follower, retirement);
++  REQUIRE(state.apply_committed(retirement_entry, leader->commit_index()));
++  REQUIRE(!state.snapshot()->retiring_authority);
++  REQUIRE(ca::verify_certificate(*state.snapshot(), new_certificate, 1'100));
++  REQUIRE(ca::verify_certificate(*state.snapshot(), old_certificate, 1'099)
++              .code == ca::CertificateErrc::untrusted_authority);
++
++  ca::StateMachine replay;
++  REQUIRE(replay.apply_committed(bootstrap_entry, retirement_entry.index));
++  REQUIRE(replay.apply_committed(rotation_entry, retirement_entry.index));
++  REQUIRE(replay.apply_committed(retirement_entry, retirement_entry.index));
++  REQUIRE(replay.snapshot() == state.snapshot());
++  REQUIRE(replay.authentication_policy() == state.authentication_policy());
++}
++
++void invalid_commands_and_entries_fail_atomically() {
++  ca::StateMachine state;
++  auto malformed = entry(1, bootstrap());
++  malformed.command.pop_back();
++  auto status = state.apply_committed(malformed, 1);
++  REQUIRE(!status && status.code == ca::StateErrc::malformed_command);
++  REQUIRE(state.last_applied_index() == 0);
++
++  auto zero_term = entry(1, bootstrap(), 0);
++  status = state.apply_committed(zero_term, 1);
++  REQUIRE(!status && status.code == ca::StateErrc::uncommitted_entry);
++  REQUIRE(state.apply_committed(entry(1, bootstrap()), 1));
++  const auto original = state.snapshot();
++
++  auto duplicate = state.apply_committed(entry(1, bootstrap()), 1);
++  REQUIRE(!duplicate && duplicate.code == ca::StateErrc::stale_entry);
++  auto second_bootstrap = state.apply_committed(entry(2, bootstrap()), 2);
++  REQUIRE(!second_bootstrap &&
++          second_bootstrap.code == ca::StateErrc::already_bootstrapped);
++
++  ca::RotateCommand wrong_cluster{identity(0x12), 1, authority(2, 0x22),
++                                  1'000, 1'050};
++  status = state.apply_committed(entry(2, wrong_cluster), 2);
++  REQUIRE(!status && status.code == ca::StateErrc::wrong_cluster);
++  ca::RotateCommand too_long{identity(0x11), 1, authority(2, 0x22),
++                            1'000, 1'121};
++  status = state.apply_committed(entry(2, too_long), 2);
++  REQUIRE(!status && status.code == ca::StateErrc::overlap_out_of_bounds);
++  ca::RotateCommand skipped_generation{identity(0x11), 1,
++                                       authority(3, 0x23), 1'000, 1'050};
++  status = state.apply_committed(entry(2, skipped_generation), 2);
++  REQUIRE(!status && status.code == ca::StateErrc::invalid_command);
++  REQUIRE(state.snapshot() == original);
++  REQUIRE(state.last_applied_index() == 1);
++
++  ca::RotateCommand valid_rotation{identity(0x11), 1, authority(2, 0x22),
++                                   1'000, 1'050};
++  REQUIRE(state.apply_committed(entry(2, valid_rotation), 2));
++  ca::RotateCommand concurrent{identity(0x11), 2, authority(3, 0x23),
++                               1'010, 1'060};
++  status = state.apply_committed(entry(3, concurrent), 3);
++  REQUIRE(!status && status.code == ca::StateErrc::rotation_in_progress);
++  ca::RetireCommand early{identity(0x11), 2, 1, 1'049};
++  status = state.apply_committed(entry(3, early), 3);
++  REQUIRE(!status && status.code == ca::StateErrc::overlap_out_of_bounds);
++  REQUIRE(state.last_applied_index() == 2);
++}
++
++void certificate_misuse_matrix_fails_closed() {
++  ca::StateMachine state;
++  REQUIRE(state.apply_committed(entry(1, bootstrap()), 1));
++  const auto trust = *state.snapshot();
++  const auto good = certificate(trust, trust.active_authority);
++  REQUIRE(ca::verify_certificate(trust, good, 1'100));
++
++  auto absent = good;
++  absent.presented = false;
++  REQUIRE(ca::verify_certificate(trust, absent, 1'100).code ==
++          ca::CertificateErrc::certificate_absent);
++  auto unverified = good;
++  unverified.chain_verified = false;
++  REQUIRE(ca::verify_certificate(trust, unverified, 1'100).code ==
++          ca::CertificateErrc::certificate_chain_unverified);
++  auto malformed = good;
++  malformed.subject_id = {};
++  REQUIRE(ca::verify_certificate(trust, malformed, 1'100).code ==
++          ca::CertificateErrc::malformed_certificate);
++  auto wrong_cluster = good;
++  wrong_cluster.cluster_id = identity(0x12);
++  REQUIRE(ca::verify_certificate(trust, wrong_cluster, 1'100).code ==
++          ca::CertificateErrc::wrong_cluster);
++  REQUIRE(ca::verify_certificate(trust, good, 999).code ==
++          ca::CertificateErrc::certificate_not_yet_valid);
++  REQUIRE(ca::verify_certificate(trust, good, 1'200).code ==
++          ca::CertificateErrc::certificate_expired);
++  auto too_long = good;
++  too_long.not_after_unix_seconds = 1'301;
++  REQUIRE(ca::verify_certificate(trust, too_long, 1'100).code ==
++          ca::CertificateErrc::certificate_lifetime_too_long);
++  auto unknown = good;
++  unknown.issuer = authority(9, 0x29);
++  REQUIRE(ca::verify_certificate(trust, unknown, 1'100).code ==
++          ca::CertificateErrc::untrusted_authority);
++
++  auto unbounded = trust;
++  unbounded.retiring_authority =
++      ca::RetiringAuthority{authority(9, 0x29), 1'000, 1'121};
++  REQUIRE(!ca::valid(unbounded));
++  REQUIRE(ca::verify_certificate(unbounded, good, 1'100).code ==
++          ca::CertificateErrc::invalid_trust_snapshot);
++}
++
++}  // namespace
++
++int main() {
++  try {
++    proposals_do_not_change_trust_before_raft_commit();
++    committed_rotation_has_a_strict_bounded_overlap_and_replays();
++    invalid_commands_and_entries_fail_atomically();
++    certificate_misuse_matrix_fails_closed();
++  } catch (const std::exception& exception) {
++    std::cerr << exception.what() << '\n';
++    return 1;
++  }
++  return 0;
++}
+diff --git a/tests/cpp/security/ca/hfs-module.cmake b/tests/cpp/security/ca/hfs-module.cmake
+new file mode 100644
+index 0000000..a44edb7
+--- /dev/null
++++ b/tests/cpp/security/ca/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME security_ca_contract
++  TYPE TEST
++  SOURCES ca_contract_test.cc
++  MODULE_DEPENDENCIES raft_core security_ca
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.security_ca_contract
++    PROPERTIES LABELS "cpp;unit;security;ca;raft;rotation" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/security/identity/hfs-module.cmake b/tests/cpp/security/identity/hfs-module.cmake
+new file mode 100644
+index 0000000..b50ce38
+--- /dev/null
++++ b/tests/cpp/security/identity/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME security_identity_contract
++  TYPE TEST
++  SOURCES identity_contract_test.cc
++  MODULE_DEPENDENCIES security_ca security_identity
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.security_identity_contract
++    PROPERTIES LABELS "cpp;unit;security;identity;revocation" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/security/identity/identity_contract_test.cc b/tests/cpp/security/identity/identity_contract_test.cc
+new file mode 100644
+index 0000000..dc413cb
+--- /dev/null
++++ b/tests/cpp/security/identity/identity_contract_test.cc
+@@ -0,0 +1,231 @@
++#include "harnessfs/security/identity/identity.hpp"
++
++#include <cstdint>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace ca = harnessfs::security::ca;
++namespace identity = harnessfs::security::identity;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++template <class T>
++T filled(std::uint8_t byte) {
++  T result{};
++  result.fill(byte);
++  return result;
++}
++
++ca::Identity id(std::uint8_t byte) { return filled<ca::Identity>(byte); }
++
++ca::Authority authority(std::uint64_t generation, std::uint8_t byte) {
++  return {generation, filled<ca::Fingerprint>(byte)};
++}
++
++ca::TrustSnapshot trust() {
++  return {id(0x11), authority(2, 0x22), std::nullopt, 300, 120, 10};
++}
++
++ca::CertificateEvidence credential(ca::Authority issuer =
++                                       authority(2, 0x22),
++                                   std::uint8_t principal = 0x31,
++                                   std::uint8_t serial = 0x41) {
++  return {true,
++          true,
++          id(0x11),
++          id(principal),
++          filled<ca::CertificateSerial>(serial),
++          issuer,
++          1'000,
++          1'200};
++}
++
++identity::NumericIdentity numeric(std::uint32_t uid = 1001) {
++  return {uid, 2001, {4001, 3001, 4001}};
++}
++
++void valid_short_lived_credentials_map_deterministically() {
++  identity::Directory directory;
++  REQUIRE(directory.upsert(id(0x31), numeric(), 1));
++  REQUIRE(directory.mapping_count() == 1);
++  REQUIRE(directory.last_applied_index() == 1);
++
++  const auto first = directory.authenticate(credential(), trust(), 1'100);
++  const auto second = directory.authenticate(credential(), trust(), 1'100);
++  REQUIRE(first && second);
++  REQUIRE(first.value->authenticated());
++  REQUIRE(first.value->principal() == id(0x31));
++  REQUIRE(first.value->expires_at_unix_seconds() == 1'200);
++  const auto first_numeric = directory.verify(*first.value, trust(), 1'100);
++  const auto second_numeric = directory.verify(*second.value, trust(), 1'100);
++  REQUIRE(first_numeric && second_numeric);
++  REQUIRE(first_numeric.value == second_numeric.value);
++  REQUIRE(first_numeric.value->uid == 1001);
++  REQUIRE(first_numeric.value->gid == 2001);
++  REQUIRE(first_numeric.value->supplementary_groups ==
++          std::vector<std::uint32_t>({3001, 4001}));
++}
++
++void unknown_malformed_and_invalid_certificates_never_map() {
++  identity::Directory directory;
++  REQUIRE(directory.upsert(id(0x31), numeric(), 1));
++  const auto current = trust();
++
++  auto unknown = credential(authority(2, 0x22), 0x32);
++  auto result = directory.authenticate(unknown, current, 1'100);
++  REQUIRE(!result && result.error.code == identity::Errc::unknown_identity);
++
++  auto malformed = credential();
++  malformed.serial = {};
++  result = directory.authenticate(malformed, current, 1'100);
++  REQUIRE(!result && result.error.code == identity::Errc::certificate_rejected);
++  REQUIRE(result.error.certificate_error ==
++          ca::CertificateErrc::malformed_certificate);
++
++  auto wrong_cluster = credential();
++  wrong_cluster.cluster_id = id(0x12);
++  result = directory.authenticate(wrong_cluster, current, 1'100);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::wrong_cluster);
++
++  auto unverified = credential();
++  unverified.chain_verified = false;
++  result = directory.authenticate(unverified, current, 1'100);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::certificate_chain_unverified);
++
++  result = directory.authenticate(credential(), current, 999);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::certificate_not_yet_valid);
++  result = directory.authenticate(credential(), current, 1'200);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::certificate_expired);
++
++  auto long_lived = credential();
++  long_lived.not_after_unix_seconds = 1'301;
++  result = directory.authenticate(long_lived, current, 1'100);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::certificate_lifetime_too_long);
++
++  auto unknown_ca = credential(authority(7, 0x27));
++  result = directory.authenticate(unknown_ca, current, 1'100);
++  REQUIRE(!result && result.error.certificate_error ==
++                         ca::CertificateErrc::untrusted_authority);
++}
++
++void revocation_and_mapping_changes_fence_issued_tokens() {
++  identity::Directory revoked_directory;
++  REQUIRE(revoked_directory.upsert(id(0x31), numeric(), 1));
++  const auto issued =
++      revoked_directory.authenticate(credential(), trust(), 1'100);
++  REQUIRE(issued);
++  REQUIRE(revoked_directory.revoke(
++      {credential().issuer, credential().serial}, 2));
++  REQUIRE(revoked_directory.revocation_count() == 1);
++  auto checked = revoked_directory.verify(*issued.value, trust(), 1'100);
++  REQUIRE(!checked && checked.error.code == identity::Errc::revoked_credential);
++  auto repeated =
++      revoked_directory.authenticate(credential(), trust(), 1'100);
++  REQUIRE(!repeated &&
++          repeated.error.code == identity::Errc::revoked_credential);
++
++  identity::Directory changed_directory;
++  REQUIRE(changed_directory.upsert(id(0x31), numeric(), 1));
++  const auto old = changed_directory.authenticate(credential(), trust(), 1'100);
++  REQUIRE(old);
++  REQUIRE(changed_directory.upsert(id(0x31), numeric(1002), 2));
++  checked = changed_directory.verify(*old.value, trust(), 1'100);
++  REQUIRE(!checked && checked.error.code == identity::Errc::stale_identity);
++  const auto replacement =
++      changed_directory.authenticate(credential(), trust(), 1'100);
++  REQUIRE(replacement);
++  REQUIRE(changed_directory.verify(*replacement.value, trust(), 1'100)
++              .value->uid == 1002);
++  REQUIRE(changed_directory.erase(id(0x31), 3));
++  checked = changed_directory.verify(*replacement.value, trust(), 1'100);
++  REQUIRE(!checked && checked.error.code == identity::Errc::stale_identity);
++}
++
++void authorization_rechecks_expiry_ca_boundary_and_token_origin() {
++  identity::Directory directory;
++  REQUIRE(directory.upsert(id(0x31), numeric(), 1));
++  auto overlap = trust();
++  overlap.retiring_authority =
++      ca::RetiringAuthority{authority(1, 0x21), 1'050, 1'150};
++  const auto old_credential = credential(authority(1, 0x21));
++  const auto old_token =
++      directory.authenticate(old_credential, overlap, 1'149);
++  const auto new_token = directory.authenticate(credential(), overlap, 1'149);
++  REQUIRE(old_token && new_token);
++  REQUIRE(directory.verify(*old_token.value, overlap, 1'149));
++  REQUIRE(directory.verify(*new_token.value, overlap, 1'150));
++  const auto old_after_boundary =
++      directory.verify(*old_token.value, overlap, 1'150);
++  REQUIRE(!old_after_boundary);
++  REQUIRE(old_after_boundary.error.certificate_error ==
++          ca::CertificateErrc::retired_authority);
++
++  const auto after_expiry =
++      directory.verify(*new_token.value, overlap, 1'200);
++  REQUIRE(!after_expiry);
++  REQUIRE(after_expiry.error.certificate_error ==
++          ca::CertificateErrc::certificate_expired);
++
++  identity::Directory foreign_directory;
++  REQUIRE(foreign_directory.upsert(id(0x31), numeric(), 1));
++  const auto foreign =
++      foreign_directory.verify(*new_token.value, overlap, 1'149);
++  REQUIRE(!foreign && foreign.error.code == identity::Errc::foreign_identity);
++  const identity::AuthenticatedIdentity empty;
++  REQUIRE(directory.verify(empty, overlap, 1'149).error.code ==
++          identity::Errc::foreign_identity);
++}
++
++void committed_updates_are_monotonic_bounded_and_atomic() {
++  identity::Directory directory;
++  auto too_many = numeric();
++  too_many.supplementary_groups.assign(
++      identity::Directory::kMaximumSupplementaryGroups + 1, 7);
++  auto status = directory.upsert(id(0x31), too_many, 1);
++  REQUIRE(!status && status.error.code == identity::Errc::invalid_update);
++  REQUIRE(directory.last_applied_index() == 0);
++  REQUIRE(directory.upsert(id(0x31), numeric(), 1));
++
++  status = directory.upsert(id(0x32), numeric(1002), 1);
++  REQUIRE(!status && status.error.code == identity::Errc::stale_commit);
++  status = directory.revoke({authority(2, 0x22), {}}, 2);
++  REQUIRE(!status && status.error.code == identity::Errc::invalid_update);
++  REQUIRE(directory.last_applied_index() == 1);
++  status = directory.erase(id(0x32), 2);
++  REQUIRE(!status && status.error.code == identity::Errc::unknown_identity);
++  REQUIRE(directory.last_applied_index() == 1);
++  REQUIRE(directory.upsert(id(0x32), numeric(1002), 2));
++}
++
++}  // namespace
++
++int main() {
++  try {
++    valid_short_lived_credentials_map_deterministically();
++    unknown_malformed_and_invalid_certificates_never_map();
++    revocation_and_mapping_changes_fence_issued_tokens();
++    authorization_rechecks_expiry_ca_boundary_and_token_origin();
++    committed_updates_are_monotonic_bounded_and_atomic();
++  } catch (const std::exception& exception) {
++    std::cerr << exception.what() << '\n';
++    return 1;
++  }
++  return 0;
++}

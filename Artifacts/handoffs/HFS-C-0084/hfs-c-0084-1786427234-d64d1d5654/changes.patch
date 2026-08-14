@@ -1,0 +1,1647 @@
+diff --git a/include/harnessfs/quota/admission/admission.hpp b/include/harnessfs/quota/admission/admission.hpp
+new file mode 100644
+index 0000000..b85111f
+--- /dev/null
++++ b/include/harnessfs/quota/admission/admission.hpp
+@@ -0,0 +1,221 @@
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/client/statfs/statfs.hpp>
++#include <harnessfs/namespace/quota/quota.hpp>
++#include <harnessfs/quota/reserve/reserve.hpp>
++
++namespace harnessfs::quota::admission {
++
++using DirectoryId = namespace_handles::FileHandle;
++using OperationId = std::array<std::uint8_t, 16>;
++
++struct Amounts {
++  std::uint64_t logical_bytes{};
++  std::uint64_t raw_bytes{};
++
++  friend constexpr bool operator==(const Amounts&, const Amounts&) = default;
++};
++
++struct Limits {
++  std::optional<std::uint64_t> logical_bytes;
++  std::optional<std::uint64_t> raw_bytes;
++
++  friend bool operator==(const Limits&, const Limits&) = default;
++};
++
++struct QuotaAccount {
++  DirectoryId directory{};
++  std::uint64_t generation{};
++  Amounts committed;
++  Limits limits;
++
++  friend bool operator==(const QuotaAccount&, const QuotaAccount&) = default;
++};
++
++struct QuotaSnapshot {
++  QuotaAccount account;
++  Amounts held;
++
++  friend bool operator==(const QuotaSnapshot&, const QuotaSnapshot&) =
++      default;
++};
++
++// charge is the exact incremental quota charge and physical_charges are the
++// exact bytes that staging will consume. raw_bytes must equal their sum. A
++// write may have zero logical growth, but it must reserve positive raw bytes
++// so an admission can always make observable staging progress.
++struct WriteRequest {
++  OperationId operation{};
++  DirectoryId directory{};
++  std::uint64_t expected_quota_generation{};
++  Amounts charge;
++  std::vector<reserve::DeviceCharge> physical_charges;
++
++  friend bool operator==(const WriteRequest&, const WriteRequest&) = default;
++};
++
++// Reclamation has its own operation ID and is idempotent. It is the only path
++// that drains committed quota/capacity; a write's uncertain outcome never
++// guesses that bytes were unused.
++struct ReclaimRequest {
++  OperationId operation{};
++  DirectoryId directory{};
++  std::uint64_t expected_quota_generation{};
++  Amounts release;
++  std::vector<reserve::DeviceCharge> physical_charges;
++
++  friend bool operator==(const ReclaimRequest&, const ReclaimRequest&) =
++      default;
++};
++
++enum class Lifecycle : std::uint8_t {
++  held = 0,
++  staging,
++  committed,
++  released,
++};
++
++enum class Outcome : std::uint8_t {
++  // A durable commit converts the hold into committed usage exactly once.
++  committed = 0,
++  // A definitive pre-publication failure releases the complete hold. Retrying
++  // that operation ID replays the released terminal state.
++  definitive_failure,
++  // A timeout/lost reply retains the hold until the outcome is resolved.
++  unknown,
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_configuration,
++  invalid_request,
++  unknown_directory,
++  stale_quota,
++  logical_quota,
++  raw_quota,
++  no_space,
++  critical_watermark,
++  repair_reserve,
++  cluster_reserve_frozen,
++  capacity_overflow,
++  operation_conflict,
++  unknown_operation,
++  terminal_operation,
++  accounting_underflow,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_configuration: return "invalid-configuration";
++    case Errc::invalid_request: return "invalid-request";
++    case Errc::unknown_directory: return "unknown-directory";
++    case Errc::stale_quota: return "stale-quota";
++    case Errc::logical_quota: return "logical-quota";
++    case Errc::raw_quota: return "raw-quota";
++    case Errc::no_space: return "no-space";
++    case Errc::critical_watermark: return "critical-watermark";
++    case Errc::repair_reserve: return "repair-reserve";
++    case Errc::cluster_reserve_frozen: return "cluster-reserve-frozen";
++    case Errc::capacity_overflow: return "capacity-overflow";
++    case Errc::operation_conflict: return "operation-conflict";
++    case Errc::unknown_operation: return "unknown-operation";
++    case Errc::terminal_operation: return "terminal-operation";
++    case Errc::accounting_underflow: return "accounting-underflow";
++  }
++  return "unknown";
++}
++
++[[nodiscard]] int to_errno(Errc error) noexcept;
++
++struct Decision {
++  Errc error{Errc::none};
++  Lifecycle lifecycle{Lifecycle::held};
++  bool replayed{};
++  bool may_stage{};
++  bool charge_retained{};
++  Amounts charge;
++  reserve::Status capacity;
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++};
++
++struct ReclaimDecision {
++  Errc error{Errc::none};
++  bool replayed{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++};
++
++struct OpenResult {
++  std::shared_ptr<class Coordinator> coordinator;
++  Errc error{Errc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++};
++
++// Coordinator is the mandatory pre-staging gate. admit() atomically holds
++// quota and physical bytes, begin_staging() is the explicit stage boundary,
++// and resolve() documents whether retries retain or release that one charge.
++// All methods are thread-safe and an operation fingerprint cannot be changed.
++class Coordinator final {
++ public:
++  [[nodiscard]] static OpenResult open(
++      std::vector<QuotaAccount> quotas,
++      std::vector<reserve::DeviceConfig> devices);
++  [[nodiscard]] static OpenResult open(
++      DirectoryId directory,
++      const client::statfs::CapacitySnapshot& capacity);
++  ~Coordinator();
++
++  Coordinator(const Coordinator&) = delete;
++  Coordinator& operator=(const Coordinator&) = delete;
++
++  [[nodiscard]] Decision admit(const WriteRequest& request);
++  [[nodiscard]] Decision begin_staging(OperationId operation);
++  [[nodiscard]] Decision resolve(OperationId operation, Outcome outcome);
++  [[nodiscard]] ReclaimDecision reclaim(const ReclaimRequest& request);
++
++  [[nodiscard]] Errc replace_quota(QuotaAccount authoritative);
++  [[nodiscard]] std::optional<QuotaSnapshot> quota(
++      DirectoryId directory) const;
++  [[nodiscard]] std::optional<Lifecycle> operation(
++      OperationId operation) const;
++  [[nodiscard]] std::vector<reserve::DeviceSnapshot> devices() const;
++
++  // Repair uses the same physical ledger but never a user quota. These calls
++  // are intentionally class-fixed so foreground code cannot request access to
++  // the frozen urgent reserve through the coordinator.
++  [[nodiscard]] reserve::Status hold_urgent_repair(
++      const std::vector<reserve::DeviceCharge>& charges);
++  [[nodiscard]] reserve::Status commit_urgent_repair(
++      const std::vector<reserve::DeviceCharge>& charges);
++  [[nodiscard]] reserve::Status release_urgent_repair(
++      const std::vector<reserve::DeviceCharge>& charges);
++
++ private:
++  struct Impl;
++  explicit Coordinator(std::unique_ptr<Impl> implementation);
++  std::unique_ptr<Impl> impl_;
++};
++
++// The namespace adapter preserves the full directory incarnation and imports
++// both logical/raw usage and limits from the Raft-committed quota ledger.
++[[nodiscard]] QuotaAccount from_namespace_quota(
++    const namespace_quota::QuotaStatus& status,
++    std::uint64_t quota_generation);
++
++}  // namespace harnessfs::quota::admission
+diff --git a/include/harnessfs/quota/reserve/reserve.hpp b/include/harnessfs/quota/reserve/reserve.hpp
+new file mode 100644
+index 0000000..c5de7c3
+--- /dev/null
++++ b/include/harnessfs/quota/reserve/reserve.hpp
+@@ -0,0 +1,183 @@
++#pragma once
++
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::quota::reserve {
++
++inline constexpr std::uint8_t kRebalancePercent = 70;
++inline constexpr std::uint8_t kSoftPressurePercent = 80;
++inline constexpr std::uint8_t kHighPercent = 85;
++inline constexpr std::uint8_t kCriticalPercent = 90;
++
++enum class Watermark : std::uint8_t {
++  below_rebalance = 0,
++  rebalance,
++  soft_pressure,
++  high,
++  critical,
++  full,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    Watermark watermark) noexcept {
++  switch (watermark) {
++    case Watermark::below_rebalance: return "below-rebalance";
++    case Watermark::rebalance: return "rebalance";
++    case Watermark::soft_pressure: return "soft-pressure";
++    case Watermark::high: return "high";
++    case Watermark::critical: return "critical";
++    case Watermark::full: return "full";
++  }
++  return "unknown";
++}
++
++struct WatermarkPolicy {
++  bool rebalance_required{};
++  bool prefer_emptier_devices{};
++  bool throttle_background{};
++  bool allow_wide_allocation{true};
++  bool allow_ordinary_write{true};
++
++  friend constexpr bool operator==(const WatermarkPolicy&,
++                                   const WatermarkPolicy&) = default;
++};
++
++[[nodiscard]] constexpr WatermarkPolicy policy_for(
++    Watermark watermark) noexcept {
++  const auto level = static_cast<std::uint8_t>(watermark);
++  return {level >= static_cast<std::uint8_t>(Watermark::rebalance),
++          level >= static_cast<std::uint8_t>(Watermark::soft_pressure),
++          level >= static_cast<std::uint8_t>(Watermark::high),
++          level < static_cast<std::uint8_t>(Watermark::high),
++          level < static_cast<std::uint8_t>(Watermark::critical)};
++}
++
++enum class ChargeClass : std::uint8_t {
++  foreground = 0,
++  urgent_repair,
++};
++
++struct DeviceConfig {
++  std::string device_id;
++  std::uint64_t total_bytes{};
++  std::uint64_t committed_bytes{};
++  // Frozen, topology-derived bytes. This is not a tunable percentage and is
++  // excluded from foreground headroom for the lifetime of a ledger.
++  std::uint64_t urgent_repair_reserve_bytes{};
++
++  friend bool operator==(const DeviceConfig&, const DeviceConfig&) = default;
++};
++
++struct DeviceCharge {
++  std::string device_id;
++  std::uint64_t bytes{};
++
++  friend bool operator==(const DeviceCharge&, const DeviceCharge&) = default;
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_configuration,
++  invalid_charge,
++  duplicate_device,
++  unknown_device,
++  capacity_overflow,
++  no_space,
++  critical_watermark,
++  repair_reserve,
++  cluster_reserve_frozen,
++  accounting_underflow,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_configuration: return "invalid-configuration";
++    case Errc::invalid_charge: return "invalid-charge";
++    case Errc::duplicate_device: return "duplicate-device";
++    case Errc::unknown_device: return "unknown-device";
++    case Errc::capacity_overflow: return "capacity-overflow";
++    case Errc::no_space: return "no-space";
++    case Errc::critical_watermark: return "critical-watermark";
++    case Errc::repair_reserve: return "repair-reserve";
++    case Errc::cluster_reserve_frozen: return "cluster-reserve-frozen";
++    case Errc::accounting_underflow: return "accounting-underflow";
++  }
++  return "unknown";
++}
++
++struct Status {
++  Errc error{Errc::none};
++  std::string device_id;
++  std::uint64_t requested_bytes{};
++  std::uint64_t available_bytes{};
++
++  [[nodiscard]] constexpr explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++  [[nodiscard]] static Status success() { return {}; }
++};
++
++struct DeviceSnapshot {
++  DeviceConfig config;
++  std::uint64_t foreground_held_bytes{};
++  std::uint64_t urgent_repair_held_bytes{};
++  std::uint64_t occupied_bytes{};
++  std::uint64_t watermark_ceiling_bytes{};
++  std::uint64_t foreground_ceiling_bytes{};
++  std::uint64_t physical_headroom_bytes{};
++  std::uint64_t foreground_headroom_bytes{};
++  Watermark watermark{Watermark::below_rebalance};
++  WatermarkPolicy policy;
++  bool reserve_invariant_preserved{};
++
++  friend bool operator==(const DeviceSnapshot&, const DeviceSnapshot&) =
++      default;
++};
++
++struct OpenResult {
++  std::shared_ptr<class Ledger> ledger;
++  Errc error{Errc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == Errc::none;
++  }
++};
++
++// Ledger is the exact physical-capacity oracle used before staging. Holds are
++// visible to later admission checks, so concurrent writes cannot overbook the
++// same byte. Foreground checks use min(critical watermark, total-reserve),
++// while urgent repair checks physical free space and may cross both boundaries.
++class Ledger final {
++ public:
++  [[nodiscard]] static OpenResult open(std::vector<DeviceConfig> devices);
++  ~Ledger();
++
++  Ledger(const Ledger&) = delete;
++  Ledger& operator=(const Ledger&) = delete;
++
++  [[nodiscard]] Status check(ChargeClass charge_class,
++                             const std::vector<DeviceCharge>& charges) const;
++  [[nodiscard]] Status hold(ChargeClass charge_class,
++                            const std::vector<DeviceCharge>& charges);
++  [[nodiscard]] Status commit_hold(
++      ChargeClass charge_class, const std::vector<DeviceCharge>& charges);
++  [[nodiscard]] Status release_hold(
++      ChargeClass charge_class, const std::vector<DeviceCharge>& charges);
++  [[nodiscard]] Status reclaim_committed(
++      const std::vector<DeviceCharge>& charges);
++
++  [[nodiscard]] std::vector<DeviceSnapshot> snapshot() const;
++  [[nodiscard]] bool foreground_reserve_invariant() const noexcept;
++
++ private:
++  struct Impl;
++  explicit Ledger(std::unique_ptr<Impl> implementation);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::quota::reserve
+diff --git a/src/namespace/quota_integration/HFS-C-0084.cc b/src/namespace/quota_integration/HFS-C-0084.cc
+new file mode 100644
+index 0000000..b5e440e
+--- /dev/null
++++ b/src/namespace/quota_integration/HFS-C-0084.cc
+@@ -0,0 +1,39 @@
++#include <harnessfs/quota/admission/admission.hpp>
++
++namespace harnessfs::quota::admission {
++
++QuotaAccount from_namespace_quota(
++    const namespace_quota::QuotaStatus& status,
++    std::uint64_t quota_generation) {
++  return {status.directory,
++          quota_generation,
++          {status.usage.logical_bytes, status.usage.raw_bytes},
++          {status.limits.logical_bytes, status.limits.raw_bytes}};
++}
++
++OpenResult Coordinator::open(
++    DirectoryId directory,
++    const client::statfs::CapacitySnapshot& capacity) {
++  std::vector<reserve::DeviceConfig> devices;
++  devices.reserve(capacity.topology.devices.size());
++  for (const auto& device : capacity.topology.devices) {
++    // V1 admission has one frozen critical boundary. A capacity producer that
++    // advertises a different boundary cannot silently weaken that contract.
++    if (device.eligible &&
++        device.critical_watermark_percent == reserve::kCriticalPercent) {
++      devices.push_back({device.device_id, device.total_bytes,
++                         device.used_bytes, device.repair_reserved_bytes});
++    } else if (device.eligible) {
++      return {{}, Errc::invalid_configuration};
++    }
++  }
++  QuotaAccount quota{directory,
++                     capacity.quota.generation,
++                     {capacity.quota.logical_used_bytes,
++                      capacity.quota.raw_used_bytes},
++                     {capacity.quota.logical_limit_bytes,
++                      capacity.quota.raw_limit_bytes}};
++  return open({std::move(quota)}, std::move(devices));
++}
++
++}  // namespace harnessfs::quota::admission
+diff --git a/src/quota/admission/admission.cc b/src/quota/admission/admission.cc
+new file mode 100644
+index 0000000..97806fe
+--- /dev/null
++++ b/src/quota/admission/admission.cc
+@@ -0,0 +1,380 @@
++#include <harnessfs/quota/admission/admission.hpp>
++
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <utility>
++
++namespace harnessfs::quota::admission {
++namespace {
++
++constexpr std::uint64_t kMaximum =
++    std::numeric_limits<std::uint64_t>::max();
++
++bool all_zero(const OperationId& operation) {
++  for (const auto byte : operation) {
++    if (byte != 0) return false;
++  }
++  return true;
++}
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) {
++  return right > kMaximum - left;
++}
++
++Errc map_reserve_error(reserve::Errc error) {
++  switch (error) {
++    case reserve::Errc::none: return Errc::none;
++    case reserve::Errc::no_space: return Errc::no_space;
++    case reserve::Errc::critical_watermark:
++      return Errc::critical_watermark;
++    case reserve::Errc::repair_reserve: return Errc::repair_reserve;
++    case reserve::Errc::cluster_reserve_frozen:
++      return Errc::cluster_reserve_frozen;
++    case reserve::Errc::capacity_overflow: return Errc::capacity_overflow;
++    case reserve::Errc::accounting_underflow:
++      return Errc::accounting_underflow;
++    case reserve::Errc::invalid_configuration:
++    case reserve::Errc::invalid_charge:
++    case reserve::Errc::duplicate_device:
++    case reserve::Errc::unknown_device: return Errc::invalid_request;
++  }
++  return Errc::invalid_request;
++}
++
++Decision rejected(Errc error, reserve::Status capacity = {}) {
++  Decision result;
++  result.error = error;
++  result.capacity = std::move(capacity);
++  return result;
++}
++
++struct QuotaState {
++  QuotaAccount account;
++  Amounts held;
++};
++
++struct Record {
++  WriteRequest request;
++  Lifecycle lifecycle{Lifecycle::held};
++};
++
++struct ReclaimRecord {
++  ReclaimRequest request;
++};
++
++Decision reply(const Record& record, bool replayed) {
++  const auto retained = record.lifecycle != Lifecycle::released;
++  return {Errc::none,
++          record.lifecycle,
++          replayed,
++          record.lifecycle == Lifecycle::held ||
++              record.lifecycle == Lifecycle::staging,
++          retained,
++          record.request.charge,
++          {}};
++}
++
++Errc validate_raw_sum(std::uint64_t expected,
++                      const std::vector<reserve::DeviceCharge>& charges) {
++  if (expected == 0 || charges.empty()) return Errc::invalid_request;
++  std::uint64_t sum = 0;
++  std::set<std::string> devices;
++  for (const auto& charge : charges) {
++    if (charge.device_id.empty() || charge.bytes == 0 ||
++        !devices.insert(charge.device_id).second ||
++        add_overflows(sum, charge.bytes)) {
++      return Errc::invalid_request;
++    }
++    sum += charge.bytes;
++  }
++  return sum == expected ? Errc::none : Errc::invalid_request;
++}
++
++std::uint64_t used(const QuotaState& quota, bool logical) {
++  const auto committed = logical ? quota.account.committed.logical_bytes
++                                 : quota.account.committed.raw_bytes;
++  const auto held = logical ? quota.held.logical_bytes : quota.held.raw_bytes;
++  return committed + held;
++}
++
++Errc check_quota(const QuotaState& quota, Amounts charge) {
++  if (add_overflows(quota.account.committed.logical_bytes,
++                    quota.held.logical_bytes) ||
++      add_overflows(quota.account.committed.raw_bytes,
++                    quota.held.raw_bytes)) {
++    return Errc::capacity_overflow;
++  }
++  const auto logical_used = used(quota, true);
++  const auto raw_used = used(quota, false);
++  if (add_overflows(logical_used, charge.logical_bytes) ||
++      add_overflows(raw_used, charge.raw_bytes)) {
++    return Errc::capacity_overflow;
++  }
++  if (quota.account.limits.logical_bytes &&
++      (logical_used > *quota.account.limits.logical_bytes ||
++       charge.logical_bytes >
++           *quota.account.limits.logical_bytes - logical_used)) {
++    return Errc::logical_quota;
++  }
++  if (quota.account.limits.raw_bytes &&
++      (raw_used > *quota.account.limits.raw_bytes ||
++       charge.raw_bytes > *quota.account.limits.raw_bytes - raw_used)) {
++    return Errc::raw_quota;
++  }
++  return Errc::none;
++}
++
++}  // namespace
++
++struct Coordinator::Impl {
++  mutable std::mutex mutex;
++  std::map<DirectoryId, QuotaState> quotas;
++  std::shared_ptr<reserve::Ledger> capacity;
++  std::map<OperationId, Record> writes;
++  std::map<OperationId, ReclaimRecord> reclaims;
++};
++
++Coordinator::Coordinator(std::unique_ptr<Impl> implementation)
++    : impl_(std::move(implementation)) {}
++
++Coordinator::~Coordinator() = default;
++
++OpenResult Coordinator::open(std::vector<QuotaAccount> quotas,
++                             std::vector<reserve::DeviceConfig> devices) {
++  if (quotas.empty()) return {{}, Errc::invalid_configuration};
++  auto opened_capacity = reserve::Ledger::open(std::move(devices));
++  if (!opened_capacity) return {{}, Errc::invalid_configuration};
++  auto implementation = std::make_unique<Impl>();
++  implementation->capacity = std::move(opened_capacity.ledger);
++  for (auto& quota : quotas) {
++    if (!namespace_handles::structurally_valid(quota.directory) ||
++        quota.generation == 0 ||
++        !implementation->quotas
++             .emplace(quota.directory, QuotaState{std::move(quota), {}})
++             .second) {
++      return {{}, Errc::invalid_configuration};
++    }
++  }
++  return {std::shared_ptr<Coordinator>(
++              new Coordinator(std::move(implementation))),
++          Errc::none};
++}
++
++Decision Coordinator::admit(const WriteRequest& request) {
++  std::lock_guard lock(impl_->mutex);
++  if (all_zero(request.operation) ||
++      !namespace_handles::structurally_valid(request.directory) ||
++      request.expected_quota_generation == 0 ||
++      validate_raw_sum(request.charge.raw_bytes,
++                       request.physical_charges) != Errc::none) {
++    return rejected(Errc::invalid_request);
++  }
++  if (impl_->reclaims.contains(request.operation)) {
++    return rejected(Errc::operation_conflict);
++  }
++  const auto existing = impl_->writes.find(request.operation);
++  if (existing != impl_->writes.end()) {
++    return existing->second.request == request
++               ? reply(existing->second, true)
++               : rejected(Errc::operation_conflict);
++  }
++
++  const auto found = impl_->quotas.find(request.directory);
++  if (found == impl_->quotas.end()) return rejected(Errc::unknown_directory);
++  auto& quota = found->second;
++  if (request.expected_quota_generation != quota.account.generation) {
++    return rejected(Errc::stale_quota);
++  }
++  const auto quota_error = check_quota(quota, request.charge);
++  if (quota_error != Errc::none) return rejected(quota_error);
++
++  auto capacity = impl_->capacity->hold(reserve::ChargeClass::foreground,
++                                        request.physical_charges);
++  if (!capacity) return rejected(map_reserve_error(capacity.error), capacity);
++  quota.held.logical_bytes += request.charge.logical_bytes;
++  quota.held.raw_bytes += request.charge.raw_bytes;
++  const auto [inserted, unique] = impl_->writes.emplace(
++      request.operation, Record{request, Lifecycle::held});
++  if (!unique) {
++    (void)impl_->capacity->release_hold(reserve::ChargeClass::foreground,
++                                        request.physical_charges);
++    quota.held.logical_bytes -= request.charge.logical_bytes;
++    quota.held.raw_bytes -= request.charge.raw_bytes;
++    return rejected(Errc::operation_conflict);
++  }
++  return reply(inserted->second, false);
++}
++
++Decision Coordinator::begin_staging(OperationId operation) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->writes.find(operation);
++  if (found == impl_->writes.end()) return rejected(Errc::unknown_operation);
++  auto& record = found->second;
++  if (record.lifecycle == Lifecycle::held) {
++    record.lifecycle = Lifecycle::staging;
++    return reply(record, false);
++  }
++  if (record.lifecycle == Lifecycle::staging) return reply(record, true);
++  return rejected(Errc::terminal_operation);
++}
++
++Decision Coordinator::resolve(OperationId operation, Outcome outcome) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->writes.find(operation);
++  if (found == impl_->writes.end()) return rejected(Errc::unknown_operation);
++  auto& record = found->second;
++  if (outcome == Outcome::unknown) return reply(record, false);
++  if (record.lifecycle == Lifecycle::committed) {
++    return outcome == Outcome::committed
++               ? reply(record, true)
++               : rejected(Errc::operation_conflict);
++  }
++  if (record.lifecycle == Lifecycle::released) {
++    return outcome == Outcome::definitive_failure
++               ? reply(record, true)
++               : rejected(Errc::operation_conflict);
++  }
++  if (outcome == Outcome::committed &&
++      record.lifecycle != Lifecycle::staging) {
++    return rejected(Errc::terminal_operation);
++  }
++
++  auto& quota = impl_->quotas.at(record.request.directory);
++  if (outcome == Outcome::committed) {
++    auto settled = impl_->capacity->commit_hold(
++        reserve::ChargeClass::foreground, record.request.physical_charges);
++    if (!settled) return rejected(map_reserve_error(settled.error), settled);
++    quota.held.logical_bytes -= record.request.charge.logical_bytes;
++    quota.held.raw_bytes -= record.request.charge.raw_bytes;
++    quota.account.committed.logical_bytes +=
++        record.request.charge.logical_bytes;
++    quota.account.committed.raw_bytes += record.request.charge.raw_bytes;
++    record.lifecycle = Lifecycle::committed;
++  } else {
++    auto released = impl_->capacity->release_hold(
++        reserve::ChargeClass::foreground, record.request.physical_charges);
++    if (!released) {
++      return rejected(map_reserve_error(released.error), released);
++    }
++    quota.held.logical_bytes -= record.request.charge.logical_bytes;
++    quota.held.raw_bytes -= record.request.charge.raw_bytes;
++    record.lifecycle = Lifecycle::released;
++  }
++  return reply(record, false);
++}
++
++ReclaimDecision Coordinator::reclaim(const ReclaimRequest& request) {
++  std::lock_guard lock(impl_->mutex);
++  if (all_zero(request.operation) ||
++      !namespace_handles::structurally_valid(request.directory) ||
++      request.expected_quota_generation == 0 ||
++      validate_raw_sum(request.release.raw_bytes,
++                       request.physical_charges) != Errc::none) {
++    return {Errc::invalid_request, false};
++  }
++  if (impl_->writes.contains(request.operation)) {
++    return {Errc::operation_conflict, false};
++  }
++  const auto replay = impl_->reclaims.find(request.operation);
++  if (replay != impl_->reclaims.end()) {
++    return {replay->second.request == request ? Errc::none
++                                             : Errc::operation_conflict,
++            replay->second.request == request};
++  }
++  const auto found = impl_->quotas.find(request.directory);
++  if (found == impl_->quotas.end()) return {Errc::unknown_directory, false};
++  auto& quota = found->second;
++  if (request.expected_quota_generation != quota.account.generation) {
++    return {Errc::stale_quota, false};
++  }
++  if (request.release.logical_bytes > quota.account.committed.logical_bytes ||
++      request.release.raw_bytes > quota.account.committed.raw_bytes) {
++    return {Errc::accounting_underflow, false};
++  }
++  auto reclaimed =
++      impl_->capacity->reclaim_committed(request.physical_charges);
++  if (!reclaimed) return {map_reserve_error(reclaimed.error), false};
++  quota.account.committed.logical_bytes -= request.release.logical_bytes;
++  quota.account.committed.raw_bytes -= request.release.raw_bytes;
++  impl_->reclaims.emplace(request.operation, ReclaimRecord{request});
++  return {Errc::none, false};
++}
++
++Errc Coordinator::replace_quota(QuotaAccount authoritative) {
++  std::lock_guard lock(impl_->mutex);
++  if (!namespace_handles::structurally_valid(authoritative.directory) ||
++      authoritative.generation == 0) {
++    return Errc::invalid_request;
++  }
++  const auto found = impl_->quotas.find(authoritative.directory);
++  if (found == impl_->quotas.end()) return Errc::unknown_directory;
++  if (authoritative.generation <= found->second.account.generation) {
++    return Errc::stale_quota;
++  }
++  found->second.account = std::move(authoritative);
++  return Errc::none;
++}
++
++std::optional<QuotaSnapshot> Coordinator::quota(
++    DirectoryId directory) const {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->quotas.find(directory);
++  if (found == impl_->quotas.end()) return std::nullopt;
++  return QuotaSnapshot{found->second.account, found->second.held};
++}
++
++std::optional<Lifecycle> Coordinator::operation(OperationId operation) const {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->writes.find(operation);
++  return found == impl_->writes.end()
++             ? std::nullopt
++             : std::optional{found->second.lifecycle};
++}
++
++std::vector<reserve::DeviceSnapshot> Coordinator::devices() const {
++  return impl_->capacity->snapshot();
++}
++
++reserve::Status Coordinator::hold_urgent_repair(
++    const std::vector<reserve::DeviceCharge>& charges) {
++  return impl_->capacity->hold(reserve::ChargeClass::urgent_repair, charges);
++}
++
++reserve::Status Coordinator::commit_urgent_repair(
++    const std::vector<reserve::DeviceCharge>& charges) {
++  return impl_->capacity->commit_hold(reserve::ChargeClass::urgent_repair,
++                                      charges);
++}
++
++reserve::Status Coordinator::release_urgent_repair(
++    const std::vector<reserve::DeviceCharge>& charges) {
++  return impl_->capacity->release_hold(reserve::ChargeClass::urgent_repair,
++                                       charges);
++}
++
++int to_errno(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return 0;
++    case Errc::logical_quota:
++    case Errc::raw_quota: return EDQUOT;
++    case Errc::no_space:
++    case Errc::critical_watermark:
++    case Errc::repair_reserve:
++    case Errc::cluster_reserve_frozen: return ENOSPC;
++    case Errc::stale_quota: return ESTALE;
++    case Errc::operation_conflict: return EALREADY;
++    case Errc::unknown_operation: return ENOENT;
++    case Errc::capacity_overflow: return EOVERFLOW;
++    case Errc::terminal_operation: return ECANCELED;
++    case Errc::invalid_configuration:
++    case Errc::invalid_request:
++    case Errc::unknown_directory:
++    case Errc::accounting_underflow: return EINVAL;
++  }
++  return EINVAL;
++}
++
++}  // namespace harnessfs::quota::admission
+diff --git a/src/quota/admission/hfs-module.cmake b/src/quota/admission/hfs-module.cmake
+new file mode 100644
+index 0000000..82670c9
+--- /dev/null
++++ b/src/quota/admission/hfs-module.cmake
+@@ -0,0 +1,16 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME quota_admission
++    TYPE STATIC_LIBRARY
++    SOURCES admission.cc ../../namespace/quota_integration/HFS-C-0084.cc
++    MODULE_DEPENDENCIES
++      client_statfs
++      namespace_quota
++      namespace_handles
++      quota_reserve
++  )
++  target_include_directories(
++    hfs_quota_admission
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/quota/reserve/hfs-module.cmake b/src/quota/reserve/hfs-module.cmake
+new file mode 100644
+index 0000000..cb22dc1
+--- /dev/null
++++ b/src/quota/reserve/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME quota_reserve
++    TYPE STATIC_LIBRARY
++    SOURCES reserve.cc
++  )
++  target_include_directories(
++    hfs_quota_reserve
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/quota/reserve/reserve.cc b/src/quota/reserve/reserve.cc
+new file mode 100644
+index 0000000..a450292
+--- /dev/null
++++ b/src/quota/reserve/reserve.cc
+@@ -0,0 +1,306 @@
++#include <harnessfs/quota/reserve/reserve.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <utility>
++
++namespace harnessfs::quota::reserve {
++namespace {
++
++constexpr std::uint64_t kMaximum =
++    std::numeric_limits<std::uint64_t>::max();
++
++std::uint64_t percent_floor(std::uint64_t total, std::uint8_t percent) {
++  return (total / 100U) * percent +
++         ((total % 100U) * percent) / 100U;
++}
++
++std::uint64_t percent_ceil(std::uint64_t total, std::uint8_t percent) {
++  const auto floor = percent_floor(total, percent);
++  return ((total % 100U) * percent) % 100U == 0 ? floor : floor + 1U;
++}
++
++Watermark classify(std::uint64_t used, std::uint64_t total) {
++  if (used >= total) return Watermark::full;
++  if (used >= percent_ceil(total, kCriticalPercent)) {
++    return Watermark::critical;
++  }
++  if (used >= percent_ceil(total, kHighPercent)) return Watermark::high;
++  if (used >= percent_ceil(total, kSoftPressurePercent)) {
++    return Watermark::soft_pressure;
++  }
++  if (used >= percent_ceil(total, kRebalancePercent)) {
++    return Watermark::rebalance;
++  }
++  return Watermark::below_rebalance;
++}
++
++struct Account {
++  DeviceConfig config;
++  std::uint64_t foreground_held{};
++  std::uint64_t urgent_held{};
++};
++
++std::uint64_t held(const Account& account) {
++  return account.foreground_held + account.urgent_held;
++}
++
++std::uint64_t occupied(const Account& account) {
++  return account.config.committed_bytes + held(account);
++}
++
++std::uint64_t watermark_ceiling(const Account& account) {
++  return percent_floor(account.config.total_bytes, kCriticalPercent);
++}
++
++std::uint64_t reserve_ceiling(const Account& account) {
++  return account.config.total_bytes -
++         account.config.urgent_repair_reserve_bytes;
++}
++
++std::uint64_t foreground_ceiling(const Account& account) {
++  return std::min(watermark_ceiling(account), reserve_ceiling(account));
++}
++
++Status failure(Errc error, std::string id, std::uint64_t requested,
++               std::uint64_t available) {
++  return {error, std::move(id), requested, available};
++}
++
++template <class Accounts>
++Status validate_charges(const Accounts& accounts,
++                        const std::vector<DeviceCharge>& charges) {
++  if (charges.empty()) return failure(Errc::invalid_charge, {}, 0, 0);
++  std::set<std::string> seen;
++  for (const auto& charge : charges) {
++    if (charge.device_id.empty() || charge.bytes == 0) {
++      return failure(Errc::invalid_charge, charge.device_id, charge.bytes, 0);
++    }
++    if (!seen.insert(charge.device_id).second) {
++      return failure(Errc::duplicate_device, charge.device_id, charge.bytes,
++                     0);
++    }
++    if (accounts.find(charge.device_id) == accounts.end()) {
++      return failure(Errc::unknown_device, charge.device_id, charge.bytes, 0);
++    }
++  }
++  return Status::success();
++}
++
++Status check_locked(const std::map<std::string, Account>& accounts,
++                    ChargeClass charge_class,
++                    const std::vector<DeviceCharge>& charges) {
++  auto valid = validate_charges(accounts, charges);
++  if (!valid) return valid;
++
++  if (charge_class == ChargeClass::foreground) {
++    for (const auto& [id, account] : accounts) {
++      const auto used = occupied(account);
++      const auto ceiling = reserve_ceiling(account);
++      if (used > ceiling) {
++        return failure(Errc::cluster_reserve_frozen, id, 0, 0);
++      }
++    }
++  }
++
++  for (const auto& charge : charges) {
++    const auto& account = accounts.at(charge.device_id);
++    const auto used = occupied(account);
++    const auto physical = account.config.total_bytes - used;
++    if (charge.bytes > physical) {
++      return failure(Errc::no_space, charge.device_id, charge.bytes,
++                     physical);
++    }
++    if (charge_class == ChargeClass::urgent_repair) continue;
++
++    const auto critical = watermark_ceiling(account);
++    const auto reserved = reserve_ceiling(account);
++    const auto ordinary = std::min(critical, reserved);
++    const auto available = used >= ordinary ? 0 : ordinary - used;
++    if (charge.bytes <= available) continue;
++    if (reserved <= critical) {
++      return failure(Errc::repair_reserve, charge.device_id, charge.bytes,
++                     available);
++    }
++    return failure(Errc::critical_watermark, charge.device_id, charge.bytes,
++                   available);
++  }
++  return Status::success();
++}
++
++}  // namespace
++
++struct Ledger::Impl {
++  mutable std::mutex mutex;
++  std::map<std::string, Account> accounts;
++};
++
++Ledger::Ledger(std::unique_ptr<Impl> implementation)
++    : impl_(std::move(implementation)) {}
++
++Ledger::~Ledger() = default;
++
++OpenResult Ledger::open(std::vector<DeviceConfig> devices) {
++  if (devices.empty()) return {{}, Errc::invalid_configuration};
++  auto implementation = std::make_unique<Impl>();
++  for (auto& device : devices) {
++    if (device.device_id.empty() || device.total_bytes == 0 ||
++        device.committed_bytes > device.total_bytes ||
++        device.urgent_repair_reserve_bytes > device.total_bytes) {
++      return {{}, Errc::invalid_configuration};
++    }
++    auto id = device.device_id;
++    if (!implementation->accounts
++             .emplace(std::move(id), Account{std::move(device), 0, 0})
++             .second) {
++      return {{}, Errc::duplicate_device};
++    }
++  }
++  return {std::shared_ptr<Ledger>(
++              new Ledger(std::move(implementation))),
++          Errc::none};
++}
++
++Status Ledger::check(ChargeClass charge_class,
++                     const std::vector<DeviceCharge>& charges) const {
++  std::lock_guard lock(impl_->mutex);
++  return check_locked(impl_->accounts, charge_class, charges);
++}
++
++Status Ledger::hold(ChargeClass charge_class,
++                    const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  auto checked = check_locked(impl_->accounts, charge_class, charges);
++  if (!checked) return checked;
++  for (const auto& charge : charges) {
++    auto& account = impl_->accounts.at(charge.device_id);
++    auto& target = charge_class == ChargeClass::foreground
++                       ? account.foreground_held
++                       : account.urgent_held;
++    if (charge.bytes > kMaximum - target) {
++      return failure(Errc::capacity_overflow, charge.device_id, charge.bytes,
++                     kMaximum - target);
++    }
++  }
++  for (const auto& charge : charges) {
++    auto& account = impl_->accounts.at(charge.device_id);
++    auto& target = charge_class == ChargeClass::foreground
++                       ? account.foreground_held
++                       : account.urgent_held;
++    target += charge.bytes;
++  }
++  return Status::success();
++}
++
++Status Ledger::commit_hold(ChargeClass charge_class,
++                           const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  auto valid = validate_charges(impl_->accounts, charges);
++  if (!valid) return valid;
++  for (const auto& charge : charges) {
++    const auto& account = impl_->accounts.at(charge.device_id);
++    const auto source = charge_class == ChargeClass::foreground
++                            ? account.foreground_held
++                            : account.urgent_held;
++    if (charge.bytes > source) {
++      return failure(Errc::accounting_underflow, charge.device_id,
++                     charge.bytes, source);
++    }
++  }
++  for (const auto& charge : charges) {
++    auto& account = impl_->accounts.at(charge.device_id);
++    auto& source = charge_class == ChargeClass::foreground
++                       ? account.foreground_held
++                       : account.urgent_held;
++    source -= charge.bytes;
++    account.config.committed_bytes += charge.bytes;
++  }
++  return Status::success();
++}
++
++Status Ledger::release_hold(ChargeClass charge_class,
++                            const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  auto valid = validate_charges(impl_->accounts, charges);
++  if (!valid) return valid;
++  for (const auto& charge : charges) {
++    const auto& account = impl_->accounts.at(charge.device_id);
++    const auto source = charge_class == ChargeClass::foreground
++                            ? account.foreground_held
++                            : account.urgent_held;
++    if (charge.bytes > source) {
++      return failure(Errc::accounting_underflow, charge.device_id,
++                     charge.bytes, source);
++    }
++  }
++  for (const auto& charge : charges) {
++    auto& account = impl_->accounts.at(charge.device_id);
++    auto& source = charge_class == ChargeClass::foreground
++                       ? account.foreground_held
++                       : account.urgent_held;
++    source -= charge.bytes;
++  }
++  return Status::success();
++}
++
++Status Ledger::reclaim_committed(
++    const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  auto valid = validate_charges(impl_->accounts, charges);
++  if (!valid) return valid;
++  for (const auto& charge : charges) {
++    const auto& account = impl_->accounts.at(charge.device_id);
++    if (charge.bytes > account.config.committed_bytes) {
++      return failure(Errc::accounting_underflow, charge.device_id,
++                     charge.bytes, account.config.committed_bytes);
++    }
++  }
++  for (const auto& charge : charges) {
++    impl_->accounts.at(charge.device_id).config.committed_bytes -=
++        charge.bytes;
++  }
++  return Status::success();
++}
++
++std::vector<DeviceSnapshot> Ledger::snapshot() const {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<DeviceSnapshot> result;
++  result.reserve(impl_->accounts.size());
++  for (const auto& [_, account] : impl_->accounts) {
++    const auto used = occupied(account);
++    const auto watermark_limit = watermark_ceiling(account);
++    const auto ordinary_limit = foreground_ceiling(account);
++    const auto watermark = classify(used, account.config.total_bytes);
++    result.push_back(
++        {account.config,
++         account.foreground_held,
++         account.urgent_held,
++         used,
++         watermark_limit,
++         ordinary_limit,
++         account.config.total_bytes - used,
++         used >= ordinary_limit ? 0 : ordinary_limit - used,
++         watermark,
++         policy_for(watermark),
++         used <= reserve_ceiling(account)});
++  }
++  return result;
++}
++
++bool Ledger::foreground_reserve_invariant() const noexcept {
++  try {
++    std::lock_guard lock(impl_->mutex);
++    return std::all_of(impl_->accounts.begin(), impl_->accounts.end(),
++                       [](const auto& entry) {
++                         return occupied(entry.second) <=
++                                reserve_ceiling(entry.second);
++                       });
++  } catch (...) {
++    return false;
++  }
++}
++
++}  // namespace harnessfs::quota::reserve
+diff --git a/tests/cpp/quota/admission/admission_contract_test.cc b/tests/cpp/quota/admission/admission_contract_test.cc
+new file mode 100644
+index 0000000..c437ca8
+--- /dev/null
++++ b/tests/cpp/quota/admission/admission_contract_test.cc
+@@ -0,0 +1,249 @@
++#include <harnessfs/quota/admission/admission.hpp>
++
++#include <cerrno>
++#include <iostream>
++#include <string_view>
++
++namespace admission = harnessfs::quota::admission;
++namespace capacity = harnessfs::client::statfs;
++namespace handles = harnessfs::namespace_handles;
++namespace namespace_quota = harnessfs::namespace_quota;
++namespace reserve = harnessfs::quota::reserve;
++
++namespace {
++
++int failures;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++handles::FileHandle directory(std::uint64_t inode = 1) {
++  return {handles::ClusterId::tagged(7), inode, 1};
++}
++
++admission::OperationId operation(std::uint8_t tag) {
++  admission::OperationId result{};
++  result.back() = tag;
++  return result;
++}
++
++admission::QuotaAccount quota(std::uint64_t logical = 100,
++                              std::uint64_t raw = 200,
++                              std::uint64_t logical_limit = 1000,
++                              std::uint64_t raw_limit = 2000) {
++  return {directory(), 3, {logical, raw},
++          {{logical_limit}, {raw_limit}}};
++}
++
++std::shared_ptr<admission::Coordinator> coordinator(
++    admission::QuotaAccount account = quota(),
++    reserve::DeviceConfig device = {"d0", 1000, 200, 100}) {
++  auto opened = admission::Coordinator::open({std::move(account)},
++                                              {std::move(device)});
++  CHECK(opened);
++  return opened.coordinator;
++}
++
++admission::WriteRequest write(std::uint8_t tag, std::uint64_t logical,
++                              std::uint64_t raw) {
++  return {operation(tag), directory(), 3, {logical, raw}, {{"d0", raw}}};
++}
++
++void admitted_write_charges_once_across_every_retry_boundary() {
++  auto gate = coordinator();
++  auto request = write(1, 20, 60);
++  auto admitted = gate->admit(request);
++  CHECK(admitted);
++  CHECK(admitted.lifecycle == admission::Lifecycle::held);
++  CHECK(admitted.may_stage && admitted.charge_retained);
++  CHECK(!admitted.replayed);
++  CHECK((gate->quota(directory())->held == admission::Amounts{20, 60}));
++  CHECK(gate->devices()[0].foreground_held_bytes == 60);
++  CHECK(gate->resolve(request.operation, admission::Outcome::committed).error ==
++        admission::Errc::terminal_operation);
++  CHECK(gate->devices()[0].foreground_held_bytes == 60);
++
++  auto retried_admission = gate->admit(request);
++  CHECK(retried_admission && retried_admission.replayed);
++  CHECK((gate->quota(directory())->held == admission::Amounts{20, 60}));
++  CHECK(gate->devices()[0].foreground_held_bytes == 60);
++
++  auto staging = gate->begin_staging(request.operation);
++  CHECK(staging && staging.lifecycle == admission::Lifecycle::staging);
++  CHECK(gate->begin_staging(request.operation).replayed);
++  auto unknown = gate->resolve(request.operation, admission::Outcome::unknown);
++  CHECK(unknown && unknown.charge_retained);
++  CHECK((gate->quota(directory())->held == admission::Amounts{20, 60}));
++
++  auto committed = gate->resolve(request.operation,
++                                 admission::Outcome::committed);
++  CHECK(committed);
++  CHECK(committed.lifecycle == admission::Lifecycle::committed);
++  CHECK(gate->quota(directory())->held == admission::Amounts{});
++  CHECK((gate->quota(directory())->account.committed ==
++         admission::Amounts{120, 260}));
++  CHECK(gate->devices()[0].foreground_held_bytes == 0);
++  CHECK(gate->devices()[0].config.committed_bytes == 260);
++
++  auto commit_retry = gate->resolve(request.operation,
++                                    admission::Outcome::committed);
++  CHECK(commit_retry && commit_retry.replayed);
++  CHECK((gate->quota(directory())->account.committed ==
++         admission::Amounts{120, 260}));
++  CHECK(!gate->begin_staging(request.operation));
++}
++
++void exact_quota_and_capacity_fail_before_the_stage_boundary() {
++  auto logical_gate = coordinator(quota(100, 200, 110, 1000));
++  auto logical = logical_gate->admit(write(2, 11, 11));
++  CHECK(!logical);
++  CHECK(logical.error == admission::Errc::logical_quota);
++  CHECK(admission::to_errno(logical.error) == EDQUOT);
++  CHECK(!logical_gate->operation(operation(2)));
++  CHECK(!logical_gate->begin_staging(operation(2)));
++  CHECK(logical_gate->devices()[0].occupied_bytes == 200);
++
++  auto raw_gate = coordinator(quota(100, 200, 1000, 210));
++  auto raw = raw_gate->admit(write(3, 0, 11));
++  CHECK(!raw);
++  CHECK(raw.error == admission::Errc::raw_quota);
++  CHECK(admission::to_errno(raw.error) == EDQUOT);
++  CHECK(raw_gate->devices()[0].foreground_held_bytes == 0);
++
++  auto capacity_gate = coordinator(quota(), {"d0", 1000, 890, 100});
++  auto capacity = capacity_gate->admit(write(4, 1, 11));
++  CHECK(!capacity);
++  CHECK(capacity.error == admission::Errc::repair_reserve);
++  CHECK(admission::to_errno(capacity.error) == ENOSPC);
++  CHECK(capacity.capacity.available_bytes == 10);
++  CHECK(capacity_gate->devices()[0].occupied_bytes == 890);
++
++  auto exact = capacity_gate->admit(write(5, 1, 10));
++  CHECK(exact);
++  CHECK(capacity_gate->devices()[0].occupied_bytes == 900);
++}
++
++void definitive_failure_releases_while_unknown_retains() {
++  auto gate = coordinator();
++  auto request = write(6, 10, 30);
++  CHECK(gate->admit(request));
++  CHECK(gate->begin_staging(request.operation));
++  CHECK(gate->resolve(request.operation, admission::Outcome::unknown));
++  CHECK(gate->devices()[0].foreground_held_bytes == 30);
++
++  auto released = gate->resolve(request.operation,
++                                admission::Outcome::definitive_failure);
++  CHECK(released);
++  CHECK(released.lifecycle == admission::Lifecycle::released);
++  CHECK(!released.charge_retained);
++  CHECK(gate->quota(directory())->held == admission::Amounts{});
++  CHECK(gate->devices()[0].foreground_held_bytes == 0);
++  auto retry = gate->admit(request);
++  CHECK(retry && retry.replayed);
++  CHECK(retry.lifecycle == admission::Lifecycle::released);
++  CHECK(gate->devices()[0].foreground_held_bytes == 0);
++
++  auto changed = request;
++  ++changed.charge.logical_bytes;
++  CHECK(gate->admit(changed).error == admission::Errc::operation_conflict);
++  CHECK(gate->resolve(request.operation, admission::Outcome::committed).error ==
++        admission::Errc::operation_conflict);
++}
++
++void failed_headroom_retry_progresses_after_an_exact_drain() {
++  auto gate = coordinator(quota(100, 890, 1000, 900),
++                          {"d0", 1000, 890, 100});
++  auto waiting = write(7, 1, 11);
++  CHECK(gate->admit(waiting).error == admission::Errc::raw_quota);
++
++  admission::ReclaimRequest reclaim{operation(8), directory(), 3,
++                                    {0, 10}, {{"d0", 10}}};
++  CHECK(gate->reclaim(reclaim));
++  auto reclaimed_retry = gate->reclaim(reclaim);
++  CHECK(reclaimed_retry && reclaimed_retry.replayed);
++  CHECK(gate->quota(directory())->account.committed.raw_bytes == 880);
++  CHECK(gate->devices()[0].config.committed_bytes == 880);
++
++  auto retried = gate->admit(waiting);
++  CHECK(retried);
++  CHECK(gate->quota(directory())->held.raw_bytes == 11);
++  CHECK(gate->devices()[0].foreground_held_bytes == 11);
++}
++
++void urgent_repair_can_use_but_foreground_cannot_use_the_reserve() {
++  auto gate = coordinator(quota(), {"d0", 1000, 800, 200});
++  auto foreground = gate->admit(write(9, 1, 1));
++  CHECK(!foreground);
++  CHECK(foreground.error == admission::Errc::repair_reserve);
++
++  const std::vector repair{reserve::DeviceCharge{"d0", 150}};
++  CHECK(gate->hold_urgent_repair(repair));
++  CHECK(gate->commit_urgent_repair(repair));
++  CHECK(gate->devices()[0].config.committed_bytes == 950);
++  auto frozen = gate->admit(write(10, 1, 1));
++  CHECK(!frozen);
++  CHECK(frozen.error == admission::Errc::cluster_reserve_frozen);
++}
++
++void namespace_snapshot_adapter_and_malformed_requests_fail_closed() {
++  namespace_quota::QuotaStatus status{
++      directory(), {{300}, {600}}, {120, 240}};
++  const auto converted = admission::from_namespace_quota(status, 9);
++  CHECK(converted.directory == status.directory);
++  CHECK(converted.generation == 9);
++  CHECK((converted.committed == admission::Amounts{120, 240}));
++  CHECK(converted.limits.logical_bytes == 300);
++  CHECK(converted.limits.raw_bytes == 600);
++
++  capacity::CapacitySnapshot capacity_snapshot;
++  capacity_snapshot.topology.generation = 4;
++  capacity_snapshot.topology.devices = {
++      {"node-a", "a", 1000, 300, 100, 90, true},
++      {"node-b", "b", 1000, 400, 100, 90, false}};
++  capacity_snapshot.quota = {5, 120, 240, 300, 600};
++  auto imported = admission::Coordinator::open(directory(), capacity_snapshot);
++  CHECK(imported);
++  CHECK(imported.coordinator->devices().size() == 1);
++  CHECK(imported.coordinator->devices()[0].config.device_id == "a");
++  CHECK(imported.coordinator->quota(directory())->account.committed ==
++        converted.committed);
++  capacity_snapshot.topology.devices[0].critical_watermark_percent = 91;
++  CHECK(!admission::Coordinator::open(directory(), capacity_snapshot));
++
++  auto gate = coordinator();
++  auto zero = write(11, 1, 1);
++  zero.operation = {};
++  CHECK(gate->admit(zero).error == admission::Errc::invalid_request);
++  auto mismatch = write(12, 1, 2);
++  mismatch.physical_charges[0].bytes = 1;
++  CHECK(gate->admit(mismatch).error == admission::Errc::invalid_request);
++  auto stale = write(13, 1, 1);
++  stale.expected_quota_generation = 2;
++  CHECK(gate->admit(stale).error == admission::Errc::stale_quota);
++  CHECK(admission::to_string(admission::Errc::cluster_reserve_frozen) ==
++        "cluster-reserve-frozen");
++}
++
++}  // namespace
++
++int main() {
++  admitted_write_charges_once_across_every_retry_boundary();
++  exact_quota_and_capacity_fail_before_the_stage_boundary();
++  definitive_failure_releases_while_unknown_retains();
++  failed_headroom_retry_progresses_after_an_exact_drain();
++  urgent_repair_can_use_but_foreground_cannot_use_the_reserve();
++  namespace_snapshot_adapter_and_malformed_requests_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " admission contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "pre-staging quota admission contract passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/quota/admission/hfs-module.cmake b/tests/cpp/quota/admission/hfs-module.cmake
+new file mode 100644
+index 0000000..f75b642
+--- /dev/null
++++ b/tests/cpp/quota/admission/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME quota_admission_contract
++  TYPE TEST
++  SOURCES admission_contract_test.cc
++  MODULE_DEPENDENCIES quota_admission
++)
+diff --git a/tests/cpp/quota/reserve/hfs-module.cmake b/tests/cpp/quota/reserve/hfs-module.cmake
+new file mode 100644
+index 0000000..4c20832
+--- /dev/null
++++ b/tests/cpp/quota/reserve/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME quota_reserve_contract
++  TYPE TEST
++  SOURCES reserve_contract_test.cc
++  MODULE_DEPENDENCIES quota_reserve
++)
+diff --git a/tests/cpp/quota/reserve/reserve_contract_test.cc b/tests/cpp/quota/reserve/reserve_contract_test.cc
+new file mode 100644
+index 0000000..bf2f954
+--- /dev/null
++++ b/tests/cpp/quota/reserve/reserve_contract_test.cc
+@@ -0,0 +1,164 @@
++#include <harnessfs/quota/reserve/reserve.hpp>
++
++#include <iostream>
++#include <string_view>
++#include <vector>
++
++namespace reserve = harnessfs::quota::reserve;
++
++namespace {
++
++int failures;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++reserve::DeviceCharge charge(std::string_view id, std::uint64_t bytes) {
++  return {std::string(id), bytes};
++}
++
++void commit(reserve::Ledger& ledger, reserve::ChargeClass charge_class,
++            std::string_view id, std::uint64_t bytes) {
++  const std::vector charges{charge(id, bytes)};
++  CHECK(ledger.hold(charge_class, charges));
++  CHECK(ledger.commit_hold(charge_class, charges));
++}
++
++void every_watermark_fills_and_drains_at_the_exact_boundary() {
++  auto opened = reserve::Ledger::open({{"d0", 1000, 699, 0}});
++  CHECK(opened);
++  if (!opened) return;
++  auto& ledger = *opened.ledger;
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::below_rebalance);
++
++  commit(ledger, reserve::ChargeClass::foreground, "d0", 1);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::rebalance);
++  CHECK(ledger.snapshot()[0].policy.rebalance_required);
++  commit(ledger, reserve::ChargeClass::foreground, "d0", 100);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::soft_pressure);
++  CHECK(ledger.snapshot()[0].policy.prefer_emptier_devices);
++  commit(ledger, reserve::ChargeClass::foreground, "d0", 50);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::high);
++  CHECK(ledger.snapshot()[0].policy.throttle_background);
++  CHECK(!ledger.snapshot()[0].policy.allow_wide_allocation);
++  commit(ledger, reserve::ChargeClass::foreground, "d0", 50);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::critical);
++  CHECK(!ledger.snapshot()[0].policy.allow_ordinary_write);
++  auto rejected = ledger.hold(reserve::ChargeClass::foreground,
++                              {charge("d0", 1)});
++  CHECK(!rejected);
++  CHECK(rejected.error == reserve::Errc::critical_watermark);
++  CHECK(rejected.available_bytes == 0);
++
++  CHECK(ledger.reclaim_committed({charge("d0", 1)}));
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::high);
++  CHECK(ledger.reclaim_committed({charge("d0", 50)}));
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::soft_pressure);
++  CHECK(ledger.reclaim_committed({charge("d0", 50)}));
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::rebalance);
++  CHECK(ledger.reclaim_committed({charge("d0", 100)}));
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::below_rebalance);
++}
++
++void frozen_repair_reserve_is_not_foreground_headroom() {
++  auto opened = reserve::Ledger::open(
++      {{"a", 1000, 700, 200}, {"b", 1000, 100, 200}});
++  CHECK(opened);
++  if (!opened) return;
++  auto& ledger = *opened.ledger;
++  CHECK(ledger.snapshot()[0].foreground_ceiling_bytes == 800);
++  commit(ledger, reserve::ChargeClass::foreground, "a", 100);
++  auto foreground = ledger.hold(reserve::ChargeClass::foreground,
++                                {charge("a", 1)});
++  CHECK(!foreground);
++  CHECK(foreground.error == reserve::Errc::repair_reserve);
++  CHECK(ledger.snapshot()[0].foreground_held_bytes == 0);
++
++  commit(ledger, reserve::ChargeClass::urgent_repair, "a", 150);
++  CHECK(ledger.snapshot()[0].occupied_bytes == 950);
++  CHECK(!ledger.foreground_reserve_invariant());
++  auto cluster_frozen = ledger.hold(reserve::ChargeClass::foreground,
++                                    {charge("b", 1)});
++  CHECK(!cluster_frozen);
++  CHECK(cluster_frozen.error == reserve::Errc::cluster_reserve_frozen);
++
++  CHECK(ledger.reclaim_committed({charge("a", 150)}));
++  CHECK(ledger.foreground_reserve_invariant());
++  CHECK(ledger.hold(reserve::ChargeClass::foreground, {charge("b", 1)}));
++  CHECK(ledger.release_hold(reserve::ChargeClass::foreground,
++                            {charge("b", 1)}));
++}
++
++void holds_are_exact_atomic_and_class_accounted() {
++  auto opened = reserve::Ledger::open(
++      {{"a", 100, 80, 5}, {"b", 100, 80, 5}});
++  CHECK(opened);
++  if (!opened) return;
++  auto& ledger = *opened.ledger;
++  const std::vector charges{charge("a", 10), charge("b", 11)};
++  auto rejected = ledger.hold(reserve::ChargeClass::foreground, charges);
++  CHECK(!rejected);
++  CHECK(rejected.error == reserve::Errc::critical_watermark);
++  CHECK(ledger.snapshot()[0].foreground_held_bytes == 0);
++  CHECK(ledger.snapshot()[1].foreground_held_bytes == 0);
++
++  const std::vector exact{charge("a", 10), charge("b", 10)};
++  CHECK(ledger.hold(reserve::ChargeClass::foreground, exact));
++  auto snapshot = ledger.snapshot();
++  CHECK(snapshot[0].foreground_held_bytes == 10);
++  CHECK(snapshot[1].foreground_held_bytes == 10);
++  CHECK(ledger.commit_hold(reserve::ChargeClass::foreground, exact));
++  snapshot = ledger.snapshot();
++  CHECK(snapshot[0].config.committed_bytes == 90);
++  CHECK(snapshot[1].config.committed_bytes == 90);
++
++  auto repair_full = ledger.hold(reserve::ChargeClass::urgent_repair,
++                                 {charge("a", 10)});
++  CHECK(repair_full);
++  CHECK(ledger.snapshot()[0].urgent_repair_held_bytes == 10);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::full);
++  CHECK(ledger.release_hold(reserve::ChargeClass::urgent_repair,
++                            {charge("a", 10)}));
++  CHECK(ledger.snapshot()[0].urgent_repair_held_bytes == 0);
++  CHECK(ledger.snapshot()[0].watermark == reserve::Watermark::critical);
++}
++
++void malformed_inputs_fail_closed() {
++  CHECK(!reserve::Ledger::open({}));
++  CHECK(!reserve::Ledger::open({{"", 10, 0, 0}}));
++  CHECK(!reserve::Ledger::open({{"d", 10, 11, 0}}));
++  CHECK(!reserve::Ledger::open({{"d", 10, 0, 11}}));
++  CHECK(!reserve::Ledger::open({{"d", 10, 0, 0},
++                                {"d", 20, 0, 0}}));
++  auto ledger = reserve::Ledger::open({{"d", 10, 0, 0}}).ledger;
++  CHECK(!ledger->hold(reserve::ChargeClass::foreground, {}));
++  CHECK(!ledger->hold(reserve::ChargeClass::foreground,
++                      {charge("missing", 1)}));
++  CHECK(!ledger->hold(reserve::ChargeClass::foreground,
++                      {charge("d", 1), charge("d", 1)}));
++  CHECK(!ledger->reclaim_committed({charge("d", 1)}));
++  CHECK(reserve::to_string(reserve::Watermark::soft_pressure) ==
++        "soft-pressure");
++}
++
++}  // namespace
++
++int main() {
++  every_watermark_fills_and_drains_at_the_exact_boundary();
++  frozen_repair_reserve_is_not_foreground_headroom();
++  holds_are_exact_atomic_and_class_accounted();
++  malformed_inputs_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " reserve contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "quota reserve and watermark contract passed\n";
++  return 0;
++}

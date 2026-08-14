@@ -1,0 +1,30 @@
+{
+  "schema_version": "harnessfs.system-adapter.v1",
+  "id": "local-nvme",
+  "role": "hardware_ceiling",
+  "version": "linux-md-6.8.0/e2fsprogs-1.47.0",
+  "environment": "benchmarks/environment/community-reference.v1.json",
+  "configuration": {
+    "layout": "md-raid1",
+    "required_stable_members": 2,
+    "filesystem": "ext4",
+    "mkfs_argv": ["mkfs.ext4", "-F", "-E", "lazy_itable_init=0,lazy_journal_init=0", "/dev/md/hfsbench"],
+    "mount_options": ["rw", "data=ordered", "barrier=1", "nodelalloc"],
+    "write_cache": "disabled"
+  },
+  "command_plan": [
+    ["mdadm", "--create", "/dev/md/hfsbench", "--level=1", "--raid-devices=2", "{device0}", "{device1}"],
+    ["mount", "-t", "ext4", "-o", "rw,data=ordered,barrier=1,nodelalloc", "/dev/md/hfsbench", "{mount}"],
+    ["vmtouch", "-e", "{mount}"],
+    ["blockdev", "--flushbufs", "/dev/md/hfsbench"],
+    ["mdadm", "--detail", "--test", "/dev/md/hfsbench"],
+    ["debugfs", "-R", "logdump -O", "/dev/md/hfsbench"]
+  ],
+  "positive_proof": {
+    "stable_write": "fsync=true and md.sync_action=idle and active_members=2",
+    "protection": "md.level=raid1 and active_members=2 and tolerated_storage_failures=1",
+    "metadata": "ext4.has_journal=true and data_mode=ordered and directory_fsync=true",
+    "cache_reset": "both commands exit=0 and residency_after=0 and buffer_generation_increased=true"
+  },
+  "ranking": "single-host hardware ceiling; excluded from distributed wins"
+}

@@ -1,0 +1,1962 @@
+diff --git a/include/harnessfs/format/codec.hpp b/include/harnessfs/format/codec.hpp
+new file mode 100644
+index 0000000..6275d5e
+--- /dev/null
++++ b/include/harnessfs/format/codec.hpp
+@@ -0,0 +1,349 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::format {
++
++using Byte = std::uint8_t;
++using Bytes = std::vector<Byte>;
++
++struct SchemaVersion {
++  std::uint16_t major{};
++  std::uint16_t minor{};
++
++  friend constexpr bool operator==(const SchemaVersion&,
++                                   const SchemaVersion&) = default;
++};
++
++enum class FormatErrc {
++  none = 0,
++  truncated,
++  bad_magic,
++  unsupported_version,
++  unsupported_feature,
++  size_limit,
++  length_mismatch,
++  checksum_mismatch,
++  invalid_field,
++  trailing_bytes,
++  noncanonical,
++};
++
++constexpr std::string_view to_string(FormatErrc code) noexcept {
++  switch (code) {
++    case FormatErrc::none:
++      return "none";
++    case FormatErrc::truncated:
++      return "truncated";
++    case FormatErrc::bad_magic:
++      return "bad_magic";
++    case FormatErrc::unsupported_version:
++      return "unsupported_version";
++    case FormatErrc::unsupported_feature:
++      return "unsupported_feature";
++    case FormatErrc::size_limit:
++      return "size_limit";
++    case FormatErrc::length_mismatch:
++      return "length_mismatch";
++    case FormatErrc::checksum_mismatch:
++      return "checksum_mismatch";
++    case FormatErrc::invalid_field:
++      return "invalid_field";
++    case FormatErrc::trailing_bytes:
++      return "trailing_bytes";
++    case FormatErrc::noncanonical:
++      return "noncanonical";
++  }
++  return "unknown";
++}
++
++struct FormatError {
++  FormatErrc code{FormatErrc::none};
++  std::size_t offset{};
++  std::uint64_t context{};
++
++  friend constexpr bool operator==(const FormatError&,
++                                   const FormatError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(FormatErrc code, std::size_t offset = 0,
++                        std::uint64_t context = 0) {
++    Result result;
++    result.error_ = {code, offset, context};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const FormatError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  FormatError error_{};
++};
++
++namespace detail {
++
++inline constexpr std::size_t kFramePrefixSize = 12;
++inline constexpr std::size_t kFrameChecksumSize = 4;
++
++constexpr std::uint32_t crc32c(std::span<const Byte> input) noexcept {
++  std::uint32_t crc = 0xffff'ffffU;
++  for (const Byte byte : input) {
++    crc ^= byte;
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++
++  void u16(std::uint16_t value) {
++    u8(static_cast<std::uint8_t>(value));
++    u8(static_cast<std::uint8_t>(value >> 8U));
++  }
++
++  void u32(std::uint32_t value) {
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++
++  template <std::size_t N>
++  void fixed(const std::array<Byte, N>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++
++  void raw(std::span<const Byte> value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++
++  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
++  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const Byte> bytes) : bytes_(bytes) {}
++
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) {
++      return false;
++    }
++    value = bytes_[offset_++];
++    return true;
++  }
++
++  bool u16(std::uint16_t& value) {
++    if (remaining() < 2) {
++      return false;
++    }
++    value = static_cast<std::uint16_t>(bytes_[offset_]) |
++            static_cast<std::uint16_t>(bytes_[offset_ + 1]) << 8U;
++    offset_ += 2;
++    return true;
++  }
++
++  bool u32(std::uint32_t& value) {
++    if (remaining() < 4) {
++      return false;
++    }
++    value = 0;
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      value |= static_cast<std::uint32_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++
++  bool u64(std::uint64_t& value) {
++    if (remaining() < 8) {
++      return false;
++    }
++    value = 0;
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      value |= static_cast<std::uint64_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++
++  template <std::size_t N>
++  bool fixed(std::array<Byte, N>& value) {
++    if (remaining() < N) {
++      return false;
++    }
++    for (std::size_t index = 0; index != N; ++index) {
++      value[index] = bytes_[offset_ + index];
++    }
++    offset_ += N;
++    return true;
++  }
++
++  bool raw(std::size_t size, Bytes& value) {
++    if (remaining() < size) {
++      return false;
++    }
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
++                 bytes_.begin() +
++                     static_cast<std::ptrdiff_t>(offset_ + size));
++    offset_ += size;
++    return true;
++  }
++
++  [[nodiscard]] std::size_t position() const noexcept { return offset_; }
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return bytes_.size() - offset_;
++  }
++
++ private:
++  std::span<const Byte> bytes_;
++  std::size_t offset_{};
++};
++
++struct VersionPolicy {
++  std::uint16_t major;
++  std::uint16_t oldest_minor;
++  std::uint16_t newest_minor;
++};
++
++struct DecodedFrame {
++  SchemaVersion version;
++  std::span<const Byte> payload;
++};
++
++inline std::uint32_t read_u32(std::span<const Byte> bytes,
++                              std::size_t offset) noexcept {
++  return static_cast<std::uint32_t>(bytes[offset]) |
++         static_cast<std::uint32_t>(bytes[offset + 1]) << 8U |
++         static_cast<std::uint32_t>(bytes[offset + 2]) << 16U |
++         static_cast<std::uint32_t>(bytes[offset + 3]) << 24U;
++}
++
++inline Result<DecodedFrame> decode_frame(
++    std::span<const Byte> input, const std::array<Byte, 4>& magic,
++    VersionPolicy policy, std::size_t maximum_payload) {
++  if (input.size() < 8) {
++    return Result<DecodedFrame>::failure(FormatErrc::truncated, input.size());
++  }
++  for (std::size_t index = 0; index != magic.size(); ++index) {
++    if (input[index] != magic[index]) {
++      return Result<DecodedFrame>::failure(FormatErrc::bad_magic, index);
++    }
++  }
++
++  const SchemaVersion version{
++      static_cast<std::uint16_t>(static_cast<std::uint16_t>(input[4]) |
++                                 static_cast<std::uint16_t>(input[5]) << 8U),
++      static_cast<std::uint16_t>(static_cast<std::uint16_t>(input[6]) |
++                                 static_cast<std::uint16_t>(input[7]) << 8U)};
++  if (version.major != policy.major || version.minor < policy.oldest_minor ||
++      version.minor > policy.newest_minor) {
++    const auto packed = static_cast<std::uint64_t>(version.major) << 16U |
++                        version.minor;
++    return Result<DecodedFrame>::failure(FormatErrc::unsupported_version, 4,
++                                         packed);
++  }
++  if (input.size() < kFramePrefixSize) {
++    return Result<DecodedFrame>::failure(FormatErrc::truncated, input.size());
++  }
++
++  const std::uint32_t payload_size = read_u32(input, 8);
++  if (payload_size > maximum_payload) {
++    return Result<DecodedFrame>::failure(FormatErrc::size_limit, 8,
++                                         payload_size);
++  }
++  const std::size_t expected = kFramePrefixSize + payload_size +
++                               kFrameChecksumSize;
++  if (input.size() < expected) {
++    return Result<DecodedFrame>::failure(FormatErrc::truncated, input.size(),
++                                         expected);
++  }
++  if (input.size() > expected) {
++    return Result<DecodedFrame>::failure(FormatErrc::trailing_bytes, expected,
++                                         input.size() - expected);
++  }
++
++  const auto covered = input.first(kFramePrefixSize + payload_size);
++  const auto stored_crc = read_u32(input, kFramePrefixSize + payload_size);
++  if (crc32c(covered) != stored_crc) {
++    return Result<DecodedFrame>::failure(FormatErrc::checksum_mismatch,
++                                         kFramePrefixSize + payload_size);
++  }
++  return Result<DecodedFrame>::success(
++      {version, input.subspan(kFramePrefixSize, payload_size)});
++}
++
++inline Bytes encode_frame(const std::array<Byte, 4>& magic,
++                          SchemaVersion version,
++                          std::span<const Byte> payload) {
++  Writer writer;
++  writer.fixed(magic);
++  writer.u16(version.major);
++  writer.u16(version.minor);
++  writer.u32(static_cast<std::uint32_t>(payload.size()));
++  writer.raw(payload);
++  const auto crc = crc32c(writer.bytes());
++  writer.u32(crc);
++  return std::move(writer).take();
++}
++
++template <std::size_t N>
++constexpr bool all_zero(const std::array<Byte, N>& value) noexcept {
++  for (const Byte byte : value) {
++    if (byte != 0) {
++      return false;
++    }
++  }
++  return true;
++}
++
++template <std::size_t N>
++constexpr int compare(const std::array<Byte, N>& left,
++                      const std::array<Byte, N>& right) noexcept {
++  for (std::size_t index = 0; index != N; ++index) {
++    if (left[index] < right[index]) {
++      return -1;
++    }
++    if (left[index] > right[index]) {
++      return 1;
++    }
++  }
++  return 0;
++}
++
++}  // namespace detail
++}  // namespace harnessfs::format
+diff --git a/include/harnessfs/format/formats.hpp b/include/harnessfs/format/formats.hpp
+new file mode 100644
+index 0000000..d055b58
+--- /dev/null
++++ b/include/harnessfs/format/formats.hpp
+@@ -0,0 +1,574 @@
++#pragma once
++
++#include "schemas.hpp"
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++
++namespace harnessfs::format {
++
++inline constexpr std::array<Byte, 4> kPersistentMagic{'H', 'F', 'S', 'P'};
++inline constexpr std::array<Byte, 4> kWireMagic{'H', 'F', 'S', 'W'};
++inline constexpr std::array<Byte, 4> kReceiptMagic{'H', 'F', 'S', 'R'};
++inline constexpr std::array<Byte, 4> kPlacementMapMagic{'H', 'F', 'S', 'M'};
++inline constexpr std::array<Byte, 4> kRaftCommandMagic{'H', 'F', 'S', 'C'};
++
++inline constexpr std::uint32_t checksum_crc32c(
++    std::span<const Byte> bytes) noexcept {
++  return detail::crc32c(bytes);
++}
++
++namespace detail {
++
++inline constexpr std::size_t kPersistentPayloadSize = 116;
++inline constexpr std::size_t kReceiptPayloadSize = 152;
++inline constexpr std::size_t kPlacementEntrySize = 69;
++inline constexpr std::size_t kPlacementFixedPayloadSize = 122;
++inline constexpr std::size_t kWireV10FixedPayloadSize = 64;
++inline constexpr std::size_t kWireV11FixedPayloadSize = 80;
++inline constexpr std::size_t kRaftFixedPayloadSize = 62;
++
++inline std::uint64_t packed_version(SchemaVersion version) noexcept {
++  return static_cast<std::uint64_t>(version.major) << 16U | version.minor;
++}
++
++inline FormatError require_exact_version(SchemaVersion version,
++                                         SchemaVersion expected) {
++  if (version != expected) {
++    return {FormatErrc::unsupported_version, 4, packed_version(version)};
++  }
++  return {};
++}
++
++inline FormatError require_wire_version(SchemaVersion version) {
++  if (version.major != kWireVersion.major || version.minor > kWireVersion.minor ||
++      version.minor + 1U < kWireVersion.minor) {
++    return {FormatErrc::unsupported_version, 4, packed_version(version)};
++  }
++  return {};
++}
++
++inline bool known_layout(std::uint8_t k, std::uint8_t m,
++                         std::uint8_t shard_index) noexcept {
++  return k >= 1 && k <= 4 && m >= 1 && m <= 2 &&
++         static_cast<unsigned>(k) + m <= 6 && shard_index < k + m;
++}
++
++inline bool codec_matches(Codec codec, std::uint8_t k,
++                          std::uint8_t m) noexcept {
++  if (k == 1) {
++    return (m == 1 && codec == Codec::rep2) ||
++           (m == 2 && codec == Codec::rep3);
++  }
++  return (m == 1 && codec == Codec::xor_p) ||
++         (m == 2 && codec == Codec::reed_solomon_pq);
++}
++
++inline bool known_message_type(WireMessageType type) noexcept {
++  const auto value = static_cast<std::uint16_t>(type);
++  return value >= static_cast<std::uint16_t>(WireMessageType::hello) &&
++         value <= static_cast<std::uint16_t>(WireMessageType::control);
++}
++
++inline bool known_placement_state(PlacementState state) noexcept {
++  const auto value = static_cast<std::uint8_t>(state);
++  return value >= static_cast<std::uint8_t>(PlacementState::eligible) &&
++         value <= static_cast<std::uint8_t>(PlacementState::unavailable);
++}
++
++inline bool known_command(RaftCommandKind kind) noexcept {
++  const auto value = static_cast<std::uint16_t>(kind);
++  return value >= static_cast<std::uint16_t>(RaftCommandKind::create) &&
++         value <=
++                    static_cast<std::uint16_t>(RaftCommandKind::commit_format_feature);
++}
++
++inline FormatError validate(const PersistentHeader& value) {
++  if (const auto error = require_exact_version(value.version, kPersistentVersion);
++      error.code != FormatErrc::none) {
++    return error;
++  }
++  if (all_zero(value.cluster_uuid) || all_zero(value.object_id) ||
++      value.data_generation == 0 || value.layout_epoch == 0 ||
++      !known_layout(value.k, value.m, value.shard_index) ||
++      !codec_matches(value.codec, value.k, value.m) ||
++      value.logical_length == 0 ||
++      value.logical_length > kMaximumLogicalRecord ||
++      value.payload_length == 0 || all_zero(value.payload_blake3)) {
++    return {FormatErrc::invalid_field, kFramePrefixSize};
++  }
++  const auto expected_payload =
++      (value.logical_length + value.k - 1U) / value.k;
++  if (value.payload_length != expected_payload) {
++    return {FormatErrc::length_mismatch, kFramePrefixSize + 80,
++            expected_payload};
++  }
++  return {};
++}
++
++inline FormatError validate(const WireEnvelope& value) {
++  if (const auto error = require_wire_version(value.version);
++      error.code != FormatErrc::none) {
++    return error;
++  }
++  if (all_zero(value.cluster_uuid) || all_zero(value.peer_uuid) ||
++      all_zero(value.request_uuid) || value.sequence == 0 ||
++      !known_message_type(value.message_type) || (value.flags & 0xfffcU) != 0) {
++    return {FormatErrc::invalid_field, kFramePrefixSize};
++  }
++  if (value.version.minor == 0 &&
++      (value.required_features != 0 || value.optional_features != 0)) {
++    return {FormatErrc::invalid_field, kFramePrefixSize + 60};
++  }
++  if (value.body.size() > kMaximumWireBody) {
++    return {FormatErrc::size_limit, kFramePrefixSize, value.body.size()};
++  }
++  return {};
++}
++
++inline FormatError validate(const DurableReceipt& value) {
++  if (const auto error = require_exact_version(value.version, kReceiptVersion);
++      error.code != FormatErrc::none) {
++    return error;
++  }
++  if (all_zero(value.cluster_uuid) || all_zero(value.object_id) ||
++      value.data_generation == 0 || value.layout_epoch == 0 ||
++      all_zero(value.storage_node_uuid) || all_zero(value.device_uuid) ||
++      !known_layout(value.k, value.m, value.shard_index) ||
++      value.payload_length == 0 || value.payload_length > kMaximumLogicalRecord ||
++      all_zero(value.payload_blake3) || value.seal_sequence == 0) {
++    return {FormatErrc::invalid_field, kFramePrefixSize};
++  }
++  return {};
++}
++
++inline bool entry_less(const PlacementEntry& left,
++                       const PlacementEntry& right) noexcept {
++  const int node_order = compare(left.node_uuid, right.node_uuid);
++  return node_order < 0 ||
++         (node_order == 0 && compare(left.device_uuid, right.device_uuid) < 0);
++}
++
++inline FormatError validate(const PlacementMap& value) {
++  if (const auto error =
++          require_exact_version(value.version, kPlacementMapVersion);
++      error.code != FormatErrc::none) {
++    return error;
++  }
++  if (all_zero(value.cluster_uuid) || value.placement_epoch == 0 ||
++      value.committed_raft_index == 0 || all_zero(value.signer_uuid) ||
++      all_zero(value.signature) || value.entries.empty()) {
++    return {FormatErrc::invalid_field, kFramePrefixSize};
++  }
++  if (value.entries.size() > kMaximumPlacementEntries) {
++    return {FormatErrc::size_limit, kFramePrefixSize + 56,
++            value.entries.size()};
++  }
++  for (std::size_t index = 0; index != value.entries.size(); ++index) {
++    const auto& entry = value.entries[index];
++    if (all_zero(entry.node_uuid) || all_zero(entry.device_uuid) ||
++        all_zero(entry.failure_domain_uuid) || entry.capacity_bytes == 0 ||
++        entry.available_bytes > entry.capacity_bytes || entry.weight == 0 ||
++        !known_placement_state(entry.state)) {
++      return {FormatErrc::invalid_field,
++              kFramePrefixSize + 58 + index * kPlacementEntrySize, index};
++    }
++    if (index != 0 && !entry_less(value.entries[index - 1], entry)) {
++      return {FormatErrc::noncanonical,
++              kFramePrefixSize + 58 + index * kPlacementEntrySize, index};
++    }
++    for (std::size_t prior = 0; prior != index; ++prior) {
++      if (entry.device_uuid == value.entries[prior].device_uuid) {
++        return {FormatErrc::invalid_field,
++                kFramePrefixSize + 74 + index * kPlacementEntrySize, index};
++      }
++    }
++  }
++  return {};
++}
++
++inline FormatError validate(const RaftCommand& value) {
++  if (const auto error =
++          require_exact_version(value.version, kRaftCommandVersion);
++      error.code != FormatErrc::none) {
++    return error;
++  }
++  if (all_zero(value.cluster_uuid) || all_zero(value.client_uuid) ||
++      value.session_epoch == 0 || value.request_sequence == 0 ||
++      !known_command(value.kind)) {
++    return {FormatErrc::invalid_field, kFramePrefixSize};
++  }
++  if (value.body.size() > kMaximumRaftCommandBody) {
++    return {FormatErrc::size_limit, kFramePrefixSize, value.body.size()};
++  }
++  return {};
++}
++
++template <class T>
++Result<T> read_failure(const Reader& reader) {
++  return Result<T>::failure(FormatErrc::truncated,
++                            kFramePrefixSize + reader.position());
++}
++
++template <class T>
++Result<T> validation_failure(FormatError error) {
++  return Result<T>::failure(error.code, error.offset, error.context);
++}
++
++}  // namespace detail
++
++inline Result<Bytes> encode_persistent(const PersistentHeader& value) {
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return Result<Bytes>::failure(error.code, error.offset, error.context);
++  }
++  detail::Writer payload;
++  payload.fixed(value.cluster_uuid);
++  payload.fixed(value.object_id);
++  payload.u64(value.data_generation);
++  payload.u64(value.extent_index);
++  payload.u64(value.layout_epoch);
++  payload.u8(value.k);
++  payload.u8(value.m);
++  payload.u8(value.shard_index);
++  payload.u8(static_cast<std::uint8_t>(value.codec));
++  payload.u32(value.logical_length);
++  payload.u32(value.payload_length);
++  payload.fixed(value.payload_blake3);
++  return Result<Bytes>::success(
++      detail::encode_frame(kPersistentMagic, value.version, payload.bytes()));
++}
++
++inline Result<PersistentHeader> decode_persistent(
++    std::span<const Byte> input) {
++  auto frame = detail::decode_frame(input, kPersistentMagic, {1, 0, 0},
++                                    detail::kPersistentPayloadSize);
++  if (!frame) {
++    return Result<PersistentHeader>::failure(
++        frame.error().code, frame.error().offset, frame.error().context);
++  }
++  if (frame.value().payload.size() != detail::kPersistentPayloadSize) {
++    return Result<PersistentHeader>::failure(
++        FormatErrc::length_mismatch, 8, frame.value().payload.size());
++  }
++  PersistentHeader value;
++  value.version = frame.value().version;
++  detail::Reader reader(frame.value().payload);
++  std::uint8_t codec{};
++  if (!reader.fixed(value.cluster_uuid) || !reader.fixed(value.object_id) ||
++      !reader.u64(value.data_generation) || !reader.u64(value.extent_index) ||
++      !reader.u64(value.layout_epoch) || !reader.u8(value.k) ||
++      !reader.u8(value.m) || !reader.u8(value.shard_index) ||
++      !reader.u8(codec) || !reader.u32(value.logical_length) ||
++      !reader.u32(value.payload_length) ||
++      !reader.fixed(value.payload_blake3)) {
++    return detail::read_failure<PersistentHeader>(reader);
++  }
++  value.codec = static_cast<Codec>(codec);
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return detail::validation_failure<PersistentHeader>(error);
++  }
++  return Result<PersistentHeader>::success(std::move(value));
++}
++
++inline Result<Bytes> encode_wire(const WireEnvelope& value) {
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return Result<Bytes>::failure(error.code, error.offset, error.context);
++  }
++  detail::Writer payload;
++  payload.fixed(value.cluster_uuid);
++  payload.fixed(value.peer_uuid);
++  payload.fixed(value.request_uuid);
++  payload.u64(value.sequence);
++  payload.u16(static_cast<std::uint16_t>(value.message_type));
++  payload.u16(value.flags);
++  if (value.version.minor >= 1) {
++    payload.u64(value.required_features);
++    payload.u64(value.optional_features);
++  }
++  payload.u32(static_cast<std::uint32_t>(value.body.size()));
++  payload.raw(value.body);
++  return Result<Bytes>::success(
++      detail::encode_frame(kWireMagic, value.version, payload.bytes()));
++}
++
++inline Result<WireEnvelope> decode_wire(std::span<const Byte> input,
++                                        std::uint64_t supported_features = 0) {
++  auto frame = detail::decode_frame(
++      input, kWireMagic, {kWireVersion.major, kWireVersion.minor - 1,
++                          kWireVersion.minor},
++      detail::kWireV11FixedPayloadSize + kMaximumWireBody);
++  if (!frame) {
++    return Result<WireEnvelope>::failure(
++        frame.error().code, frame.error().offset, frame.error().context);
++  }
++  WireEnvelope value;
++  value.version = frame.value().version;
++  detail::Reader reader(frame.value().payload);
++  std::uint16_t type{};
++  std::uint32_t body_size{};
++  if (!reader.fixed(value.cluster_uuid) || !reader.fixed(value.peer_uuid) ||
++      !reader.fixed(value.request_uuid) || !reader.u64(value.sequence) ||
++      !reader.u16(type) || !reader.u16(value.flags)) {
++    return detail::read_failure<WireEnvelope>(reader);
++  }
++  if (value.version.minor >= 1 &&
++      (!reader.u64(value.required_features) ||
++       !reader.u64(value.optional_features))) {
++    return detail::read_failure<WireEnvelope>(reader);
++  }
++  if (!reader.u32(body_size)) {
++    return detail::read_failure<WireEnvelope>(reader);
++  }
++  if (body_size > kMaximumWireBody) {
++    return Result<WireEnvelope>::failure(FormatErrc::size_limit,
++                                         detail::kFramePrefixSize +
++                                             reader.position() - 4,
++                                         body_size);
++  }
++  if (body_size != reader.remaining()) {
++    return Result<WireEnvelope>::failure(
++        FormatErrc::length_mismatch,
++        detail::kFramePrefixSize + reader.position() - 4, body_size);
++  }
++  if (!reader.raw(body_size, value.body)) {
++    return detail::read_failure<WireEnvelope>(reader);
++  }
++  value.message_type = static_cast<WireMessageType>(type);
++  if (const auto unknown = value.required_features & ~supported_features;
++      unknown != 0) {
++    return Result<WireEnvelope>::failure(FormatErrc::unsupported_feature,
++                                         detail::kFramePrefixSize + 60,
++                                         unknown);
++  }
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return detail::validation_failure<WireEnvelope>(error);
++  }
++  return Result<WireEnvelope>::success(std::move(value));
++}
++
++inline Result<Bytes> encode_receipt(const DurableReceipt& value) {
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return Result<Bytes>::failure(error.code, error.offset, error.context);
++  }
++  detail::Writer payload;
++  payload.fixed(value.cluster_uuid);
++  payload.fixed(value.object_id);
++  payload.u64(value.data_generation);
++  payload.u64(value.extent_index);
++  payload.u64(value.layout_epoch);
++  payload.fixed(value.storage_node_uuid);
++  payload.fixed(value.device_uuid);
++  payload.u8(value.shard_index);
++  payload.u8(value.k);
++  payload.u8(value.m);
++  payload.u8(0);
++  payload.u32(value.payload_length);
++  payload.fixed(value.payload_blake3);
++  payload.u64(value.seal_sequence);
++  return Result<Bytes>::success(
++      detail::encode_frame(kReceiptMagic, value.version, payload.bytes()));
++}
++
++inline Result<DurableReceipt> decode_receipt(std::span<const Byte> input) {
++  auto frame = detail::decode_frame(input, kReceiptMagic, {1, 0, 0},
++                                    detail::kReceiptPayloadSize);
++  if (!frame) {
++    return Result<DurableReceipt>::failure(
++        frame.error().code, frame.error().offset, frame.error().context);
++  }
++  if (frame.value().payload.size() != detail::kReceiptPayloadSize) {
++    return Result<DurableReceipt>::failure(
++        FormatErrc::length_mismatch, 8, frame.value().payload.size());
++  }
++  DurableReceipt value;
++  value.version = frame.value().version;
++  detail::Reader reader(frame.value().payload);
++  std::uint8_t reserved{};
++  if (!reader.fixed(value.cluster_uuid) || !reader.fixed(value.object_id) ||
++      !reader.u64(value.data_generation) || !reader.u64(value.extent_index) ||
++      !reader.u64(value.layout_epoch) ||
++      !reader.fixed(value.storage_node_uuid) ||
++      !reader.fixed(value.device_uuid) || !reader.u8(value.shard_index) ||
++      !reader.u8(value.k) || !reader.u8(value.m) || !reader.u8(reserved) ||
++      !reader.u32(value.payload_length) ||
++      !reader.fixed(value.payload_blake3) ||
++      !reader.u64(value.seal_sequence)) {
++    return detail::read_failure<DurableReceipt>(reader);
++  }
++  if (reserved != 0) {
++    return Result<DurableReceipt>::failure(FormatErrc::noncanonical,
++                                           detail::kFramePrefixSize + 107,
++                                           reserved);
++  }
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return detail::validation_failure<DurableReceipt>(error);
++  }
++  return Result<DurableReceipt>::success(std::move(value));
++}
++
++inline Result<Bytes> encode_placement_map(const PlacementMap& value) {
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return Result<Bytes>::failure(error.code, error.offset, error.context);
++  }
++  detail::Writer payload;
++  payload.fixed(value.cluster_uuid);
++  payload.u64(value.placement_epoch);
++  payload.u64(value.committed_raft_index);
++  payload.u64(value.required_format_features);
++  payload.fixed(value.signer_uuid);
++  payload.u16(static_cast<std::uint16_t>(value.entries.size()));
++  for (const auto& entry : value.entries) {
++    payload.fixed(entry.node_uuid);
++    payload.fixed(entry.device_uuid);
++    payload.fixed(entry.failure_domain_uuid);
++    payload.u64(entry.capacity_bytes);
++    payload.u64(entry.available_bytes);
++    payload.u32(entry.weight);
++    payload.u8(static_cast<std::uint8_t>(entry.state));
++  }
++  payload.fixed(value.signature);
++  return Result<Bytes>::success(detail::encode_frame(
++      kPlacementMapMagic, value.version, payload.bytes()));
++}
++
++inline Result<PlacementMap> decode_placement_map(
++    std::span<const Byte> input, std::uint64_t supported_format_features = 0) {
++  constexpr auto maximum = detail::kPlacementFixedPayloadSize +
++                           detail::kPlacementEntrySize *
++                               kMaximumPlacementEntries;
++  auto frame = detail::decode_frame(input, kPlacementMapMagic, {1, 0, 0},
++                                    maximum);
++  if (!frame) {
++    return Result<PlacementMap>::failure(
++        frame.error().code, frame.error().offset, frame.error().context);
++  }
++  PlacementMap value;
++  value.version = frame.value().version;
++  detail::Reader reader(frame.value().payload);
++  std::uint16_t entry_count{};
++  if (!reader.fixed(value.cluster_uuid) || !reader.u64(value.placement_epoch) ||
++      !reader.u64(value.committed_raft_index) ||
++      !reader.u64(value.required_format_features) ||
++      !reader.fixed(value.signer_uuid) || !reader.u16(entry_count)) {
++    return detail::read_failure<PlacementMap>(reader);
++  }
++  if (entry_count == 0 || entry_count > kMaximumPlacementEntries) {
++    return Result<PlacementMap>::failure(FormatErrc::size_limit,
++                                         detail::kFramePrefixSize + 56,
++                                         entry_count);
++  }
++  const std::size_t expected_remaining =
++      static_cast<std::size_t>(entry_count) * detail::kPlacementEntrySize +
++      value.signature.size();
++  if (reader.remaining() != expected_remaining) {
++    return Result<PlacementMap>::failure(
++        FormatErrc::length_mismatch,
++        detail::kFramePrefixSize + reader.position(), expected_remaining);
++  }
++  value.entries.reserve(entry_count);
++  for (std::uint16_t index = 0; index != entry_count; ++index) {
++    PlacementEntry entry;
++    std::uint8_t state{};
++    if (!reader.fixed(entry.node_uuid) || !reader.fixed(entry.device_uuid) ||
++        !reader.fixed(entry.failure_domain_uuid) ||
++        !reader.u64(entry.capacity_bytes) ||
++        !reader.u64(entry.available_bytes) || !reader.u32(entry.weight) ||
++        !reader.u8(state)) {
++      return detail::read_failure<PlacementMap>(reader);
++    }
++    entry.state = static_cast<PlacementState>(state);
++    value.entries.push_back(entry);
++  }
++  if (!reader.fixed(value.signature)) {
++    return detail::read_failure<PlacementMap>(reader);
++  }
++  if (const auto unknown =
++          value.required_format_features & ~supported_format_features;
++      unknown != 0) {
++    return Result<PlacementMap>::failure(FormatErrc::unsupported_feature,
++                                         detail::kFramePrefixSize + 32,
++                                         unknown);
++  }
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return detail::validation_failure<PlacementMap>(error);
++  }
++  return Result<PlacementMap>::success(std::move(value));
++}
++
++inline Result<Bytes> encode_raft_command(const RaftCommand& value) {
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return Result<Bytes>::failure(error.code, error.offset, error.context);
++  }
++  detail::Writer payload;
++  payload.fixed(value.cluster_uuid);
++  payload.fixed(value.client_uuid);
++  payload.u64(value.session_epoch);
++  payload.u64(value.request_sequence);
++  payload.u16(static_cast<std::uint16_t>(value.kind));
++  payload.u64(value.required_features);
++  payload.u32(static_cast<std::uint32_t>(value.body.size()));
++  payload.raw(value.body);
++  return Result<Bytes>::success(detail::encode_frame(
++      kRaftCommandMagic, value.version, payload.bytes()));
++}
++
++inline Result<RaftCommand> decode_raft_command(
++    std::span<const Byte> input, std::uint64_t supported_features = 0) {
++  auto frame = detail::decode_frame(
++      input, kRaftCommandMagic, {1, 0, 0},
++      detail::kRaftFixedPayloadSize + kMaximumRaftCommandBody);
++  if (!frame) {
++    return Result<RaftCommand>::failure(
++        frame.error().code, frame.error().offset, frame.error().context);
++  }
++  RaftCommand value;
++  value.version = frame.value().version;
++  detail::Reader reader(frame.value().payload);
++  std::uint16_t kind{};
++  std::uint32_t body_size{};
++  if (!reader.fixed(value.cluster_uuid) || !reader.fixed(value.client_uuid) ||
++      !reader.u64(value.session_epoch) ||
++      !reader.u64(value.request_sequence) || !reader.u16(kind) ||
++      !reader.u64(value.required_features) || !reader.u32(body_size)) {
++    return detail::read_failure<RaftCommand>(reader);
++  }
++  if (body_size > kMaximumRaftCommandBody) {
++    return Result<RaftCommand>::failure(FormatErrc::size_limit,
++                                        detail::kFramePrefixSize + 58,
++                                        body_size);
++  }
++  if (body_size != reader.remaining()) {
++    return Result<RaftCommand>::failure(FormatErrc::length_mismatch,
++                                        detail::kFramePrefixSize + 58,
++                                        body_size);
++  }
++  if (!reader.raw(body_size, value.body)) {
++    return detail::read_failure<RaftCommand>(reader);
++  }
++  value.kind = static_cast<RaftCommandKind>(kind);
++  if (const auto unknown = value.required_features & ~supported_features;
++      unknown != 0) {
++    return Result<RaftCommand>::failure(FormatErrc::unsupported_feature,
++                                        detail::kFramePrefixSize + 50,
++                                        unknown);
++  }
++  if (const auto error = detail::validate(value);
++      error.code != FormatErrc::none) {
++    return detail::validation_failure<RaftCommand>(error);
++  }
++  return Result<RaftCommand>::success(std::move(value));
++}
++
++}  // namespace harnessfs::format
+diff --git a/include/harnessfs/format/schemas.hpp b/include/harnessfs/format/schemas.hpp
+new file mode 100644
+index 0000000..6ecde1e
+--- /dev/null
++++ b/include/harnessfs/format/schemas.hpp
+@@ -0,0 +1,153 @@
++#pragma once
++
++#include "codec.hpp"
++
++#include <array>
++#include <cstdint>
++#include <vector>
++
++namespace harnessfs::format {
++
++using Uuid = std::array<Byte, 16>;
++using Digest256 = std::array<Byte, 32>;
++using Signature512 = std::array<Byte, 64>;
++
++inline constexpr SchemaVersion kPersistentVersion{1, 0};
++inline constexpr SchemaVersion kWireVersion{1, 1};
++inline constexpr SchemaVersion kReceiptVersion{1, 0};
++inline constexpr SchemaVersion kPlacementMapVersion{1, 0};
++inline constexpr SchemaVersion kRaftCommandVersion{1, 0};
++
++inline constexpr std::uint32_t kMaximumLogicalRecord = 4U * 1024U * 1024U;
++inline constexpr std::uint32_t kMaximumWireBody = 1024U * 1024U;
++inline constexpr std::uint32_t kMaximumRaftCommandBody = 1024U * 1024U;
++inline constexpr std::uint16_t kMaximumPlacementEntries = 1024;
++
++enum class Codec : std::uint8_t {
++  rep2 = 1,
++  rep3 = 2,
++  xor_p = 3,
++  reed_solomon_pq = 4,
++};
++
++struct PersistentHeader {
++  SchemaVersion version{kPersistentVersion};
++  Uuid cluster_uuid{};
++  Digest256 object_id{};
++  std::uint64_t data_generation{};
++  std::uint64_t extent_index{};
++  std::uint64_t layout_epoch{};
++  std::uint8_t k{};
++  std::uint8_t m{};
++  std::uint8_t shard_index{};
++  Codec codec{};
++  std::uint32_t logical_length{};
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++
++  friend bool operator==(const PersistentHeader&,
++                         const PersistentHeader&) = default;
++};
++
++enum class WireMessageType : std::uint16_t {
++  hello = 1,
++  request = 2,
++  response = 3,
++  storage_write = 4,
++  storage_read = 5,
++  control = 6,
++};
++
++struct WireEnvelope {
++  SchemaVersion version{kWireVersion};
++  Uuid cluster_uuid{};
++  Uuid peer_uuid{};
++  Uuid request_uuid{};
++  std::uint64_t sequence{};
++  WireMessageType message_type{};
++  std::uint16_t flags{};
++  std::uint64_t required_features{};
++  std::uint64_t optional_features{};
++  Bytes body;
++
++  friend bool operator==(const WireEnvelope&, const WireEnvelope&) = default;
++};
++
++struct DurableReceipt {
++  SchemaVersion version{kReceiptVersion};
++  Uuid cluster_uuid{};
++  Digest256 object_id{};
++  std::uint64_t data_generation{};
++  std::uint64_t extent_index{};
++  std::uint64_t layout_epoch{};
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++  std::uint8_t shard_index{};
++  std::uint8_t k{};
++  std::uint8_t m{};
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++  std::uint64_t seal_sequence{};
++
++  friend bool operator==(const DurableReceipt&, const DurableReceipt&) =
++      default;
++};
++
++enum class PlacementState : std::uint8_t {
++  eligible = 1,
++  draining = 2,
++  unavailable = 3,
++};
++
++struct PlacementEntry {
++  Uuid node_uuid{};
++  Uuid device_uuid{};
++  Uuid failure_domain_uuid{};
++  std::uint64_t capacity_bytes{};
++  std::uint64_t available_bytes{};
++  std::uint32_t weight{};
++  PlacementState state{};
++
++  friend bool operator==(const PlacementEntry&, const PlacementEntry&) =
++      default;
++};
++
++struct PlacementMap {
++  SchemaVersion version{kPlacementMapVersion};
++  Uuid cluster_uuid{};
++  std::uint64_t placement_epoch{};
++  std::uint64_t committed_raft_index{};
++  std::uint64_t required_format_features{};
++  Uuid signer_uuid{};
++  std::vector<PlacementEntry> entries;
++  Signature512 signature{};
++
++  friend bool operator==(const PlacementMap&, const PlacementMap&) = default;
++};
++
++enum class RaftCommandKind : std::uint16_t {
++  create = 1,
++  rename = 2,
++  link = 3,
++  unlink = 4,
++  publish_manifest = 5,
++  acknowledge_result_floor = 6,
++  expire_session = 7,
++  update_cluster = 8,
++  commit_format_feature = 9,
++};
++
++struct RaftCommand {
++  SchemaVersion version{kRaftCommandVersion};
++  Uuid cluster_uuid{};
++  Uuid client_uuid{};
++  std::uint64_t session_epoch{};
++  std::uint64_t request_sequence{};
++  RaftCommandKind kind{};
++  std::uint64_t required_features{};
++  Bytes body;
++
++  friend bool operator==(const RaftCommand&, const RaftCommand&) = default;
++};
++
++}  // namespace harnessfs::format
+diff --git a/schemas/README.md b/schemas/README.md
+new file mode 100644
+index 0000000..e92e75d
+--- /dev/null
++++ b/schemas/README.md
+@@ -0,0 +1,56 @@
++# HarnessFS format registry
++
++Status: frozen Community v1 contract.
++
++The five JSON files in this directory are the machine-readable logical schemas
++for the C++20 binding in `include/harnessfs/format`. Each schema owns its magic,
++version, payload layout, size bound, compatibility range, and semantic rules.
++Changing one schema never changes another schema's version.
++
++## Common frame
++
++Every integer is unsigned, fixed width, and little-endian. A frame is:
++
++```text
++magic[4] | major:u16 | minor:u16 | payload_length:u32 |
++payload[payload_length] | crc32c:u32
++```
++
++The Castagnoli CRC32C covers every byte from `magic` through the final payload
++byte. It is stored little-endian. No implicit padding, native-width integer,
++native byte order, or unbounded collection appears on disk or on the wire.
++
++Persistent headers (`HFSP`), durable receipts (`HFSR`), placement maps (`HFSM`),
++and Raft commands (`HFSC`) accept exactly version 1.0. Wire envelopes (`HFSW`)
++are currently 1.1 and accept 1.0 and 1.1, implementing the current/previous
++minor rolling-upgrade promise. Wire 1.0 omits both feature words; all later
++fields remain in the same order. Encoders emit the version explicitly carried
++by their typed input and otherwise default to the current version.
++
++## Failure and canonicalization rules
++
++Decoders fail closed and return one of the stable `FormatErrc` values. They do
++not return partially decoded values.
++
++- Fewer bytes than declared is `truncated`; extra bytes is `trailing_bytes`.
++- Wrong magic is `bad_magic`. An out-of-range major or minor is
++  `unsupported_version`, checked as soon as the eight-byte identity prefix is
++  available so incompatibility is explicit.
++- Declared lengths above their schema limit are `size_limit`; inconsistent
++  internal or fixed lengths are `length_mismatch`.
++- A bad CRC is `checksum_mismatch`. Semantic range, enum, identity, or layout
++  failures are `invalid_field`; nonzero reserved bytes and unsorted maps are
++  `noncanonical`.
++- Unknown required feature bits are `unsupported_feature` and report the
++  unknown mask. Unknown optional wire bits are preserved. A placement-map
++  signature is transported, but cryptographic key lookup and verification are
++  deliberately the caller's responsibility.
++- Placement entries are strictly sorted by `(node_uuid, device_uuid)`, contain
++  globally unique device UUIDs, and are encoded without map/hash iteration.
++  Together with fixed widths, this makes every valid object encode to one byte
++  sequence.
++
++The checked-in vectors under `tests/fixtures/formats` are the byte-for-byte
++goldens. Contract tests round-trip all vectors, cover wire 1.0/1.1 compatibility,
++and exercise version, feature, corruption, truncation, length, canonical-order,
++and semantic-layout failures.
+diff --git a/schemas/durable-receipt.v1.schema.json b/schemas/durable-receipt.v1.schema.json
+new file mode 100644
+index 0000000..8ae542c
+--- /dev/null
++++ b/schemas/durable-receipt.v1.schema.json
+@@ -0,0 +1,42 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/durable-receipt.v1.schema.json",
++  "title": "HarnessFS sealed-object durable receipt",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "version", "cluster_uuid", "object_id", "data_generation", "extent_index",
++    "layout_epoch", "storage_node_uuid", "device_uuid", "shard_index", "k",
++    "m", "payload_length", "payload_blake3", "seal_sequence"
++  ],
++  "properties": {
++    "version": {"const": "1.0"},
++    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "data_generation": {"type": "integer", "minimum": 1},
++    "extent_index": {"type": "integer", "minimum": 0},
++    "layout_epoch": {"type": "integer", "minimum": 1},
++    "storage_node_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "device_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
++    "k": {"type": "integer", "minimum": 1, "maximum": 4},
++    "m": {"type": "integer", "minimum": 1, "maximum": 2},
++    "payload_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
++    "payload_blake3": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "seal_sequence": {"type": "integer", "minimum": 1}
++  },
++  "x-harnessfs-binary": {
++    "magic": "HFSR",
++    "version": {"current": [1, 0], "accepted": [[1, 0]]},
++    "payloadBytes": 152,
++    "fieldOrder": [
++      ["cluster_uuid", "bytes", 16], ["object_id", "bytes", 32],
++      ["data_generation", "u64"], ["extent_index", "u64"],
++      ["layout_epoch", "u64"], ["storage_node_uuid", "bytes", 16],
++      ["device_uuid", "bytes", 16], ["shard_index", "u8"], ["k", "u8"],
++      ["m", "u8"], ["reserved", "u8", 0], ["payload_length", "u32"],
++      ["payload_blake3", "bytes", 32], ["seal_sequence", "u64"]
++    ],
++    "rules": ["k_plus_m_lte_6", "shard_index_lt_k_plus_m", "identities_nonzero"]
++  }
++}
+diff --git a/schemas/persistent-header.v1.schema.json b/schemas/persistent-header.v1.schema.json
+new file mode 100644
+index 0000000..aaf9cfd
+--- /dev/null
++++ b/schemas/persistent-header.v1.schema.json
+@@ -0,0 +1,46 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/persistent-header.v1.schema.json",
++  "title": "HarnessFS persistent shard or replica header",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "version", "cluster_uuid", "object_id", "data_generation",
++    "extent_index", "layout_epoch", "k", "m", "shard_index", "codec",
++    "logical_length", "payload_length", "payload_blake3"
++  ],
++  "properties": {
++    "version": {"const": "1.0"},
++    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
++    "data_generation": {"type": "integer", "minimum": 1},
++    "extent_index": {"type": "integer", "minimum": 0},
++    "layout_epoch": {"type": "integer", "minimum": 1},
++    "k": {"type": "integer", "minimum": 1, "maximum": 4},
++    "m": {"type": "integer", "minimum": 1, "maximum": 2},
++    "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
++    "codec": {"enum": ["rep2", "rep3", "xor_p", "reed_solomon_pq"]},
++    "logical_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
++    "payload_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
++    "payload_blake3": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
++  },
++  "x-harnessfs-binary": {
++    "magic": "HFSP",
++    "version": {"current": [1, 0], "accepted": [[1, 0]]},
++    "payloadBytes": 116,
++    "fieldOrder": [
++      ["cluster_uuid", "bytes", 16], ["object_id", "bytes", 32],
++      ["data_generation", "u64"], ["extent_index", "u64"],
++      ["layout_epoch", "u64"], ["k", "u8"], ["m", "u8"],
++      ["shard_index", "u8"], ["codec", "u8"],
++      ["logical_length", "u32"], ["payload_length", "u32"],
++      ["payload_blake3", "bytes", 32]
++    ],
++    "rules": [
++      "k_plus_m_lte_6", "shard_index_lt_k_plus_m",
++      "rep2_iff_k1_m1", "rep3_iff_k1_m2",
++      "xor_p_iff_k_gte2_m1", "reed_solomon_pq_iff_k_gte2_m2",
++      "payload_length_eq_ceil_logical_length_div_k", "identities_nonzero"
++    ]
++  }
++}
+diff --git a/schemas/placement-map.v1.schema.json b/schemas/placement-map.v1.schema.json
+new file mode 100644
+index 0000000..019cdbc
+--- /dev/null
++++ b/schemas/placement-map.v1.schema.json
+@@ -0,0 +1,61 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/placement-map.v1.schema.json",
++  "title": "HarnessFS signed placement map",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "version", "cluster_uuid", "placement_epoch", "committed_raft_index",
++    "required_format_features", "signer_uuid", "entries", "signature"
++  ],
++  "properties": {
++    "version": {"const": "1.0"},
++    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "placement_epoch": {"type": "integer", "minimum": 1},
++    "committed_raft_index": {"type": "integer", "minimum": 1},
++    "required_format_features": {"type": "integer", "minimum": 0},
++    "signer_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "entries": {
++      "type": "array", "minItems": 1, "maxItems": 1024,
++      "items": {
++        "type": "object", "additionalProperties": false,
++        "required": [
++          "node_uuid", "device_uuid", "failure_domain_uuid", "capacity_bytes",
++          "available_bytes", "weight", "state"
++        ],
++        "properties": {
++          "node_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++          "device_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++          "failure_domain_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++          "capacity_bytes": {"type": "integer", "minimum": 1},
++          "available_bytes": {"type": "integer", "minimum": 0},
++          "weight": {"type": "integer", "minimum": 1},
++          "state": {"enum": ["eligible", "draining", "unavailable"]}
++        }
++      }
++    },
++    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
++  },
++  "x-harnessfs-binary": {
++    "magic": "HFSM",
++    "version": {"current": [1, 0], "accepted": [[1, 0]]},
++    "maximumEntries": 1024,
++    "fixedPayloadBytes": 122,
++    "entryBytes": 69,
++    "fieldOrder": [
++      ["cluster_uuid", "bytes", 16], ["placement_epoch", "u64"],
++      ["committed_raft_index", "u64"], ["required_format_features", "u64"],
++      ["signer_uuid", "bytes", 16], ["entry_count", "u16"],
++      ["entries", "placement_entry", "entry_count"], ["signature", "bytes", 64]
++    ],
++    "entryFieldOrder": [
++      ["node_uuid", "bytes", 16], ["device_uuid", "bytes", 16],
++      ["failure_domain_uuid", "bytes", 16], ["capacity_bytes", "u64"],
++      ["available_bytes", "u64"], ["weight", "u32"], ["state", "u8"]
++    ],
++    "rules": [
++      "entries_strictly_sorted_by_node_then_device", "device_uuid_globally_unique",
++      "available_bytes_lte_capacity_bytes", "identities_and_signature_nonzero"
++    ]
++  }
++}
+diff --git a/schemas/raft-command.v1.schema.json b/schemas/raft-command.v1.schema.json
+new file mode 100644
+index 0000000..844b9d0
+--- /dev/null
++++ b/schemas/raft-command.v1.schema.json
+@@ -0,0 +1,39 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/raft-command.v1.schema.json",
++  "title": "HarnessFS namespace Raft command envelope",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "version", "cluster_uuid", "client_uuid", "session_epoch",
++    "request_sequence", "kind", "required_features", "body"
++  ],
++  "properties": {
++    "version": {"const": "1.0"},
++    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "client_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "session_epoch": {"type": "integer", "minimum": 1},
++    "request_sequence": {"type": "integer", "minimum": 1},
++    "kind": {
++      "enum": [
++        "create", "rename", "link", "unlink", "publish_manifest",
++        "acknowledge_result_floor", "expire_session", "update_cluster",
++        "commit_format_feature"
++      ]
++    },
++    "required_features": {"type": "integer", "minimum": 0},
++    "body": {"type": "string", "contentEncoding": "base64", "maxLength": 1398104}
++  },
++  "x-harnessfs-binary": {
++    "magic": "HFSC",
++    "version": {"current": [1, 0], "accepted": [[1, 0]]},
++    "maximumBodyBytes": 1048576,
++    "fieldOrder": [
++      ["cluster_uuid", "bytes", 16], ["client_uuid", "bytes", 16],
++      ["session_epoch", "u64"], ["request_sequence", "u64"],
++      ["kind", "u16"], ["required_features", "u64"],
++      ["body_length", "u32"], ["body", "bytes", "body_length"]
++    ],
++    "rules": ["identities_nonzero", "request_identity_is_deduplication_key"]
++  }
++}
+diff --git a/schemas/wire-envelope.v1.schema.json b/schemas/wire-envelope.v1.schema.json
+new file mode 100644
+index 0000000..e765ad6
+--- /dev/null
++++ b/schemas/wire-envelope.v1.schema.json
+@@ -0,0 +1,44 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/wire-envelope.v1.schema.json",
++  "title": "HarnessFS wire envelope",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "version", "cluster_uuid", "peer_uuid", "request_uuid", "sequence",
++    "message_type", "flags", "required_features", "optional_features", "body"
++  ],
++  "properties": {
++    "version": {"enum": ["1.0", "1.1"]},
++    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "peer_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "request_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
++    "sequence": {"type": "integer", "minimum": 1},
++    "message_type": {
++      "enum": ["hello", "request", "response", "storage_write", "storage_read", "control"]
++    },
++    "flags": {"type": "integer", "minimum": 0, "maximum": 3},
++    "required_features": {"type": "integer", "minimum": 0},
++    "optional_features": {"type": "integer", "minimum": 0},
++    "body": {"type": "string", "contentEncoding": "base64", "maxLength": 1398104}
++  },
++  "x-harnessfs-binary": {
++    "magic": "HFSW",
++    "version": {"current": [1, 1], "accepted": [[1, 0], [1, 1]]},
++    "maximumBodyBytes": 1048576,
++    "fieldOrderV1_0": [
++      ["cluster_uuid", "bytes", 16], ["peer_uuid", "bytes", 16],
++      ["request_uuid", "bytes", 16], ["sequence", "u64"],
++      ["message_type", "u16"], ["flags", "u16"], ["body_length", "u32"],
++      ["body", "bytes", "body_length"]
++    ],
++    "fieldOrderV1_1": [
++      ["cluster_uuid", "bytes", 16], ["peer_uuid", "bytes", 16],
++      ["request_uuid", "bytes", 16], ["sequence", "u64"],
++      ["message_type", "u16"], ["flags", "u16"],
++      ["required_features", "u64"], ["optional_features", "u64"],
++      ["body_length", "u32"], ["body", "bytes", "body_length"]
++    ],
++    "rules": ["version_1_0_feature_words_are_implicitly_zero", "identities_nonzero"]
++  }
++}
+diff --git a/tests/cpp/format/format_contract_test.cc b/tests/cpp/format/format_contract_test.cc
+new file mode 100644
+index 0000000..4bdedb9
+--- /dev/null
++++ b/tests/cpp/format/format_contract_test.cc
+@@ -0,0 +1,410 @@
++#include <harnessfs/format/formats.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <iostream>
++#include <span>
++#include <string_view>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::format;
++
++constexpr Byte kPersistentGolden[] = {
++#include "../../fixtures/formats/persistent_v1.inc"
++};
++constexpr Byte kWireV11Golden[] = {
++#include "../../fixtures/formats/wire_v1_1.inc"
++};
++constexpr Byte kWireV10Golden[] = {
++#include "../../fixtures/formats/wire_v1_0.inc"
++};
++constexpr Byte kReceiptGolden[] = {
++#include "../../fixtures/formats/receipt_v1.inc"
++};
++constexpr Byte kPlacementGolden[] = {
++#include "../../fixtures/formats/placement_map_v1.inc"
++};
++constexpr Byte kRaftGolden[] = {
++#include "../../fixtures/formats/raft_command_v1.inc"
++};
++constexpr std::array<Byte, 9> kCrc32cCheck{
++    '1', '2', '3', '4', '5', '6', '7', '8', '9'};
++static_assert(checksum_crc32c(kCrc32cCheck) == 0xe306'9283U);
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++template <class T>
++void expect_error(const Result<T>& result, FormatErrc code, int line) {
++  if (result || result.error().code != code) {
++    std::cerr << "line " << line << ": expected " << to_string(code)
++              << ", got "
++              << (result ? "success" : to_string(result.error().code)) << '\n';
++    ++failures;
++  }
++}
++
++#define EXPECT_ERROR(result, code) expect_error((result), (code), __LINE__)
++
++template <std::size_t N>
++std::array<Byte, N> filled(Byte first) {
++  std::array<Byte, N> value{};
++  for (std::size_t index = 0; index != N; ++index) {
++    value[index] = static_cast<Byte>(first + index);
++  }
++  return value;
++}
++
++template <std::size_t N>
++Bytes bytes_of(const Byte (&value)[N]) {
++  return Bytes(std::begin(value), std::end(value));
++}
++
++PersistentHeader persistent_sample() {
++  PersistentHeader value;
++  value.cluster_uuid = filled<16>(0x10);
++  value.object_id = filled<32>(0x20);
++  value.data_generation = 7;
++  value.extent_index = 3;
++  value.layout_epoch = 9;
++  value.k = 3;
++  value.m = 1;
++  value.shard_index = 2;
++  value.codec = Codec::xor_p;
++  value.logical_length = 3 * 1024 * 1024;
++  value.payload_length = 1024 * 1024;
++  value.payload_blake3 = filled<32>(0x40);
++  return value;
++}
++
++WireEnvelope wire_sample(SchemaVersion version = kWireVersion) {
++  WireEnvelope value;
++  value.version = version;
++  value.cluster_uuid = filled<16>(0x10);
++  value.peer_uuid = filled<16>(0x50);
++  value.request_uuid = filled<16>(0x60);
++  value.sequence = version.minor == 0 ? 41 : 42;
++  value.message_type = WireMessageType::storage_write;
++  value.flags = 1;
++  if (version.minor == 0) {
++    value.body = {0x6f, 0x6c, 0x64};
++  } else {
++    value.required_features = 2;
++    value.optional_features = 4;
++    value.body = {0xde, 0xad, 0xbe, 0xef};
++  }
++  return value;
++}
++
++DurableReceipt receipt_sample() {
++  DurableReceipt value;
++  value.cluster_uuid = filled<16>(0x10);
++  value.object_id = filled<32>(0x20);
++  value.data_generation = 7;
++  value.extent_index = 3;
++  value.layout_epoch = 9;
++  value.storage_node_uuid = filled<16>(0x70);
++  value.device_uuid = filled<16>(0x80);
++  value.shard_index = 2;
++  value.k = 3;
++  value.m = 1;
++  value.payload_length = 1024 * 1024;
++  value.payload_blake3 = filled<32>(0x40);
++  value.seal_sequence = 99;
++  return value;
++}
++
++PlacementMap placement_sample() {
++  PlacementMap value;
++  value.cluster_uuid = filled<16>(0x10);
++  value.placement_epoch = 11;
++  value.committed_raft_index = 22;
++  value.required_format_features = 8;
++  value.signer_uuid = filled<16>(0x90);
++
++  PlacementEntry first;
++  first.node_uuid = filled<16>(0xa0);
++  first.device_uuid = filled<16>(0xb0);
++  first.failure_domain_uuid = filled<16>(0xc0);
++  first.capacity_bytes = 1'000'000'000;
++  first.available_bytes = 700'000'000;
++  first.weight = 1000;
++  first.state = PlacementState::eligible;
++
++  PlacementEntry second;
++  second.node_uuid = filled<16>(0xd0);
++  second.device_uuid = filled<16>(0xe0);
++  second.failure_domain_uuid = filled<16>(0xf0);
++  second.capacity_bytes = 2'000'000'000;
++  second.available_bytes = 1'200'000'000;
++  second.weight = 900;
++  second.state = PlacementState::draining;
++
++  value.entries = {first, second};
++  value.signature = filled<64>(1);
++  return value;
++}
++
++RaftCommand raft_sample() {
++  RaftCommand value;
++  value.cluster_uuid = filled<16>(0x10);
++  value.client_uuid = filled<16>(0x60);
++  value.session_epoch = 5;
++  value.request_sequence = 44;
++  value.kind = RaftCommandKind::rename;
++  value.required_features = 16;
++  value.body = {1, 2, 3, 4, 5};
++  return value;
++}
++
++void rewrite_crc(Bytes& bytes) {
++  CHECK(bytes.size() >= 4);
++  const std::size_t offset = bytes.size() - 4;
++  const auto crc = checksum_crc32c(std::span<const Byte>(bytes).first(offset));
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes[offset + shift / 8] = static_cast<Byte>(crc >> shift);
++  }
++}
++
++void write_u32(Bytes& bytes, std::size_t offset, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes[offset + shift / 8] = static_cast<Byte>(value >> shift);
++  }
++}
++
++void test_golden_round_trips() {
++  const auto persistent_bytes = bytes_of(kPersistentGolden);
++  const auto persistent_encoded = encode_persistent(persistent_sample());
++  CHECK(persistent_encoded);
++  CHECK(persistent_encoded.value() == persistent_bytes);
++  const auto persistent_decoded = decode_persistent(persistent_bytes);
++  CHECK(persistent_decoded);
++  CHECK(persistent_decoded.value() == persistent_sample());
++  CHECK(encode_persistent(persistent_decoded.value()).value() ==
++        persistent_bytes);
++
++  const auto wire_v11_bytes = bytes_of(kWireV11Golden);
++  const auto wire_v11_encoded = encode_wire(wire_sample());
++  CHECK(wire_v11_encoded);
++  CHECK(wire_v11_encoded.value() == wire_v11_bytes);
++  const auto wire_v11_decoded = decode_wire(wire_v11_bytes, 2);
++  CHECK(wire_v11_decoded);
++  CHECK(wire_v11_decoded.value() == wire_sample());
++  CHECK(encode_wire(wire_v11_decoded.value()).value() == wire_v11_bytes);
++
++  const auto wire_v10_bytes = bytes_of(kWireV10Golden);
++  const auto wire_v10_value = wire_sample({1, 0});
++  const auto wire_v10_encoded = encode_wire(wire_v10_value);
++  CHECK(wire_v10_encoded);
++  CHECK(wire_v10_encoded.value() == wire_v10_bytes);
++  const auto wire_v10_decoded = decode_wire(wire_v10_bytes);
++  CHECK(wire_v10_decoded);
++  CHECK(wire_v10_decoded.value() == wire_v10_value);
++  CHECK(encode_wire(wire_v10_decoded.value()).value() == wire_v10_bytes);
++
++  const auto receipt_bytes = bytes_of(kReceiptGolden);
++  const auto receipt_encoded = encode_receipt(receipt_sample());
++  CHECK(receipt_encoded);
++  CHECK(receipt_encoded.value() == receipt_bytes);
++  const auto receipt_decoded = decode_receipt(receipt_bytes);
++  CHECK(receipt_decoded);
++  CHECK(receipt_decoded.value() == receipt_sample());
++  CHECK(encode_receipt(receipt_decoded.value()).value() == receipt_bytes);
++
++  const auto placement_bytes = bytes_of(kPlacementGolden);
++  const auto placement_encoded = encode_placement_map(placement_sample());
++  CHECK(placement_encoded);
++  CHECK(placement_encoded.value() == placement_bytes);
++  const auto placement_decoded = decode_placement_map(placement_bytes, 8);
++  CHECK(placement_decoded);
++  CHECK(placement_decoded.value() == placement_sample());
++  CHECK(encode_placement_map(placement_decoded.value()).value() ==
++        placement_bytes);
++
++  const auto raft_bytes = bytes_of(kRaftGolden);
++  const auto raft_encoded = encode_raft_command(raft_sample());
++  CHECK(raft_encoded);
++  CHECK(raft_encoded.value() == raft_bytes);
++  const auto raft_decoded = decode_raft_command(raft_bytes, 16);
++  CHECK(raft_decoded);
++  CHECK(raft_decoded.value() == raft_sample());
++  CHECK(encode_raft_command(raft_decoded.value()).value() == raft_bytes);
++
++  CHECK(encode_persistent(persistent_sample()).value() ==
++        encode_persistent(persistent_sample()).value());
++  CHECK(encode_placement_map(placement_sample()).value() ==
++        encode_placement_map(placement_sample()).value());
++}
++
++template <class Decoder>
++void expect_all_prefixes_truncated(const Bytes& bytes, Decoder decoder) {
++  for (std::size_t size = 0; size != bytes.size(); ++size) {
++    const auto result = decoder(std::span<const Byte>(bytes.data(), size));
++    if (result || result.error().code != FormatErrc::truncated) {
++      std::cerr << "prefix " << size << " did not fail as truncated\n";
++      ++failures;
++      return;
++    }
++  }
++}
++
++void test_truncation() {
++  expect_all_prefixes_truncated(bytes_of(kPersistentGolden), decode_persistent);
++  expect_all_prefixes_truncated(bytes_of(kWireV11Golden),
++                                [](auto bytes) { return decode_wire(bytes, 2); });
++  expect_all_prefixes_truncated(bytes_of(kWireV10Golden),
++                                [](auto bytes) { return decode_wire(bytes); });
++  expect_all_prefixes_truncated(bytes_of(kReceiptGolden), decode_receipt);
++  expect_all_prefixes_truncated(
++      bytes_of(kPlacementGolden),
++      [](auto bytes) { return decode_placement_map(bytes, 8); });
++  expect_all_prefixes_truncated(
++      bytes_of(kRaftGolden),
++      [](auto bytes) { return decode_raft_command(bytes, 16); });
++}
++
++void test_explicit_compatibility_failures() {
++  auto persistent = bytes_of(kPersistentGolden);
++  persistent[4] = 2;
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::unsupported_version);
++
++  auto wire = bytes_of(kWireV11Golden);
++  wire[6] = 2;
++  EXPECT_ERROR(decode_wire(wire, 2), FormatErrc::unsupported_version);
++
++  auto receipt = bytes_of(kReceiptGolden);
++  receipt[4] = 2;
++  EXPECT_ERROR(decode_receipt(receipt), FormatErrc::unsupported_version);
++
++  auto placement = bytes_of(kPlacementGolden);
++  placement[6] = 1;
++  EXPECT_ERROR(decode_placement_map(placement, 8),
++               FormatErrc::unsupported_version);
++
++  auto raft = bytes_of(kRaftGolden);
++  raft[4] = 2;
++  EXPECT_ERROR(decode_raft_command(raft, 16),
++               FormatErrc::unsupported_version);
++
++  EXPECT_ERROR(decode_wire(bytes_of(kWireV11Golden)),
++               FormatErrc::unsupported_feature);
++  EXPECT_ERROR(decode_placement_map(bytes_of(kPlacementGolden)),
++               FormatErrc::unsupported_feature);
++  EXPECT_ERROR(decode_raft_command(bytes_of(kRaftGolden)),
++               FormatErrc::unsupported_feature);
++  CHECK(decode_wire(bytes_of(kWireV10Golden)));
++}
++
++void test_malformed_frames() {
++  auto persistent = bytes_of(kPersistentGolden);
++  persistent[0] ^= 1;
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::bad_magic);
++
++  persistent = bytes_of(kPersistentGolden);
++  persistent[20] ^= 1;
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::checksum_mismatch);
++
++  persistent = bytes_of(kPersistentGolden);
++  persistent.push_back(0);
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::trailing_bytes);
++
++  persistent = bytes_of(kPersistentGolden);
++  write_u32(persistent, 92, 1);
++  rewrite_crc(persistent);
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::length_mismatch);
++
++  persistent = bytes_of(kPersistentGolden);
++  persistent[87] = 99;
++  rewrite_crc(persistent);
++  EXPECT_ERROR(decode_persistent(persistent), FormatErrc::invalid_field);
++
++  auto wire = bytes_of(kWireV11Golden);
++  write_u32(wire, 8, kMaximumWireBody + 81);
++  EXPECT_ERROR(decode_wire(wire, 2), FormatErrc::size_limit);
++
++  wire = bytes_of(kWireV11Golden);
++  write_u32(wire, 88, 9);
++  rewrite_crc(wire);
++  EXPECT_ERROR(decode_wire(wire, 2), FormatErrc::length_mismatch);
++
++  auto receipt = bytes_of(kReceiptGolden);
++  receipt[119] = 1;
++  rewrite_crc(receipt);
++  EXPECT_ERROR(decode_receipt(receipt), FormatErrc::noncanonical);
++
++  auto placement = bytes_of(kPlacementGolden);
++  std::swap_ranges(placement.begin() + 70, placement.begin() + 139,
++                   placement.begin() + 139);
++  rewrite_crc(placement);
++  EXPECT_ERROR(decode_placement_map(placement, 8), FormatErrc::noncanonical);
++
++  placement = bytes_of(kPlacementGolden);
++  placement[68] = 3;
++  rewrite_crc(placement);
++  EXPECT_ERROR(decode_placement_map(placement, 8),
++               FormatErrc::length_mismatch);
++
++  auto raft = bytes_of(kRaftGolden);
++  raft[60] = 0;
++  raft[61] = 0;
++  rewrite_crc(raft);
++  EXPECT_ERROR(decode_raft_command(raft, 16), FormatErrc::invalid_field);
++}
++
++void test_encoder_rejection() {
++  auto persistent = persistent_sample();
++  persistent.data_generation = 0;
++  EXPECT_ERROR(encode_persistent(persistent), FormatErrc::invalid_field);
++  persistent = persistent_sample();
++  persistent.version = {1, 1};
++  EXPECT_ERROR(encode_persistent(persistent),
++               FormatErrc::unsupported_version);
++
++  auto wire = wire_sample({1, 0});
++  wire.required_features = 1;
++  EXPECT_ERROR(encode_wire(wire), FormatErrc::invalid_field);
++
++  auto receipt = receipt_sample();
++  receipt.shard_index = 4;
++  EXPECT_ERROR(encode_receipt(receipt), FormatErrc::invalid_field);
++
++  auto placement = placement_sample();
++  std::reverse(placement.entries.begin(), placement.entries.end());
++  EXPECT_ERROR(encode_placement_map(placement), FormatErrc::noncanonical);
++  placement = placement_sample();
++  placement.entries[1].device_uuid = placement.entries[0].device_uuid;
++  EXPECT_ERROR(encode_placement_map(placement), FormatErrc::invalid_field);
++
++  auto raft = raft_sample();
++  raft.body.resize(static_cast<std::size_t>(kMaximumRaftCommandBody) + 1);
++  EXPECT_ERROR(encode_raft_command(raft), FormatErrc::size_limit);
++}
++
++}  // namespace
++
++int main() {
++  test_golden_round_trips();
++  test_truncation();
++  test_explicit_compatibility_failures();
++  test_malformed_frames();
++  test_encoder_rejection();
++  if (failures != 0) {
++    std::cerr << failures << " format contract check(s) failed\n";
++    return 1;
++  }
++  std::cout << "HarnessFS format contracts: ok\n";
++  return 0;
++}
+diff --git a/tests/cpp/format/hfs-module.cmake b/tests/cpp/format/hfs-module.cmake
+new file mode 100644
+index 0000000..d12896a
+--- /dev/null
++++ b/tests/cpp/format/hfs-module.cmake
+@@ -0,0 +1,15 @@
++hfs_add_cpp_module(
++  NAME format
++  TYPE INTERFACE_LIBRARY
++)
++target_include_directories(
++  hfs_format
++  INTERFACE "${HFS_REPOSITORY_ROOT}/include"
++)
++
++hfs_add_cpp_module(
++  NAME format_contract
++  TYPE TEST
++  SOURCES format_contract_test.cc
++  MODULE_DEPENDENCIES format
++)
+diff --git a/tests/fixtures/formats/persistent_v1.inc b/tests/fixtures/formats/persistent_v1.inc
+new file mode 100644
+index 0000000..cbf1f03
+--- /dev/null
++++ b/tests/fixtures/formats/persistent_v1.inc
+@@ -0,0 +1,11 @@
++0x48, 0x46, 0x53, 0x50, 0x01, 0x00, 0x00, 0x00, 0x74, 0x00, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
++0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33,
++0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
++0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x03, 0x01, 0x02, 0x03, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x10, 0x00,
++0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4a, 0x4b,
++0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
++0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x65, 0x23, 0x12, 0xc4
+diff --git a/tests/fixtures/formats/placement_map_v1.inc b/tests/fixtures/formats/placement_map_v1.inc
+new file mode 100644
+index 0000000..dc3770a
+--- /dev/null
++++ b/tests/fixtures/formats/placement_map_v1.inc
+@@ -0,0 +1,23 @@
++0x48, 0x46, 0x53, 0x4d, 0x01, 0x00, 0x00, 0x00, 0x04, 0x01, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x0b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97,
++0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f, 0x02, 0x00, 0xa0, 0xa1,
++0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad,
++0xae, 0xaf, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9,
++0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5,
++0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf, 0x00, 0xca,
++0x9a, 0x3b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x27, 0xb9, 0x29, 0x00, 0x00,
++0x00, 0x00, 0xe8, 0x03, 0x00, 0x00, 0x01, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4,
++0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0,
++0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xeb, 0xec,
++0xed, 0xee, 0xef, 0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
++0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff, 0x00, 0x94, 0x35, 0x77, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x8c, 0x86, 0x47, 0x00, 0x00, 0x00, 0x00, 0x84,
++0x03, 0x00, 0x00, 0x02, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
++0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14,
++0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
++0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c,
++0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38,
++0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0xf0, 0x27, 0x75, 0x03
+diff --git a/tests/fixtures/formats/raft_command_v1.inc b/tests/fixtures/formats/raft_command_v1.inc
+new file mode 100644
+index 0000000..18f341e
+--- /dev/null
++++ b/tests/fixtures/formats/raft_command_v1.inc
+@@ -0,0 +1,7 @@
++0x48, 0x46, 0x53, 0x43, 0x01, 0x00, 0x00, 0x00, 0x43, 0x00, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x60, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67,
++0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x05, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x02, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00,
++0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0xcc, 0x27, 0x97, 0xce
+diff --git a/tests/fixtures/formats/receipt_v1.inc b/tests/fixtures/formats/receipt_v1.inc
+new file mode 100644
+index 0000000..303db37
+--- /dev/null
++++ b/tests/fixtures/formats/receipt_v1.inc
+@@ -0,0 +1,14 @@
++0x48, 0x46, 0x53, 0x52, 0x01, 0x00, 0x00, 0x00, 0x98, 0x00, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
++0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x32, 0x33,
++0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f,
++0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x7b,
++0x7c, 0x7d, 0x7e, 0x7f, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
++0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f, 0x02, 0x03, 0x01, 0x00,
++0x00, 0x00, 0x10, 0x00, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
++0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x53,
++0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f,
++0x63, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x38, 0x1d, 0x8f
+diff --git a/tests/fixtures/formats/wire_v1_0.inc b/tests/fixtures/formats/wire_v1_0.inc
+new file mode 100644
+index 0000000..b346328
+--- /dev/null
++++ b/tests/fixtures/formats/wire_v1_0.inc
+@@ -0,0 +1,7 @@
++0x48, 0x46, 0x53, 0x57, 0x01, 0x00, 0x00, 0x00, 0x43, 0x00, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
++0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61, 0x62, 0x63,
++0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f,
++0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00,
++0x03, 0x00, 0x00, 0x00, 0x6f, 0x6c, 0x64, 0x8b, 0x87, 0x7d, 0xb4
+diff --git a/tests/fixtures/formats/wire_v1_1.inc b/tests/fixtures/formats/wire_v1_1.inc
+new file mode 100644
+index 0000000..fc4de79
+--- /dev/null
++++ b/tests/fixtures/formats/wire_v1_1.inc
+@@ -0,0 +1,9 @@
++0x48, 0x46, 0x53, 0x57, 0x01, 0x00, 0x01, 0x00, 0x54, 0x00, 0x00, 0x00,
++0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
++0x1c, 0x1d, 0x1e, 0x1f, 0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57,
++0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61, 0x62, 0x63,
++0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f,
++0x2a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01, 0x00,
++0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
++0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xde, 0xad, 0xbe, 0xef,
++0x8e, 0xc1, 0xf7, 0xe6

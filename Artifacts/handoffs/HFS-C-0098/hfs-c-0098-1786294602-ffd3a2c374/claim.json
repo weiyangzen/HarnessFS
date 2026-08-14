@@ -1,0 +1,266 @@
+{
+  "acceptance": "fresh `cpp-build`, `cpp-unit`, `rust-build`, and `rust-unit` runs all pass; with `HFS_ENABLE_CPP=OFF` the format manifest creates or mutates no C++ target and never calls a target command on `hfs_format`, while C++-enabled builds retain the complete format contract and a regression fixture fails if either profile boundary is weakened",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+  "blueprint_generation": 3,
+  "blueprint_structural_digest": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "b0f7a0be6b1507640b14563b0741486f69e1ba852796d10a0091e89cbf7564e4",
+  "claim_id": "hfs-c-0098-1786294602-ffd3a2c374",
+  "codex_home": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/codex-home",
+  "created_at": "2026-08-09T16:56:42+00:00",
+  "deadline_epoch": 1786316202,
+  "deliverable": "profile-safe format-module registration and an independent regression contract that never references absent C++ targets when C++ is disabled",
+  "dependencies": [
+    "HFS-C-0001",
+    "HFS-C-0002"
+  ],
+  "dependency_evidence": {
+    "HFS-C-0001": "sha256:f79bd9b04996b8a9fdb0419189660862611441244a7cccf28cf38b027d5773aa@Artifacts/evidence/HFS-C-0001/acceptance.yaml",
+    "HFS-C-0002": "sha256:4f7193b6f15f0143eb19020ef1114e1032dcc9536570dd14b44a1e1c70871b4d@Artifacts/evidence/HFS-C-0002/acceptance.yaml"
+  },
+  "design_input": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0098",
+  "loc_auditor_report_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/loc_auditor.json",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4200
+  },
+  "loc_lineage_origin": "b0f7a0be6b1507640b14563b0741486f69e1ba852796d10a0091e89cbf7564e4",
+  "materialized_read_only_files": [
+    "Docs/decisions/build_system.md",
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "src/build_smoke.cc",
+    "tests/cpp/build_smoke.cc",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json"
+  ],
+  "materialized_writable_files": [
+    "tests/cpp/format/hfs-module.cmake"
+  ],
+  "migration_seed": null,
+  "mode": "worker",
+  "owned_paths": [
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/cpp/format/HFS-C-0098/**"
+  ],
+  "patch_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/changes.patch",
+  "pre_origin_loc_events": [
+    {
+      "additions": 2216,
+      "attempt": -1,
+      "deletions": 27,
+      "files": [
+        {
+          "additions": 19,
+          "deletions": 4,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        },
+        {
+          "additions": 1510,
+          "deletions": 0,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 124,
+          "deletions": 8,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 2,
+          "deletions": 4,
+          "path": "tools/harnessfs_execution_tick.sh"
+        },
+        {
+          "additions": 28,
+          "deletions": 2,
+          "path": "tools/harnessfs_task_finalize.py"
+        },
+        {
+          "additions": 2,
+          "deletions": 1,
+          "path": "tools/harnessfs_loc_auditor.py"
+        },
+        {
+          "additions": 531,
+          "deletions": 8,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+      "structural_generation": 3,
+      "total": 2243
+    },
+    {
+      "additions": 669,
+      "attempt": -1,
+      "deletions": 12,
+      "files": [
+        {
+          "additions": 615,
+          "deletions": 10,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 5,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 49,
+          "deletions": 1,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "9582504a8709f872fc462c877c742ee15137c0cf0a97af678b97655105ba551a",
+      "structural_generation": 3,
+      "total": 681
+    }
+  ],
+  "pre_origin_loc_paths": [
+    "Docs/HarnessFS_Community_Blueprint.md",
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_tick.sh",
+    "tools/harnessfs_loc_auditor.py",
+    "tools/harnessfs_task_finalize.py"
+  ],
+  "registers_profiles": [],
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "repair_turns": 0,
+  "result_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786294602-ffd3a2c374",
+  "schema_version": 2,
+  "spec_digest": "a18b9d0171e26fe7145d3d45b616593a32c058a82d7dcfd5285d410dedeef0f3",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374",
+  "technology": {
+    "allowed": [
+      "cpp20"
+    ],
+    "artifact_role": "CMake build-manifest repair plus item-local cross-profile regression tests; no new product process",
+    "ffi": "none",
+    "primary": "cpp20"
+  },
+  "title": "Repair and certify cross-profile build-manifest isolation.",
+  "validation_commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "rust-unit"
+    }
+  ],
+  "validation_profiles": [
+    "cpp-build",
+    "cpp-unit",
+    "rust-build",
+    "rust-unit",
+    "item-loc-budget"
+  ],
+  "validation_registry_digest": "2094942583dbe4ff314249732aca208d37071d8d227fd0008d4797e60f795a73",
+  "work_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/work",
+  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0098/1786294602-ffd3a2c374/worker_commands.json"
+}

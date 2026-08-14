@@ -1,0 +1,394 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "packaging/CMakeLists.txt",
+    "packaging/README.md",
+    "packaging/community-package-inventory.v1.json",
+    "packaging/debian/harnessfs.service",
+    "packaging/sbom.spdx.json",
+    "packaging/sign.cmake",
+    "packaging/verify.cmake",
+    "src/cli/extensions/HFS-C-0039/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0039/join_command.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.hpp",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/package/bootstrap_contract_test.cc",
+    "tests/package/hfs-module.cmake",
+    "tests/package/join_cli_contract_test.cmake",
+    "tests/package/package_contract_test.cmake"
+  ],
+  "claim_id": "hfs-c-0039-1786435082-96f8c52af3",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade"
+    }
+  ],
+  "completed_at_epoch": 1786436915,
+  "item_id": "HFS-C-0039",
+  "loc_report": {
+    "additions": 1611,
+    "current_patch": {
+      "additions": 1611,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 52,
+          "deletions": 0,
+          "path": "packaging/CMakeLists.txt"
+        },
+        {
+          "additions": 16,
+          "deletions": 0,
+          "path": "packaging/README.md"
+        },
+        {
+          "additions": 24,
+          "deletions": 0,
+          "path": "packaging/community-package-inventory.v1.json"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "packaging/debian/harnessfs.service"
+        },
+        {
+          "additions": 22,
+          "deletions": 0,
+          "path": "packaging/sbom.spdx.json"
+        },
+        {
+          "additions": 33,
+          "deletions": 0,
+          "path": "packaging/sign.cmake"
+        },
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "packaging/verify.cmake"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0039/hfs-module.cmake"
+        },
+        {
+          "additions": 139,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0039/join_command.cc"
+        },
+        {
+          "additions": 588,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0039/bootstrap.cc"
+        },
+        {
+          "additions": 187,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0039/bootstrap.hpp"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0039/hfs-module.cmake"
+        },
+        {
+          "additions": 241,
+          "deletions": 0,
+          "path": "tests/package/bootstrap_contract_test.cc"
+        },
+        {
+          "additions": 42,
+          "deletions": 0,
+          "path": "tests/package/hfs-module.cmake"
+        },
+        {
+          "additions": 42,
+          "deletions": 0,
+          "path": "tests/package/join_cli_contract_test.cmake"
+        },
+        {
+          "additions": 166,
+          "deletions": 0,
+          "path": "tests/package/package_contract_test.cmake"
+        }
+      ],
+      "patch_sha256": "d4e4f6b258e037aeb106e319004b51d77d51872583bb6d1f2e976841af705361"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1611,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 52,
+            "deletions": 0,
+            "path": "packaging/CMakeLists.txt"
+          },
+          {
+            "additions": 16,
+            "deletions": 0,
+            "path": "packaging/README.md"
+          },
+          {
+            "additions": 24,
+            "deletions": 0,
+            "path": "packaging/community-package-inventory.v1.json"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "packaging/debian/harnessfs.service"
+          },
+          {
+            "additions": 22,
+            "deletions": 0,
+            "path": "packaging/sbom.spdx.json"
+          },
+          {
+            "additions": 33,
+            "deletions": 0,
+            "path": "packaging/sign.cmake"
+          },
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "packaging/verify.cmake"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0039/hfs-module.cmake"
+          },
+          {
+            "additions": 139,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0039/join_command.cc"
+          },
+          {
+            "additions": 588,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0039/bootstrap.cc"
+          },
+          {
+            "additions": 187,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0039/bootstrap.hpp"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0039/hfs-module.cmake"
+          },
+          {
+            "additions": 241,
+            "deletions": 0,
+            "path": "tests/package/bootstrap_contract_test.cc"
+          },
+          {
+            "additions": 42,
+            "deletions": 0,
+            "path": "tests/package/hfs-module.cmake"
+          },
+          {
+            "additions": 42,
+            "deletions": 0,
+            "path": "tests/package/join_cli_contract_test.cmake"
+          },
+          {
+            "additions": 166,
+            "deletions": 0,
+            "path": "tests/package/package_contract_test.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "d4e4f6b258e037aeb106e319004b51d77d51872583bb6d1f2e976841af705361",
+        "total": 1611
+      }
+    ],
+    "files": [
+      {
+        "additions": 52,
+        "deletions": 0,
+        "path": "packaging/CMakeLists.txt"
+      },
+      {
+        "additions": 16,
+        "deletions": 0,
+        "path": "packaging/README.md"
+      },
+      {
+        "additions": 24,
+        "deletions": 0,
+        "path": "packaging/community-package-inventory.v1.json"
+      },
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "packaging/debian/harnessfs.service"
+      },
+      {
+        "additions": 22,
+        "deletions": 0,
+        "path": "packaging/sbom.spdx.json"
+      },
+      {
+        "additions": 33,
+        "deletions": 0,
+        "path": "packaging/sign.cmake"
+      },
+      {
+        "additions": 15,
+        "deletions": 0,
+        "path": "packaging/verify.cmake"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0039/hfs-module.cmake"
+      },
+      {
+        "additions": 139,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0039/join_command.cc"
+      },
+      {
+        "additions": 588,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0039/bootstrap.cc"
+      },
+      {
+        "additions": 187,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0039/bootstrap.hpp"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0039/hfs-module.cmake"
+      },
+      {
+        "additions": 241,
+        "deletions": 0,
+        "path": "tests/package/bootstrap_contract_test.cc"
+      },
+      {
+        "additions": 42,
+        "deletions": 0,
+        "path": "tests/package/hfs-module.cmake"
+      },
+      {
+        "additions": 42,
+        "deletions": 0,
+        "path": "tests/package/join_cli_contract_test.cmake"
+      },
+      {
+        "additions": 166,
+        "deletions": 0,
+        "path": "tests/package/package_contract_test.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 4000,
+    "total": 1611
+  },
+  "patch_sha256": "d4e4f6b258e037aeb106e319004b51d77d51872583bb6d1f2e976841af705361",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786435082-96f8c52af3",
+  "schema_version": 2,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "self_tested",
+  "validation_registry_digest": "268e9881311bdfeece6b2ad42bf2651b609fde49cbffe76d95fab7ed3918f82a"
+}

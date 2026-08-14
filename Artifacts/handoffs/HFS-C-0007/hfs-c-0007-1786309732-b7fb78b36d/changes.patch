@@ -1,0 +1,1843 @@
+diff --git a/include/harnessfs/repair/analyzer.hpp b/include/harnessfs/repair/analyzer.hpp
+new file mode 100644
+index 0000000..1d324b4
+--- /dev/null
++++ b/include/harnessfs/repair/analyzer.hpp
+@@ -0,0 +1,266 @@
++#pragma once
++
++#include <cstdint>
++#include <functional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::repair {
++
++enum class FailureKind : std::uint8_t {
++  host = 1,
++  device = 2,
++};
++
++enum class LayoutKind : std::uint8_t {
++  hot = 1,
++  cold = 2,
++};
++
++enum class Policy : std::uint8_t {
++  raid5 = 1,
++  raid6 = 2,
++};
++
++enum class Gate : std::uint8_t {
++  self_healing = 1,
++  runtime = 2,
++  release = 3,
++};
++
++enum class AnalysisErrc : std::uint8_t {
++  none = 0,
++  empty_host_id,
++  empty_device_id,
++  empty_record_id,
++  duplicate_host_id,
++  duplicate_device_id,
++  duplicate_record_id,
++  unknown_host,
++  unknown_device,
++  device_host_mismatch,
++  invalid_geometry,
++  invalid_shard,
++  duplicate_shard_index,
++  duplicate_record_host,
++  empty_failure_set,
++  duplicate_failure_id,
++  unknown_failure_id,
++  byte_overflow,
++  matrix_too_large,
++  invalid_plan,
++  community_topology_required,
++  community_layout_matrix_incomplete,
++  gate_not_satisfied,
++  signer_rejected,
++};
++
++enum class NonCertificationReason : std::uint8_t {
++  none = 0,
++  invalid_plan,
++  losses_exceed_layout_tolerance,
++  no_eligible_survivor,
++  insufficient_device_free_bytes,
++  grouped_assignment_cut,
++};
++
++struct Host {
++  std::string id;
++
++  friend bool operator==(const Host&, const Host&) = default;
++};
++
++struct Device {
++  std::string host_id;
++  std::string id;
++  std::uint64_t free_bytes{};
++  bool eligible{true};
++
++  friend bool operator==(const Device&, const Device&) = default;
++};
++
++struct Shard {
++  std::uint8_t index{};
++  std::string host_id;
++  std::string device_id;
++
++  friend bool operator==(const Shard&, const Shard&) = default;
++};
++
++struct Record {
++  std::string id;
++  LayoutKind layout{LayoutKind::cold};
++  std::uint8_t k{};
++  std::uint8_t m{};
++  std::uint64_t shard_bytes{};
++  std::vector<Shard> shards;
++
++  friend bool operator==(const Record&, const Record&) = default;
++};
++
++struct Plan {
++  std::vector<Host> hosts;
++  std::vector<Device> devices;
++  std::vector<Record> records;
++
++  friend bool operator==(const Plan&, const Plan&) = default;
++};
++
++struct FailureSet {
++  FailureKind kind{FailureKind::host};
++  std::vector<std::string> ids;
++
++  friend bool operator==(const FailureSet&, const FailureSet&) = default;
++};
++
++struct RepairPlacement {
++  std::string record_id;
++  std::uint8_t shard_index{};
++  std::string lost_host_id;
++  std::string lost_device_id;
++  std::string survivor_host_id;
++  std::string survivor_device_id;
++  std::uint64_t bytes{};
++
++  friend bool operator==(const RepairPlacement&, const RepairPlacement&) =
++      default;
++};
++
++struct NonCertification {
++  NonCertificationReason reason{NonCertificationReason::none};
++  std::string record_id;
++  std::uint64_t required_bytes{};
++  std::uint64_t eligible_free_bytes{};
++  std::uint32_t unplaced_shards{};
++
++  friend bool operator==(const NonCertification&, const NonCertification&) =
++      default;
++};
++
++struct Analysis {
++  AnalysisErrc error{AnalysisErrc::none};
++  bool decodable{};
++  bool writable{};
++  bool every_record_satisfies_policy{};
++  bool self_heals_in_place{};
++  std::uint64_t bytes_at_risk{};
++  std::uint64_t repair_bytes{};
++  std::vector<RepairPlacement> placements;
++  NonCertification non_certification;
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == AnalysisErrc::none;
++  }
++
++  friend bool operator==(const Analysis&, const Analysis&) = default;
++};
++
++struct MatrixRequest {
++  std::string cluster_id;
++  std::uint64_t placement_epoch{};
++  Policy policy{Policy::raid6};
++  Plan plan;
++
++  friend bool operator==(const MatrixRequest&, const MatrixRequest&) = default;
++};
++
++struct MatrixScenario {
++  FailureSet failure;
++  Analysis analysis;
++
++  friend bool operator==(const MatrixScenario&, const MatrixScenario&) =
++      default;
++};
++
++struct MatrixAuthority {
++  bool planning_only{true};
++  bool community_topology_exhausted{};
++  bool community_layouts_exhausted{};
++  bool community_host_losses_exhausted{};
++  bool community_device_losses_exhausted{};
++  bool community_runtime_eligible{};
++  bool community_release_eligible{};
++
++  friend bool operator==(const MatrixAuthority&, const MatrixAuthority&) =
++      default;
++};
++
++struct MatrixReport {
++  std::uint32_t schema_version{1};
++  MatrixRequest request;
++  AnalysisErrc error{AnalysisErrc::none};
++  MatrixAuthority authority;
++  std::vector<MatrixScenario> scenarios;
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == AnalysisErrc::none;
++  }
++
++  friend bool operator==(const MatrixReport&, const MatrixReport&) = default;
++};
++
++struct SignedCertificate {
++  std::uint32_t schema_version{1};
++  Gate gate{Gate::runtime};
++  std::string signer_id;
++  MatrixReport report;
++  std::string signed_payload;
++  std::string signature;
++
++  friend bool operator==(const SignedCertificate&, const SignedCertificate&) =
++      default;
++};
++
++struct CertificateResult {
++  SignedCertificate certificate;
++  AnalysisErrc error{AnalysisErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == AnalysisErrc::none;
++  }
++};
++
++using Signer = std::function<std::string(std::string_view)>;
++using SignatureVerifier =
++    std::function<bool(std::string_view, std::string_view, std::string_view)>;
++
++[[nodiscard]] const char* to_string(FailureKind value) noexcept;
++[[nodiscard]] const char* to_string(LayoutKind value) noexcept;
++[[nodiscard]] const char* to_string(Policy value) noexcept;
++[[nodiscard]] const char* to_string(Gate value) noexcept;
++[[nodiscard]] const char* to_string(AnalysisErrc value) noexcept;
++[[nodiscard]] const char* to_string(NonCertificationReason value) noexcept;
++
++// Analyzes one exact failure set. Positive results contain a whole-shard
++// destination for every missing shard; destinations share neither a record's
++// surviving host nor more bytes than the target device declared free.
++[[nodiscard]] Analysis analyze(const Plan& plan, const FailureSet& failure);
++[[nodiscard]] bool validate_analysis(const Plan& plan,
++                                     const FailureSet& failure,
++                                     const Analysis& analysis) noexcept;
++
++// Enumerates every one- and two-host and one- and two-device loss set, including
++// the beyond-tolerance cases that must be certified as non-decodable. Reports
++// for arbitrary N are useful planning evidence, but only a complete N=2..4
++// HOT+COLD matrix receives Community authority.
++[[nodiscard]] MatrixReport analyze_matrix(const MatrixRequest& request);
++[[nodiscard]] bool validate_matrix_report(const MatrixReport& report) noexcept;
++
++// Runtime and release certificates require an externally supplied signer.
++// Signature bytes use the repository's canonical 64-byte lowercase-hex shape.
++[[nodiscard]] CertificateResult issue_certificate(const MatrixReport& report,
++                                                  Gate gate,
++                                                  std::string signer_id,
++                                                  const Signer& signer);
++[[nodiscard]] bool certificate_accepts(
++    const SignedCertificate& certificate, Gate gate,
++    const SignatureVerifier& verifier) noexcept;
++
++[[nodiscard]] std::string signing_payload(const MatrixReport& report, Gate gate,
++                                          std::string_view signer_id);
++[[nodiscard]] std::string to_json(const Analysis& analysis);
++[[nodiscard]] std::string to_json(const MatrixReport& report);
++[[nodiscard]] std::string to_json(const SignedCertificate& certificate);
++
++}  // namespace harnessfs::repair
+diff --git a/schemas/repair/repair-flow-certificate.v1.schema.json b/schemas/repair/repair-flow-certificate.v1.schema.json
+new file mode 100644
+index 0000000..5903a97
+--- /dev/null
++++ b/schemas/repair/repair-flow-certificate.v1.schema.json
+@@ -0,0 +1,33 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/repair/repair-flow-certificate.v1.schema.json",
++  "title": "HarnessFS signed Community repair-flow certificate",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "gate", "signer_id", "report", "signed_payload",
++    "signature"
++  ],
++  "properties": {
++    "schema_version": {"const": 1},
++    "gate": {
++      "enum": [
++        "community_self_healing", "community_runtime", "community_release"
++      ]
++    },
++    "signer_id": {"type": "string", "minLength": 1, "maxLength": 255},
++    "report": {
++      "$ref": "repair-flow-report.v1.schema.json"
++    },
++    "signed_payload": {"type": "string", "minLength": 1},
++    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
++  },
++  "x-harnessfs-rules": [
++    "signed_payload_is_canonical_gate_signer_and_report_encoding",
++    "signature_verifies_over_exact_signed_payload",
++    "report_is_recomputed_before_authority_is_trusted",
++    "self_healing_gate_requires_every_scenario_self_heals_in_place",
++    "runtime_and_release_gates_require_complete_community_matrix",
++    "planning_only_reports_are_never_accepted_by_any_community_gate"
++  ]
++}
+diff --git a/schemas/repair/repair-flow-report.v1.schema.json b/schemas/repair/repair-flow-report.v1.schema.json
+new file mode 100644
+index 0000000..89bc410
+--- /dev/null
++++ b/schemas/repair/repair-flow-report.v1.schema.json
+@@ -0,0 +1,186 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.org/schemas/repair/repair-flow-report.v1.schema.json",
++  "title": "HarnessFS grouped repair-flow matrix report",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version", "cluster_id", "placement_epoch", "policy", "error",
++    "authority", "plan", "scenarios"
++  ],
++  "properties": {
++    "schema_version": {"const": 1},
++    "cluster_id": {"type": "string", "minLength": 1, "maxLength": 255},
++    "placement_epoch": {"type": "integer", "minimum": 1},
++    "policy": {"enum": ["raid5", "raid6"]},
++    "error": {"type": "string"},
++    "authority": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": [
++        "planning_only", "community_topology_exhausted",
++        "community_layouts_exhausted", "community_host_losses_exhausted",
++        "community_device_losses_exhausted", "community_runtime_eligible",
++        "community_release_eligible"
++      ],
++      "properties": {
++        "planning_only": {"type": "boolean"},
++        "community_topology_exhausted": {"type": "boolean"},
++        "community_layouts_exhausted": {"type": "boolean"},
++        "community_host_losses_exhausted": {"type": "boolean"},
++        "community_device_losses_exhausted": {"type": "boolean"},
++        "community_runtime_eligible": {"type": "boolean"},
++        "community_release_eligible": {"type": "boolean"}
++      }
++    },
++    "plan": {"$ref": "#/$defs/plan"},
++    "scenarios": {
++      "type": "array",
++      "minItems": 1,
++      "maxItems": 1000000,
++      "items": {"$ref": "#/$defs/scenario"}
++    }
++  },
++  "$defs": {
++    "id": {"type": "string", "minLength": 1, "maxLength": 255},
++    "plan": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["hosts", "devices", "records"],
++      "properties": {
++        "hosts": {
++          "type": "array", "minItems": 2,
++          "items": {"$ref": "#/$defs/id"}
++        },
++        "devices": {
++          "type": "array", "minItems": 2,
++          "items": {
++            "type": "object", "additionalProperties": false,
++            "required": ["host_id", "device_id", "free_bytes", "eligible"],
++            "properties": {
++              "host_id": {"$ref": "#/$defs/id"},
++              "device_id": {"$ref": "#/$defs/id"},
++              "free_bytes": {"type": "integer", "minimum": 0},
++              "eligible": {"type": "boolean"}
++            }
++          }
++        },
++        "records": {
++          "type": "array", "minItems": 1,
++          "items": {
++            "type": "object", "additionalProperties": false,
++            "required": [
++              "record_id", "layout", "k", "m", "shard_bytes", "shards"
++            ],
++            "properties": {
++              "record_id": {"$ref": "#/$defs/id"},
++              "layout": {"enum": ["hot", "cold"]},
++              "k": {"type": "integer", "minimum": 1, "maximum": 4},
++              "m": {"type": "integer", "minimum": 1, "maximum": 2},
++              "shard_bytes": {"type": "integer", "minimum": 1},
++              "shards": {
++                "type": "array", "minItems": 2, "maxItems": 6,
++                "items": {
++                  "type": "object", "additionalProperties": false,
++                  "required": ["index", "host_id", "device_id"],
++                  "properties": {
++                    "index": {"type": "integer", "minimum": 0, "maximum": 5},
++                    "host_id": {"$ref": "#/$defs/id"},
++                    "device_id": {"$ref": "#/$defs/id"}
++                  }
++                }
++              }
++            }
++          }
++        }
++      }
++    },
++    "failure": {
++      "type": "object", "additionalProperties": false,
++      "required": ["kind", "ids"],
++      "properties": {
++        "kind": {"enum": ["host", "device"]},
++        "ids": {
++          "type": "array", "minItems": 1, "maxItems": 2,
++          "items": {"$ref": "#/$defs/id"}
++        }
++      }
++    },
++    "placement": {
++      "type": "object", "additionalProperties": false,
++      "required": [
++        "record_id", "shard_index", "lost_host_id", "lost_device_id",
++        "survivor_host_id", "survivor_device_id", "bytes"
++      ],
++      "properties": {
++        "record_id": {"$ref": "#/$defs/id"},
++        "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
++        "lost_host_id": {"$ref": "#/$defs/id"},
++        "lost_device_id": {"$ref": "#/$defs/id"},
++        "survivor_host_id": {"$ref": "#/$defs/id"},
++        "survivor_device_id": {"$ref": "#/$defs/id"},
++        "bytes": {"type": "integer", "minimum": 1}
++      }
++    },
++    "non_certification": {
++      "type": "object", "additionalProperties": false,
++      "required": [
++        "reason", "record_id", "required_bytes", "eligible_free_bytes",
++        "unplaced_shards"
++      ],
++      "properties": {
++        "reason": {
++          "enum": [
++            "none", "invalid_plan", "losses_exceed_layout_tolerance",
++            "no_eligible_survivor", "insufficient_device_free_bytes",
++            "grouped_assignment_cut"
++          ]
++        },
++        "record_id": {"type": "string"},
++        "required_bytes": {"type": "integer", "minimum": 0},
++        "eligible_free_bytes": {"type": "integer", "minimum": 0},
++        "unplaced_shards": {"type": "integer", "minimum": 0}
++      }
++    },
++    "analysis": {
++      "type": "object", "additionalProperties": false,
++      "required": [
++        "error", "decodable", "writable", "every_record_satisfies_policy",
++        "self_heals_in_place", "bytes_at_risk", "repair_bytes", "placements",
++        "non_certification"
++      ],
++      "properties": {
++        "error": {"type": "string"},
++        "decodable": {"type": "boolean"},
++        "writable": {"type": "boolean"},
++        "every_record_satisfies_policy": {"type": "boolean"},
++        "self_heals_in_place": {"type": "boolean"},
++        "bytes_at_risk": {"type": "integer", "minimum": 0},
++        "repair_bytes": {"type": "integer", "minimum": 0},
++        "placements": {
++          "type": "array", "items": {"$ref": "#/$defs/placement"}
++        },
++        "non_certification": {"$ref": "#/$defs/non_certification"}
++      }
++    },
++    "scenario": {
++      "type": "object", "additionalProperties": false,
++      "required": ["failure", "analysis"],
++      "properties": {
++        "failure": {"$ref": "#/$defs/failure"},
++        "analysis": {"$ref": "#/$defs/analysis"}
++      }
++    }
++  },
++  "x-harnessfs-rules": [
++    "canonical_order_hosts_devices_records_shards_scenarios_placements",
++    "all_referenced_hosts_and_devices_exist",
++    "record_shards_use_distinct_hosts_and_indexes",
++    "successful_placements_cover_every_missing_shard_exactly_once",
++    "destination_host_does_not_already_hold_the_record",
++    "sum_destination_bytes_lte_device_free_bytes",
++    "community_authority_requires_N_2_through_4_and_complete_hot_cold_host_device_loss_matrix",
++    "host_and_device_loss_matrices_each_enumerate_all_one_and_two_member_sets",
++    "N_gte_5_is_planning_only_and_never_runtime_or_release_eligible"
++  ]
++}
+diff --git a/src/repair/analyzer.cc b/src/repair/analyzer.cc
+new file mode 100644
+index 0000000..024857d
+--- /dev/null
++++ b/src/repair/analyzer.cc
+@@ -0,0 +1,884 @@
++#include <harnessfs/repair/analyzer.hpp>
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <set>
++#include <sstream>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::repair {
++namespace {
++
++constexpr std::size_t kMaximumMatrixScenarios = 1'000'000;
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) {
++  return right > std::numeric_limits<std::uint64_t>::max() - left;
++}
++
++void json_string(std::ostringstream& output, std::string_view value) {
++  output << '"';
++  for (const unsigned char byte : value) {
++    switch (byte) {
++      case '"': output << "\\\""; break;
++      case '\\': output << "\\\\"; break;
++      case '\b': output << "\\b"; break;
++      case '\f': output << "\\f"; break;
++      case '\n': output << "\\n"; break;
++      case '\r': output << "\\r"; break;
++      case '\t': output << "\\t"; break;
++      default:
++        if (byte < 0x20) {
++          constexpr char digits[] = "0123456789abcdef";
++          output << "\\u00" << digits[byte >> 4] << digits[byte & 0x0f];
++        } else {
++          output << static_cast<char>(byte);
++        }
++    }
++  }
++  output << '"';
++}
++
++const char* boolean(bool value) { return value ? "true" : "false"; }
++
++bool lowercase_hex(std::string_view value, std::size_t size) {
++  if (value.size() != size) {
++    return false;
++  }
++  return std::all_of(value.begin(), value.end(), [](char byte) {
++    return (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f');
++  });
++}
++
++Plan canonical_plan(Plan plan) {
++  std::sort(plan.hosts.begin(), plan.hosts.end(),
++            [](const auto& left, const auto& right) {
++              return left.id < right.id;
++            });
++  std::sort(plan.devices.begin(), plan.devices.end(),
++            [](const auto& left, const auto& right) {
++              return std::pair{left.host_id, left.id} <
++                     std::pair{right.host_id, right.id};
++            });
++  for (auto& record : plan.records) {
++    std::sort(record.shards.begin(), record.shards.end(),
++              [](const auto& left, const auto& right) {
++                return left.index < right.index;
++              });
++  }
++  std::sort(plan.records.begin(), plan.records.end(),
++            [](const auto& left, const auto& right) {
++              return left.id < right.id;
++            });
++  return plan;
++}
++
++FailureSet canonical_failure(FailureSet failure) {
++  std::sort(failure.ids.begin(), failure.ids.end());
++  return failure;
++}
++
++AnalysisErrc validate_plan(const Plan& plan) {
++  std::set<std::string> hosts;
++  std::map<std::string, std::string> devices;
++  std::set<std::string> records;
++  for (const auto& host : plan.hosts) {
++    if (host.id.empty()) {
++      return AnalysisErrc::empty_host_id;
++    }
++    if (!hosts.insert(host.id).second) {
++      return AnalysisErrc::duplicate_host_id;
++    }
++  }
++  if (hosts.size() < 2) {
++    return AnalysisErrc::invalid_geometry;
++  }
++  for (const auto& device : plan.devices) {
++    if (device.id.empty()) {
++      return AnalysisErrc::empty_device_id;
++    }
++    if (!hosts.contains(device.host_id)) {
++      return AnalysisErrc::unknown_host;
++    }
++    if (!devices.emplace(device.id, device.host_id).second) {
++      return AnalysisErrc::duplicate_device_id;
++    }
++  }
++  if (devices.empty() || plan.records.empty()) {
++    return AnalysisErrc::invalid_plan;
++  }
++  for (const auto& record : plan.records) {
++    if (record.id.empty()) {
++      return AnalysisErrc::empty_record_id;
++    }
++    if (!records.insert(record.id).second) {
++      return AnalysisErrc::duplicate_record_id;
++    }
++    const auto width = static_cast<unsigned>(record.k) + record.m;
++    const bool geometry =
++        (record.layout == LayoutKind::hot ||
++         record.layout == LayoutKind::cold) &&
++        record.k >= 1 && record.k <= 4 && record.m >= 1 && record.m <= 2 &&
++        width <= 6 && record.shard_bytes > 0 &&
++        record.shards.size() == width &&
++        (record.layout != LayoutKind::hot ||
++         (record.k == 1 && (record.m == 1 || record.m == 2)));
++    if (!geometry) {
++      return AnalysisErrc::invalid_geometry;
++    }
++    std::set<unsigned> indexes;
++    std::set<std::string> record_hosts;
++    for (const auto& shard : record.shards) {
++      if (shard.index >= width) {
++        return AnalysisErrc::invalid_shard;
++      }
++      if (!indexes.insert(shard.index).second) {
++        return AnalysisErrc::duplicate_shard_index;
++      }
++      if (!record_hosts.insert(shard.host_id).second) {
++        return AnalysisErrc::duplicate_record_host;
++      }
++      const auto device = devices.find(shard.device_id);
++      if (device == devices.end()) {
++        return AnalysisErrc::unknown_device;
++      }
++      if (device->second != shard.host_id) {
++        return AnalysisErrc::device_host_mismatch;
++      }
++    }
++  }
++  return AnalysisErrc::none;
++}
++
++AnalysisErrc validate_failure(const Plan& plan, const FailureSet& failure) {
++  if (failure.ids.empty()) {
++    return AnalysisErrc::empty_failure_set;
++  }
++  if (failure.kind != FailureKind::host &&
++      failure.kind != FailureKind::device) {
++    return AnalysisErrc::invalid_plan;
++  }
++  std::set<std::string> known;
++  if (failure.kind == FailureKind::host) {
++    for (const auto& host : plan.hosts) {
++      known.insert(host.id);
++    }
++  } else {
++    for (const auto& device : plan.devices) {
++      known.insert(device.id);
++    }
++  }
++  std::set<std::string> seen;
++  for (const auto& id : failure.ids) {
++    if (!seen.insert(id).second) {
++      return AnalysisErrc::duplicate_failure_id;
++    }
++    if (!known.contains(id)) {
++      return AnalysisErrc::unknown_failure_id;
++    }
++  }
++  return AnalysisErrc::none;
++}
++
++bool shard_failed(const Shard& shard, const FailureSet& failure,
++                  const std::set<std::string>& failed) {
++  return failure.kind == FailureKind::host ? failed.contains(shard.host_id)
++                                           : failed.contains(shard.device_id);
++}
++
++struct Job {
++  std::size_t record{};
++  Shard shard;
++  std::uint64_t bytes{};
++  std::vector<std::size_t> candidates;
++};
++
++struct AssignmentSearch {
++  const Plan& plan;
++  const std::vector<Job>& jobs;
++  const std::vector<Device>& devices;
++  std::vector<std::uint64_t> remaining;
++  std::vector<std::set<std::string>> occupied_hosts;
++  std::vector<std::size_t> selected;
++
++  bool place(std::size_t at) {
++    if (at == jobs.size()) {
++      return true;
++    }
++    const auto& job = jobs[at];
++    std::vector<std::size_t> order = job.candidates;
++    std::stable_sort(order.begin(), order.end(), [&](auto left, auto right) {
++      if (remaining[left] != remaining[right]) {
++        return remaining[left] < remaining[right];
++      }
++      return std::pair{devices[left].host_id, devices[left].id} <
++             std::pair{devices[right].host_id, devices[right].id};
++    });
++    std::set<std::pair<std::string, std::uint64_t>> equivalent;
++    for (const auto device : order) {
++      const auto& target = devices[device];
++      if (remaining[device] < job.bytes ||
++          occupied_hosts[job.record].contains(target.host_id) ||
++          !equivalent.emplace(target.host_id, remaining[device]).second) {
++        continue;
++      }
++      remaining[device] -= job.bytes;
++      occupied_hosts[job.record].insert(target.host_id);
++      selected[at] = device;
++      if (place(at + 1)) {
++        return true;
++      }
++      occupied_hosts[job.record].erase(target.host_id);
++      remaining[device] += job.bytes;
++    }
++    return false;
++  }
++};
++
++std::uint64_t eligible_union_bytes(const std::vector<Job>& jobs,
++                                   const std::vector<Device>& devices) {
++  std::set<std::size_t> union_set;
++  for (const auto& job : jobs) {
++    union_set.insert(job.candidates.begin(), job.candidates.end());
++  }
++  std::uint64_t result = 0;
++  for (const auto index : union_set) {
++    if (add_overflows(result, devices[index].free_bytes)) {
++      return std::numeric_limits<std::uint64_t>::max();
++    }
++    result += devices[index].free_bytes;
++  }
++  return result;
++}
++
++bool expected_layout(const Record& record, std::size_t hosts, Policy policy) {
++  const auto parity = policy == Policy::raid5 ? 1U : 2U;
++  if (hosts <= parity) {
++    return false;
++  }
++  if (record.layout == LayoutKind::hot) {
++    return record.k == 1 && record.m == parity &&
++           record.shards.size() == parity + 1;
++  }
++  const auto k = std::min<std::size_t>(4, hosts - parity);
++  return record.k == k && record.m == parity &&
++         record.shards.size() == k + parity;
++}
++
++bool community_topology(std::size_t hosts, Policy policy) {
++  return hosts >= 2 && hosts <= 4 &&
++         !(hosts == 2 && policy == Policy::raid6);
++}
++
++bool combination_count_within(std::size_t count, std::size_t maximum,
++                              std::size_t& total) {
++  if (count > kMaximumMatrixScenarios - total) {
++    return false;
++  }
++  total += count;
++  if (maximum >= 2 && count >= 2) {
++    const auto available = kMaximumMatrixScenarios - total;
++    const auto left = count % 2 == 0 ? count / 2 : count;
++    const auto right = count % 2 == 0 ? count - 1 : (count - 1) / 2;
++    if (left > available / right) {
++      return false;
++    }
++    const auto pairs = left * right;
++    total += pairs;
++  }
++  return total <= kMaximumMatrixScenarios;
++}
++
++template <typename Callback>
++void enumerate_failures(FailureKind kind, const std::vector<std::string>& ids,
++                        std::size_t maximum, Callback callback) {
++  for (const auto& id : ids) {
++    callback(FailureSet{kind, {id}});
++  }
++  if (maximum >= 2) {
++    for (std::size_t left = 0; left != ids.size(); ++left) {
++      for (std::size_t right = left + 1; right != ids.size(); ++right) {
++        callback(FailureSet{kind, {ids[left], ids[right]}});
++      }
++    }
++  }
++}
++
++void append_failure_json(std::ostringstream& output,
++                         const FailureSet& failure) {
++  output << "{\"kind\":\"" << to_string(failure.kind) << "\",\"ids\":[";
++  for (std::size_t index = 0; index != failure.ids.size(); ++index) {
++    if (index != 0) output << ',';
++    json_string(output, failure.ids[index]);
++  }
++  output << "]}";
++}
++
++void append_analysis_json(std::ostringstream& output,
++                          const Analysis& analysis) {
++  output << "{\"error\":\"" << to_string(analysis.error)
++         << "\",\"decodable\":" << boolean(analysis.decodable)
++         << ",\"writable\":" << boolean(analysis.writable)
++         << ",\"every_record_satisfies_policy\":"
++         << boolean(analysis.every_record_satisfies_policy)
++         << ",\"self_heals_in_place\":"
++         << boolean(analysis.self_heals_in_place)
++         << ",\"bytes_at_risk\":" << analysis.bytes_at_risk
++         << ",\"repair_bytes\":" << analysis.repair_bytes
++         << ",\"placements\":[";
++  for (std::size_t index = 0; index != analysis.placements.size(); ++index) {
++    const auto& placement = analysis.placements[index];
++    if (index != 0) output << ',';
++    output << "{\"record_id\":";
++    json_string(output, placement.record_id);
++    output << ",\"shard_index\":" << static_cast<unsigned>(placement.shard_index)
++           << ",\"lost_host_id\":";
++    json_string(output, placement.lost_host_id);
++    output << ",\"lost_device_id\":";
++    json_string(output, placement.lost_device_id);
++    output << ",\"survivor_host_id\":";
++    json_string(output, placement.survivor_host_id);
++    output << ",\"survivor_device_id\":";
++    json_string(output, placement.survivor_device_id);
++    output << ",\"bytes\":" << placement.bytes << '}';
++  }
++  output << "],\"non_certification\":{\"reason\":\""
++         << to_string(analysis.non_certification.reason)
++         << "\",\"record_id\":";
++  json_string(output, analysis.non_certification.record_id);
++  output << ",\"required_bytes\":"
++         << analysis.non_certification.required_bytes
++         << ",\"eligible_free_bytes\":"
++         << analysis.non_certification.eligible_free_bytes
++         << ",\"unplaced_shards\":"
++         << analysis.non_certification.unplaced_shards << "}}";
++}
++
++void append_plan_json(std::ostringstream& output, const Plan& plan) {
++  output << "{\"hosts\":[";
++  for (std::size_t index = 0; index != plan.hosts.size(); ++index) {
++    if (index != 0) output << ',';
++    json_string(output, plan.hosts[index].id);
++  }
++  output << "],\"devices\":[";
++  for (std::size_t index = 0; index != plan.devices.size(); ++index) {
++    const auto& device = plan.devices[index];
++    if (index != 0) output << ',';
++    output << "{\"host_id\":";
++    json_string(output, device.host_id);
++    output << ",\"device_id\":";
++    json_string(output, device.id);
++    output << ",\"free_bytes\":" << device.free_bytes
++           << ",\"eligible\":" << boolean(device.eligible) << '}';
++  }
++  output << "],\"records\":[";
++  for (std::size_t index = 0; index != plan.records.size(); ++index) {
++    const auto& record = plan.records[index];
++    if (index != 0) output << ',';
++    output << "{\"record_id\":";
++    json_string(output, record.id);
++    output << ",\"layout\":\"" << to_string(record.layout)
++           << "\",\"k\":" << static_cast<unsigned>(record.k)
++           << ",\"m\":" << static_cast<unsigned>(record.m)
++           << ",\"shard_bytes\":" << record.shard_bytes
++           << ",\"shards\":[";
++    for (std::size_t shard_index = 0; shard_index != record.shards.size();
++         ++shard_index) {
++      const auto& shard = record.shards[shard_index];
++      if (shard_index != 0) output << ',';
++      output << "{\"index\":" << static_cast<unsigned>(shard.index)
++             << ",\"host_id\":";
++      json_string(output, shard.host_id);
++      output << ",\"device_id\":";
++      json_string(output, shard.device_id);
++      output << '}';
++    }
++    output << "]}";
++  }
++  output << "]}";
++}
++
++void append_report_json(std::ostringstream& output,
++                        const MatrixReport& report) {
++  output << "{\"schema_version\":" << report.schema_version
++         << ",\"cluster_id\":";
++  json_string(output, report.request.cluster_id);
++  output << ",\"placement_epoch\":" << report.request.placement_epoch
++         << ",\"policy\":\"" << to_string(report.request.policy)
++         << "\",\"error\":\"" << to_string(report.error)
++         << "\",\"authority\":{\"planning_only\":"
++         << boolean(report.authority.planning_only)
++         << ",\"community_topology_exhausted\":"
++         << boolean(report.authority.community_topology_exhausted)
++         << ",\"community_layouts_exhausted\":"
++         << boolean(report.authority.community_layouts_exhausted)
++         << ",\"community_host_losses_exhausted\":"
++         << boolean(report.authority.community_host_losses_exhausted)
++         << ",\"community_device_losses_exhausted\":"
++         << boolean(report.authority.community_device_losses_exhausted)
++         << ",\"community_runtime_eligible\":"
++         << boolean(report.authority.community_runtime_eligible)
++         << ",\"community_release_eligible\":"
++         << boolean(report.authority.community_release_eligible)
++         << "},\"plan\":";
++  append_plan_json(output, report.request.plan);
++  output << ",\"scenarios\":[";
++  for (std::size_t index = 0; index != report.scenarios.size(); ++index) {
++    if (index != 0) output << ',';
++    output << "{\"failure\":";
++    append_failure_json(output, report.scenarios[index].failure);
++    output << ",\"analysis\":";
++    append_analysis_json(output, report.scenarios[index].analysis);
++    output << '}';
++  }
++  output << "]}";
++}
++
++bool all_self_heal(const MatrixReport& report) {
++  return !report.scenarios.empty() &&
++         std::all_of(report.scenarios.begin(), report.scenarios.end(),
++                     [](const auto& scenario) {
++                       return scenario.analysis &&
++                              scenario.analysis.self_heals_in_place;
++                     });
++}
++
++}  // namespace
++
++const char* to_string(FailureKind value) noexcept {
++  switch (value) {
++    case FailureKind::host: return "host";
++    case FailureKind::device: return "device";
++  }
++  return "unknown";
++}
++
++const char* to_string(LayoutKind value) noexcept {
++  switch (value) {
++    case LayoutKind::hot: return "hot";
++    case LayoutKind::cold: return "cold";
++  }
++  return "unknown";
++}
++
++const char* to_string(Policy value) noexcept {
++  switch (value) {
++    case Policy::raid5: return "raid5";
++    case Policy::raid6: return "raid6";
++  }
++  return "unknown";
++}
++
++const char* to_string(Gate value) noexcept {
++  switch (value) {
++    case Gate::self_healing: return "community_self_healing";
++    case Gate::runtime: return "community_runtime";
++    case Gate::release: return "community_release";
++  }
++  return "unknown";
++}
++
++const char* to_string(AnalysisErrc value) noexcept {
++  switch (value) {
++    case AnalysisErrc::none: return "none";
++    case AnalysisErrc::empty_host_id: return "empty_host_id";
++    case AnalysisErrc::empty_device_id: return "empty_device_id";
++    case AnalysisErrc::empty_record_id: return "empty_record_id";
++    case AnalysisErrc::duplicate_host_id: return "duplicate_host_id";
++    case AnalysisErrc::duplicate_device_id: return "duplicate_device_id";
++    case AnalysisErrc::duplicate_record_id: return "duplicate_record_id";
++    case AnalysisErrc::unknown_host: return "unknown_host";
++    case AnalysisErrc::unknown_device: return "unknown_device";
++    case AnalysisErrc::device_host_mismatch: return "device_host_mismatch";
++    case AnalysisErrc::invalid_geometry: return "invalid_geometry";
++    case AnalysisErrc::invalid_shard: return "invalid_shard";
++    case AnalysisErrc::duplicate_shard_index: return "duplicate_shard_index";
++    case AnalysisErrc::duplicate_record_host: return "duplicate_record_host";
++    case AnalysisErrc::empty_failure_set: return "empty_failure_set";
++    case AnalysisErrc::duplicate_failure_id: return "duplicate_failure_id";
++    case AnalysisErrc::unknown_failure_id: return "unknown_failure_id";
++    case AnalysisErrc::byte_overflow: return "byte_overflow";
++    case AnalysisErrc::matrix_too_large: return "matrix_too_large";
++    case AnalysisErrc::community_topology_required:
++      return "community_topology_required";
++    case AnalysisErrc::community_layout_matrix_incomplete:
++      return "community_layout_matrix_incomplete";
++    case AnalysisErrc::gate_not_satisfied: return "gate_not_satisfied";
++    case AnalysisErrc::signer_rejected: return "signer_rejected";
++    case AnalysisErrc::invalid_plan: return "invalid_plan";
++  }
++  return "unknown";
++}
++
++const char* to_string(NonCertificationReason value) noexcept {
++  switch (value) {
++    case NonCertificationReason::none: return "none";
++    case NonCertificationReason::invalid_plan: return "invalid_plan";
++    case NonCertificationReason::losses_exceed_layout_tolerance:
++      return "losses_exceed_layout_tolerance";
++    case NonCertificationReason::no_eligible_survivor:
++      return "no_eligible_survivor";
++    case NonCertificationReason::insufficient_device_free_bytes:
++      return "insufficient_device_free_bytes";
++    case NonCertificationReason::grouped_assignment_cut:
++      return "grouped_assignment_cut";
++  }
++  return "unknown";
++}
++
++Analysis analyze(const Plan& input_plan, const FailureSet& input_failure) {
++  Analysis result;
++  const auto plan = canonical_plan(input_plan);
++  const auto failure = canonical_failure(input_failure);
++  result.error = validate_plan(plan);
++  if (result.error != AnalysisErrc::none) {
++    result.non_certification.reason = NonCertificationReason::invalid_plan;
++    return result;
++  }
++  result.error = validate_failure(plan, failure);
++  if (result.error != AnalysisErrc::none) {
++    result.non_certification.reason = NonCertificationReason::invalid_plan;
++    return result;
++  }
++
++  const std::set<std::string> failed(failure.ids.begin(), failure.ids.end());
++  std::vector<Job> jobs;
++  std::vector<std::set<std::string>> occupied(plan.records.size());
++  result.decodable = true;
++  result.every_record_satisfies_policy = true;
++
++  for (std::size_t record_index = 0; record_index != plan.records.size();
++       ++record_index) {
++    const auto& record = plan.records[record_index];
++    std::size_t missing = 0;
++    for (const auto& shard : record.shards) {
++      if (shard_failed(shard, failure, failed)) {
++        ++missing;
++        if (add_overflows(result.repair_bytes, record.shard_bytes) ||
++            add_overflows(result.bytes_at_risk, record.shard_bytes)) {
++          result = {};
++          result.error = AnalysisErrc::byte_overflow;
++          result.non_certification.reason =
++              NonCertificationReason::invalid_plan;
++          return result;
++        }
++        result.repair_bytes += record.shard_bytes;
++        result.bytes_at_risk += record.shard_bytes;
++        jobs.push_back({record_index, shard, record.shard_bytes, {}});
++      } else {
++        occupied[record_index].insert(shard.host_id);
++      }
++    }
++    if (missing != 0) {
++      result.every_record_satisfies_policy = false;
++    }
++    if (record.shards.size() - missing < record.k || missing > record.m) {
++      result.decodable = false;
++      if (result.non_certification.reason == NonCertificationReason::none) {
++        result.non_certification = {
++            NonCertificationReason::losses_exceed_layout_tolerance,
++            record.id, static_cast<std::uint64_t>(missing) * record.shard_bytes,
++            0, static_cast<std::uint32_t>(missing)};
++      }
++    }
++  }
++  result.writable = result.every_record_satisfies_policy;
++  if (!result.decodable) {
++    return result;
++  }
++
++  for (auto& job : jobs) {
++    for (std::size_t device_index = 0; device_index != plan.devices.size();
++         ++device_index) {
++      const auto& device = plan.devices[device_index];
++      const bool failed_device =
++          failure.kind == FailureKind::device && failed.contains(device.id);
++      const bool failed_host =
++          failure.kind == FailureKind::host && failed.contains(device.host_id);
++      if (device.eligible && !failed_device && !failed_host &&
++          !occupied[job.record].contains(device.host_id)) {
++        job.candidates.push_back(device_index);
++      }
++    }
++    if (job.candidates.empty()) {
++      result.non_certification = {
++          NonCertificationReason::no_eligible_survivor,
++          plan.records[job.record].id, job.bytes, 0, 1};
++      return result;
++    }
++  }
++
++  std::stable_sort(jobs.begin(), jobs.end(), [](const auto& left,
++                                                const auto& right) {
++    if (left.candidates.size() != right.candidates.size()) {
++      return left.candidates.size() < right.candidates.size();
++    }
++    if (left.bytes != right.bytes) {
++      return left.bytes > right.bytes;
++    }
++    if (left.record != right.record) {
++      return left.record < right.record;
++    }
++    return left.shard.index < right.shard.index;
++  });
++
++  const auto available = eligible_union_bytes(jobs, plan.devices);
++  if (available < result.repair_bytes) {
++    result.non_certification = {
++        NonCertificationReason::insufficient_device_free_bytes, {},
++        result.repair_bytes, available, static_cast<std::uint32_t>(jobs.size())};
++    return result;
++  }
++
++  AssignmentSearch search{plan, jobs, plan.devices, {}, occupied, {}};
++  search.remaining.reserve(plan.devices.size());
++  for (const auto& device : plan.devices) {
++    search.remaining.push_back(device.free_bytes);
++  }
++  search.selected.resize(jobs.size());
++  if (!search.place(0)) {
++    result.non_certification = {
++        NonCertificationReason::grouped_assignment_cut, {}, result.repair_bytes,
++        available, static_cast<std::uint32_t>(jobs.size())};
++    return result;
++  }
++
++  for (std::size_t index = 0; index != jobs.size(); ++index) {
++    const auto& job = jobs[index];
++    const auto& target = plan.devices[search.selected[index]];
++    result.placements.push_back(
++        {plan.records[job.record].id, job.shard.index, job.shard.host_id,
++         job.shard.device_id, target.host_id, target.id, job.bytes});
++  }
++  std::sort(result.placements.begin(), result.placements.end(),
++            [](const auto& left, const auto& right) {
++              return std::pair{left.record_id, left.shard_index} <
++                     std::pair{right.record_id, right.shard_index};
++            });
++  result.self_heals_in_place = true;
++  return result;
++}
++
++bool validate_analysis(const Plan& plan, const FailureSet& failure,
++                       const Analysis& analysis) noexcept {
++  try {
++    return analyze(plan, failure) == analysis;
++  } catch (...) {
++    return false;
++  }
++}
++
++MatrixReport analyze_matrix(const MatrixRequest& input) {
++  MatrixReport result;
++  result.request = input;
++  result.request.plan = canonical_plan(input.plan);
++  result.error = validate_plan(result.request.plan);
++  if (result.error != AnalysisErrc::none) {
++    return result;
++  }
++  if (result.request.cluster_id.empty() || result.request.placement_epoch == 0) {
++    result.error = AnalysisErrc::invalid_plan;
++    return result;
++  }
++  if (result.request.policy != Policy::raid5 &&
++      result.request.policy != Policy::raid6) {
++    result.error = AnalysisErrc::invalid_plan;
++    return result;
++  }
++  const auto hosts = result.request.plan.hosts.size();
++  const auto parity = result.request.policy == Policy::raid5 ? 1U : 2U;
++  if (hosts <= parity) {
++    result.error = AnalysisErrc::invalid_geometry;
++    return result;
++  }
++  bool hot = false;
++  bool cold = false;
++  for (const auto& record : result.request.plan.records) {
++    if (!expected_layout(record, hosts, result.request.policy)) {
++      result.error = AnalysisErrc::invalid_geometry;
++      return result;
++    }
++    hot = hot || record.layout == LayoutKind::hot;
++    cold = cold || record.layout == LayoutKind::cold;
++  }
++
++  std::vector<std::string> host_ids;
++  std::vector<std::string> device_ids;
++  for (const auto& host_value : result.request.plan.hosts) {
++    host_ids.push_back(host_value.id);
++  }
++  for (const auto& device : result.request.plan.devices) {
++    device_ids.push_back(device.id);
++  }
++  std::size_t scenarios = 0;
++  constexpr std::size_t maximum_declared_losses = 2;
++  if (!combination_count_within(host_ids.size(), maximum_declared_losses,
++                                scenarios) ||
++      !combination_count_within(device_ids.size(), maximum_declared_losses,
++                                scenarios)) {
++    result.error = AnalysisErrc::matrix_too_large;
++    return result;
++  }
++  result.scenarios.reserve(scenarios);
++  const auto append = [&](FailureSet failure) {
++    result.scenarios.push_back(
++        {failure, analyze(result.request.plan, failure)});
++  };
++  enumerate_failures(FailureKind::host, host_ids, maximum_declared_losses,
++                     append);
++  enumerate_failures(FailureKind::device, device_ids, maximum_declared_losses,
++                     append);
++
++  const bool topology = community_topology(hosts, result.request.policy);
++  const bool layouts = hot && cold;
++  result.authority.planning_only = !topology;
++  result.authority.community_topology_exhausted = topology;
++  result.authority.community_layouts_exhausted = topology && layouts;
++  result.authority.community_host_losses_exhausted = topology;
++  result.authority.community_device_losses_exhausted = topology;
++  const bool complete = topology && layouts && !result.scenarios.empty() &&
++                        std::all_of(result.scenarios.begin(),
++                                    result.scenarios.end(), [](const auto& item) {
++                                      return static_cast<bool>(item.analysis);
++                                    });
++  result.authority.community_runtime_eligible = complete;
++  result.authority.community_release_eligible = complete;
++  return result;
++}
++
++bool validate_matrix_report(const MatrixReport& report) noexcept {
++  try {
++    return report.schema_version == 1 && analyze_matrix(report.request) == report;
++  } catch (...) {
++    return false;
++  }
++}
++
++std::string signing_payload(const MatrixReport& report, Gate gate,
++                            std::string_view signer_id) {
++  std::ostringstream output;
++  output << "{\"certificate_schema_version\":1,\"gate\":\""
++         << to_string(gate) << "\",\"signer_id\":";
++  json_string(output, signer_id);
++  output << ",\"report\":";
++  append_report_json(output, report);
++  output << '}';
++  return output.str();
++}
++
++CertificateResult issue_certificate(const MatrixReport& report, Gate gate,
++                                    std::string signer_id,
++                                    const Signer& signer) {
++  CertificateResult result;
++  if (gate != Gate::self_healing && gate != Gate::runtime &&
++      gate != Gate::release) {
++    result.error = AnalysisErrc::invalid_plan;
++    return result;
++  }
++  if (!validate_matrix_report(report)) {
++    result.error = AnalysisErrc::invalid_plan;
++    return result;
++  }
++  if (report.authority.planning_only ||
++      !report.authority.community_topology_exhausted) {
++    result.error = AnalysisErrc::community_topology_required;
++    return result;
++  }
++  if (!report.authority.community_layouts_exhausted ||
++      !report.authority.community_host_losses_exhausted ||
++      !report.authority.community_device_losses_exhausted) {
++    result.error = AnalysisErrc::community_layout_matrix_incomplete;
++    return result;
++  }
++  if ((gate == Gate::runtime &&
++       !report.authority.community_runtime_eligible) ||
++      (gate == Gate::release &&
++       !report.authority.community_release_eligible) ||
++      (gate == Gate::self_healing && !all_self_heal(report))) {
++    result.error = AnalysisErrc::gate_not_satisfied;
++    return result;
++  }
++  if (signer_id.empty() || !signer) {
++    result.error = AnalysisErrc::signer_rejected;
++    return result;
++  }
++  result.certificate.gate = gate;
++  result.certificate.signer_id = std::move(signer_id);
++  result.certificate.report = report;
++  result.certificate.signed_payload = signing_payload(
++      result.certificate.report, gate, result.certificate.signer_id);
++  result.certificate.signature = signer(result.certificate.signed_payload);
++  if (!lowercase_hex(result.certificate.signature, 128)) {
++    result.certificate = {};
++    result.error = AnalysisErrc::signer_rejected;
++  }
++  return result;
++}
++
++bool certificate_accepts(const SignedCertificate& certificate, Gate gate,
++                         const SignatureVerifier& verifier) noexcept {
++  try {
++    if ((gate != Gate::self_healing && gate != Gate::runtime &&
++         gate != Gate::release) ||
++        certificate.schema_version != 1 || certificate.gate != gate ||
++        certificate.signer_id.empty() || !verifier ||
++        !lowercase_hex(certificate.signature, 128) ||
++        !validate_matrix_report(certificate.report) ||
++        certificate.report.authority.planning_only ||
++        !certificate.report.authority.community_topology_exhausted ||
++        !certificate.report.authority.community_layouts_exhausted ||
++        !certificate.report.authority.community_host_losses_exhausted ||
++        !certificate.report.authority.community_device_losses_exhausted ||
++        (gate == Gate::runtime &&
++         !certificate.report.authority.community_runtime_eligible) ||
++        (gate == Gate::release &&
++         !certificate.report.authority.community_release_eligible) ||
++        (gate == Gate::self_healing && !all_self_heal(certificate.report))) {
++      return false;
++    }
++    const auto expected = signing_payload(certificate.report, gate,
++                                          certificate.signer_id);
++    return certificate.signed_payload == expected &&
++           verifier(certificate.signer_id, certificate.signed_payload,
++                    certificate.signature);
++  } catch (...) {
++    return false;
++  }
++}
++
++std::string to_json(const Analysis& analysis) {
++  std::ostringstream output;
++  append_analysis_json(output, analysis);
++  output << '\n';
++  return output.str();
++}
++
++std::string to_json(const MatrixReport& report) {
++  std::ostringstream output;
++  append_report_json(output, report);
++  output << '\n';
++  return output.str();
++}
++
++std::string to_json(const SignedCertificate& certificate) {
++  std::ostringstream output;
++  output << "{\"schema_version\":" << certificate.schema_version
++         << ",\"gate\":\"" << to_string(certificate.gate)
++         << "\",\"signer_id\":";
++  json_string(output, certificate.signer_id);
++  output << ",\"report\":";
++  append_report_json(output, certificate.report);
++  output << ",\"signed_payload\":";
++  json_string(output, certificate.signed_payload);
++  output << ",\"signature\":";
++  json_string(output, certificate.signature);
++  output << "}\n";
++  return output.str();
++}
++
++}  // namespace harnessfs::repair
+diff --git a/src/repair/hfs-module.cmake b/src/repair/hfs-module.cmake
+new file mode 100644
+index 0000000..8047e91
+--- /dev/null
++++ b/src/repair/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_flow
++    TYPE STATIC_LIBRARY
++    SOURCES analyzer.cc
++  )
++  target_include_directories(
++    hfs_repair_flow
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/property/repair/hfs-module.cmake b/tests/property/repair/hfs-module.cmake
+new file mode 100644
+index 0000000..939362a
+--- /dev/null
++++ b/tests/property/repair/hfs-module.cmake
+@@ -0,0 +1,12 @@
++hfs_add_cpp_module(
++  NAME repair_flow_property
++  TYPE TEST
++  SOURCES repair_flow_property_test.cc
++  MODULE_DEPENDENCIES repair_flow
++)
++if(HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_flow_property
++    PROPERTIES LABELS "cpp;unit;repair-flow-property"
++  )
++endif()
+diff --git a/tests/property/repair/repair_flow_property_test.cc b/tests/property/repair/repair_flow_property_test.cc
+new file mode 100644
+index 0000000..f5a6537
+--- /dev/null
++++ b/tests/property/repair/repair_flow_property_test.cc
+@@ -0,0 +1,409 @@
++#include <harnessfs/repair/analyzer.hpp>
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <iostream>
++#include <map>
++#include <random>
++#include <set>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::repair;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++Plan make_plan(std::size_t hosts, Policy policy, std::uint64_t free_bytes,
++               bool alternate_devices = false) {
++  Plan plan;
++  for (std::size_t index = 0; index != hosts; ++index) {
++    const auto suffix = std::to_string(index);
++    plan.hosts.push_back({"host-" + suffix});
++    plan.devices.push_back(
++        {"host-" + suffix, "device-" + suffix + "-a", free_bytes, true});
++    if (alternate_devices) {
++      plan.devices.push_back(
++          {"host-" + suffix, "device-" + suffix + "-b", free_bytes, true});
++    }
++  }
++  const auto parity = policy == Policy::raid5 ? 1U : 2U;
++  const auto cold_k = std::min<std::size_t>(4, hosts - parity);
++  Record hot{"hot", LayoutKind::hot, 1, static_cast<std::uint8_t>(parity),
++             11, {}};
++  Record cold{"cold", LayoutKind::cold,
++              static_cast<std::uint8_t>(cold_k),
++              static_cast<std::uint8_t>(parity), 17, {}};
++  for (std::size_t index = 0; index != parity + 1; ++index) {
++    hot.shards.push_back(
++        {static_cast<std::uint8_t>(index), "host-" + std::to_string(index),
++         "device-" + std::to_string(index) + "-a"});
++  }
++  for (std::size_t index = 0; index != cold_k + parity; ++index) {
++    cold.shards.push_back(
++        {static_cast<std::uint8_t>(index), "host-" + std::to_string(index),
++         "device-" + std::to_string(index) + "-a"});
++  }
++  plan.records = {std::move(hot), std::move(cold)};
++  return plan;
++}
++
++void check_placement_proof(const Plan& plan, const FailureSet& failure,
++                           const Analysis& analysis) {
++  CHECK(validate_analysis(plan, failure, analysis));
++  if (!analysis.self_heals_in_place) {
++    return;
++  }
++  std::map<std::string, std::uint64_t> free;
++  std::map<std::string, std::string> device_host;
++  std::map<std::string, const Record*> records;
++  for (const auto& device : plan.devices) {
++    free[device.id] = device.free_bytes;
++    device_host[device.id] = device.host_id;
++  }
++  for (const auto& record : plan.records) records[record.id] = &record;
++  std::map<std::string, std::uint64_t> assigned;
++  std::map<std::string, std::set<std::string>> surviving_hosts;
++  std::set<std::string> failed(failure.ids.begin(), failure.ids.end());
++  std::size_t missing = 0;
++  for (const auto& record : plan.records) {
++    for (const auto& shard : record.shards) {
++      const bool lost = failure.kind == FailureKind::host
++                            ? failed.contains(shard.host_id)
++                            : failed.contains(shard.device_id);
++      if (lost) {
++        ++missing;
++      } else {
++        surviving_hosts[record.id].insert(shard.host_id);
++      }
++    }
++  }
++  CHECK(analysis.placements.size() == missing);
++  for (const auto& placement : analysis.placements) {
++    CHECK(records.contains(placement.record_id));
++    CHECK(device_host[placement.survivor_device_id] ==
++          placement.survivor_host_id);
++    CHECK(!surviving_hosts[placement.record_id].contains(
++        placement.survivor_host_id));
++    CHECK(surviving_hosts[placement.record_id]
++              .insert(placement.survivor_host_id)
++              .second);
++    assigned[placement.survivor_device_id] += placement.bytes;
++  }
++  for (const auto& [device, bytes] : assigned) CHECK(bytes <= free[device]);
++}
++
++void test_successful_grouped_flow() {
++  auto plan = make_plan(6, Policy::raid5, 0);
++  plan.devices[3].free_bytes = 11;
++  plan.devices[4].free_bytes = 17;
++  plan.devices[5].free_bytes = 100;
++  const FailureSet failure{FailureKind::host, {"host-0"}};
++  const auto result = analyze(plan, failure);
++  CHECK(result);
++  CHECK(result.decodable);
++  CHECK(!result.writable);
++  CHECK(!result.every_record_satisfies_policy);
++  CHECK(result.self_heals_in_place);
++  CHECK(result.bytes_at_risk == 28);
++  CHECK(result.repair_bytes == 28);
++  CHECK(result.non_certification.reason == NonCertificationReason::none);
++  check_placement_proof(plan, failure, result);
++
++  auto reversed = plan;
++  std::reverse(reversed.hosts.begin(), reversed.hosts.end());
++  std::reverse(reversed.devices.begin(), reversed.devices.end());
++  std::reverse(reversed.records.begin(), reversed.records.end());
++  for (auto& record : reversed.records) {
++    std::reverse(record.shards.begin(), record.shards.end());
++  }
++  CHECK(analyze(reversed, failure) == result);
++  CHECK(to_json(analyze(reversed, failure)) == to_json(result));
++}
++
++void test_precise_non_certification() {
++  auto no_host = make_plan(4, Policy::raid6, 100, true);
++  const FailureSet host_loss{FailureKind::host, {"host-0"}};
++  const auto no_host_result = analyze(no_host, host_loss);
++  CHECK(no_host_result);
++  CHECK(no_host_result.decodable);
++  CHECK(!no_host_result.self_heals_in_place);
++  CHECK(no_host_result.non_certification.reason ==
++        NonCertificationReason::no_eligible_survivor);
++  CHECK(no_host_result.non_certification.record_id == "cold" ||
++        no_host_result.non_certification.record_id == "hot");
++
++  auto bytes = make_plan(6, Policy::raid5, 0);
++  bytes.devices[4].free_bytes = 10;
++  bytes.devices[5].free_bytes = 17;
++  const auto bytes_result = analyze(bytes, host_loss);
++  CHECK(bytes_result);
++  CHECK(!bytes_result.self_heals_in_place);
++  CHECK(bytes_result.non_certification.reason ==
++        NonCertificationReason::insufficient_device_free_bytes);
++
++  auto cut = make_plan(6, Policy::raid5, 0);
++  cut.devices[4].free_bytes = 20;
++  cut.devices[5].free_bytes = 20;
++  cut.records.push_back(cut.records.back());
++  cut.records.back().id = "cold-2";
++  const auto cut_result = analyze(cut, host_loss);
++  CHECK(cut_result);
++  CHECK(cut_result.repair_bytes == 45);
++  CHECK(!cut_result.self_heals_in_place);
++  CHECK(cut_result.non_certification.reason ==
++        NonCertificationReason::insufficient_device_free_bytes);
++  CHECK(cut_result.non_certification.required_bytes == 45);
++  CHECK(cut_result.non_certification.eligible_free_bytes == 40);
++
++  const FailureSet beyond{FailureKind::host, {"host-0", "host-1"}};
++  const auto undecodable = analyze(make_plan(6, Policy::raid5, 100), beyond);
++  CHECK(undecodable);
++  CHECK(!undecodable.decodable);
++  CHECK(!undecodable.self_heals_in_place);
++  CHECK(undecodable.non_certification.reason ==
++        NonCertificationReason::losses_exceed_layout_tolerance);
++}
++
++void test_device_loss_and_byte_accounting() {
++  auto plan = make_plan(4, Policy::raid6, 0, true);
++  for (auto& device : plan.devices) {
++    if (device.id.ends_with("-b")) device.free_bytes = 100;
++  }
++  const FailureSet failure{FailureKind::device, {"device-0-a"}};
++  const auto result = analyze(plan, failure);
++  CHECK(result);
++  CHECK(result.decodable);
++  CHECK(result.self_heals_in_place);
++  CHECK(result.placements.size() == 2);
++  CHECK(std::all_of(result.placements.begin(), result.placements.end(),
++                    [](const auto& placement) {
++                      return placement.survivor_host_id == "host-0" &&
++                             placement.survivor_device_id == "device-0-b";
++                    }));
++  check_placement_proof(plan, failure, result);
++
++  for (auto& device : plan.devices) {
++    if (device.id == "device-0-b") device.free_bytes = 20;
++    if (device.id == "device-3-b") device.free_bytes = 0;
++  }
++  const auto bounded = analyze(plan, failure);
++  CHECK(bounded);
++  CHECK(!bounded.self_heals_in_place);
++  CHECK(bounded.non_certification.reason ==
++        NonCertificationReason::insufficient_device_free_bytes);
++}
++
++void test_exhaustive_community_matrix() {
++  for (std::size_t hosts = 2; hosts <= 4; ++hosts) {
++    for (const auto policy : {Policy::raid5, Policy::raid6}) {
++      if (hosts == 2 && policy == Policy::raid6) continue;
++      MatrixRequest request{"cluster", 7, policy,
++                            make_plan(hosts, policy, 100, true)};
++      const auto report = analyze_matrix(request);
++      CHECK(report);
++      CHECK(validate_matrix_report(report));
++      CHECK(!report.authority.planning_only);
++      CHECK(report.authority.community_topology_exhausted);
++      CHECK(report.authority.community_layouts_exhausted);
++      CHECK(report.authority.community_host_losses_exhausted);
++      CHECK(report.authority.community_device_losses_exhausted);
++      CHECK(report.authority.community_runtime_eligible);
++      CHECK(report.authority.community_release_eligible);
++      const auto devices = hosts * 2;
++      const auto choose_two = [](std::size_t value) {
++        return value * (value - 1) / 2;
++      };
++      const auto expected = hosts + devices + choose_two(hosts) +
++                            choose_two(devices);
++      CHECK(report.scenarios.size() == expected);
++      CHECK(std::all_of(report.scenarios.begin(), report.scenarios.end(),
++                        [&](const auto& scenario) {
++                          return validate_analysis(request.plan,
++                                                   scenario.failure,
++                                                   scenario.analysis);
++                        }));
++      CHECK(std::any_of(report.scenarios.begin(), report.scenarios.end(),
++                        [](const auto& scenario) {
++                          return scenario.failure.ids.size() == 2;
++                        }));
++      if (policy == Policy::raid5) {
++        CHECK(std::any_of(report.scenarios.begin(), report.scenarios.end(),
++                          [](const auto& scenario) {
++                            return scenario.failure.kind == FailureKind::host &&
++                                   scenario.failure.ids.size() == 2 &&
++                                   !scenario.analysis.decodable;
++                          }));
++      }
++
++      const std::string signature(128, 'a');
++      const auto signer = [&](std::string_view payload) {
++        CHECK(!payload.empty());
++        return signature;
++      };
++      for (const auto gate : {Gate::runtime, Gate::release}) {
++        const auto issued = issue_certificate(report, gate, "signer", signer);
++        CHECK(issued);
++        if (!issued) continue;
++        CHECK(issued.certificate.signed_payload ==
++              signing_payload(report, gate, "signer"));
++        const auto encoded = to_json(issued.certificate);
++        CHECK(encoded.find("\"signature\":\"" + signature + "\"") !=
++              std::string::npos);
++        CHECK(encoded.find("\"signed_payload\":\"{\\\"") !=
++              std::string::npos);
++        const auto verifier = [&](std::string_view signer_id,
++                                  std::string_view payload,
++                                  std::string_view candidate) {
++          return signer_id == "signer" && !payload.empty() &&
++                 candidate == signature;
++        };
++        CHECK(certificate_accepts(issued.certificate, gate, verifier));
++        auto tampered = issued.certificate;
++        ++tampered.report.request.placement_epoch;
++        CHECK(!certificate_accepts(tampered, gate, verifier));
++        tampered = issued.certificate;
++        tampered.report.scenarios.front().analysis.self_heals_in_place = true;
++        CHECK(!certificate_accepts(tampered, gate, verifier));
++        CHECK(!certificate_accepts(issued.certificate,
++                                   gate == Gate::runtime ? Gate::release
++                                                         : Gate::runtime,
++                                   verifier));
++      }
++      const auto self_heal =
++          issue_certificate(report, Gate::self_healing, "signer", signer);
++      CHECK(!self_heal);
++      CHECK(self_heal.error == AnalysisErrc::gate_not_satisfied);
++    }
++  }
++}
++
++void test_large_n_is_planning_only() {
++  for (const auto hosts : {std::size_t{5}, std::size_t{8}, std::size_t{17}}) {
++    for (const auto policy : {Policy::raid5, Policy::raid6}) {
++      MatrixRequest request{"large", 1, policy,
++                            make_plan(hosts, policy, 100, true)};
++      const auto report = analyze_matrix(request);
++      CHECK(report);
++      CHECK(validate_matrix_report(report));
++      CHECK(report.authority.planning_only);
++      CHECK(!report.authority.community_topology_exhausted);
++      CHECK(!report.authority.community_runtime_eligible);
++      CHECK(!report.authority.community_release_eligible);
++      CHECK(to_json(report).find("\"planning_only\":true") !=
++            std::string::npos);
++      const auto signer = [](std::string_view) { return std::string(128, 'b'); };
++      for (const auto gate :
++           {Gate::self_healing, Gate::runtime, Gate::release}) {
++        const auto issued = issue_certificate(report, gate, "signer", signer);
++        CHECK(!issued);
++        CHECK(issued.error == AnalysisErrc::community_topology_required);
++      }
++    }
++  }
++}
++
++void test_fail_closed_inputs_and_reports() {
++  auto plan = make_plan(4, Policy::raid6, 100, true);
++  CHECK(analyze(plan, {}).error == AnalysisErrc::empty_failure_set);
++  CHECK(analyze(plan, {FailureKind::host, {"missing"}}).error ==
++        AnalysisErrc::unknown_failure_id);
++  CHECK(analyze(plan, {FailureKind::host, {"host-0", "host-0"}}).error ==
++        AnalysisErrc::duplicate_failure_id);
++
++  auto invalid = plan;
++  invalid.records.front().shards[1].host_id =
++      invalid.records.front().shards[0].host_id;
++  CHECK(analyze(invalid, {FailureKind::host, {"host-0"}}).error ==
++        AnalysisErrc::duplicate_record_host);
++  invalid = plan;
++  invalid.devices[1].id = invalid.devices[0].id;
++  CHECK(analyze(invalid, {FailureKind::host, {"host-0"}}).error ==
++        AnalysisErrc::duplicate_device_id);
++  invalid = plan;
++  invalid.records.front().m = 0;
++  CHECK(analyze(invalid, {FailureKind::host, {"host-0"}}).error ==
++        AnalysisErrc::invalid_geometry);
++
++  auto incomplete = plan;
++  incomplete.records.erase(incomplete.records.begin());
++  const auto report =
++      analyze_matrix({"cluster", 9, Policy::raid6, incomplete});
++  CHECK(report);
++  CHECK(!report.authority.community_layouts_exhausted);
++  const auto signer = [](std::string_view) { return std::string(128, 'c'); };
++  const auto issued = issue_certificate(report, Gate::runtime, "signer", signer);
++  CHECK(!issued);
++  CHECK(issued.error == AnalysisErrc::community_layout_matrix_incomplete);
++
++  const auto complete =
++      analyze_matrix({"cluster", 9, Policy::raid6, plan});
++  CHECK(complete);
++  CHECK(!issue_certificate(complete, Gate::runtime, "signer",
++                           [](std::string_view) { return "bad"; }));
++  CHECK(issue_certificate(complete, Gate::runtime, "signer",
++                          [](std::string_view) { return "bad"; })
++            .error == AnalysisErrc::signer_rejected);
++}
++
++void test_seeded_capacity_properties() {
++  std::mt19937_64 random(0x484653430007ULL);
++  for (std::size_t trial = 0; trial != 400; ++trial) {
++    const auto hosts = 5 + random() % 8;
++    const auto policy = random() % 2 == 0 ? Policy::raid5 : Policy::raid6;
++    auto plan = make_plan(hosts, policy, 0, true);
++    for (auto& device : plan.devices) {
++      device.free_bytes = random() % 50;
++      device.eligible = random() % 7 != 0;
++    }
++    const auto parity = policy == Policy::raid5 ? 1U : 2U;
++    FailureSet failure{FailureKind::host,
++                       {"host-" + std::to_string(random() % hosts)}};
++    if (parity == 2 && random() % 2 == 0) {
++      std::string second;
++      do {
++        second = "host-" + std::to_string(random() % hosts);
++      } while (second == failure.ids.front());
++      failure.ids.push_back(second);
++    }
++    const auto result = analyze(plan, failure);
++    CHECK(result);
++    check_placement_proof(plan, failure, result);
++    auto corrupted = result;
++    if (!corrupted.placements.empty()) {
++      ++corrupted.placements.front().bytes;
++      CHECK(!validate_analysis(plan, failure, corrupted));
++    }
++  }
++}
++
++}  // namespace
++
++int main() {
++  test_successful_grouped_flow();
++  test_precise_non_certification();
++  test_device_loss_and_byte_accounting();
++  test_exhaustive_community_matrix();
++  test_large_n_is_planning_only();
++  test_fail_closed_inputs_and_reports();
++  test_seeded_capacity_properties();
++  if (failures != 0) {
++    std::cerr << failures << " repair-flow property checks failed\n";
++    return 1;
++  }
++  return 0;
++}

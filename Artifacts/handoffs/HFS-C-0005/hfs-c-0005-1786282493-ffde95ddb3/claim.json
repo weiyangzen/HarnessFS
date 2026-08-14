@@ -1,0 +1,108 @@
+{
+  "acceptance": "the claim card freezes `tools/hfs_plan.py` and `tests/test_hfs_plan.py` as individually justified read-only fixtures and records their baseline blob digests; without modifying either file, all existing planner unit cases pass, the six-node raid6 smoke remains a read-only Enterprise sizing calculation, every `N >= 5` output is conspicuously plan-only/runtime-unvalidated, no result authorizes membership, device formatting, repair certification, or runtime support, and no generated cache file remains; any required planner change must use a new bounded Rust validator/reference-tool item or the existing C++20 product-planning items, with these Python blobs retained only as a read-only differential oracle",
+  "blueprint_structural_digest": "d39669fd05b12962dc5b0c1f66a541a3182f98211e001d8b9b16905fb56b4373",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "claim_id": "hfs-c-0005-1786282493-ffde95ddb3",
+  "codex_home": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/codex-home",
+  "created_at": "2026-08-09T13:34:54+00:00",
+  "deadline_epoch": 1786304094,
+  "deliverable": "digest-pinned acceptance record for the existing Python capacity planner and tests as read-only bootstrap/reference assets, separated from future C++20 product implementation",
+  "dependencies": [],
+  "dependency_evidence": {},
+  "design_input": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0005",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 1200
+  },
+  "materialized_read_only_files": [
+    "tests/test_hfs_plan.py",
+    "tools/__init__.py",
+    "tools/hfs_plan.py"
+  ],
+  "materialized_writable_files": [],
+  "mode": "validation_only",
+  "owned_paths": [
+    "Artifacts/evidence/HFS-C-0005/**"
+  ],
+  "patch_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/changes.patch",
+  "registers_profiles": [],
+  "result_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786282493-ffde95ddb3",
+  "schema_version": 1,
+  "spec_digest": "1f36c4fd36b0c80c4615a1e8b7254678c49a09c4056bd13a31f78a31ffa66154",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3",
+  "technology": {
+    "allowed": [],
+    "artifact_role": "validation-only acceptance of frozen bootstrap/reference assets; no implementation change",
+    "ffi": "none",
+    "primary": "not_applicable"
+  },
+  "title": "Accept the heterogeneous-capacity planner baseline.",
+  "validation_commands": [
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "profile": "planner-unit"
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "profile": "planner-smoke"
+    },
+    {
+      "argv": [
+        "python3",
+        "-c",
+        "import pathlib,sys; p=[x for x in pathlib.Path('.').rglob('*') if x.name=='__pycache__' or x.suffix=='.pyc']; print(p); sys.exit(bool(p))"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "profile": "planner-clean"
+    }
+  ],
+  "validation_profiles": [
+    "planner-unit",
+    "planner-smoke",
+    "planner-clean",
+    "item-loc-budget"
+  ],
+  "work_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/work",
+  "worker_commands_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/worker_commands.json"
+}

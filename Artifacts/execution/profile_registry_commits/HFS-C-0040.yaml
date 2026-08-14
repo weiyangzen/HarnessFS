@@ -1,0 +1,54 @@
+{
+  "acceptance_transaction_path": "m/0040/1786457996-d6d38263/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml",
+  "accepted_evidence_sha256": "443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0040-1786443979-b426a98888",
+  "committed_at": "2026-08-11T14:57:37+00:00",
+  "integration_card_sha256": "8d161b95cdcdaa6c005c61417ff65471824fe32272a83594459f324845f5aad0",
+  "integration_id": "master-hfs-c-0040-1786457996-d6d38263",
+  "item_id": "HFS-C-0040",
+  "new_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5",
+  "old_registry_digest": "d48ea01f4df18284c2daf2f83cec770a2306c4793c3bfee408346ce6ed57b1c5",
+  "profile_entries": {
+    "community-production": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build, declared source fixtures, and host tools; writes only CTest logs, reproducible package/signature and clean alternate-root install artifacts, sparse test devices, bootstrap state, mutation receipts, transient authenticated endpoint state, and a cleaned FUSE mount beneath <fresh-build-root>/cpp-unit/tree; source bytes, the host package database, the validation registry, and controller-owned evidence remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "README.md and Docs/quickstart/community.md",
+        "packaging/** and the signed-package contract output at <fresh-build-root>/cpp-unit/tree/package-contract",
+        "include/harnessfs/control/**, src/control/**, src/cli/commands.cc, and src/cli/extensions/HFS-C-0039/**",
+        "tests/acceptance/m3/** plus the registered package, snapshot, backup/restore, upgrade/rollback, scrub/repair, rebalance/GC, fencing, repair-flow, Community fault, and metrics contracts",
+        "hfs and hfsd from the clean alternate-root signed-package installation",
+        "host cmake, ctest, cpack, dpkg, dpkg-deb, dpkg-query, openssl, truncate, fusermount3, flock, mountpoint, sha256sum, and /dev/fuse"
+      ],
+      "oracle": "exit 0; exactly acceptance.community_production passes within its 600-second timeout, proving that a clean reproducibly signed Community package and only the public quickstart complete guarded init, authenticated join, mount, sync, unmount/remount, and durable checksum verification on a two-node cluster in under ten measured minutes without configuration edits or an external database/orchestrator; the same installed hfs/hfsd binaries admit storage nodes three and four, reject node five with enterprise_required and NO_CHANGES_APPLIED before token or durable roster mutation, and keep status within 120x30 with exactly one actionable NEXT command; the integrated selector also passes snapshot, backup and empty-cluster restore, upgrade and rollback, scrub and repair, rebalance and proof-gated GC, security fencing, repair-flow, representative/adversarial Community fault, and pre-admission p99 contracts",
+      "producer": "HFS-C-0040"
+    }
+  },
+  "profile_names": [
+    "community-production"
+  ],
+  "record_digest": "bd204ccd858329008305f6c62f82a38ec42d30feb4188d91db4c156f996b49c3",
+  "registry_after_sha256": "32794b9cdd8717eb933a199f401d17006cadcc8261858f5ee7eab5e2db2833ef",
+  "registry_before_sha256": "5ba540e4bde79c5b8344086064c2f1c2cf7ae269c2427a45299bbabaa3b4c302",
+  "schema_version": 1,
+  "spec_digest": "775bf36f1136121c7b89d8edc9b4d20abf69ead5833fdb5aa10ac390dbeb69b3",
+  "status": "committed"
+}

@@ -1,0 +1,51 @@
+{
+  "acceptance_transaction_path": "m/0023/1786402492-e7c6ec47/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0023/acceptance.yaml",
+  "accepted_evidence_sha256": "1b6589af45555deb44e921638b3cb24e37913d04f49b006557adf1fb4e272045",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0023-1786401483-50d8c521af",
+  "committed_at": "2026-08-10T23:02:32+00:00",
+  "integration_card_sha256": "4e4762ebe8df28d7c484635830ddd8b867865488dc99d118a2e9f8c996f70458",
+  "integration_id": "master-hfs-c-0023-1786402492-e7c6ec47",
+  "item_id": "HFS-C-0023",
+  "new_registry_digest": "5bf8b380bd2f2d2883670764d913bb2bae882f2c12f739f5350fccc31384419e",
+  "old_registry_digest": "0586440481f48793d888179de8bfe6853092d532110b73d06ec09a82a88df52a",
+  "profile_entries": {
+    "session-model": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^session-model$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/session/session.hpp",
+        "src/session/**",
+        "tests/cpp/session/**"
+      ],
+      "oracle": "exit 0; exactly cpp.session_contract passes, proving exact lost-reply replay across leader changes and installed checkpoints, stable conflicting-retry rejection, contiguous durable ACK-floor advancement, ACK-fenced compaction, bounded replay windows, and tombstone/replacement fencing without mutation reexecution",
+      "producer": "HFS-C-0023"
+    }
+  },
+  "profile_names": [
+    "session-model"
+  ],
+  "record_digest": "b5b415f5bbd5f1870fd26b345d39cf4f42559b7ba3881179c1533963eeb5094e",
+  "registry_after_sha256": "ab95b20340ac4a125f0f389f08570df5515fbe0bcd6ba34887afdab87414a21b",
+  "registry_before_sha256": "2806ef84b2ab1bb9bb77dcf68460906a165fb014465efca6b250cd941664f1c6",
+  "schema_version": 1,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "status": "committed"
+}

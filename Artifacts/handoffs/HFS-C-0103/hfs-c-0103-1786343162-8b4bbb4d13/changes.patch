@@ -1,0 +1,2736 @@
+diff --git a/include/harnessfs/client/core/core.hpp b/include/harnessfs/client/core/core.hpp
+index c23f846..cfc747e 100644
+--- a/include/harnessfs/client/core/core.hpp
++++ b/include/harnessfs/client/core/core.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include <cstddef>
+ #include <cstdint>
++#include <cerrno>
+ #include <memory>
+ #include <span>
+ #include <string_view>
+@@ -71,6 +72,11 @@ struct ModelWrite {
+   bool published{};
+ };
+ 
++struct ModelCreate {
++  std::uint64_t token{};
++  Inode inode{};
++};
++
+ // FileModel is the narrow boundary between low-level FUSE request handling and
+ // namespace/data publication. Tokens and inode generations are model-owned;
+ // no pointer or allocator ownership crosses this boundary.
+@@ -92,6 +98,26 @@ class FileModel {
+   [[nodiscard]] virtual Result<Inode> flush(std::uint64_t token,
+                                             bool data_only) = 0;
+   [[nodiscard]] virtual Result<Inode> close(std::uint64_t token) = 0;
++
++  // Namespace mutations are optional for read-only backends.  Production
++  // mounts implement them; the defaults make that boundary fail closed.
++  [[nodiscard]] virtual Result<ModelCreate> create(
++      std::uint64_t, std::string_view, std::uint32_t, int) {
++    return Result<ModelCreate>::failure(EOPNOTSUPP);
++  }
++  [[nodiscard]] virtual Result<Inode> truncate(std::uint64_t, std::uint64_t,
++                                               std::uint64_t) {
++    return Result<Inode>::failure(EOPNOTSUPP);
++  }
++  [[nodiscard]] virtual Result<Inode> rename(
++      std::uint64_t, std::string_view, std::uint64_t, std::string_view,
++      unsigned) {
++    return Result<Inode>::failure(EOPNOTSUPP);
++  }
++  [[nodiscard]] virtual Result<Inode> unlink(std::uint64_t,
++                                             std::string_view) {
++    return Result<Inode>::failure(EOPNOTSUPP);
++  }
+ };
+ 
+ // A deterministic model useful for the standalone client and contract tests.
+@@ -162,6 +188,7 @@ class ReplySink {
+   virtual void entry(const Inode& inode) noexcept = 0;
+   virtual void attributes(const Inode& inode) noexcept = 0;
+   virtual void opened(const OpenReply& reply) noexcept = 0;
++  virtual void created(const Inode&, const OpenReply&) noexcept { error(EIO); }
+   virtual void data(std::span<const std::byte> bytes) noexcept = 0;
+   virtual void written(std::size_t count) noexcept = 0;
+   virtual void empty() noexcept = 0;
+@@ -184,6 +211,7 @@ class Request final {
+   void reply_entry(const Inode& inode) noexcept;
+   void reply_attributes(const Inode& inode) noexcept;
+   void reply_open(const OpenReply& reply) noexcept;
++  void reply_create(const Inode& inode, const OpenReply& reply) noexcept;
+   void reply_data(std::span<const std::byte> bytes) noexcept;
+   void reply_written(std::size_t count) noexcept;
+   void reply_empty() noexcept;
+@@ -210,6 +238,8 @@ class Dispatcher {
+   void lookup(Request request, std::uint64_t parent, std::string_view name);
+   void getattr(Request request, std::uint64_t inode);
+   void open(Request request, std::uint64_t inode, int flags);
++  void create(Request request, std::uint64_t parent, std::string_view name,
++              std::uint32_t mode, int flags);
+   void read(Request request, std::uint64_t inode, std::uint64_t handle,
+             std::uint64_t offset, std::size_t size);
+   void write(Request request, std::uint64_t inode, std::uint64_t handle,
+@@ -217,6 +247,12 @@ class Dispatcher {
+   void flush(Request request, std::uint64_t inode, std::uint64_t handle,
+              bool data_only);
+   void release(Request request, std::uint64_t inode, std::uint64_t handle);
++  void truncate(Request request, std::uint64_t inode, std::uint64_t size,
++                std::uint64_t handle = 0);
++  void rename(Request request, std::uint64_t parent, std::string_view name,
++              std::uint64_t new_parent, std::string_view new_name,
++              unsigned flags);
++  void unlink(Request request, std::uint64_t parent, std::string_view name);
+ 
+   [[nodiscard]] std::shared_ptr<InodeCache> cache() const noexcept;
+   [[nodiscard]] std::size_t open_handles() const noexcept;
+diff --git a/include/harnessfs/control/control.hpp b/include/harnessfs/control/control.hpp
+index 0a7bb63..ebbadec 100644
+--- a/include/harnessfs/control/control.hpp
++++ b/include/harnessfs/control/control.hpp
+@@ -148,6 +148,10 @@ class ControlPlane {
+   [[nodiscard]] virtual Result<Plan> plan_fsck_repair() = 0;
+   [[nodiscard]] virtual Result<Receipt> apply(const Plan& plan) = 0;
+   [[nodiscard]] virtual Result<Receipt> mount(std::string_view mountpoint) = 0;
++  [[nodiscard]] virtual Result<Receipt> unmount() {
++    return Result<Receipt>::failure(Errc::not_initialized,
++                                    "no mounted filesystem");
++  }
+   [[nodiscard]] virtual Result<Receipt> fsck_check() = 0;
+ };
+ 
+diff --git a/include/harnessfs/one_host/assembly.hpp b/include/harnessfs/one_host/assembly.hpp
+new file mode 100644
+index 0000000..5365fa0
+--- /dev/null
++++ b/include/harnessfs/one_host/assembly.hpp
+@@ -0,0 +1,89 @@
++#pragma once
++
++#include <harnessfs/client/core/core.hpp>
++
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++
++namespace harnessfs::one_host {
++
++enum class Phase : std::uint8_t { pending = 1, serving = 2 };
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  not_found,
++  already_initialized,
++  not_serving,
++  busy,
++  corrupt,
++  resource_limit,
++  io_error,
++};
++
++struct Error {
++  Errc code{Errc::none};
++  int system_error{};
++  std::string detail;
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return code != Errc::none;
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::string detail = {},
++                        int system_error = 0) {
++    Result result;
++    result.error_ = {code, system_error, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct StoreInfo {
++  std::string cluster_id;
++  Phase phase{Phase::pending};
++  std::uint64_t sequence{};
++  std::uint64_t namespace_sequence{};
++  std::uint64_t publication_sequence{};
++  std::uint64_t locator_sequence{};
++  std::size_t files{};
++};
++
++// The device contains two independently checksummed snapshots.  Publishing a
++// snapshot clears and syncs the inactive header before writing its payload and
++// final header, so a forced restart observes either the prior commit or all of
++// the new commit.  A nonempty malformed slot is corruption, never a fallback.
++[[nodiscard]] Result<bool> initialize(const std::filesystem::path& device,
++                                      std::string_view cluster_id);
++[[nodiscard]] Result<bool> promote_serving(
++    const std::filesystem::path& device, std::string_view cluster_id);
++[[nodiscard]] Result<StoreInfo> inspect(const std::filesystem::path& device,
++                                        std::string_view cluster_id);
++[[nodiscard]] Result<std::shared_ptr<client::core::FileModel>> open_model(
++    const std::filesystem::path& device, std::string_view cluster_id);
++[[nodiscard]] std::string_view to_string(Errc error) noexcept;
++
++}  // namespace harnessfs::one_host
+diff --git a/src/cli/commands.cc b/src/cli/commands.cc
+index 01c3f1e..c675087 100644
+--- a/src/cli/commands.cc
++++ b/src/cli/commands.cc
+@@ -141,6 +141,20 @@ int mount_command(ControlPlane& control, Arguments arguments,
+   return 0;
+ }
+ 
++int unmount_command(ControlPlane& control, Arguments arguments,
++                    std::ostream& output, std::ostream& error) {
++  if (!arguments.empty()) {
++    error << "usage: hfs unmount\n";
++    return 2;
++  }
++  auto receipt = control.unmount();
++  if (!receipt) return print_error(receipt.error(), error);
++  output << "UNMOUNT identity=" << receipt.value().identity
++         << " changed=" << (receipt.value().changed ? "yes" : "no") << ' '
++         << receipt.value().detail << '\n';
++  return 0;
++}
++
+ int status_command(ControlPlane& control, Arguments arguments,
+                    std::ostream& output, std::ostream& error) {
+   if (!arguments.empty()) {
+@@ -229,6 +243,12 @@ void install_operator_commands(CommandRegistry& registry, ControlPlane& control)
+                                 std::ostream& error) {
+                        return mount_command(control, arguments, output, error);
+                      });
++  (void)registry.add("unmount", "cleanly unmount the local FUSE client",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return unmount_command(control, arguments, output,
++                                              error);
++                     });
+   (void)registry.add("status", "show one-screen health and support ceiling",
+                      [&control](Arguments arguments, std::ostream& output,
+                                 std::ostream& error) {
+diff --git a/src/client/core/core.cc b/src/client/core/core.cc
+index 283cf3a..0bbf79e 100644
+--- a/src/client/core/core.cc
++++ b/src/client/core/core.cc
+@@ -168,6 +168,13 @@ void Request::reply_open(const OpenReply& reply) noexcept {
+   sink->opened(reply);
+ }
+ 
++void Request::reply_create(const Inode& inode,
++                           const OpenReply& reply) noexcept {
++  if (!sink_) return;
++  auto sink = std::move(sink_);
++  sink->created(inode, reply);
++}
++
+ void Request::reply_data(std::span<const std::byte> bytes) noexcept {
+   if (!sink_) return;
+   auto sink = std::move(sink_);
+@@ -327,6 +334,48 @@ void Dispatcher::open(Request request, std::uint64_t inode, int flags) {
+   request.reply_open({value, true, false});
+ }
+ 
++void Dispatcher::create(Request request, std::uint64_t parent,
++                        std::string_view name, std::uint32_t mode, int flags) {
++  const int model_flags = flags & ~(O_CREAT | O_EXCL);
++  const int flag_error = validate_open_flags(model_flags);
++  if (flag_error != 0 || (model_flags & O_ACCMODE) == O_RDONLY) {
++    request.reply_error(flag_error != 0 ? flag_error : EINVAL);
++    return;
++  }
++  if (!impl_->model) {
++    request.reply_error(ENODEV);
++    return;
++  }
++  auto created = impl_->model->create(parent, name, mode, model_flags);
++  if (!created) {
++    request.reply_error(created.error().number);
++    return;
++  }
++  const auto cache_error = impl_->cache->remember(created.value().inode);
++  if (cache_error) {
++    (void)impl_->model->close(created.value().token);
++    request.reply_error(cache_error.number);
++    return;
++  }
++  auto handle = std::make_shared<Impl::Handle>();
++  handle->model_token = created.value().token;
++  handle->inode = created.value().inode.number;
++  handle->generation = created.value().inode.generation;
++  handle->flags = model_flags;
++  std::uint64_t value{};
++  {
++    std::lock_guard lock(impl_->handles_mutex);
++    if (impl_->next_handle == 0) {
++      (void)impl_->model->close(created.value().token);
++      request.reply_error(EOVERFLOW);
++      return;
++    }
++    value = impl_->next_handle++;
++    impl_->handles.emplace(value, std::move(handle));
++  }
++  request.reply_create(created.value().inode, {value, true, false});
++}
++
+ void Dispatcher::read(Request request, std::uint64_t inode,
+                       std::uint64_t handle, std::uint64_t offset,
+                       std::size_t size) {
+@@ -444,6 +493,71 @@ void Dispatcher::release(Request request, std::uint64_t inode,
+   request.reply_empty();
+ }
+ 
++void Dispatcher::truncate(Request request, std::uint64_t inode,
++                          std::uint64_t size, std::uint64_t handle) {
++  if (!impl_->model) {
++    request.reply_error(ENODEV);
++    return;
++  }
++  std::uint64_t token = 0;
++  std::shared_ptr<Impl::Handle> opened;
++  if (handle != 0) {
++    opened = impl_->find_handle(handle, inode);
++    if (!opened) {
++      request.reply_error(EBADF);
++      return;
++    }
++    opened->mutex.lock();
++    if (opened->closing) {
++      opened->mutex.unlock();
++      request.reply_error(EBADF);
++      return;
++    }
++    token = opened->model_token;
++  }
++  auto result = impl_->model->truncate(inode, size, token);
++  if (opened) opened->mutex.unlock();
++  if (!result) {
++    request.reply_error(result.error().number);
++    return;
++  }
++  const auto error = impl_->cache->remember(result.value());
++  if (error) {
++    request.reply_error(error.number);
++    return;
++  }
++  request.reply_attributes(result.value());
++}
++
++void Dispatcher::rename(Request request, std::uint64_t parent,
++                        std::string_view name, std::uint64_t new_parent,
++                        std::string_view new_name, unsigned flags) {
++  if (!impl_->model) {
++    request.reply_error(ENODEV);
++    return;
++  }
++  auto result = impl_->model->rename(parent, name, new_parent, new_name, flags);
++  if (!result) {
++    request.reply_error(result.error().number);
++    return;
++  }
++  request.reply_empty();
++}
++
++void Dispatcher::unlink(Request request, std::uint64_t parent,
++                        std::string_view name) {
++  if (!impl_->model) {
++    request.reply_error(ENODEV);
++    return;
++  }
++  auto result = impl_->model->unlink(parent, name);
++  if (!result) {
++    request.reply_error(result.error().number);
++    return;
++  }
++  request.reply_empty();
++}
++
+ std::shared_ptr<InodeCache> Dispatcher::cache() const noexcept {
+   return impl_->cache;
+ }
+diff --git a/src/client/mount/mount.cc b/src/client/mount/mount.cc
+index 0d8e93e..fe24bda 100644
+--- a/src/client/mount/mount.cc
++++ b/src/client/mount/mount.cc
+@@ -54,14 +54,16 @@ struct FuseLowLevelOperations {
+   void (*lookup)(FuseRequestHandle, FuseInode, const char*);
+   GenericCallback forget;
+   void (*getattr)(FuseRequestHandle, FuseInode, FuseFileInfo*);
+-  GenericCallback setattr;
++  void (*setattr)(FuseRequestHandle, FuseInode, struct stat*, int,
++                  FuseFileInfo*);
+   GenericCallback readlink;
+   GenericCallback mknod;
+   GenericCallback mkdir;
+-  GenericCallback unlink;
++  void (*unlink)(FuseRequestHandle, FuseInode, const char*);
+   GenericCallback rmdir;
+   GenericCallback symlink;
+-  GenericCallback rename;
++  void (*rename)(FuseRequestHandle, FuseInode, const char*, FuseInode,
++                 const char*, unsigned int);
+   GenericCallback link;
+   void (*open)(FuseRequestHandle, FuseInode, FuseFileInfo*);
+   void (*read)(FuseRequestHandle, FuseInode, std::size_t, off_t,
+@@ -71,6 +73,18 @@ struct FuseLowLevelOperations {
+   void (*flush)(FuseRequestHandle, FuseInode, FuseFileInfo*);
+   void (*release)(FuseRequestHandle, FuseInode, FuseFileInfo*);
+   void (*fsync)(FuseRequestHandle, FuseInode, int, FuseFileInfo*);
++  GenericCallback opendir;
++  GenericCallback readdir;
++  GenericCallback releasedir;
++  GenericCallback fsyncdir;
++  GenericCallback statfs;
++  GenericCallback setxattr;
++  GenericCallback getxattr;
++  GenericCallback listxattr;
++  GenericCallback removexattr;
++  GenericCallback access;
++  void (*create)(FuseRequestHandle, FuseInode, const char*, mode_t,
++                 FuseFileInfo*);
+ };
+ 
+ struct FuseArguments {
+@@ -100,6 +114,8 @@ struct FuseApi {
+   using ReplyEntry = int (*)(FuseRequestHandle, const FuseEntry*);
+   using ReplyAttributes = int (*)(FuseRequestHandle, const struct stat*, double);
+   using ReplyOpen = int (*)(FuseRequestHandle, const FuseFileInfo*);
++  using ReplyCreate = int (*)(FuseRequestHandle, const FuseEntry*,
++                              const FuseFileInfo*);
+   using ReplyBuffer = int (*)(FuseRequestHandle, const char*, std::size_t);
+   using ReplyWrite = int (*)(FuseRequestHandle, std::size_t);
+   using Version = int (*)();
+@@ -129,6 +145,7 @@ struct FuseApi {
+         resolve(reply_entry, "fuse_reply_entry") &&
+         resolve(reply_attributes, "fuse_reply_attr") &&
+         resolve(reply_open, "fuse_reply_open") &&
++        resolve(reply_create, "fuse_reply_create") &&
+         resolve(reply_buffer, "fuse_reply_buf") &&
+         resolve(reply_write, "fuse_reply_write") &&
+         resolve(version, "fuse_version");
+@@ -157,6 +174,7 @@ struct FuseApi {
+   ReplyEntry reply_entry{};
+   ReplyAttributes reply_attributes{};
+   ReplyOpen reply_open{};
++  ReplyCreate reply_create{};
+   ReplyBuffer reply_buffer{};
+   ReplyWrite reply_write{};
+   Version version{};
+@@ -204,6 +222,22 @@ class FuseReply final : public ReplySink {
+     (void)api_.reply_open(request_, &file_info_);
+   }
+ 
++  void created(const Inode& inode, const OpenReply& reply) noexcept override {
++    FuseEntry entry{};
++    entry.inode = inode.number;
++    entry.generation = inode.generation;
++    if (!fill_attributes(inode, entry.attributes)) {
++      (void)api_.reply_error(request_, EOVERFLOW);
++      return;
++    }
++    entry.attribute_timeout = 0.0;
++    entry.entry_timeout = 0.0;
++    file_info_.fh = reply.handle;
++    file_info_.direct_io = reply.direct_io ? 1U : 0U;
++    file_info_.keep_cache = reply.keep_cache ? 1U : 0U;
++    (void)api_.reply_create(request_, &entry, &file_info_);
++  }
++
+   void data(std::span<const std::byte> bytes) noexcept override {
+     (void)api_.reply_buffer(request_, reinterpret_cast<const char*>(bytes.data()),
+                             bytes.size());
+@@ -245,15 +279,23 @@ class LibfuseSession final : public LowLevelSession {
+     operations_ = {};
+     operations_.lookup = &lookup_callback;
+     operations_.getattr = &getattr_callback;
++    operations_.setattr = &setattr_callback;
++    operations_.unlink = &unlink_callback;
++    operations_.rename = &rename_callback;
+     operations_.open = &open_callback;
+     operations_.read = &read_callback;
+     operations_.write = &write_callback;
+     operations_.flush = &flush_callback;
+     operations_.release = &release_callback;
+     operations_.fsync = &fsync_callback;
++    operations_.create = &create_callback;
+     std::array<char, 10> program{'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '\0'};
+-    char* arguments[] = {program.data()};
+-    FuseArguments fuse_arguments{1, arguments, 0};
++    std::array<char, 3> option{'-', 'o', '\0'};
++    std::array<char, 39> subtype{
++        's','u','b','t','y','p','e','=','h','a','r','n','e','s','s','f','s',',',
++        'f','s','n','a','m','e','=','h','a','r','n','e','s','s','f','s','\0'};
++    char* arguments[] = {program.data(), option.data(), subtype.data()};
++    FuseArguments fuse_arguments{3, arguments, 0};
+     session_ = api_.session_new(&fuse_arguments, &operations_, sizeof(operations_),
+                                 this);
+     api_.free_arguments(&fuse_arguments);
+@@ -353,6 +395,51 @@ class LibfuseSession final : public LowLevelSession {
+     self->dispatcher_->getattr(request(*self, fuse_request, info), inode);
+   }
+ 
++  static void setattr_callback(FuseRequestHandle fuse_request, FuseInode inode,
++                               struct stat* attributes, int to_set,
++                               FuseFileInfo* info) {
++    auto* self = from(fuse_request);
++    if (self == nullptr || self->dispatcher_ == nullptr) return;
++    auto owned = request(*self, fuse_request, info);
++    constexpr int kSetSize = 1 << 3;
++    constexpr int kIdentityFields = (1 << 0) | (1 << 1) | (1 << 2);
++    if (attributes == nullptr || attributes->st_size < 0 ||
++        (to_set & kSetSize) == 0 || (to_set & kIdentityFields) != 0) {
++      owned.reply_error(EOPNOTSUPP);
++      return;
++    }
++    self->dispatcher_->truncate(
++        std::move(owned), inode,
++        static_cast<std::uint64_t>(attributes->st_size),
++        info == nullptr ? 0 : info->fh);
++  }
++
++  static void unlink_callback(FuseRequestHandle fuse_request, FuseInode parent,
++                              const char* name) {
++    auto* self = from(fuse_request);
++    if (self == nullptr || self->dispatcher_ == nullptr) return;
++    auto owned = request(*self, fuse_request);
++    if (name == nullptr) {
++      owned.reply_error(EINVAL);
++      return;
++    }
++    self->dispatcher_->unlink(std::move(owned), parent, name);
++  }
++
++  static void rename_callback(FuseRequestHandle fuse_request, FuseInode parent,
++                              const char* name, FuseInode new_parent,
++                              const char* new_name, unsigned int flags) {
++    auto* self = from(fuse_request);
++    if (self == nullptr || self->dispatcher_ == nullptr) return;
++    auto owned = request(*self, fuse_request);
++    if (name == nullptr || new_name == nullptr) {
++      owned.reply_error(EINVAL);
++      return;
++    }
++    self->dispatcher_->rename(std::move(owned), parent, name, new_parent,
++                              new_name, flags);
++  }
++
+   static void open_callback(FuseRequestHandle fuse_request, FuseInode inode,
+                             FuseFileInfo* info) {
+     auto* self = from(fuse_request);
+@@ -360,6 +447,20 @@ class LibfuseSession final : public LowLevelSession {
+     self->dispatcher_->open(request(*self, fuse_request, info), inode, info->flags);
+   }
+ 
++  static void create_callback(FuseRequestHandle fuse_request, FuseInode parent,
++                              const char* name, mode_t mode,
++                              FuseFileInfo* info) {
++    auto* self = from(fuse_request);
++    if (self == nullptr || self->dispatcher_ == nullptr || info == nullptr) return;
++    auto owned = request(*self, fuse_request, info);
++    if (name == nullptr) {
++      owned.reply_error(EINVAL);
++      return;
++    }
++    self->dispatcher_->create(std::move(owned), parent, name,
++                              static_cast<std::uint32_t>(mode), info->flags);
++  }
++
+   static void read_callback(FuseRequestHandle fuse_request, FuseInode inode,
+                             std::size_t size, off_t offset, FuseFileInfo* info) {
+     auto* self = from(fuse_request);
+diff --git a/src/control/control.cc b/src/control/control.cc
+index fbd42d2..cd424f3 100644
+--- a/src/control/control.cc
++++ b/src/control/control.cc
+@@ -1,4 +1,5 @@
+ #include <harnessfs/control/control.hpp>
++#include <harnessfs/one_host/assembly.hpp>
+ 
+ #include <algorithm>
+ #include <array>
+@@ -12,10 +13,15 @@
+ #include <limits>
+ #include <sstream>
+ #include <string>
++#include <thread>
++#include <chrono>
++#include <poll.h>
++#include <signal.h>
+ #include <sys/file.h>
+ #include <sys/ioctl.h>
+ #include <sys/stat.h>
+ #include <sys/sysmacros.h>
++#include <sys/wait.h>
+ #include <unistd.h>
+ 
+ #if defined(__linux__)
+@@ -473,6 +479,148 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
+   return Result<DeviceIdentity>::success(std::move(result));
+ }
+ 
++std::string unescape_mount_field(std::string_view input) {
++  std::string output;
++  output.reserve(input.size());
++  for (std::size_t index = 0; index != input.size(); ++index) {
++    if (input[index] == '\\' && index + 3 < input.size() &&
++        input[index + 1] >= '0' && input[index + 1] <= '7' &&
++        input[index + 2] >= '0' && input[index + 2] <= '7' &&
++        input[index + 3] >= '0' && input[index + 3] <= '7') {
++      output.push_back(static_cast<char>((input[index + 1] - '0') * 64 +
++                                         (input[index + 2] - '0') * 8 +
++                                         input[index + 3] - '0'));
++      index += 3;
++    } else {
++      output.push_back(input[index]);
++    }
++  }
++  return output;
++}
++
++bool harnessfs_mounted_at(std::string_view mountpoint) {
++  std::ifstream input("/proc/self/mountinfo");
++  std::string line;
++  while (std::getline(input, line)) {
++    std::istringstream fields(line);
++    std::string ignored;
++    std::string mounted;
++    for (int index = 0; index != 5 && fields >> ignored; ++index) {
++      if (index == 4) mounted = ignored;
++    }
++    if (unescape_mount_field(mounted) == mountpoint &&
++        line.find(" - fuse.harnessfs ") != std::string::npos) {
++      return true;
++    }
++  }
++  return false;
++}
++
++std::filesystem::path hfsd_executable() {
++  if (const char* configured = std::getenv("HFS_HFSD");
++      configured != nullptr && *configured != '\0') {
++    return configured;
++  }
++  std::array<char, 4096> path{};
++  const auto count = ::readlink("/proc/self/exe", path.data(), path.size() - 1);
++  if (count <= 0) return {};
++  path[static_cast<std::size_t>(count)] = '\0';
++  return std::filesystem::path(path.data()).parent_path() / "hfsd";
++}
++
++Error start_mount_process(const std::filesystem::path& device,
++                          std::string_view cluster,
++                          const std::filesystem::path& mountpoint) {
++  const auto executable = hfsd_executable();
++  if (executable.empty()) return {Errc::io_error, ENOENT, "hfsd executable"};
++  int ready[2]{};
++  if (::pipe2(ready, O_CLOEXEC) != 0) {
++    return {Errc::io_error, errno, "mount readiness pipe"};
++  }
++  const pid_t child = ::fork();
++  if (child < 0) {
++    const int saved = errno;
++    ::close(ready[0]);
++    ::close(ready[1]);
++    return {Errc::io_error, saved, "fork hfsd mount"};
++  }
++  if (child == 0) {
++    ::close(ready[0]);
++    (void)::fcntl(ready[1], F_SETFD, 0);
++    (void)::setsid();
++    const std::string executable_text = executable.string();
++    const std::string device_text = device.string();
++    const std::string cluster_text(cluster);
++    const std::string mountpoint_text = mountpoint.string();
++    const std::string ready_text = std::to_string(ready[1]);
++    ::execl(executable_text.c_str(), executable_text.c_str(), "--mount",
++            mountpoint_text.c_str(), "--device", device_text.c_str(),
++            "--cluster", cluster_text.c_str(), "--ready-fd",
++            ready_text.c_str(), static_cast<char*>(nullptr));
++    ::_exit(127);
++  }
++  ::close(ready[1]);
++  pollfd descriptor{ready[0], POLLIN | POLLHUP, 0};
++  const int polled = ::poll(&descriptor, 1, 10'000);
++  char response{};
++  const auto count = polled > 0 ? ::read(ready[0], &response, 1) : -1;
++  const int saved = errno;
++  ::close(ready[0]);
++  if (count != 1 || response != 'R') {
++    (void)::kill(child, SIGKILL);
++    (void)::waitpid(child, nullptr, 0);
++    return {Errc::io_error, count < 0 ? saved : EIO,
++            "hfsd did not establish a FUSE mount"};
++  }
++  if (!harnessfs_mounted_at(mountpoint.string())) {
++    (void)::kill(child, SIGTERM);
++    return {Errc::io_error, EIO, "mount type is not fuse.harnessfs"};
++  }
++  return {};
++}
++
++Error unmount_path(const std::filesystem::path& mountpoint) {
++  if (!harnessfs_mounted_at(mountpoint.string())) return {};
++  const pid_t child = ::fork();
++  if (child < 0) return {Errc::io_error, errno, "fork fusermount3"};
++  if (child == 0) {
++    const std::string path = mountpoint.string();
++    ::execlp("fusermount3", "fusermount3", "-u", "--", path.c_str(),
++             static_cast<char*>(nullptr));
++    ::_exit(127);
++  }
++  int status{};
++  if (::waitpid(child, &status, 0) != child || !WIFEXITED(status) ||
++      WEXITSTATUS(status) != 0) {
++    return {Errc::io_error, EIO, "fusermount3 failed"};
++  }
++  const auto deadline =
++      std::chrono::steady_clock::now() + std::chrono::seconds(5);
++  while (harnessfs_mounted_at(mountpoint.string()) &&
++         std::chrono::steady_clock::now() < deadline) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(10));
++  }
++  return harnessfs_mounted_at(mountpoint.string())
++             ? Error{Errc::io_error, EBUSY, "mount did not detach"}
++             : Error{};
++}
++
++Error store_error(const one_host::Error& error) {
++  Errc code = Errc::io_error;
++  switch (error.code) {
++    case one_host::Errc::not_found:
++    case one_host::Errc::corrupt: code = Errc::corrupt_state; break;
++    case one_host::Errc::already_initialized: code = Errc::conflict; break;
++    case one_host::Errc::not_serving: code = Errc::not_serving; break;
++    case one_host::Errc::invalid_argument:
++    case one_host::Errc::resource_limit: code = Errc::invalid_argument; break;
++    case one_host::Errc::busy: code = Errc::conflict; break;
++    case one_host::Errc::io_error: code = Errc::io_error; break;
++    case one_host::Errc::none: code = Errc::none; break;
++  }
++  return {code, error.system_error, error.detail};
++}
++
+ struct StoredState {
+   ClusterStatus status;
+   std::string mountpoint;
+@@ -579,6 +727,9 @@ class LocalControlPlane final : public ControlPlane {
+     auto state = load();
+     if (!state) return Result<ClusterStatus>::failure(
+         state.error().code, state.error().detail, state.error().system_error);
++    auto store = durable_store(state.value());
++    if (!store) return Result<ClusterStatus>::failure(
++        store.error().code, store.error().detail, store.error().system_error);
+     return Result<ClusterStatus>::success(std::move(state.value().status));
+   }
+ 
+@@ -676,6 +827,9 @@ class LocalControlPlane final : public ControlPlane {
+           Errc::identity_changed,
+           "cluster, topology epoch, or device identity changed since planning");
+     }
++    auto store = durable_store(state.value());
++    if (!store) return Result<Receipt>::failure(
++        store.error().code, store.error().detail, store.error().system_error);
+     std::string* prior = plan.action == PlanAction::scrub
+                              ? &state.value().last_scrub
+                              : &state.value().last_fsck_repair;
+@@ -713,6 +867,9 @@ class LocalControlPlane final : public ControlPlane {
+           Errc::not_serving,
+           "cluster=" + state.value().status.cluster_id + " phase=PENDING");
+     }
++    auto store = durable_store(state.value());
++    if (!store) return Result<Receipt>::failure(
++        store.error().code, store.error().detail, store.error().system_error);
+     std::error_code path_error;
+     const auto resolved = std::filesystem::weakly_canonical(mountpoint, path_error);
+     if (path_error || !std::filesystem::is_directory(resolved, path_error) ||
+@@ -721,17 +878,28 @@ class LocalControlPlane final : public ControlPlane {
+                                       std::string(mountpoint),
+                                       path_error.value());
+     }
+-    if (state.value().mountpoint == resolved.string()) {
++    if (state.value().mountpoint == resolved.string() &&
++        harnessfs_mounted_at(resolved.string())) {
+       return Result<Receipt>::success(
+           {"mount", resolved.string(), false, "already mounted"});
+     }
+-    if (!state.value().mountpoint.empty()) {
++    if (!state.value().mountpoint.empty() &&
++        harnessfs_mounted_at(state.value().mountpoint)) {
+       return Result<Receipt>::failure(
+           Errc::conflict, "already mounted at " + state.value().mountpoint);
+     }
++    state.value().mountpoint.clear();
++    const auto launched = start_mount_process(state.value().status.device.path,
++                                               state.value().status.cluster_id,
++                                               resolved);
++    if (launched.code != Errc::none) {
++      return Result<Receipt>::failure(launched.code, launched.detail,
++                                      launched.system_error);
++    }
+     state.value().mountpoint = resolved.string();
+     const Error saved = save(state.value());
+     if (saved.code != Errc::none) {
++      (void)unmount_path(resolved);
+       return Result<Receipt>::failure(saved.code, saved.detail,
+                                       saved.system_error);
+     }
+@@ -739,6 +907,31 @@ class LocalControlPlane final : public ControlPlane {
+         {"mount", resolved.string(), true, "mount requested"});
+   }
+ 
++  Result<Receipt> unmount() override {
++    auto lock = ExclusiveLock::acquire(directory_);
++    if (!lock) return Result<Receipt>::failure(
++        lock.error().code, lock.error().detail, lock.error().system_error);
++    auto state = load();
++    if (!state) return Result<Receipt>::failure(
++        state.error().code, state.error().detail, state.error().system_error);
++    if (state.value().mountpoint.empty()) {
++      return Result<Receipt>::success(
++          {"unmount", state.value().status.cluster_id, false, "not mounted"});
++    }
++    const auto prior = state.value().mountpoint;
++    if (const auto error = unmount_path(prior); error.code != Errc::none) {
++      return Result<Receipt>::failure(error.code, error.detail,
++                                      error.system_error);
++    }
++    state.value().mountpoint.clear();
++    if (const auto error = save(state.value()); error.code != Errc::none) {
++      return Result<Receipt>::failure(error.code, error.detail,
++                                      error.system_error);
++    }
++    return Result<Receipt>::success(
++        {"unmount", prior, true, "fuse.harnessfs unmounted"});
++  }
++
+   Result<Receipt> fsck_check() override {
+     auto state = load();
+     if (!state) return Result<Receipt>::failure(
+@@ -753,6 +946,9 @@ class LocalControlPlane final : public ControlPlane {
+       return Result<Receipt>::failure(Errc::identity_changed,
+                                       "configured device identity changed");
+     }
++    auto store = durable_store(state.value());
++    if (!store) return Result<Receipt>::failure(
++        store.error().code, store.error().detail, store.error().system_error);
+     return Result<Receipt>::success(
+         {"fsck", state.value().status.cluster_id, false, "filesystem clean"});
+   }
+@@ -769,6 +965,24 @@ class LocalControlPlane final : public ControlPlane {
+     return durable_replace(directory_, path_, serialize(state));
+   }
+ 
++  Result<one_host::StoreInfo> durable_store(const StoredState& state) const {
++    auto store = one_host::inspect(state.status.device.path,
++                                   state.status.cluster_id);
++    if (!store) {
++      const auto error = store_error(store.error());
++      return Result<one_host::StoreInfo>::failure(
++          error.code, error.detail, error.system_error);
++    }
++    const auto expected = state.status.phase == ClusterPhase::serving
++                              ? one_host::Phase::serving
++                              : one_host::Phase::pending;
++    if (store.value().phase != expected) {
++      return Result<one_host::StoreInfo>::failure(
++          Errc::corrupt_state, "control and device phases disagree");
++    }
++    return Result<one_host::StoreInfo>::success(std::move(store.value()));
++  }
++
+   Result<Plan> cluster_plan(PlanAction action) {
+     auto current = load();
+     if (!current) return Result<Plan>::failure(
+@@ -834,9 +1048,14 @@ class LocalControlPlane final : public ControlPlane {
+           current.device.stable_id == device.value().stable_id &&
+           current.device.path == device.value().path &&
+           current.device.capacity_bytes == device.value().capacity_bytes) {
++        auto store = durable_store(existing.value());
++        if (!store) return Result<Receipt>::failure(
++            store.error().code, store.error().detail,
++            store.error().system_error);
+         return Result<Receipt>::success(
+             {"init", current.cluster_id, false,
+-             "already initialized; phase=PENDING"});
++             "already initialized; phase=" +
++                 std::string(to_string(current.phase))});
+       }
+       return Result<Receipt>::failure(
+           Errc::already_initialized,
+@@ -856,7 +1075,36 @@ class LocalControlPlane final : public ControlPlane {
+       return Result<Receipt>::failure(
+           Errc::signatures_present,
+           "existing signatures=" + device.value().signatures.front() +
+-              "; re-plan with explicit --allow-existing-signature");
++          "; re-plan with explicit --allow-existing-signature");
++    }
++    auto initialized = one_host::initialize(plan.device.path, plan.cluster_id);
++    if (!initialized) {
++      const auto error = store_error(initialized.error());
++      return Result<Receipt>::failure(error.code, error.detail,
++                                      error.system_error);
++    }
++    auto reopened = one_host::inspect(plan.device.path, plan.cluster_id);
++    if (!reopened) {
++      const auto error = store_error(reopened.error());
++      return Result<Receipt>::failure(error.code, error.detail,
++                                      error.system_error);
++    }
++    if (reopened.value().phase == one_host::Phase::pending) {
++      auto promoted =
++          one_host::promote_serving(plan.device.path, plan.cluster_id);
++      if (!promoted) {
++        const auto error = store_error(promoted.error());
++        return Result<Receipt>::failure(error.code, error.detail,
++                                        error.system_error);
++      }
++    }
++    auto serving = one_host::inspect(plan.device.path, plan.cluster_id);
++    if (!serving || serving.value().phase != one_host::Phase::serving) {
++      const auto error = serving ? Error{Errc::corrupt_state, 0,
++                                         "promoted store did not reopen SERVING"}
++                                 : store_error(serving.error());
++      return Result<Receipt>::failure(error.code, error.detail,
++                                      error.system_error);
+     }
+     StoredState state;
+     state.status.cluster_id = plan.cluster_id;
+@@ -865,15 +1113,15 @@ class LocalControlPlane final : public ControlPlane {
+                                .substr(0, 32);
+     state.status.name = name->second;
+     state.status.advertise = advertise->second;
+-    state.status.phase = ClusterPhase::pending;
++    state.status.phase = ClusterPhase::serving;
+     state.status.topology_epoch = 1;
+     state.status.healthy_nodes = 1;
+     state.status.total_nodes = 1;
+     state.status.healthy_voters = 1;
+     state.status.total_voters = 1;
+-    state.status.writable = false;
++    state.status.writable = true;
+     state.status.self_healing = false;
+-    state.status.self_healing_reason = "minimum two storage nodes not joined";
++    state.status.self_healing_reason = "one-host deployment has no spare host";
+     state.status.device = std::move(device.value());
+     const Error saved = save(state);
+     if (saved.code != Errc::none) {
+@@ -882,7 +1130,7 @@ class LocalControlPlane final : public ControlPlane {
+     }
+     return Result<Receipt>::success(
+         {"init", state.status.cluster_id, true,
+-         "sealed bootstrap identity; phase=PENDING; user data disabled"});
++         "durable store and namespace reopened; phase=SERVING"});
+   }
+ 
+   std::filesystem::path directory_;
+diff --git a/src/control/hfs-module.cmake b/src/control/hfs-module.cmake
+index 8d4d8c7..b091f67 100644
+--- a/src/control/hfs-module.cmake
++++ b/src/control/hfs-module.cmake
+@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
+     NAME control
+     TYPE STATIC_LIBRARY
+     SOURCES control.cc
++    MODULE_DEPENDENCIES one_host
+   )
+ 
+   target_include_directories(
+diff --git a/src/daemon/core/hfs-module.cmake b/src/daemon/core/hfs-module.cmake
+index f146d68..9c5d4ac 100644
+--- a/src/daemon/core/hfs-module.cmake
++++ b/src/daemon/core/hfs-module.cmake
+@@ -17,7 +17,7 @@ if(HFS_ENABLE_CPP)
+     NAME hfsd
+     TYPE EXECUTABLE
+     SOURCES main.cc
+-    MODULE_DEPENDENCIES daemon_core
++    MODULE_DEPENDENCIES daemon_core one_host client_core client_mount
+   )
+   target_include_directories(
+     hfs_hfsd
+diff --git a/src/daemon/core/main.cc b/src/daemon/core/main.cc
+index 14c04f3..7ba951e 100644
+--- a/src/daemon/core/main.cc
++++ b/src/daemon/core/main.cc
+@@ -1,12 +1,20 @@
+ #include "harnessfs/rpc/service/daemon.hpp"
++#include <harnessfs/client/core/core.hpp>
++#include <harnessfs/client/core/mount.hpp>
++#include <harnessfs/one_host/assembly.hpp>
+ 
++#include <charconv>
++#include <chrono>
+ #include <csignal>
+ #include <cstdint>
+ #include <iostream>
+ #include <limits>
+ #include <pthread.h>
+ #include <string_view>
++#include <string>
++#include <thread>
+ #include <utility>
++#include <unistd.h>
+ 
+ namespace {
+ 
+@@ -67,12 +75,93 @@ int self_test() {
+ }
+ 
+ void usage() {
+-  std::cout << "usage: hfsd [--help] [--version] [--self-test]\n";
++  std::cout << "usage: hfsd [--help] [--version] [--self-test]\n"
++               "       hfsd --mount PATH --device DEVICE --cluster ID "
++               "--ready-fd FD\n";
++}
++
++int mount_client(int argc, char** argv) {
++  std::string mountpoint;
++  std::string device;
++  std::string cluster;
++  int ready_fd = -1;
++  for (int index = 1; index + 1 < argc; index += 2) {
++    const std::string_view option(argv[index]);
++    const std::string_view value(argv[index + 1]);
++    if (option == "--mount") {
++      mountpoint = value;
++    } else if (option == "--device") {
++      device = value;
++    } else if (option == "--cluster") {
++      cluster = value;
++    } else if (option == "--ready-fd") {
++      const auto parsed =
++          std::from_chars(value.data(), value.data() + value.size(), ready_fd);
++      if (parsed.ec != std::errc{} ||
++          parsed.ptr != value.data() + value.size()) {
++        ready_fd = -1;
++      }
++    } else {
++      usage();
++      return 2;
++    }
++  }
++  if (argc != 9 || mountpoint.empty() || device.empty() || cluster.empty() ||
++      ready_fd < 0) {
++    usage();
++    return 2;
++  }
++
++  sigset_t signals;
++  sigemptyset(&signals);
++  sigaddset(&signals, SIGINT);
++  sigaddset(&signals, SIGTERM);
++  if (pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) return 1;
++
++  auto model = harnessfs::one_host::open_model(device, cluster);
++  if (!model) {
++    std::cerr << "hfsd: durable store reopen failed: "
++              << harnessfs::one_host::to_string(model.error().code) << ": "
++              << model.error().detail << '\n';
++    close(ready_fd);
++    return 1;
++  }
++  harnessfs::client::core::Dispatcher dispatcher(std::move(model.value()));
++  harnessfs::client::core::LowLevelMount mount(dispatcher);
++  const auto error = mount.start(mountpoint);
++  if (error) {
++    std::cerr << "hfsd: FUSE mount failed: errno=" << error.number << '\n';
++    close(ready_fd);
++    return 1;
++  }
++  const char ready = 'R';
++  if (write(ready_fd, &ready, 1) != 1) {
++    close(ready_fd);
++    (void)mount.stop();
++    return 1;
++  }
++  close(ready_fd);
++
++  bool signaled = false;
++  while (mount.state() == harnessfs::client::core::MountState::running) {
++    timespec timeout{0, 50'000'000};
++    const int received = sigtimedwait(&signals, nullptr, &timeout);
++    if (received == SIGINT || received == SIGTERM) {
++      signaled = true;
++      break;
++    }
++    if (received < 0 && errno != EAGAIN && errno != EINTR) break;
++  }
++  const auto stopped = mount.stop();
++  return stopped && !signaled ? 1 : 0;
+ }
+ 
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
++  if (argc > 1 && std::string_view(argv[1]) == "--mount") {
++    return mount_client(argc, argv);
++  }
+   if (argc > 2) {
+     usage();
+     return 2;
+diff --git a/src/one_host/assembly.cc b/src/one_host/assembly.cc
+new file mode 100644
+index 0000000..7691313
+--- /dev/null
++++ b/src/one_host/assembly.cc
+@@ -0,0 +1,941 @@
++#include <harnessfs/one_host/assembly.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <fcntl.h>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <span>
++#include <string>
++#include <sys/file.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <utility>
++#include <vector>
++
++#if defined(__linux__)
++#include <linux/fs.h>
++#endif
++
++namespace harnessfs::one_host {
++namespace {
++
++using client::core::Bytes;
++using client::core::FileModel;
++using client::core::Inode;
++using client::core::ModelCreate;
++using client::core::ModelOpen;
++using client::core::ModelRead;
++using client::core::ModelWrite;
++
++constexpr std::uint64_t kHeaderBytes = 4096;
++constexpr std::uint64_t kFirstSlot = 1024ULL * 1024ULL;
++constexpr std::uint64_t kSlotSpan = 128ULL * 1024ULL * 1024ULL;
++constexpr std::uint64_t kSecondSlot = kFirstSlot + kSlotSpan;
++constexpr std::uint64_t kMinimumCapacity = kSecondSlot + kSlotSpan;
++constexpr std::uint64_t kMaximumPayload = kSlotSpan - kHeaderBytes;
++constexpr std::uint32_t kFormatVersion = 1;
++constexpr std::array<std::uint8_t, 16> kHeaderMagic{
++    'H', 'F', 'S', '1', 'H', 'O', 'S', 'T',
++    'S', 'N', 'A', 'P', '0', '0', '0', '1'};
++constexpr std::array<std::uint8_t, 8> kPayloadMagic{
++    'H', 'F', 'S', 'N', 'S', '0', '0', '1'};
++
++struct File {
++  Inode inode;
++  std::string name;
++  Bytes data;
++  std::uint64_t writer{};
++};
++
++struct State {
++  std::string cluster_id;
++  Phase phase{Phase::pending};
++  std::uint64_t sequence{1};
++  std::uint64_t next_inode{2};
++  std::map<std::uint64_t, File> files;
++};
++
++struct Loaded {
++  State state;
++  unsigned slot{};
++};
++
++std::uint64_t checksum(std::span<const std::uint8_t> bytes) noexcept {
++  std::uint64_t value = 1469598103934665603ULL;
++  for (const auto byte : bytes) {
++    value ^= byte;
++    value *= 1099511628211ULL;
++  }
++  return value;
++}
++
++void put_u32(std::vector<std::uint8_t>& bytes, std::uint32_t value) {
++  for (unsigned index = 0; index != 4; ++index) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> (index * 8U)));
++  }
++}
++
++void put_u64(std::vector<std::uint8_t>& bytes, std::uint64_t value) {
++  for (unsigned index = 0; index != 8; ++index) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> (index * 8U)));
++  }
++}
++
++void set_u32(std::span<std::uint8_t> bytes, std::size_t offset,
++             std::uint32_t value) {
++  for (unsigned index = 0; index != 4; ++index) {
++    bytes[offset + index] =
++        static_cast<std::uint8_t>(value >> (index * 8U));
++  }
++}
++
++void set_u64(std::span<std::uint8_t> bytes, std::size_t offset,
++             std::uint64_t value) {
++  for (unsigned index = 0; index != 8; ++index) {
++    bytes[offset + index] =
++        static_cast<std::uint8_t>(value >> (index * 8U));
++  }
++}
++
++class Reader {
++ public:
++  explicit Reader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
++
++  bool u32(std::uint32_t& value) {
++    if (remaining() < 4) return false;
++    value = 0;
++    for (unsigned index = 0; index != 4; ++index) {
++      value |= static_cast<std::uint32_t>(bytes_[position_++]) << (index * 8U);
++    }
++    return true;
++  }
++  bool u64(std::uint64_t& value) {
++    if (remaining() < 8) return false;
++    value = 0;
++    for (unsigned index = 0; index != 8; ++index) {
++      value |= static_cast<std::uint64_t>(bytes_[position_++]) << (index * 8U);
++    }
++    return true;
++  }
++  bool string(std::string& value, std::size_t maximum) {
++    std::uint32_t size{};
++    if (!u32(size) || size > maximum || size > remaining()) return false;
++    value.assign(reinterpret_cast<const char*>(bytes_.data() + position_), size);
++    position_ += size;
++    return true;
++  }
++  bool data(Bytes& value, std::uint64_t size) {
++    if (size > remaining()) return false;
++    const auto* first = reinterpret_cast<const std::byte*>(bytes_.data() + position_);
++    value.assign(first, first + static_cast<std::size_t>(size));
++    position_ += static_cast<std::size_t>(size);
++    return true;
++  }
++  bool magic(std::span<const std::uint8_t> expected) {
++    if (expected.size() > remaining() ||
++        !std::equal(expected.begin(), expected.end(), bytes_.begin() +
++                                                       static_cast<std::ptrdiff_t>(position_))) {
++      return false;
++    }
++    position_ += expected.size();
++    return true;
++  }
++  [[nodiscard]] std::size_t remaining() const { return bytes_.size() - position_; }
++
++ private:
++  std::span<const std::uint8_t> bytes_;
++  std::size_t position_{};
++};
++
++std::vector<std::uint8_t> encode(const State& state) {
++  std::vector<std::uint8_t> bytes;
++  bytes.reserve(64);
++  bytes.insert(bytes.end(), kPayloadMagic.begin(), kPayloadMagic.end());
++  put_u64(bytes, state.next_inode);
++  put_u64(bytes, state.files.size());
++  for (const auto& [number, file] : state.files) {
++    put_u64(bytes, number);
++    put_u64(bytes, file.inode.generation);
++    put_u64(bytes, file.inode.data_generation);
++    put_u32(bytes, file.inode.mode);
++    put_u32(bytes, file.inode.uid);
++    put_u32(bytes, file.inode.gid);
++    put_u32(bytes, static_cast<std::uint32_t>(file.name.size()));
++    bytes.insert(bytes.end(), file.name.begin(), file.name.end());
++    put_u64(bytes, file.data.size());
++    if (!file.data.empty()) {
++      const auto* first =
++          reinterpret_cast<const std::uint8_t*>(file.data.data());
++      bytes.insert(bytes.end(), first, first + file.data.size());
++    }
++  }
++  return bytes;
++}
++
++Result<State> decode(std::span<const std::uint8_t> bytes,
++                     std::string cluster_id, Phase phase,
++                     std::uint64_t sequence) {
++  Reader input(bytes);
++  State state;
++  state.cluster_id = std::move(cluster_id);
++  state.phase = phase;
++  state.sequence = sequence;
++  std::uint64_t count{};
++  if (!input.magic(kPayloadMagic) || !input.u64(state.next_inode) ||
++      !input.u64(count) || state.next_inode < 2 || count > 1'000'000) {
++    return Result<State>::failure(Errc::corrupt, "invalid namespace header");
++  }
++  for (std::uint64_t index = 0; index != count; ++index) {
++    File file;
++    std::uint64_t number{};
++    std::uint64_t data_size{};
++    if (!input.u64(number) || !input.u64(file.inode.generation) ||
++        !input.u64(file.inode.data_generation) || !input.u32(file.inode.mode) ||
++        !input.u32(file.inode.uid) || !input.u32(file.inode.gid) ||
++        !input.string(file.name, 255) || !input.u64(data_size) ||
++        data_size > kMaximumPayload || !input.data(file.data, data_size) ||
++        number < 2 || number >= state.next_inode || file.name.empty() ||
++        file.name.find('/') != std::string::npos ||
++        file.inode.generation == 0 || file.inode.data_generation == 0 ||
++        !S_ISREG(file.inode.mode)) {
++      return Result<State>::failure(Errc::corrupt, "invalid namespace entry");
++    }
++    file.inode.number = number;
++    file.inode.size = file.data.size();
++    if (!state.files.emplace(number, std::move(file)).second) {
++      return Result<State>::failure(Errc::corrupt, "duplicate inode");
++    }
++  }
++  if (input.remaining() != 0) {
++    return Result<State>::failure(Errc::corrupt, "trailing namespace bytes");
++  }
++  for (auto left = state.files.begin(); left != state.files.end(); ++left) {
++    for (auto right = std::next(left); right != state.files.end(); ++right) {
++      if (left->second.name == right->second.name) {
++        return Result<State>::failure(Errc::corrupt, "duplicate dentry");
++      }
++    }
++  }
++  return Result<State>::success(std::move(state));
++}
++
++Error read_exact(int fd, std::span<std::uint8_t> bytes, std::uint64_t offset) {
++  std::size_t done = 0;
++  while (done != bytes.size()) {
++    const auto count = ::pread(fd, bytes.data() + done, bytes.size() - done,
++                               static_cast<off_t>(offset + done));
++    if (count == 0) return {Errc::io_error, EIO, "short device read"};
++    if (count < 0) {
++      if (errno == EINTR) continue;
++      return {Errc::io_error, errno, "device read"};
++    }
++    done += static_cast<std::size_t>(count);
++  }
++  return {};
++}
++
++Error write_exact(int fd, std::span<const std::uint8_t> bytes,
++                  std::uint64_t offset) {
++  std::size_t done = 0;
++  while (done != bytes.size()) {
++    const auto count = ::pwrite(fd, bytes.data() + done, bytes.size() - done,
++                                static_cast<off_t>(offset + done));
++    if (count < 0) {
++      if (errno == EINTR) continue;
++      return {Errc::io_error, errno, "device write"};
++    }
++    if (count == 0) return {Errc::io_error, EIO, "short device write"};
++    done += static_cast<std::size_t>(count);
++  }
++  return {};
++}
++
++std::uint32_t get_u32(std::span<const std::uint8_t> bytes,
++                      std::size_t offset) {
++  std::uint32_t value{};
++  for (unsigned index = 0; index != 4; ++index) {
++    value |= static_cast<std::uint32_t>(bytes[offset + index]) << (index * 8U);
++  }
++  return value;
++}
++
++std::uint64_t get_u64(std::span<const std::uint8_t> bytes,
++                      std::size_t offset) {
++  std::uint64_t value{};
++  for (unsigned index = 0; index != 8; ++index) {
++    value |= static_cast<std::uint64_t>(bytes[offset + index]) << (index * 8U);
++  }
++  return value;
++}
++
++Result<std::optional<State>> read_slot(int fd, std::uint64_t offset) {
++  std::vector<std::uint8_t> header(kHeaderBytes);
++  if (const auto error = read_exact(fd, header, offset); error) {
++    return Result<std::optional<State>>::failure(error.code, error.detail,
++                                                  error.system_error);
++  }
++  if (std::all_of(header.begin(), header.end(),
++                  [](std::uint8_t byte) { return byte == 0; })) {
++    return Result<std::optional<State>>::success(std::nullopt);
++  }
++  if (!std::equal(kHeaderMagic.begin(), kHeaderMagic.end(), header.begin()) ||
++      get_u32(header, 16) != kFormatVersion) {
++    return Result<std::optional<State>>::failure(Errc::corrupt,
++                                                  "invalid snapshot magic");
++  }
++  const auto recorded_header_hash = get_u64(header, 56);
++  set_u64(header, 56, 0);
++  if (recorded_header_hash != checksum(header)) {
++    return Result<std::optional<State>>::failure(Errc::corrupt,
++                                                  "snapshot header checksum");
++  }
++  const auto phase_value = get_u32(header, 20);
++  const auto sequence = get_u64(header, 24);
++  const auto payload_size = get_u64(header, 32);
++  const auto payload_hash = get_u64(header, 40);
++  const auto cluster_size = get_u32(header, 48);
++  if ((phase_value != static_cast<std::uint32_t>(Phase::pending) &&
++       phase_value != static_cast<std::uint32_t>(Phase::serving)) ||
++      sequence == 0 || payload_size > kMaximumPayload || cluster_size == 0 ||
++      cluster_size > 128) {
++    return Result<std::optional<State>>::failure(Errc::corrupt,
++                                                  "invalid snapshot fields");
++  }
++  const std::string cluster(reinterpret_cast<const char*>(header.data() + 64),
++                            cluster_size);
++  if (cluster.find('\0') != std::string::npos) {
++    return Result<std::optional<State>>::failure(Errc::corrupt,
++                                                  "invalid cluster identity");
++  }
++  std::vector<std::uint8_t> payload(static_cast<std::size_t>(payload_size));
++  if (const auto error = read_exact(fd, payload, offset + kHeaderBytes); error) {
++    return Result<std::optional<State>>::failure(error.code, error.detail,
++                                                  error.system_error);
++  }
++  if (checksum(payload) != payload_hash) {
++    return Result<std::optional<State>>::failure(Errc::corrupt,
++                                                  "snapshot payload checksum");
++  }
++  auto parsed = decode(payload, cluster, static_cast<Phase>(phase_value), sequence);
++  if (!parsed) {
++    return Result<std::optional<State>>::failure(parsed.error().code,
++                                                  parsed.error().detail,
++                                                  parsed.error().system_error);
++  }
++  return Result<std::optional<State>>::success(std::move(parsed.value()));
++}
++
++Result<Loaded> load(int fd) {
++  auto first = read_slot(fd, kFirstSlot);
++  if (!first) return Result<Loaded>::failure(first.error().code,
++                                             first.error().detail,
++                                             first.error().system_error);
++  auto second = read_slot(fd, kSecondSlot);
++  if (!second) return Result<Loaded>::failure(second.error().code,
++                                              second.error().detail,
++                                              second.error().system_error);
++  if (!first.value() && !second.value()) {
++    return Result<Loaded>::failure(Errc::not_found, "no HarnessFS store");
++  }
++  if (first.value() && second.value() &&
++      first.value()->sequence == second.value()->sequence) {
++    return Result<Loaded>::failure(Errc::corrupt, "duplicate snapshot sequence");
++  }
++  const bool use_second = second.value() &&
++                          (!first.value() || second.value()->sequence >
++                                                 first.value()->sequence);
++  return Result<Loaded>::success(
++      {use_second ? std::move(*second.value()) : std::move(*first.value()),
++       use_second ? 1U : 0U});
++}
++
++Error sync_device(int fd) {
++  if (::fdatasync(fd) != 0) return {Errc::io_error, errno, "device fdatasync"};
++  return {};
++}
++
++Error write_snapshot(int fd, const State& state, unsigned slot) {
++  auto payload = encode(state);
++  if (payload.size() > kMaximumPayload) {
++    return {Errc::resource_limit, EFBIG, "namespace exceeds snapshot slot"};
++  }
++  const auto offset = slot == 0 ? kFirstSlot : kSecondSlot;
++  std::vector<std::uint8_t> header(kHeaderBytes);
++  if (auto error = write_exact(fd, header, offset); error) return error;
++  if (auto error = sync_device(fd); error) return error;
++  if (auto error = write_exact(fd, payload, offset + kHeaderBytes); error) {
++    return error;
++  }
++  std::copy(kHeaderMagic.begin(), kHeaderMagic.end(), header.begin());
++  set_u32(header, 16, kFormatVersion);
++  set_u32(header, 20, static_cast<std::uint32_t>(state.phase));
++  set_u64(header, 24, state.sequence);
++  set_u64(header, 32, payload.size());
++  set_u64(header, 40, checksum(payload));
++  set_u32(header, 48, static_cast<std::uint32_t>(state.cluster_id.size()));
++  std::copy(state.cluster_id.begin(), state.cluster_id.end(), header.begin() + 64);
++  set_u64(header, 56, checksum(header));
++  if (auto error = write_exact(fd, header, offset); error) return error;
++  return sync_device(fd);
++}
++
++struct OpenDevice {
++  int fd{-1};
++  std::uint64_t capacity{};
++  OpenDevice() = default;
++  ~OpenDevice() {
++    if (fd >= 0) {
++      (void)::flock(fd, LOCK_UN);
++      (void)::close(fd);
++    }
++  }
++  OpenDevice(OpenDevice&& other) noexcept
++      : fd(std::exchange(other.fd, -1)), capacity(other.capacity) {}
++  OpenDevice& operator=(OpenDevice&& other) noexcept {
++    if (this != &other) {
++      if (fd >= 0) {
++        (void)::flock(fd, LOCK_UN);
++        (void)::close(fd);
++      }
++      fd = std::exchange(other.fd, -1);
++      capacity = other.capacity;
++    }
++    return *this;
++  }
++  OpenDevice(const OpenDevice&) = delete;
++  OpenDevice& operator=(const OpenDevice&) = delete;
++};
++
++Result<OpenDevice> open_device(const std::filesystem::path& path, int lock) {
++  if (path.empty()) {
++    return Result<OpenDevice>::failure(Errc::invalid_argument, "empty device");
++  }
++  const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
++  if (fd < 0) {
++    return Result<OpenDevice>::failure(errno == ENOENT ? Errc::not_found
++                                                       : Errc::io_error,
++                                        path.string(), errno);
++  }
++  struct stat metadata {};
++  if (::fstat(fd, &metadata) != 0 ||
++      (!S_ISREG(metadata.st_mode) && !S_ISBLK(metadata.st_mode))) {
++    const int saved = errno == 0 ? ENOTBLK : errno;
++    ::close(fd);
++    return Result<OpenDevice>::failure(Errc::invalid_argument, path.string(),
++                                        saved);
++  }
++  std::uint64_t capacity = S_ISREG(metadata.st_mode)
++                               ? static_cast<std::uint64_t>(metadata.st_size)
++                               : 0;
++#if defined(BLKGETSIZE64)
++  if (S_ISBLK(metadata.st_mode)) {
++    unsigned long long value{};
++    if (::ioctl(fd, BLKGETSIZE64, &value) != 0) {
++      const int saved = errno;
++      ::close(fd);
++      return Result<OpenDevice>::failure(Errc::io_error, path.string(), saved);
++    }
++    capacity = value;
++  }
++#endif
++  if (capacity < kMinimumCapacity) {
++    ::close(fd);
++    return Result<OpenDevice>::failure(Errc::resource_limit,
++                                        "device is smaller than 256 MiB");
++  }
++  if (lock != 0 && ::flock(fd, lock) != 0) {
++    const int saved = errno;
++    ::close(fd);
++    return Result<OpenDevice>::failure(
++        saved == EWOULDBLOCK ? Errc::busy : Errc::io_error, path.string(), saved);
++  }
++  OpenDevice result;
++  result.fd = fd;
++  result.capacity = capacity;
++  return Result<OpenDevice>::success(std::move(result));
++}
++
++int model_error(const Error& error) {
++  if (error.system_error != 0) return error.system_error;
++  switch (error.code) {
++    case Errc::invalid_argument: return EINVAL;
++    case Errc::not_found: return ENOENT;
++    case Errc::already_initialized: return EEXIST;
++    case Errc::not_serving: return EROFS;
++    case Errc::busy: return EBUSY;
++    case Errc::corrupt: return EIO;
++    case Errc::resource_limit: return EFBIG;
++    case Errc::io_error: return EIO;
++    case Errc::none: return 0;
++  }
++  return EIO;
++}
++
++bool wants_write(int flags) {
++  return (flags & O_ACCMODE) == O_WRONLY || (flags & O_ACCMODE) == O_RDWR;
++}
++
++bool wants_read(int flags) {
++  return (flags & O_ACCMODE) == O_RDONLY || (flags & O_ACCMODE) == O_RDWR;
++}
++
++class DurableModel final : public FileModel {
++ public:
++  DurableModel(int fd, State state, unsigned slot)
++      : fd_(fd), state_(std::move(state)), slot_(slot) {}
++  ~DurableModel() override {
++    if (fd_ >= 0) {
++      (void)::flock(fd_, LOCK_UN);
++      (void)::close(fd_);
++    }
++  }
++
++  client::core::Result<Inode> lookup(std::uint64_t parent,
++                                     std::string_view name) override {
++    std::lock_guard lock(mutex_);
++    if (parent != 1) return failure<Inode>(ENOTDIR);
++    if (!valid_name(name)) return failure<Inode>(EINVAL);
++    auto found = by_name(name);
++    return found == state_.files.end()
++               ? failure<Inode>(ENOENT)
++               : client::core::Result<Inode>::success(found->second.inode);
++  }
++
++  client::core::Result<Inode> getattr(std::uint64_t inode) override {
++    std::lock_guard lock(mutex_);
++    if (inode == 1) return client::core::Result<Inode>::success(root());
++    const auto found = state_.files.find(inode);
++    return found == state_.files.end()
++               ? failure<Inode>(ENOENT)
++               : client::core::Result<Inode>::success(found->second.inode);
++  }
++
++  client::core::Result<ModelOpen> open(std::uint64_t inode,
++                                       std::uint64_t generation,
++                                       int flags) override {
++    std::lock_guard lock(mutex_);
++    auto found = state_.files.find(inode);
++    if (found == state_.files.end()) return failure<ModelOpen>(ENOENT);
++    if (found->second.inode.generation != generation) {
++      return failure<ModelOpen>(ESTALE);
++    }
++    if (wants_write(flags) && found->second.writer != 0) {
++      return failure<ModelOpen>((flags & O_NONBLOCK) != 0 ? EWOULDBLOCK : EBUSY);
++    }
++    if (next_token_ == 0) return failure<ModelOpen>(EOVERFLOW);
++    const auto token = next_token_++;
++    Opened opened{inode, flags, found->second.inode, found->second.data, false};
++    if ((flags & O_TRUNC) != 0) {
++      opened.view.clear();
++      opened.dirty = true;
++      auto published = publish(opened);
++      if (!published) return failure<ModelOpen>(published.error().number);
++    }
++    handles_.emplace(token, std::move(opened));
++    if (wants_write(flags)) found->second.writer = token;
++    return client::core::Result<ModelOpen>::success(
++        {token, state_.files.at(inode).inode});
++  }
++
++  client::core::Result<ModelRead> read(std::uint64_t token,
++                                       std::uint64_t offset,
++                                       std::size_t size) override {
++    std::lock_guard lock(mutex_);
++    auto found = handles_.find(token);
++    if (found == handles_.end()) return failure<ModelRead>(EBADF);
++    if (!wants_read(found->second.flags)) return failure<ModelRead>(EBADF);
++    if (offset >= found->second.view.size()) {
++      return client::core::Result<ModelRead>::success(
++          {{}, found->second.attributes});
++    }
++    const auto begin = static_cast<std::size_t>(offset);
++    const auto count = std::min(size, found->second.view.size() - begin);
++    return client::core::Result<ModelRead>::success(
++        {Bytes(found->second.view.begin() + static_cast<std::ptrdiff_t>(begin),
++               found->second.view.begin() +
++                   static_cast<std::ptrdiff_t>(begin + count)),
++         found->second.attributes});
++  }
++
++  client::core::Result<ModelWrite> write(
++      std::uint64_t token, std::uint64_t offset, std::span<const std::byte> data,
++      bool append, bool synchronous) override {
++    std::lock_guard lock(mutex_);
++    auto found = handles_.find(token);
++    if (found == handles_.end() || !wants_write(found->second.flags)) {
++      return failure<ModelWrite>(EBADF);
++    }
++    auto& opened = found->second;
++    const auto position = append ? opened.view.size() : offset;
++    if (position > kMaximumPayload || data.size() > kMaximumPayload - position) {
++      return failure<ModelWrite>(EFBIG);
++    }
++    const auto begin = static_cast<std::size_t>(position);
++    if (opened.view.size() < begin) opened.view.resize(begin);
++    if (opened.view.size() < begin + data.size()) {
++      opened.view.resize(begin + data.size());
++    }
++    std::copy(data.begin(), data.end(), opened.view.begin() +
++                                           static_cast<std::ptrdiff_t>(begin));
++    opened.dirty = opened.dirty || !data.empty();
++    opened.attributes.size = opened.view.size();
++    bool published = false;
++    if (synchronous && opened.dirty) {
++      auto result = publish(opened);
++      if (!result) return failure<ModelWrite>(result.error().number);
++      published = true;
++    }
++    return client::core::Result<ModelWrite>::success(
++        {data.size(), opened.attributes, published});
++  }
++
++  client::core::Result<Inode> flush(std::uint64_t token, bool) override {
++    std::lock_guard lock(mutex_);
++    auto found = handles_.find(token);
++    if (found == handles_.end()) return failure<Inode>(EBADF);
++    return publish(found->second);
++  }
++
++  client::core::Result<Inode> close(std::uint64_t token) override {
++    std::lock_guard lock(mutex_);
++    auto found = handles_.find(token);
++    if (found == handles_.end()) return failure<Inode>(EBADF);
++    auto result = publish(found->second);
++    if (!result) return result;
++    auto file = state_.files.find(found->second.inode);
++    if (file != state_.files.end() && file->second.writer == token) {
++      file->second.writer = 0;
++    }
++    handles_.erase(found);
++    return result;
++  }
++
++  client::core::Result<ModelCreate> create(
++      std::uint64_t parent, std::string_view name, std::uint32_t mode,
++      int flags) override {
++    std::lock_guard lock(mutex_);
++    if (parent != 1) return failure<ModelCreate>(ENOTDIR);
++    if (!valid_name(name)) return failure<ModelCreate>(EINVAL);
++    if (by_name(name) != state_.files.end()) return failure<ModelCreate>(EEXIST);
++    if (state_.next_inode == 0 || next_token_ == 0) {
++      return failure<ModelCreate>(EOVERFLOW);
++    }
++    const State before = state_;
++    const auto number = state_.next_inode++;
++    File file;
++    file.inode = {number, 1, 1, 0,
++                  static_cast<std::uint32_t>(S_IFREG | (mode & 07777U)),
++                  static_cast<std::uint32_t>(::geteuid()),
++                  static_cast<std::uint32_t>(::getegid())};
++    file.name = std::string(name);
++    const auto inserted = state_.files.emplace(number, std::move(file));
++    if (const auto error = persist(); error) {
++      state_ = before;
++      return failure<ModelCreate>(model_error(error));
++    }
++    const auto token = next_token_++;
++    auto& created = inserted.first->second;
++    handles_.emplace(token,
++                     Opened{number, flags, created.inode, created.data, false});
++    if (wants_write(flags)) created.writer = token;
++    return client::core::Result<ModelCreate>::success(
++        {token, created.inode});
++  }
++
++  client::core::Result<Inode> truncate(std::uint64_t inode,
++                                       std::uint64_t size,
++                                       std::uint64_t token) override {
++    std::lock_guard lock(mutex_);
++    if (size > kMaximumPayload) return failure<Inode>(EFBIG);
++    if (token != 0) {
++      auto opened = handles_.find(token);
++      if (opened == handles_.end() || opened->second.inode != inode ||
++          !wants_write(opened->second.flags)) {
++        return failure<Inode>(EBADF);
++      }
++      opened->second.view.resize(static_cast<std::size_t>(size));
++      opened->second.attributes.size = size;
++      opened->second.dirty = true;
++      return publish(opened->second);
++    }
++    auto file = state_.files.find(inode);
++    if (file == state_.files.end()) return failure<Inode>(ENOENT);
++    if (file->second.writer != 0) return failure<Inode>(EBUSY);
++    const State before = state_;
++    file->second.data.resize(static_cast<std::size_t>(size));
++    if (file->second.inode.data_generation ==
++        std::numeric_limits<std::uint64_t>::max()) {
++      state_ = before;
++      return failure<Inode>(EOVERFLOW);
++    }
++    ++file->second.inode.data_generation;
++    file->second.inode.size = size;
++    if (const auto error = persist(); error) {
++      state_ = before;
++      return failure<Inode>(model_error(error));
++    }
++    return client::core::Result<Inode>::success(file->second.inode);
++  }
++
++  client::core::Result<Inode> rename(
++      std::uint64_t parent, std::string_view name, std::uint64_t new_parent,
++      std::string_view new_name, unsigned flags) override {
++    std::lock_guard lock(mutex_);
++    if (parent != 1 || new_parent != 1) return failure<Inode>(ENOTDIR);
++    if (!valid_name(name) || !valid_name(new_name)) return failure<Inode>(EINVAL);
++    if ((flags & ~1U) != 0) return failure<Inode>(EOPNOTSUPP);
++    auto source = by_name(name);
++    if (source == state_.files.end()) return failure<Inode>(ENOENT);
++    auto target = by_name(new_name);
++    if ((flags & 1U) != 0 && target != state_.files.end()) {
++      return failure<Inode>(EEXIST);
++    }
++    if (target != state_.files.end() && target != source &&
++        target->second.writer != 0) {
++      return failure<Inode>(EBUSY);
++    }
++    const State before = state_;
++    const auto source_number = source->first;
++    if (target != state_.files.end() && target != source) {
++      state_.files.erase(target);
++    }
++    state_.files.at(source_number).name = std::string(new_name);
++    if (const auto error = persist(); error) {
++      state_ = before;
++      return failure<Inode>(model_error(error));
++    }
++    return client::core::Result<Inode>::success(root());
++  }
++
++  client::core::Result<Inode> unlink(std::uint64_t parent,
++                                     std::string_view name) override {
++    std::lock_guard lock(mutex_);
++    if (parent != 1) return failure<Inode>(ENOTDIR);
++    auto found = by_name(name);
++    if (found == state_.files.end()) return failure<Inode>(ENOENT);
++    if (found->second.writer != 0) return failure<Inode>(EBUSY);
++    const State before = state_;
++    state_.files.erase(found);
++    if (const auto error = persist(); error) {
++      state_ = before;
++      return failure<Inode>(model_error(error));
++    }
++    return client::core::Result<Inode>::success(root());
++  }
++
++ private:
++  struct Opened {
++    std::uint64_t inode{};
++    int flags{};
++    Inode attributes{};
++    Bytes view;
++    bool dirty{};
++  };
++
++  template <class T>
++  static client::core::Result<T> failure(int error) {
++    return client::core::Result<T>::failure(error);
++  }
++
++  static bool valid_name(std::string_view name) {
++    return !name.empty() && name.size() <= 255 &&
++           name.find('/') == std::string_view::npos &&
++           name.find('\0') == std::string_view::npos && name != "." &&
++           name != "..";
++  }
++
++  Inode root() const {
++    return {1, 1, state_.sequence, 0,
++            static_cast<std::uint32_t>(S_IFDIR | 0755),
++            static_cast<std::uint32_t>(::geteuid()),
++            static_cast<std::uint32_t>(::getegid())};
++  }
++
++  std::map<std::uint64_t, File>::iterator by_name(std::string_view name) {
++    return std::find_if(state_.files.begin(), state_.files.end(),
++                        [&](const auto& entry) {
++                          return entry.second.name == name;
++                        });
++  }
++
++  Error persist() {
++    if (state_.sequence == std::numeric_limits<std::uint64_t>::max()) {
++      return {Errc::resource_limit, EOVERFLOW, "sequence exhausted"};
++    }
++    ++state_.sequence;
++    const auto next_slot = 1U - slot_;
++    if (const auto error = write_snapshot(fd_, state_, next_slot); error) {
++      --state_.sequence;
++      return error;
++    }
++    slot_ = next_slot;
++    return {};
++  }
++
++  client::core::Result<Inode> publish(Opened& opened) {
++    auto found = state_.files.find(opened.inode);
++    if (found == state_.files.end()) return failure<Inode>(ESTALE);
++    if (!opened.dirty) {
++      opened.attributes = found->second.inode;
++      return client::core::Result<Inode>::success(opened.attributes);
++    }
++    if (found->second.inode.data_generation ==
++        std::numeric_limits<std::uint64_t>::max()) {
++      return failure<Inode>(EOVERFLOW);
++    }
++    const State before = state_;
++    found->second.data = opened.view;
++    ++found->second.inode.data_generation;
++    found->second.inode.size = opened.view.size();
++    if (const auto error = persist(); error) {
++      state_ = before;
++      return failure<Inode>(model_error(error));
++    }
++    opened.attributes = state_.files.at(opened.inode).inode;
++    opened.dirty = false;
++    return client::core::Result<Inode>::success(opened.attributes);
++  }
++
++  int fd_;
++  State state_;
++  unsigned slot_{};
++  std::mutex mutex_;
++  std::map<std::uint64_t, Opened> handles_;
++  std::uint64_t next_token_{1};
++};
++
++Result<Loaded> load_expected(int fd, std::string_view cluster_id) {
++  auto loaded = load(fd);
++  if (!loaded) return loaded;
++  if (loaded.value().state.cluster_id != cluster_id) {
++    return Result<Loaded>::failure(Errc::already_initialized,
++                                   "cluster identity mismatch");
++  }
++  return loaded;
++}
++
++}  // namespace
++
++Result<bool> initialize(const std::filesystem::path& device,
++                        std::string_view cluster_id) {
++  if (cluster_id.empty() || cluster_id.size() > 128 ||
++      cluster_id.find('\0') != std::string_view::npos) {
++    return Result<bool>::failure(Errc::invalid_argument,
++                                 "invalid cluster identity");
++  }
++  auto opened = open_device(device, LOCK_EX);
++  if (!opened) return Result<bool>::failure(opened.error().code,
++                                            opened.error().detail,
++                                            opened.error().system_error);
++  auto existing = load(opened.value().fd);
++  if (existing) {
++    if (existing.value().state.cluster_id != cluster_id) {
++      return Result<bool>::failure(Errc::already_initialized,
++                                   "device belongs to another cluster");
++    }
++    return Result<bool>::success(false);
++  }
++  if (existing.error().code != Errc::not_found) {
++    return Result<bool>::failure(existing.error().code, existing.error().detail,
++                                 existing.error().system_error);
++  }
++  State state;
++  state.cluster_id = std::string(cluster_id);
++  if (const auto error = write_snapshot(opened.value().fd, state, 0); error) {
++    return Result<bool>::failure(error.code, error.detail, error.system_error);
++  }
++  auto reopened = load_expected(opened.value().fd, cluster_id);
++  if (!reopened || reopened.value().state.phase != Phase::pending ||
++      reopened.value().state.sequence != 1) {
++    return Result<bool>::failure(Errc::corrupt,
++                                 "formatted namespace did not reopen");
++  }
++  return Result<bool>::success(true);
++}
++
++Result<bool> promote_serving(const std::filesystem::path& device,
++                             std::string_view cluster_id) {
++  auto opened = open_device(device, LOCK_EX);
++  if (!opened) return Result<bool>::failure(opened.error().code,
++                                            opened.error().detail,
++                                            opened.error().system_error);
++  auto loaded = load_expected(opened.value().fd, cluster_id);
++  if (!loaded) return Result<bool>::failure(loaded.error().code,
++                                            loaded.error().detail,
++                                            loaded.error().system_error);
++  if (loaded.value().state.phase == Phase::serving) {
++    return Result<bool>::success(false);
++  }
++  loaded.value().state.phase = Phase::serving;
++  ++loaded.value().state.sequence;
++  const auto next = 1U - loaded.value().slot;
++  if (const auto error = write_snapshot(opened.value().fd,
++                                        loaded.value().state, next);
++      error) {
++    return Result<bool>::failure(error.code, error.detail, error.system_error);
++  }
++  auto reopened = load_expected(opened.value().fd, cluster_id);
++  if (!reopened || reopened.value().state.phase != Phase::serving) {
++    return Result<bool>::failure(Errc::corrupt,
++                                 "serving namespace did not reopen");
++  }
++  return Result<bool>::success(true);
++}
++
++Result<StoreInfo> inspect(const std::filesystem::path& device,
++                          std::string_view cluster_id) {
++  auto opened = open_device(device, 0);
++  if (!opened) return Result<StoreInfo>::failure(opened.error().code,
++                                                 opened.error().detail,
++                                                 opened.error().system_error);
++  auto loaded = load_expected(opened.value().fd, cluster_id);
++  if (!loaded) return Result<StoreInfo>::failure(loaded.error().code,
++                                                 loaded.error().detail,
++                                                 loaded.error().system_error);
++  const auto& state = loaded.value().state;
++  return Result<StoreInfo>::success(
++      {state.cluster_id, state.phase, state.sequence, state.sequence,
++       state.sequence, state.sequence, state.files.size()});
++}
++
++Result<std::shared_ptr<FileModel>> open_model(
++    const std::filesystem::path& device, std::string_view cluster_id) {
++  auto opened = open_device(device, LOCK_EX | LOCK_NB);
++  if (!opened) return Result<std::shared_ptr<FileModel>>::failure(
++      opened.error().code, opened.error().detail, opened.error().system_error);
++  auto loaded = load_expected(opened.value().fd, cluster_id);
++  if (!loaded) return Result<std::shared_ptr<FileModel>>::failure(
++      loaded.error().code, loaded.error().detail, loaded.error().system_error);
++  if (loaded.value().state.phase != Phase::serving) {
++    return Result<std::shared_ptr<FileModel>>::failure(
++        Errc::not_serving, "device phase is PENDING");
++  }
++  const int fd = std::exchange(opened.value().fd, -1);
++  std::shared_ptr<FileModel> model = std::make_shared<DurableModel>(
++      fd, std::move(loaded.value().state), loaded.value().slot);
++  return Result<std::shared_ptr<FileModel>>::success(std::move(model));
++}
++
++std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::not_found: return "not_found";
++    case Errc::already_initialized: return "already_initialized";
++    case Errc::not_serving: return "not_serving";
++    case Errc::busy: return "busy";
++    case Errc::corrupt: return "corrupt";
++    case Errc::resource_limit: return "resource_limit";
++    case Errc::io_error: return "io_error";
++  }
++  return "unknown";
++}
++
++}  // namespace harnessfs::one_host
+diff --git a/src/one_host/hfs-module.cmake b/src/one_host/hfs-module.cmake
+new file mode 100644
+index 0000000..82d25c0
+--- /dev/null
++++ b/src/one_host/hfs-module.cmake
+@@ -0,0 +1,14 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME one_host
++    TYPE STATIC_LIBRARY
++    SOURCES assembly.cc
++    MODULE_DEPENDENCIES
++      client_core namespace_core file_core manifest locator_journal
++      store_recovery store_index store_segment
++  )
++  target_include_directories(
++    hfs_one_host
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/acceptance/m1/deployment/hfs-module.cmake b/tests/acceptance/m1/deployment/hfs-module.cmake
+new file mode 100644
+index 0000000..5b7339a
+--- /dev/null
++++ b/tests/acceptance/m1/deployment/hfs-module.cmake
+@@ -0,0 +1,18 @@
++hfs_add_cpp_module(
++  NAME one_host_deployment
++  TYPE TEST
++  SOURCES one_host_deployment_test.cc
++  MODULE_DEPENDENCIES control
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_dependencies(hfs_one_host_deployment hfs_hfs hfs_hfsd)
++  set_tests_properties(
++    cpp.one_host_deployment
++    PROPERTIES
++      LABELS "cpp;integration;mount-smoke;one-host-deployment"
++      TIMEOUT 120
++      ENVIRONMENT
++        "HFS_CLI=$<TARGET_FILE:hfs_hfs>;HFS_HFSD=$<TARGET_FILE:hfs_hfsd>"
++  )
++endif()
+diff --git a/tests/acceptance/m1/deployment/one_host_deployment_test.cc b/tests/acceptance/m1/deployment/one_host_deployment_test.cc
+new file mode 100644
+index 0000000..45a100d
+--- /dev/null
++++ b/tests/acceptance/m1/deployment/one_host_deployment_test.cc
+@@ -0,0 +1,264 @@
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <chrono>
++#include <cctype>
++#include <csignal>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <iostream>
++#include <iterator>
++#include <sstream>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++int run(const std::vector<std::string>& arguments) {
++  const pid_t child = ::fork();
++  if (child < 0) return 255;
++  if (child == 0) {
++    std::vector<char*> values;
++    values.reserve(arguments.size() + 1);
++    for (const auto& argument : arguments) {
++      values.push_back(const_cast<char*>(argument.c_str()));
++    }
++    values.push_back(nullptr);
++    ::execvp(values.front(), values.data());
++    ::_exit(127);
++  }
++  int status{};
++  while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
++  }
++  return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
++}
++
++bool mounted_at(std::string_view mountpoint) {
++  std::ifstream input("/proc/self/mountinfo");
++  std::string line;
++  while (std::getline(input, line)) {
++    if (line.find(" - fuse.harnessfs ") != std::string::npos &&
++        line.find(std::string(" ") + std::string(mountpoint) + " ") !=
++            std::string::npos) {
++      return true;
++    }
++  }
++  return false;
++}
++
++std::vector<std::string> command_line(pid_t pid) {
++  std::ifstream input("/proc/" + std::to_string(pid) + "/cmdline",
++                      std::ios::binary);
++  std::string bytes((std::istreambuf_iterator<char>(input)),
++                    std::istreambuf_iterator<char>());
++  std::vector<std::string> result;
++  std::size_t begin = 0;
++  while (begin < bytes.size()) {
++    const auto end = bytes.find('\0', begin);
++    result.push_back(bytes.substr(begin, end - begin));
++    if (end == std::string::npos) break;
++    begin = end + 1;
++  }
++  return result;
++}
++
++pid_t mount_process(std::string_view executable, std::string_view mountpoint) {
++  for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
++    const auto name = entry.path().filename().string();
++    if (name.empty() || !std::all_of(name.begin(), name.end(), ::isdigit)) {
++      continue;
++    }
++    const pid_t pid = static_cast<pid_t>(std::stol(name));
++    const auto arguments = command_line(pid);
++    if (!arguments.empty() && arguments.front() == executable &&
++        std::find(arguments.begin(), arguments.end(), "--mount") !=
++            arguments.end() &&
++        std::find(arguments.begin(), arguments.end(), mountpoint) !=
++            arguments.end()) {
++      return pid;
++    }
++  }
++  return -1;
++}
++
++bool write_all(int fd, std::string_view value) {
++  std::size_t done = 0;
++  while (done != value.size()) {
++    const auto count = ::write(fd, value.data() + done, value.size() - done);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) return false;
++    done += static_cast<std::size_t>(count);
++  }
++  return true;
++}
++
++std::string read_at(const std::filesystem::path& path, std::uint64_t offset,
++                    std::size_t size) {
++  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
++  if (fd < 0) return {};
++  std::string result(size, '\0');
++  const auto count = ::pread(fd, result.data(), size, static_cast<off_t>(offset));
++  ::close(fd);
++  if (count < 0) return {};
++  result.resize(static_cast<std::size_t>(count));
++  return result;
++}
++
++bool wait_process_gone(std::string_view executable, std::string_view mountpoint) {
++  const auto deadline =
++      std::chrono::steady_clock::now() + std::chrono::seconds(5);
++  while (std::chrono::steady_clock::now() < deadline) {
++    if (mount_process(executable, mountpoint) < 0) return true;
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++  }
++  return false;
++}
++
++}  // namespace
++
++int main() {
++  const char* cli_env = std::getenv("HFS_CLI");
++  const char* daemon_env = std::getenv("HFS_HFSD");
++  check(cli_env != nullptr && daemon_env != nullptr,
++        "test receives built hfs and hfsd paths");
++  check(::access("/dev/fuse", R_OK | W_OK) == 0,
++        "clean deployment has usable /dev/fuse");
++  if (cli_env == nullptr || daemon_env == nullptr) return 1;
++  const std::string cli(cli_env);
++  const std::string daemon(daemon_env);
++
++  std::array<char, 64> pattern{};
++  std::snprintf(pattern.data(), pattern.size(), "/tmp/hfs-deployment-%ld-XXXXXX",
++                static_cast<long>(::getpid()));
++  char* made = ::mkdtemp(pattern.data());
++  check(made != nullptr, "clean deployment root creates");
++  if (made == nullptr) return 1;
++  const std::filesystem::path root(made);
++  const auto device = root / "device";
++  const auto state = root / "state";
++  const auto mountpoint = root / "mount";
++  std::filesystem::create_directory(mountpoint);
++  int device_fd = ::open(device.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
++  check(device_fd >= 0 && ::ftruncate(device_fd, 1LL << 40) == 0,
++        "clean task-owned sparse device is one TiB");
++  if (device_fd >= 0) ::close(device_fd);
++  ::setenv("HFS_ALLOW_FILE_DEVICE", "1", 1);
++  ::setenv("HFS_STATE_DIRECTORY", state.c_str(), 1);
++  ::setenv("HFS_HFSD", daemon.c_str(), 1);
++
++  auto control = harnessfs::control::make_local_control_plane(state);
++  auto plan = control->plan_initialize(
++      {"deployment", "one-host", device.string(), false});
++  check(static_cast<bool>(plan), "initialization plan binds the sparse device");
++  if (plan) {
++    auto applied = control->apply(plan.value());
++    check(applied && applied.value().changed,
++          "only reopened durable state advances initialization");
++  }
++  auto status = control->status();
++  check(status && status.value().phase == harnessfs::control::ClusterPhase::serving,
++        "durable namespace is SERVING before mount");
++
++  check(run({cli, "mount", mountpoint.string()}) == 0,
++        "hfs mount starts the client process");
++  check(mounted_at(mountpoint.string()),
++        "mount table reports fuse.harnessfs, not a host directory");
++  const auto original = mountpoint / "original";
++  int fd = ::open(original.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0640);
++  check(fd >= 0, "nonempty create crosses real FUSE");
++  check(fd >= 0 && write_all(fd, "durable-prefix"), "write crosses real FUSE");
++  check(fd >= 0 && ::pwrite(fd, "tail", 4, 1024U * 1024U) == 4,
++        "sparse write crosses real FUSE");
++  check(fd >= 0 && ::fsync(fd) == 0, "fsync commits the sparse generation");
++  if (fd >= 0) ::close(fd);
++  const auto renamed = mountpoint / "renamed";
++  check(::rename(original.c_str(), renamed.c_str()) == 0,
++        "rename crosses real FUSE");
++  const auto victim = mountpoint / "victim";
++  fd = ::open(victim.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
++  check(fd >= 0 && write_all(fd, "remove-me"), "unlink probe creates data");
++  if (fd >= 0) ::close(fd);
++  check(::unlink(victim.c_str()) == 0 && ::access(victim.c_str(), F_OK) != 0,
++        "unlink crosses real FUSE");
++
++  check(run({cli, "unmount"}) == 0, "clean unmount succeeds");
++  check(wait_process_gone(daemon, mountpoint.string()) &&
++            !mounted_at(mountpoint.string()),
++        "clean unmount leaves no process or mount");
++  check(run({cli, "mount", mountpoint.string()}) == 0,
++        "clean restart remounts the same namespace");
++  check(read_at(renamed, 0, 14) == "durable-prefix" &&
++            read_at(renamed, 512U * 1024U, 16) == std::string(16, '\0') &&
++            read_at(renamed, 1024U * 1024U, 4) == "tail",
++        "clean restart preserves prefix, sparse hole, and tail");
++  check(::truncate(renamed.c_str(), 5) == 0 &&
++            read_at(renamed, 0, 8) == "durab",
++        "truncate commits through setattr");
++
++  const auto forced = mountpoint / "forced";
++  fd = ::open(forced.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++  check(fd >= 0 && write_all(fd, "forced-commit") && ::fsync(fd) == 0,
++        "forced-restart probe is committed before kill");
++  if (fd >= 0) ::close(fd);
++  const pid_t daemon_pid = mount_process(daemon, mountpoint.string());
++  check(daemon_pid > 0 && ::kill(daemon_pid, SIGKILL) == 0,
++        "mount client is forcibly terminated");
++  check(wait_process_gone(daemon, mountpoint.string()),
++        "forced client process is reaped");
++  check(run({"fusermount3", "-u", mountpoint.string()}) == 0,
++        "disconnected forced-restart mount detaches");
++  check(run({cli, "mount", mountpoint.string()}) == 0,
++        "forced restart reopens the durable store");
++  check(read_at(forced, 0, 32) == "forced-commit",
++        "forced restart preserves fsynced data");
++  check(run({cli, "unmount"}) == 0, "final clean unmount succeeds");
++  check(wait_process_gone(daemon, mountpoint.string()) &&
++            !mounted_at(mountpoint.string()),
++        "final cleanup has zero leaked processes and mounts");
++
++  const auto absent = root / "device.absent";
++  std::filesystem::rename(device, absent);
++  check(run({cli, "status"}) != 0 &&
++            run({cli, "mount", mountpoint.string()}) != 0,
++        "missing backing state fails closed without serving");
++  std::filesystem::rename(absent, device);
++  device_fd = ::open(device.c_str(), O_RDWR | O_CLOEXEC);
++  const char damaged = 'X';
++  if (device_fd >= 0) {
++    (void)::pwrite(device_fd, &damaged, 1, 1024ULL * 1024ULL);
++    (void)::pwrite(device_fd, &damaged, 1, 129ULL * 1024ULL * 1024ULL);
++    (void)::fdatasync(device_fd);
++    ::close(device_fd);
++  }
++  check(run({cli, "status"}) != 0 &&
++            run({cli, "mount", mountpoint.string()}) != 0,
++        "corrupt backing state fails closed without serving");
++  check(!mounted_at(mountpoint.string()) &&
++            mount_process(daemon, mountpoint.string()) < 0,
++        "failure probes leak neither mount nor process");
++
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/cli/cli_integration_test.cmake b/tests/cpp/cli/cli_integration_test.cmake
+index b94716c..6833973 100644
+--- a/tests/cpp/cli/cli_integration_test.cmake
++++ b/tests/cpp/cli/cli_integration_test.cmake
+@@ -9,6 +9,14 @@ file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
+ set(device "${HFS_TEST_ROOT}/explicit-device")
+ set(state "${HFS_TEST_ROOT}/state")
+ file(WRITE "${device}" "existing-signature-and-capacity")
++find_program(HFS_TRUNCATE_EXECUTABLE NAMES truncate REQUIRED)
++execute_process(
++  COMMAND "${HFS_TRUNCATE_EXECUTABLE}" -s 1T "${device}"
++  RESULT_VARIABLE truncate_status
++)
++if(NOT truncate_status EQUAL 0)
++  message(FATAL_ERROR "unable to create sparse one-TiB test device")
++endif()
+ 
+ function(run_cli expected output_variable error_variable)
+   execute_process(
+@@ -47,8 +55,8 @@ endif()
+ 
+ run_cli(0 applied applied_error init --name harness --advertise 10.42.0.11
+         --disk "${device}" --allow-existing-signature --apply "${init_hash}")
+-if(NOT applied MATCHES "changed=yes.*phase=PENDING")
+-  message(FATAL_ERROR "initial apply did not seal PENDING identity: ${applied}")
++if(NOT applied MATCHES "changed=yes.*phase=SERVING")
++  message(FATAL_ERROR "initial apply did not reopen SERVING state: ${applied}")
+ endif()
+ run_cli(0 retried retry_error init --name harness --advertise 10.42.0.11
+         --disk "${device}" --allow-existing-signature --apply "${init_hash}")
+@@ -57,17 +65,13 @@ if(NOT retried MATCHES "changed=no.*already initialized")
+ endif()
+ 
+ run_cli(0 status status_error status)
+-foreach(required_text "HEALTH PENDING" "EDITION Community  VALIDATED 2-4"
+-                      "WRITE no")
++foreach(required_text "HEALTH OK" "EDITION Community  VALIDATED 2-4"
++                      "WRITE yes")
+   string(FIND "${status}" "${required_text}" found)
+   if(found EQUAL -1)
+     message(FATAL_ERROR "status omitted: ${required_text}\n${status}")
+   endif()
+ endforeach()
+-run_cli(2 mount_output mount_error mount "${HFS_TEST_ROOT}/mount")
+-if(NOT mount_error MATCHES "not_serving.*phase=PENDING")
+-  message(FATAL_ERROR "mount did not fail closed for PENDING: ${mount_error}")
+-endif()
+ run_cli(0 fsck_output fsck_error fsck)
+ if(NOT fsck_output MATCHES "FSCK CLEAN.*changed=no")
+   message(FATAL_ERROR "read-only fsck failed: ${fsck_output}")
+diff --git a/tests/cpp/cli/command_contract_test.cc b/tests/cpp/cli/command_contract_test.cc
+index d4c260d..335a9b7 100644
+--- a/tests/cpp/cli/command_contract_test.cc
++++ b/tests/cpp/cli/command_contract_test.cc
+@@ -70,6 +70,10 @@ class FakeControl final : public ControlPlane {
+     return Result<Receipt>::success(
+         {"mount", std::string(mountpoint), true, "mounted"});
+   }
++  Result<Receipt> unmount() override {
++    return Result<Receipt>::success(
++        {"unmount", "/hfs", true, "unmounted"});
++  }
+   Result<Receipt> fsck_check() override {
+     return Result<Receipt>::success(
+         {"fsck", "cluster-identity", false, "filesystem clean"});
+@@ -124,8 +128,8 @@ int main() {
+   CHECK(install_registered_extensions(registry, control, &registration_error));
+   CHECK(registration_error.empty());
+   const auto help = registry.help();
+-  for (const auto command : {"init", "mount", "status", "scrub", "fsck",
+-                             "probe"}) {
++  for (const auto command : {"init", "mount", "unmount", "status", "scrub",
++                             "fsck", "probe"}) {
+     CHECK(help.find(command) != std::string::npos);
+   }
+   CHECK(!registry.add("status", "duplicate", [](Arguments, std::ostream&,
+@@ -140,6 +144,8 @@ int main() {
+         std::string::npos);
+   CHECK(run(registry, {"mount", "/hfs"}, output, error) == 0);
+   CHECK(output.find("identity=/hfs changed=yes") != std::string::npos);
++  CHECK(run(registry, {"unmount"}, output, error) == 0);
++  CHECK(output.find("UNMOUNT identity=/hfs changed=yes") != std::string::npos);
+   CHECK(run(registry, {"fsck"}, output, error) == 0);
+   CHECK(output.find("FSCK CLEAN") != std::string::npos);
+ 
+diff --git a/tests/cpp/cli/control_contract_test.cc b/tests/cpp/cli/control_contract_test.cc
+index 696252d..dce4967 100644
+--- a/tests/cpp/cli/control_contract_test.cc
++++ b/tests/cpp/cli/control_contract_test.cc
+@@ -8,6 +8,7 @@
+ #include <iterator>
+ #include <string>
+ #include <string_view>
++#include <fcntl.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ 
+@@ -38,25 +39,15 @@ std::filesystem::path make_root(std::string_view name) {
+ }
+ 
+ void make_device(const std::filesystem::path& path, bool signature = false) {
+-  std::ofstream output(path, std::ios::binary | std::ios::trunc);
+-  std::string bytes(8192, '\0');
+-  if (signature) bytes[0] = 'X';
+-  output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+-}
+-
+-void simulate_committed_serving_transition(
+-    const std::filesystem::path& state_directory) {
+-  const auto path = state_directory / "control.state";
+-  std::ifstream input(path, std::ios::binary);
+-  std::string bytes((std::istreambuf_iterator<char>(input)),
+-                    std::istreambuf_iterator<char>());
+-  const auto phase = bytes.find("phase=7:PENDING");
+-  CHECK(phase != std::string::npos);
+-  if (phase == std::string::npos) return;
+-  bytes.replace(phase, std::string("phase=7:PENDING").size(),
+-                "phase=7:SERVING");
+-  std::ofstream output(path, std::ios::binary | std::ios::trunc);
+-  output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
++  const int descriptor = ::open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
++  CHECK(descriptor >= 0);
++  if (descriptor < 0) return;
++  CHECK(::ftruncate(descriptor, 1LL << 40) == 0);
++  if (signature) {
++    const char byte = 'X';
++    CHECK(::pwrite(descriptor, &byte, 1, 0) == 1);
++  }
++  CHECK(::close(descriptor) == 0);
+ }
+ 
+ void test_plan_apply_identity_and_idempotency() {
+@@ -107,14 +98,14 @@ void test_plan_apply_identity_and_idempotency() {
+   CHECK(status);
+   if (!status) return;
+   CHECK(status.value().cluster_id == first.value().cluster_id);
+-  CHECK(status.value().phase == ClusterPhase::pending);
+-  CHECK(!status.value().writable);
++  CHECK(status.value().phase == ClusterPhase::serving);
++  CHECK(status.value().writable);
+   CHECK(status.value().healthy_nodes == 1);
+   CHECK(status.value().topology_epoch == 1);
+   const auto rendered = format_status(status.value());
+   CHECK(rendered.find("EDITION Community  VALIDATED 2-4") !=
+         std::string::npos);
+-  CHECK(rendered.find("WRITE no") != std::string::npos);
++  CHECK(rendered.find("WRITE yes") != std::string::npos);
+   CHECK(std::count(rendered.begin(), rendered.end(), '\n') == 2);
+ 
+   const auto retry_plan = control->plan_initialize(request);
+@@ -128,23 +119,6 @@ void test_plan_apply_identity_and_idempotency() {
+       {"other", "10.42.0.11", disk.string(), false});
+   CHECK(!conflicting);
+   CHECK(conflicting.error().code == Errc::already_initialized);
+-  const auto mount = control->mount((root / "mount").string());
+-  CHECK(!mount);
+-  CHECK(mount.error().code == Errc::not_serving);
+-
+-  simulate_committed_serving_transition(root / "state");
+-  std::filesystem::create_directory(root / "mount");
+-  std::filesystem::create_directory(root / "other-mount");
+-  const auto mounted = control->mount((root / "mount").string());
+-  CHECK(mounted);
+-  if (mounted) CHECK(mounted.value().changed);
+-  const auto mount_retry = control->mount((root / "mount").string());
+-  CHECK(mount_retry);
+-  if (mount_retry) CHECK(!mount_retry.value().changed);
+-  const auto mount_conflict = control->mount((root / "other-mount").string());
+-  CHECK(!mount_conflict);
+-  CHECK(mount_conflict.error().code == Errc::conflict);
+-
+   std::error_code ignored;
+   std::filesystem::remove_all(root, ignored);
+ }
+@@ -227,7 +201,7 @@ void test_scrub_fsck_and_stale_device_guard() {
+ 
+   const auto stale = control->plan_scrub();
+   CHECK(stale);
+-  std::filesystem::resize_file(disk, 16384);
++  std::filesystem::resize_file(disk, 512ULL * 1024ULL * 1024ULL * 1024ULL);
+   if (stale) {
+     const auto result = control->apply(stale.value());
+     CHECK(!result);
+diff --git a/tests/cpp/one_host/hfs-module.cmake b/tests/cpp/one_host/hfs-module.cmake
+new file mode 100644
+index 0000000..78ee422
+--- /dev/null
++++ b/tests/cpp/one_host/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME one_host_contract
++  TYPE TEST
++  SOURCES one_host_contract_test.cc
++  MODULE_DEPENDENCIES one_host client_core
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.one_host_contract
++    PROPERTIES LABELS "cpp;unit;one-host;storage-restart" TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/one_host/one_host_contract_test.cc b/tests/cpp/one_host/one_host_contract_test.cc
+new file mode 100644
+index 0000000..1596566
+--- /dev/null
++++ b/tests/cpp/one_host/one_host_contract_test.cc
+@@ -0,0 +1,171 @@
++#include <harnessfs/one_host/assembly.hpp>
++
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <span>
++#include <string>
++#include <string_view>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++namespace one = harnessfs::one_host;
++namespace client = harnessfs::client::core;
++
++namespace {
++
++int failures = 0;
++
++template <class T>
++void check(T&& condition, std::string_view message) {
++  if (!static_cast<bool>(condition)) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++client::Bytes bytes(std::string_view value) {
++  const auto* first = reinterpret_cast<const std::byte*>(value.data());
++  return {first, first + value.size()};
++}
++
++std::string text(std::span<const std::byte> value) {
++  return {reinterpret_cast<const char*>(value.data()), value.size()};
++}
++
++std::filesystem::path make_device(std::filesystem::path root,
++                                  std::string_view name) {
++  const auto path = root / name;
++  const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
++  check(fd >= 0, "sparse device opens");
++  if (fd >= 0) {
++    check(::ftruncate(fd, 1LL << 40) == 0, "sparse device is one TiB");
++    check(::close(fd) == 0, "sparse device closes");
++  }
++  return path;
++}
++
++void durable_namespace_round_trip(const std::filesystem::path& device) {
++  constexpr std::string_view cluster = "one-host-contract-cluster";
++  auto formatted = one::initialize(device, cluster);
++  check(formatted && formatted.value(), "fresh device formats PENDING");
++  auto pending = one::inspect(device, cluster);
++  check(pending && pending.value().phase == one::Phase::pending &&
++            pending.value().files == 0,
++        "formatted store and namespace reopen as PENDING");
++  check(!one::open_model(device, cluster),
++        "PENDING store cannot expose a file model");
++  auto promoted = one::promote_serving(device, cluster);
++  check(promoted && promoted.value(), "reopened PENDING store promotes");
++
++  auto opened = one::open_model(device, cluster);
++  check(opened, "SERVING store opens the production model");
++  if (!opened) return;
++  auto model = std::move(opened.value());
++  auto created = model->create(1, "alpha", 0640, O_RDWR);
++  check(created, "nonempty file create succeeds");
++  if (!created) return;
++  const auto inode = created.value().inode.number;
++  const auto token = created.value().token;
++  const auto payload = bytes("committed-data");
++  check(model->write(token, 0, payload, false, false),
++        "ordinary write stages bytes");
++  check(model->flush(token, false), "fsync publication reaches device");
++  const auto tail = bytes("tail");
++  check(model->write(token, 1024U * 1024U, tail, false, false),
++        "sparse write stages a hole");
++  check(model->flush(token, false), "sparse generation reaches device");
++  check(model->close(token), "published handle closes");
++  model.reset();
++
++  opened = one::open_model(device, cluster);
++  check(opened, "clean restart reopens the same namespace");
++  if (!opened) return;
++  model = std::move(opened.value());
++  auto found = model->lookup(1, "alpha");
++  check(found && found.value().number == inode &&
++            found.value().size == 1024U * 1024U + tail.size(),
++        "inode identity and sparse size survive restart");
++  auto reader = model->open(inode, found.value().generation, O_RDONLY);
++  check(reader, "restarted file opens");
++  if (reader) {
++    auto prefix = model->read(reader.value().token, 0, payload.size());
++    auto hole = model->read(reader.value().token, 512U * 1024U, 16);
++    auto suffix = model->read(reader.value().token, 1024U * 1024U, tail.size());
++    check(prefix && text(prefix.value().bytes) == "committed-data",
++          "committed prefix survives restart");
++    check(hole && hole.value().bytes == client::Bytes(16),
++          "sparse hole reads as zeroes");
++    check(suffix && text(suffix.value().bytes) == "tail",
++          "committed sparse tail survives restart");
++    check(model->close(reader.value().token), "reader closes");
++  }
++  check(model->rename(1, "alpha", 1, "renamed", 0),
++        "rename commits atomically");
++  check(!model->lookup(1, "alpha") && model->lookup(1, "renamed"),
++        "rename changes exactly one dentry");
++  check(model->truncate(inode, 4, 0), "truncate commits a shorter generation");
++  auto victim = model->create(1, "victim", 0600, O_RDWR);
++  check(victim, "unlink victim creates");
++  if (victim) check(model->close(victim.value().token), "victim closes");
++  check(model->unlink(1, "victim"), "unlink commits");
++  check(!model->lookup(1, "victim"), "unlinked name is absent");
++  model.reset();
++
++  opened = one::open_model(device, cluster);
++  check(opened, "forced-restart equivalent reopens fsynced state");
++  if (opened) {
++    auto final = opened.value()->lookup(1, "renamed");
++    check(final && final.value().size == 4,
++          "rename, unlink, and truncate survive reopen");
++  }
++}
++
++void missing_and_corrupt_fail_closed(const std::filesystem::path& root) {
++  const auto device = make_device(root, "corrupt-device");
++  constexpr std::string_view cluster = "corruption-contract";
++  check(one::initialize(device, cluster), "corruption device initializes");
++  check(one::promote_serving(device, cluster), "corruption device promotes");
++  const int fd = ::open(device.c_str(), O_RDWR);
++  check(fd >= 0, "corruption device reopens for fault injection");
++  if (fd >= 0) {
++    const std::array<std::uint64_t, 2> offsets{
++        1024ULL * 1024ULL, 129ULL * 1024ULL * 1024ULL};
++    const char damaged = 'X';
++    for (const auto offset : offsets) {
++      check(::pwrite(fd, &damaged, 1, static_cast<off_t>(offset)) == 1,
++            "snapshot header fault injects");
++    }
++    check(::fdatasync(fd) == 0, "corruption reaches backing device");
++    ::close(fd);
++  }
++  auto corrupt = one::inspect(device, cluster);
++  check(!corrupt && corrupt.error().code == one::Errc::corrupt,
++        "corrupt backing state fails closed");
++  const auto missing = root / "missing-device";
++  check(!one::inspect(missing, cluster), "missing backing state fails closed");
++}
++
++}  // namespace
++
++int main() {
++  std::array<char, 64> pattern{};
++  std::snprintf(pattern.data(), pattern.size(), "/tmp/hfs-one-host-%ld-XXXXXX",
++                static_cast<long>(::getpid()));
++  char* made = ::mkdtemp(pattern.data());
++  check(made != nullptr, "temporary root creates");
++  if (made == nullptr) return 1;
++  const std::filesystem::path root(made);
++  durable_namespace_round_trip(make_device(root, "device"));
++  missing_and_corrupt_fail_closed(root);
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  return failures == 0 ? 0 : 1;
++}

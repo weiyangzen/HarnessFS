@@ -1,0 +1,276 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0014",
+  "claim_id": "hfs-c-0014-1786327052-cfdafc073c",
+  "integration_id": "master-hfs-c-0014-1786327881-5deb7f8e",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "368e25433a5e850cd44b0b32cf47a39cb28bf5520b6f9ec611728fdaaf638659",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "8617d25364cc1de5f0f457cca6af337a3145e7123b39f28642b479a26f475bfd",
+  "handoff_digest": "ef170c72ce4b79674dc980416bfe15ad86d9b1b6164b2a2ef39dfb6f5f27c639",
+  "worker_claim_sha256": "77d7452ee198d308677c7cec5d1d20713d557b216b545802f37d8c0b629db9e9",
+  "worker_result_sha256": "02b1691c5416200b1a2f081ac2b623ed07fbc386d16809321cfbad4bad51d5eb",
+  "worker_patch_sha256": "805119b6440c4fbcd2734f1d19ebe66df2adca4d43266b6558c441f2225e398d",
+  "worker_loc_auditor_sha256": "dfd562c03b47d961f420fbe0a417de2c82b2bf53ece93e186b0267efb2ba6605",
+  "deliverable": "REP2/REP3 manifest blocks with durable receipts and reachability rules",
+  "acceptance": "a fully receipted protected manifest commits and reads successfully, while an unprotected or unreachable manifest root cannot enter an inode",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/manifest/manifest.hpp",
+    "src/manifest/hfs-module.cmake",
+    "src/manifest/manifest.cc",
+    "tests/cpp/manifest/hfs-module.cmake",
+    "tests/cpp/manifest/manifest_contract_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/manifest/manifest.hpp",
+    "src/manifest/hfs-module.cmake",
+    "src/manifest/manifest.cc",
+    "tests/cpp/manifest/hfs-module.cmake",
+    "tests/cpp/manifest/manifest_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The read-only integration card matched sha256 8617d25364cc1de5f0f457cca6af337a3145e7123b39f28642b479a26f475bfd and mode 0444. Handoff, claim, worker result, patch, and LOC-auditor hashes matched every recursive identity, authority, deliverable, acceptance, ownership, and LOC binding. All 178 materialized read-only files existed; source snapshot and Git HEAD matched, with 141/143 frozen entries byte-exact and only the user's pre-existing DESIGN.md and ROADMAP.md deletions preserved outside the materialized set and grant. Both dependency evidence hashes matched, every declared preimage matched before application, HFS-C-0014 remained [_], final evidence/candidate/result were absent, and git apply --check --binary passed for exactly the five owned paths."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0014/hfs-c-0014-1786327052-cfdafc073c/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0014/hfs-c-0014-1786327052-cfdafc073c/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0014/hfs-c-0014-1786327052-cfdafc073c/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 dfd562c03b47d961f420fbe0a417de2c82b2bf53ece93e186b0267efb2ba6605: additions=1553, deletions=0, total=1553, total<=4500, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline empty-root reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable patch sha256 805119b6440c4fbcd2734f1d19ebe66df2adca4d43266b6558c441f2225e398d reconstructed exactly the five declared files. Controller.verify_integrated_worker_patch and git apply --reverse --check --binary both passed, proving canonical bytes and executable modes equal the audited handoff."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0014-master-cpp-build.IPrhKv",
+      "exit_code": 0,
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including the new hfs_manifest static library and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0014-master-cpp-unit.FN2pEu",
+      "exit_code": 0,
+      "result": "All 23/23 freshly configured and built C++ unit, property, lifecycle, storage, publication, manifest, and build-contract tests passed, including cpp.manifest_contract."
+    },
+    {
+      "profile": "manifest-fault",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^manifest-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0014-master-cpp-unit.FN2pEu",
+      "exit_code": 0,
+      "result": "Exactly 1/1 manifest-fault-labeled test passed. It proves REP2/REP3 policy selection, canonical immutable blocks, exact durable-receipt matching, full graph protection before commit, successful fully receipted inode commit/read, and rejection of unprotected, unknown, disconnected, stale, and orphan roots without inode or reachability mutation."
+    },
+    {
+      "profile": "manifest-fault-repetition",
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition manifest contract runner>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The freshly built manifest protection contract passed 1000/1000 executions, repeating every healthy receipt/commit/read path and every incomplete-protection, invalid-receipt, unreachable-root, disconnected-graph, stale-generation, and orphan-reachability rejection."
+    },
+    {
+      "profile": "manifest-sanitizers",
+      "argv": [
+        "/usr/bin/c++",
+        "<inline ASan/UBSan manifest contract build and execution>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0014-master-sanitize.fKV2f2",
+      "exit_code": 0,
+      "result": "A separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 build executed the complete manifest contract with no compile diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, the single HFS-C-0001 root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline granted-path, protected-preimage, derived-Gantt, pending-item, evidence, and registry-profile audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Master wrote only the exact five patch product/test paths in the canonical repository. Blueprint sha256 cb09e7b7df0c51d38d99bdf01768c482fc7313da89e1eac24f88d349bd68e508 and registry sha256 5babfaede6be0880655c3cf68bdd5ff6ba3d7dc06d3e4ab34ebb4aaf17af88c0 retained their declared preimages; HFS-C-0014 remained [_], final evidence stayed absent, and manifest-fault stayed absent from the live registry. A background controller tick refreshed the derived Gantt from sha256 e66d3697a2796e7e5492202b239b254cd5941b99a2408bd562acca6280beed9d to bc7da28d9a3406d7094c7a50f44560306b0c7c303ce807da9463d1aac7664821; Master issued no Gantt write and preserved the user's unrelated DESIGN.md, ROADMAP.md, README.md, and all other dirty paths."
+    }
+  ],
+  "profile_entries": {
+    "manifest-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^manifest-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/manifest/manifest.hpp",
+        "include/harnessfs/format/formats.hpp",
+        "src/manifest/**",
+        "tests/cpp/manifest/**"
+      ],
+      "oracle": "exit 0; exactly cpp.manifest_contract passes, proving REP2/REP3 selection, canonical immutable manifest blocks, exact durable-receipt validation, full-root-graph protection before inode commit, successful fully receipted commit/read, and fail-closed unprotected, unknown, disconnected, stale, or orphan root reachability",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0014"
+    }
+  },
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1553,
+    "deletions": 0,
+    "total": 1553,
+    "planned_max": 4500,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0014/1786327881-5deb7f8e/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T02:17:03Z"
+}

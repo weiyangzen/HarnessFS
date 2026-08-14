@@ -1,0 +1,34 @@
+{
+  "schema_version": "harnessfs.system-adapter.v1",
+  "id": "cephfs",
+  "role": "competitor",
+  "version": "ceph-19.2.3",
+  "environment": "benchmarks/environment/community-reference.v1.json",
+  "configuration": {
+    "filesystem": "hfsbench",
+    "data_pool": "hfsbench_data",
+    "metadata_pool": "hfsbench_metadata",
+    "pool_size": 2,
+    "pool_min_size": 2,
+    "required_stable_members": 2,
+    "client_cache": "dropped before cold run",
+    "osd_write_cache": "enterprise-nvme-power-loss-safe"
+  },
+  "command_plan": [
+    ["ceph", "osd", "pool", "set", "hfsbench_data", "size", "2"],
+    ["ceph", "osd", "pool", "set", "hfsbench_data", "min_size", "2"],
+    ["ceph", "osd", "pool", "set", "hfsbench_metadata", "size", "2"],
+    ["ceph", "osd", "pool", "set", "hfsbench_metadata", "min_size", "2"],
+    ["mount", "-t", "ceph", "{monitors}:/", "{mount}", "-o", "fs=hfsbench,write_congestion_kb=0"],
+    ["ceph", "tell", "mds.hfsbench:0", "cache", "drop", "0"],
+    ["vmtouch", "-e", "{mount}"],
+    ["ceph", "osd", "pool", "get", "hfsbench_data", "all"],
+    ["ceph", "fs", "status", "hfsbench", "-f", "json"]
+  ],
+  "positive_proof": {
+    "stable_write": "client fsync=0, data objects last_complete>=fixture_version, acting=2 and all PGs active+clean",
+    "protection": "data pool size=2,min_size=2 and two distinct OSD failure domains",
+    "metadata": "metadata pool size=2,min_size=2, MDS journal flush position covers mutation, directory fsync=true",
+    "cache_reset": "MDS and client eviction exit=0, residency_after=0, generation increased"
+  }
+}

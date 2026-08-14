@@ -1,0 +1,182 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0020",
+  "claim_id": "hfs-c-0020-1786337340-2053f8e38b",
+  "integration_id": "master-hfs-c-0020-1786338761-093f3d6a",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "e1a2930fc7d95441ce43eb62281899997abced41fc61cdd2e54e398e8fa9fa9f",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "handoff_digest": "947459b30ff2c04c2533af2ebc7ac4a77427dd62ea30ab51bdab1ffa9c7e5682",
+  "worker_claim_sha256": "33302dd3b1ea327ada9ff33d853d41672855d9456030b9d261c53da8ad053839",
+  "worker_result_sha256": "4c52d506cf9fc16b12981da9076b9de5a903c258e523ba34a312310a2200bd95",
+  "worker_patch_sha256": "68d79243f26afe65245e7ea1e0396b3107a60e6d4b235d9bcddb5cb1776bffb3",
+  "worker_loc_auditor_sha256": "2bf885c59a65b6ff64445b8c42623a9ea511adfc1cd760a8a33bc58c2eecc017",
+  "registry_candidate_generation": 24,
+  "registry_candidate_digest": "ef12fcdf41bcd815130d49585eb074aa67d199e38ebccbe492e82f63d80c283e",
+  "deliverable": "exhaustive bounded crash/restart matrix for publication, checkpoint, and cleaning transitions",
+  "acceptance": "every recovered visible file is exactly an old or new committed version",
+  "acceptance_satisfied": true,
+  "acceptance_decision": "accepted",
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0020/acceptance.yaml",
+    "tests/fault/publication/Cargo.lock",
+    "tests/fault/publication/Cargo.toml",
+    "tests/fault/publication/hfs-module.cmake",
+    "tests/fault/publication/src/lib.rs",
+    "tests/fault/publication/src/main.rs",
+    "tests/fault/publication/tests/crash_matrix.rs"
+  ],
+  "changed_canonical_product_paths": [
+    "tests/fault/publication/Cargo.lock",
+    "tests/fault/publication/Cargo.toml",
+    "tests/fault/publication/hfs-module.cmake",
+    "tests/fault/publication/src/lib.rs",
+    "tests/fault/publication/src/main.rs",
+    "tests/fault/publication/tests/crash_matrix.rs"
+  ],
+  "profile_entries": {
+    "fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered rust-unit profile output at <fresh-build-root>/rust-unit/tree",
+        "tests/fault/publication/Cargo.lock",
+        "tests/fault/publication/Cargo.toml",
+        "tests/fault/publication/hfs-module.cmake",
+        "tests/fault/publication/src/**",
+        "tests/fault/publication/tests/**"
+      ],
+      "oracle": "exit 0; exactly rust.publication_crash_matrix passes all 396 Cartesian-product cells (6 publication cuts x 6 checkpoint cuts x 11 cleaner cuts), with one fresh state directory and a separately spawned crashing worker per cell; recovery exposes exactly the selected old or new committed 257-byte payload, never a torn, mixed, poison, or superseded payload, and checkpoint/WAL plus cleaner intent replay converges without a pending intent or reachable-data loss",
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit; writes only CTest logs there and self-cleaning per-cell crash/restart state beneath the platform temporary directory; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0020"
+    }
+  },
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1094,
+    "deletions": 0,
+    "total": 1094,
+    "planned_max": 3750,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/acceptance-transaction/comparison.json"
+  },
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": ["/usr/bin/python3", "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, materialization, and patch-applicability verification>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "The read-only card matched sha256 2b114c67ee828aa20692ff692ea0d39436db4daef60d937fa30814e007437fad and mode 0444. Handoff, claim, result, patch, and auditor bindings matched; all 143 frozen-source entries, 262 materialized read-only files, five dependency evidence digests, and canonical/saved preimages matched; HFS-C-0020 remained [_]; protected outputs were absent; and the exact seven-path owned patch applied cleanly."
+    },
+    {
+      "profile": "item-rust-offline",
+      "argv": ["cargo", "test", "--manifest-path", "tests/fault/publication/Cargo.toml", "--locked", "--offline"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "CARGO_TARGET_DIR": "<fresh-build-root>", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0020-master-cargo.4xPO4R",
+      "exit_code": 0,
+      "result": "The isolated debug integration test passed and launched/recovered all 396 Cartesian-product matrix cells."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": ["/usr/bin/python3", "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py", "verify-result", "--claim", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0020/hfs-c-0020-1786337340-2053f8e38b/claim.json", "--result", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0020/hfs-c-0020-1786337340-2053f8e38b/result.json", "--patch", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0020/hfs-c-0020-1786337340-2053f8e38b/changes.patch", "--output", "/home/sansha/.local/state/hfc/74099410a6/m/0020/1786338761-093f3d6a/fresh-loc-auditor.json"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced sha256 2bf885c59a65b6ff64445b8c42623a9ea511adfc1cd760a8a33bc58c2eecc017 byte-for-byte: additions=1094, deletions=0, total=1094, total<=3750, total<5000, valid=true, errors=[]."
+    },
+    {
+      "profile": "rust-unit",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "rust-unit"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0020-master-rust-unit.jJT445",
+      "exit_code": 0,
+      "result": "All 8/8 fresh registered Rust and build-contract tests passed; rust.publication_crash_matrix completed all 396 cells and carried rust, fault, publication, checkpoint, and cleaner labels, while build.rust_tool_self_registration proved item-local discovery."
+    },
+    {
+      "profile": "fault-registration-and-self-registration",
+      "argv": ["ctest", "--test-dir", "<fresh-build-root>/rust-unit/tree", "--output-on-failure", "-R", "^rust\\.publication_crash_matrix$|^build\\.rust_tool_self_registration$"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0020-master-rust-unit.jJT445",
+      "exit_code": 0,
+      "result": "Both selected tests passed; the crash matrix completed another 396 cells with all five required labels and the self-registration contract preserved shared build files."
+    },
+    {
+      "profile": "fault",
+      "argv": ["ctest", "--test-dir", "<fresh-build-root>/rust-unit/tree", "--output-on-failure", "-R", "^rust\\.publication_crash_matrix$"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0020-master-rust-unit.jJT445",
+      "exit_code": 0,
+      "result": "The exact proposed fault profile passed exactly rust.publication_crash_matrix and completed all 396 isolated cells."
+    },
+    {
+      "profile": "rust-release-warnings",
+      "argv": ["cargo", "test", "--manifest-path", "tests/fault/publication/Cargo.toml", "--release", "--locked", "--offline"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "CARGO_TARGET_DIR": "<fresh-build-root>", "LC_ALL": "C", "RUSTFLAGS": "-Dwarnings", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0020-master-release.whEBUY",
+      "exit_code": 0,
+      "result": "The optimized warning-denying build and tests passed with no diagnostics; the release binary completed all 396 matrix cells."
+    },
+    {
+      "profile": "semantic-acceptance-audit",
+      "argv": ["/usr/bin/python3", "<inline matrix-dimension, durability, worker-process, exact-visible-oracle, poison, superseded-record, and convergence audit>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "All semantic checks passed: 6x6x11=396 Cartesian loops, one separately spawned exit-90 worker per fresh state directory, file and directory synchronization plus atomic rename, exact 257-byte old/new visibility, poison and superseded-record rejection, stable visibility across resume, and complete cleaner convergence."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": ["/usr/bin/python3", "<inline preimage reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Controller.verify_integrated_worker_patch matched all seven canonical files byte-for-byte and mode-for-mode, and git apply --reverse --check --binary passed."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": ["/usr/bin/python3", "tools/harnessfs_execution_controller.py", "--repo", "/home/sansha/Github/HarnessFS", "validate-authority"],
+      "environment": {"LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": ["/usr/bin/python3", "tools/harnessfs_execution_controller.py", "--repo", "/home/sansha/Github/HarnessFS", "validate-only"],
+      "environment": {"LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, root, route, selector, caps, cadence, and embedded authority checks passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": ["/usr/bin/python3", "<inline exact-grant, protected-preimage, frozen-source, materialization, pending-item, registry-profile, candidate/result absence, and derived-Gantt ownership audit>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Only the exact seven worker-patch files were integrated. Blueprint sha256 c8f0fff16a34fd60797e7e521e9099b604cffd9c654c93b81bf79aa8fe4bae8a and registry sha256 b1ac9d26c51d96b019be0e0dc581ccf5be2c1a06a0548129a9b16835e657db10 retained saved preimages; 143 frozen entries and 262 materialized files remained exact; HFS-C-0020 stayed [_]; fault stayed absent from the live registry; the worker evidence file remained exact; and Master issued no derived-Gantt write."
+    }
+  ],
+  "validated_at": "2026-08-10T05:19:36Z"
+}

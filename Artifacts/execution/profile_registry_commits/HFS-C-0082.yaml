@@ -1,0 +1,55 @@
+{
+  "acceptance_transaction_path": "m/0082/1786414261-88bd8ee0/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0082/acceptance.yaml",
+  "accepted_evidence_sha256": "9812134bdbaf245a9191040fb3852768d8aa7b6b66662f57631c3053b8d163a8",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0082-1786413200-7fa0fd63c7",
+  "committed_at": "2026-08-11T02:27:30+00:00",
+  "integration_card_sha256": "334089df372dc4239dbc3aff62ad6d32431664e67e10f562f6ae8890c86010b9",
+  "integration_id": "master-hfs-c-0082-1786414261-88bd8ee0",
+  "item_id": "HFS-C-0082",
+  "new_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9",
+  "old_registry_digest": "551840fad957a04e64e2e4bee657b1779f91e43151bbd7db9e48c816f7a61dd9",
+  "profile_entries": {
+    "distributed-repair": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-repair$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning temporary replacement ledgers beneath /tmp; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/repair/replacement/replacement.hpp",
+        "include/harnessfs/repair/reconstruction/reconstruction.hpp",
+        "include/harnessfs/repair/verify/verify.hpp",
+        "src/repair/replacement/**",
+        "src/repair/reconstruction/**",
+        "tests/cpp/repair/replacement/**",
+        "tests/fault/distributed_repair/**"
+      ],
+      "oracle": "exit 0; exactly cpp.distributed_repair_conformance passes, exhausting 56 positive same-node device and whole-node replacement scenarios across every HOT/COLD RAID5/RAID6 policy supported by all Community two-to-four-storage-node topologies and every target shard; each scenario verifies sources before a distinct eligible target is sealed, advances its locator only after the verified durable receipt, restores the exact k+m policy, and resumes idempotently across coordinator recreation, while stale topology, old-identity, task, source-receipt, capacity, reserve, and replay faults produce zero physical or locator mutation",
+      "producer": "HFS-C-0082"
+    }
+  },
+  "profile_names": [
+    "distributed-repair"
+  ],
+  "record_digest": "116a561b5506bd0726f5f7017923f7d31f34ea2a8f0ec6513f0ec4a11440324a",
+  "registry_after_sha256": "fe2a38aa76ffaea7fb19df01a93cffe191b049aa1e0f758d9c6ffc61835c383b",
+  "registry_before_sha256": "c9b385d47f9b120892c1d4af7738375384f431821acec80e081346795b9f9288",
+  "schema_version": 1,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "status": "committed"
+}

@@ -1,0 +1,119 @@
+{
+  "schema": "harnessfs.release-evidence.publication.v1",
+  "schema_version": 1,
+  "kind": "publication_crash_power_cut_release_evidence",
+  "item_id": "HFS-C-0047",
+  "claim_id": "hfs-c-0047-1786460525-2daadc1a88",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "phase": "community",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 10,
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "design_gate": {
+    "reference": "Design section 12.1 gate 2",
+    "requirement": "Random crash and power-cut tests at every write-publication boundary recover exactly an old or new committed generation."
+  },
+  "deliverable": "publication crash/power-cut release-evidence manifest",
+  "acceptance": "every write-publication boundary recovers to exactly one committed generation",
+  "evidence_decision": "satisfied",
+  "evidence_basis": "The finite durability-boundary state space is exhaustively enumerated rather than sampled: every publication cut is crossed with every checkpoint and cleaner cut in an isolated crashing process.",
+  "dependencies": [
+    {
+      "item_id": "HFS-C-0020",
+      "role": "producer of the exhaustive publication/checkpoint/cleaner crash matrix",
+      "path": "Artifacts/evidence/HFS-C-0020/acceptance.yaml",
+      "sha256": "46dee909c4bc2b47c4e6cf4c0779af7fd7cacc4688ef4994fa1a4b0f6445ac74",
+      "required_decision": "accepted"
+    },
+    {
+      "item_id": "HFS-C-0040",
+      "role": "accepted integrated Community production and recovery evidence",
+      "path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml",
+      "sha256": "443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123",
+      "required_decision": "accepted"
+    }
+  ],
+  "pinned_fault_matrix_sources": [
+    { "path": "tests/fault/publication/Cargo.toml", "sha256": "ed0013412402281b51e28131f121608e6591a2a66ff87430a8cc33e3fff7fee6" },
+    { "path": "tests/fault/publication/Cargo.lock", "sha256": "60461d5b233ce692f37ff78c3ab6aa856feeb1645e23f549e2fa9bd82b990b9c" },
+    { "path": "tests/fault/publication/hfs-module.cmake", "sha256": "ef562976b70220b345b231862250df3612820f45df954246f09f6f31c7cfb883" },
+    { "path": "tests/fault/publication/src/lib.rs", "sha256": "f3fd4ed20bc87c4e72a76aaefe969d4ad515ca9386927969d9e2b944d268fe6a" },
+    { "path": "tests/fault/publication/src/main.rs", "sha256": "39345a093ea9c0875811d848128623dfc0aae583d91bd021a82bd489203401f7" },
+    { "path": "tests/fault/publication/tests/crash_matrix.rs", "sha256": "66f954945ab470ed080cd76ea864eb744dafb5d42178ed1eccb4feba348ba0ed" }
+  ],
+  "fault_model": {
+    "cut_selection": "exhaustive bounded enumeration",
+    "crash_mechanism": "a separately spawned worker terminates with exit code 90 at its selected durable boundary",
+    "power_cut_model": "only bytes made durable with file sync_all and parent-directory sync are eligible for recovery",
+    "state_isolation": "one fresh temporary state directory per Cartesian-product cell, removed after recovery",
+    "payload_bytes": 257,
+    "publication_root_choices": ["old", "new"],
+    "rejected_views": ["torn", "mixed", "poison", "superseded", "uncommitted"]
+  },
+  "matrix": {
+    "publication_cut_count": 6,
+    "checkpoint_cut_count": 6,
+    "cleaner_cut_count": 11,
+    "total_cells": 396,
+    "completeness_equation": "6 * 6 * 11 = 396",
+    "publication_boundaries": [
+      { "name": "old-root-committed", "durable_state": "old root only", "recovered_generation": "old" },
+      { "name": "candidate-staged", "durable_state": "new candidate staged; root unchanged", "recovered_generation": "old" },
+      { "name": "first-receipt-durable", "durable_state": "one required protection receipt; root unchanged", "recovered_generation": "old" },
+      { "name": "all-receipts-durable", "durable_state": "all required protection receipts; root unchanged", "recovered_generation": "old" },
+      { "name": "new-root-committed-reply-lost", "durable_state": "new root atomically committed; reply absent", "recovered_generation": "new" },
+      { "name": "new-root-committed-reply-delivered", "durable_state": "new root atomically committed; reply durable", "recovered_generation": "new" }
+    ],
+    "checkpoint_boundaries": [
+      "wal-only",
+      "temporary-durable",
+      "checkpoint-covered-wal",
+      "checkpoint-reset-wal",
+      "post-checkpoint-wal",
+      "post-checkpoint-torn-wal"
+    ],
+    "cleaner_boundaries": [
+      "before-intent",
+      "intent-durable",
+      "record-copied",
+      "target-sealed",
+      "locators-committed",
+      "reclamation-authorized",
+      "source-retired",
+      "source-forgotten",
+      "source-unlinked",
+      "intent-cleared",
+      "after-complete"
+    ]
+  },
+  "recovery_oracle": {
+    "cardinality": "exactly_one",
+    "pre_root_commit": "the complete old 257-byte generation and no bytes from the candidate",
+    "post_root_commit": "the complete new 257-byte generation even when its success reply is lost",
+    "integrity": "the selected root resolves to the byte-exact committed payload and never the poison payload",
+    "checkpoint": "checkpoint plus WAL replay loads every complete transaction and discards only a torn WAL tail",
+    "cleaner": "intent replay preserves the visible bytes before and after convergence, retains no pending intent, and does not lose reachable data"
+  },
+  "release_gate": {
+    "profile": "fault",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "<fresh-build-root>/rust-unit/tree",
+      "--output-on-failure",
+      "-R",
+      "^rust\\.publication_crash_matrix$"
+    ],
+    "environment": {
+      "CARGO_NET_OFFLINE": "true",
+      "LC_ALL": "C",
+      "SOURCE_DATE_EPOCH": "0",
+      "TZ": "UTC"
+    },
+    "test_name": "rust.publication_crash_matrix",
+    "required_selected_test_count": 1,
+    "required_exit_code": 0,
+    "required_stdout": "validated 396 exhaustive bounded crash/restart cases",
+    "artifact_policy": "The fresh rust-unit tree contains build and CTest output; each matrix cell uses a self-cleaning platform temporary directory; repository source bytes remain unchanged."
+  }
+}

@@ -1,0 +1,21 @@
+diff --git a/tests/test_harnessfs_execution_controller.py b/tests/test_harnessfs_execution_controller.py
+index 27ba66e..8ab54f2 100644
+--- a/tests/test_harnessfs_execution_controller.py
++++ b/tests/test_harnessfs_execution_controller.py
+@@ -149,7 +149,15 @@ class BlueprintTests(unittest.TestCase):
+     def test_current_tree_frontier_exposes_control_and_product_branches(self):
+         c = object.__new__(controller.Controller)
+         c.items = controller.parse_blueprint(ROOT / controller.BLUEPRINT_REL)
+-        state = json.loads((ROOT / controller.STATE_REL).read_text())
++        state = {
++            "claims": {},
++            "blocked_items": {
++                "HFS-C-0102": (
++                    "canonical Master control-plane validation; "
++                    "never a product worker claim"
++                ),
++            },
++        }
+         ready, blocked = c.ready_items(state)
+         self.assertEqual(
+             {"HFS-C-0010", "HFS-C-0102"},

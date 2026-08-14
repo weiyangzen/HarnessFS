@@ -1,0 +1,35 @@
+{
+  "schema_version": "harnessfs.fast-path-case.v1",
+  "case_id": "HFS-C-0042/io_uring",
+  "transport": "fuse-over-io_uring",
+  "semantic_implementation": "harnessfs-community-low-level-fuse-v1",
+  "capability_gate": {
+    "kernel_minimum": "6.14.0",
+    "libfuse_minimum": "3.18.2",
+    "required": ["/dev/fuse", "io_uring_setup", "fuse_req_is_uring"],
+    "fallback": "traditional-/dev/fuse"
+  },
+  "correctness": {
+    "profile": "posix",
+    "required": "same-operation-and-fault-matrix-as-traditional-fuse",
+    "content_verification": "required-before-timing-admission",
+    "unsupported_stack": "run-and-report-traditional-/dev/fuse"
+  },
+  "measurement": {
+    "protocol": "benchmarks/protocol/community-preregistration.v1.json",
+    "paired": true,
+    "cache_states": ["cold", "warm"],
+    "conditions": ["healthy", "one-storage-failure", "repair", "scrub"],
+    "primary_metrics": ["elapsed_ms", "latency_p99_ns", "throughput"],
+    "admission": {
+      "nonempty_eligible_success_path": true,
+      "improvement_required": true,
+      "no_regression_outside_fast_path": true,
+      "confidence_interval": "paired-95-percent-bootstrap"
+    }
+  },
+  "commands": {
+    "correctness": "tools/build/run-profile --build-root <fresh-build-root> cpp-unit",
+    "analysis": "cargo test --manifest-path benchmarks/analysis/Cargo.toml --locked --offline --test analysis_contract -- --test-threads=1"
+  }
+}

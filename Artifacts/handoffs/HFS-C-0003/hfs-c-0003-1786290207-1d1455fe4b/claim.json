@@ -1,0 +1,151 @@
+{
+  "acceptance": "production and portable codecs produce compatible deterministic shards for every supported geometry",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "616a08245b9422b8c20a98623d4fb2dbc499652e52cdef43f550b80cfc409f61",
+  "blueprint_generation": 2,
+  "blueprint_structural_digest": "616a08245b9422b8c20a98623d4fb2dbc499652e52cdef43f550b80cfc409f61",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+  "claim_id": "hfs-c-0003-1786290207-1d1455fe4b",
+  "codex_home": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/codex-home",
+  "created_at": "2026-08-09T15:43:28+00:00",
+  "deadline_epoch": 1786311808,
+  "deliverable": "ISA-L-backed codecs with a portable reference implementation and frozen matrix identifiers",
+  "dependencies": [
+    "HFS-C-0001",
+    "HFS-C-0002"
+  ],
+  "dependency_evidence": {
+    "HFS-C-0001": "sha256:f79bd9b04996b8a9fdb0419189660862611441244a7cccf28cf38b027d5773aa@Artifacts/evidence/HFS-C-0001/acceptance.yaml",
+    "HFS-C-0002": "sha256:4f7193b6f15f0143eb19020ef1114e1032dcc9536570dd14b44a1e1c70871b4d@Artifacts/evidence/HFS-C-0002/acceptance.yaml"
+  },
+  "design_input": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0003",
+  "loc_auditor_report_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/loc_auditor.json",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4050
+  },
+  "materialized_read_only_files": [
+    "Docs/decisions/build_system.md",
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "src/build_smoke.cc",
+    "tests/cpp/build_smoke.cc",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json"
+  ],
+  "materialized_writable_files": [],
+  "mode": "worker",
+  "owned_paths": [
+    "include/harnessfs/codec/**",
+    "src/codec/**",
+    "tests/cpp/codec/**"
+  ],
+  "patch_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/changes.patch",
+  "pre_origin_loc_events": [],
+  "pre_origin_loc_paths": [],
+  "registers_profiles": [],
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "result_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786290207-1d1455fe4b",
+  "schema_version": 2,
+  "spec_digest": "ce497f92c0327f4773890475eff0eaccece911c92884d72989bb5b7df6af58aa",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b",
+  "technology": {
+    "allowed": [
+      "c11",
+      "cpp20"
+    ],
+    "artifact_role": "product",
+    "ffi": "c_abi:isa_l_blake3",
+    "primary": "mixed"
+  },
+  "title": "Implement REP2/REP3 and COLD XOR/PQ codecs.",
+  "validation_commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "cpp-unit"
+    }
+  ],
+  "validation_profiles": [
+    "cpp-build",
+    "cpp-unit",
+    "item-loc-budget"
+  ],
+  "validation_registry_digest": "0ea09a7fdeef8aaf249e9312434f3a46c0091aa0b3236590e3c471f2f995c7fd",
+  "work_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/work",
+  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0003/1786290207-1d1455fe4b/worker_commands.json"
+}

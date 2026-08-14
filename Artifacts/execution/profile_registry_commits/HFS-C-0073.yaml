@@ -1,0 +1,58 @@
+{
+  "acceptance_transaction_path": "m/0073/1786332103-755c6a43/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0073/acceptance.yaml",
+  "accepted_evidence_sha256": "e0cd8e855ecc4aeaa69a83196b84b46bc26385d5ab0dfc102191def2147f2187",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0073-1786331162-fb0b17b3e0",
+  "committed_at": "2026-08-10T03:29:19+00:00",
+  "integration_card_sha256": "44668dc194fad0e855c3c593fc5786a4e80f3746c5b7b1c8d6b342cdfebf9399",
+  "integration_id": "master-hfs-c-0073-1786332103-755c6a43",
+  "item_id": "HFS-C-0073",
+  "new_registry_digest": "6f14ac2964522e123dd0deba7a216ec72e321c85c296388d2b5b091bc81ae656",
+  "old_registry_digest": "cb902b19378acdce1d4caf7a9ddcee10186ad87ab21a17367823763ddf54f26a",
+  "profile_entries": {
+    "publication-model": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^publication-model$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/file/core/core.hpp",
+        "include/harnessfs/file/mutation/mutation.hpp",
+        "include/harnessfs/file/durability/durability.hpp",
+        "src/file/core/**",
+        "src/file/mutation/**",
+        "src/file/durability/**",
+        "tests/cpp/publication/core/**",
+        "tests/cpp/publication/mutation/**",
+        "tests/cpp/publication/durability/**",
+        "tests/model/publication/integration/**"
+      ],
+      "oracle": "exit 0; exactly cpp.publication_durability_contract and cpp.publication_model_conformance pass, proving whole receipt-to-root publication for fsync, fdatasync, O_SYNC, O_DSYNC, and close across success, incomplete receipts, lost reply, retry, crash, and restart, while rejecting mismatched receipts, mixed roots/generations, premature visibility, and stale recovery epochs",
+      "producer": "HFS-C-0073"
+    }
+  },
+  "profile_names": [
+    "publication-model"
+  ],
+  "record_digest": "8a1a72f8c71fff2eb9bde2ff17497570d0f86e2178d44337f03f8ac90d8037d7",
+  "registry_after_sha256": "53a3088b888c58a8c0de39db410f07bbb9570432222d308e33382264d9439639",
+  "registry_before_sha256": "9e963e9261aae57f19427836b9699daac592ca95fcedc8a1372f5ae8e6bec194",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

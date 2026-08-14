@@ -1,0 +1,262 @@
+{
+  "acceptance": "positive-progress conversion completes for `2+1`, `3+1`, and `2+2`, preserves manifest identity, never exposes an incomplete or under-protected locator, leaves REP2/REP3-only cases explicit, and resumes idempotently after daemon or leader restart",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/coldifier/coldifier.hpp",
+    "src/coldifier/coldifier.cc",
+    "src/coldifier/hfs-module.cmake",
+    "tests/cpp/coldifier/coldifier_contract_test.cc",
+    "tests/cpp/coldifier/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "include/harnessfs/coldifier/coldifier.hpp",
+    "src/coldifier/coldifier.cc",
+    "src/coldifier/hfs-module.cmake",
+    "tests/cpp/coldifier/coldifier_contract_test.cc",
+    "tests/cpp/coldifier/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0030-1786419936-c2217ca4a1",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline immutable-card, recursive-handoff, ownership, preimage-lineage, dependency, authority, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 62f3254e55e3b96b10da1fc4e6ebeef141834b5f2e329e767cb81b24fc018cc9. Handoff, claim, worker result, patch, and LOC auditor matched every recursive digest and authority binding; exactly five unique new patch paths were owned; all dependency evidence matched; the pinned registry preimage matched and remains compatible; the sole Blueprint preimage difference was the controller-owned relocation of unrelated HFS-C-0083 with HFS-C-0030 and structural authority unchanged; git apply --check passed before integration."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0030-master.rmCl71",
+      "result": "The fresh offline C++20 aggregate profile configured and built hfs_cpp_build successfully, including the new hfs_coldifier library and every existing product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0030-master.rmCl71",
+      "result": "The fresh offline C++20 profile configured, built, and passed all 74/74 tests with zero failures, including cpp.coldifier_contract and the complete existing unit, fault, property, conformance, recovery, and build-contract suite."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.coldifier_contract$",
+        "--repeat",
+        "until-fail:5"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "coldifier-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0030-master.rmCl71",
+      "result": "The complete coldifier contract passed five consecutive executions. Every run converted 2+1, 3+1, and 2+2 with immutable locator generations and manifest identity; retained old locator pins; exposed no partial encoding; kept REP2/REP3-only rows explicit; rejected malformed seals and tasks; and resumed idempotently across durable progress, shard lost-reply, locator lost-reply, daemon, and leader recreation."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^coldifier-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "coldifier-fault",
+      "resolved_build_root": "/tmp/hfs-c-0030-master.rmCl71",
+      "result": "The exact proposed registry command selected and passed exactly 1/1 test, cpp.coldifier_contract, satisfying the complete oracle in the coldifier-fault profile entry."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0030/hfs-c-0030-1786419936-c2217ca4a1/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0030/hfs-c-0030-1786419936-c2217ca4a1/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0030/hfs-c-0030-1786419936-c2217ca4a1/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent LOC replay reproduced the immutable worker auditor byte-for-byte at sha256 3e6783abb506dd29eec8890e2e9a9941135d036b5442ab49d57e08d02b8dfd11 with valid=true and errors=[]; additions=1741, deletions=0, total=1741, total<=planned_max 4700, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; the selector retained every pinned generation-10 authority field and Enterprise remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, complete topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline controller exact-postimage, reverse-check, protected-surface, pending-item, registry-candidate, and output-absence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch and authenticated_integration_supersessions accepted exactly the five declared canonical postimages with errors=[]. Binary reverse-check passed. HFS-C-0030 remained [_]; Blueprint, derived Gantt, registry, final evidence, and acceptance candidate were not written by Master; coldifier-fault remained declared but unregistered; exactly the five granted canonical product paths were added; the complete generation-39 registry candidate was reproduced without mutating the live registry."
+    }
+  ],
+  "deliverable": "HOT-to-COLD conversion with immutable generations for every applicable two-to-four-node Community layout",
+  "handoff_digest": "9db5a843c9eac977246ec99acdeba92ea0f4bdebad5ef3783dd8058db34d1823",
+  "integration_card_sha256": "62f3254e55e3b96b10da1fc4e6ebeef141834b5f2e329e767cb81b24fc018cc9",
+  "integration_id": "master-hfs-c-0030-1786424302-014ef7b4",
+  "item_id": "HFS-C-0030",
+  "loc_report": {
+    "additions": 1741,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+    "planned_max": 4700,
+    "total": 1741,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0030/1786424302-014ef7b4/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "coldifier-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^coldifier-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning coldifier progress and locator journal directories beneath the platform temporary directory; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/coldifier/coldifier.hpp",
+        "include/harnessfs/distributed/cold/cold.hpp",
+        "include/harnessfs/distributed/hot/hot.hpp",
+        "include/harnessfs/locator/journal.hpp",
+        "src/coldifier/**",
+        "tests/cpp/coldifier/**"
+      ],
+      "oracle": "exit 0; exactly cpp.coldifier_contract passes, proving positive-progress HOT-to-COLD conversion completes for fixed Community 2+1, 3+1, and 2+2 geometries, preserves immutable manifest identity, publishes a locator only after all k+m verified durable shard seals, keeps REP2/REP3-only cases explicit, rejects incomplete or mismatched seals without locator mutation, and resumes idempotently after progress-journal, daemon, leader, shard-seal lost-reply, and locator-publication lost-reply restart",
+      "producer": "HFS-C-0030"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "validated_at": "2026-08-11T05:08:18Z",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9",
+  "worker_claim_sha256": "aea64183c07c8f0f28b61010d4a9546c8998f5a5fd4114a47b85cbd31c25a7bb",
+  "worker_loc_auditor_sha256": "3e6783abb506dd29eec8890e2e9a9941135d036b5442ab49d57e08d02b8dfd11",
+  "worker_patch_sha256": "adb554fe104ada3ca230ff292debcb9ca57919d489b1c8c7803a46fcce894b1e",
+  "worker_result_sha256": "281f1e5f0f79ab8799a5c47125dbf65b3a490e909d8722b27b3a24406d25cf90"
+}

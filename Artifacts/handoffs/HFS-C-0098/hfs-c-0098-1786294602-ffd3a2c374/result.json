@@ -1,0 +1,271 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+  "blueprint_generation": 3,
+  "changed_paths": [
+    "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake",
+    "tests/cpp/format/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0098-1786294602-ffd3a2c374",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit"
+    }
+  ],
+  "completed_at_epoch": 1786294844,
+  "item_id": "HFS-C-0098",
+  "loc_report": {
+    "additions": 3054,
+    "current_patch": {
+      "additions": 169,
+      "deletions": 14,
+      "files": [
+        {
+          "additions": 92,
+          "deletions": 0,
+          "path": "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt"
+        },
+        {
+          "additions": 46,
+          "deletions": 0,
+          "path": "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake"
+        },
+        {
+          "additions": 31,
+          "deletions": 14,
+          "path": "tests/cpp/format/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "3daa00778ee20989f64d051d9b3ee5650c4aae27275bd6e7dd9ef1aa1af5f830"
+    },
+    "deletions": 53,
+    "events": [
+      {
+        "additions": 2216,
+        "attempt": -1,
+        "deletions": 27,
+        "files": [
+          {
+            "additions": 19,
+            "deletions": 4,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          },
+          {
+            "additions": 1510,
+            "deletions": 0,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 124,
+            "deletions": 8,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 2,
+            "deletions": 4,
+            "path": "tools/harnessfs_execution_tick.sh"
+          },
+          {
+            "additions": 28,
+            "deletions": 2,
+            "path": "tools/harnessfs_task_finalize.py"
+          },
+          {
+            "additions": 2,
+            "deletions": 1,
+            "path": "tools/harnessfs_loc_auditor.py"
+          },
+          {
+            "additions": 531,
+            "deletions": 8,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+        "structural_generation": 3,
+        "total": 2243
+      },
+      {
+        "additions": 669,
+        "attempt": -1,
+        "deletions": 12,
+        "files": [
+          {
+            "additions": 615,
+            "deletions": 10,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 5,
+            "deletions": 1,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 49,
+            "deletions": 1,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "9582504a8709f872fc462c877c742ee15137c0cf0a97af678b97655105ba551a",
+        "structural_generation": 3,
+        "total": 681
+      },
+      {
+        "additions": 169,
+        "attempt": 0,
+        "deletions": 14,
+        "files": [
+          {
+            "additions": 92,
+            "deletions": 0,
+            "path": "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt"
+          },
+          {
+            "additions": 46,
+            "deletions": 0,
+            "path": "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake"
+          },
+          {
+            "additions": 31,
+            "deletions": 14,
+            "path": "tests/cpp/format/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "3daa00778ee20989f64d051d9b3ee5650c4aae27275bd6e7dd9ef1aa1af5f830",
+        "total": 183
+      }
+    ],
+    "files": [
+      {
+        "additions": 19,
+        "deletions": 4,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      },
+      {
+        "additions": 92,
+        "deletions": 0,
+        "path": "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt"
+      },
+      {
+        "additions": 46,
+        "deletions": 0,
+        "path": "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake"
+      },
+      {
+        "additions": 31,
+        "deletions": 14,
+        "path": "tests/cpp/format/hfs-module.cmake"
+      },
+      {
+        "additions": 580,
+        "deletions": 9,
+        "path": "tests/test_harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 2125,
+        "deletions": 10,
+        "path": "tools/harnessfs_execution_authority.py"
+      },
+      {
+        "additions": 129,
+        "deletions": 9,
+        "path": "tools/harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 2,
+        "deletions": 4,
+        "path": "tools/harnessfs_execution_tick.sh"
+      },
+      {
+        "additions": 2,
+        "deletions": 1,
+        "path": "tools/harnessfs_loc_auditor.py"
+      },
+      {
+        "additions": 28,
+        "deletions": 2,
+        "path": "tools/harnessfs_task_finalize.py"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "b0f7a0be6b1507640b14563b0741486f69e1ba852796d10a0091e89cbf7564e4",
+    "planned_max": 4200,
+    "total": 3107
+  },
+  "patch_sha256": "3daa00778ee20989f64d051d9b3ee5650c4aae27275bd6e7dd9ef1aa1af5f830",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786294602-ffd3a2c374",
+  "schema_version": 2,
+  "spec_digest": "a18b9d0171e26fe7145d3d45b616593a32c058a82d7dcfd5285d410dedeef0f3",
+  "status": "self_tested",
+  "validation_registry_digest": "2094942583dbe4ff314249732aca208d37071d8d227fd0008d4797e60f795a73"
+}

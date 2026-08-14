@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "item_id": "HFS-C-0052",
+  "decision": "accepted-proof-specification",
+  "acceptance": "every watermark fills and drains cleanly and foreground writes never consume repair reserve",
+  "authority": {
+    "active_phase": "community",
+    "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+    "blueprint_generation": 10,
+    "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+    "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "claim_card_sha256": "63a13b1f698e82f4fe2ebf04f4340d757b1050fa771075595fe27a6f44457799",
+    "release_run_id": "community-20260809T143156Z-74099410a6",
+    "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+    "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+  },
+  "dependency_evidence": [
+    "sha256:fca9d2141dd768f5723d47f9bcd664d0e2ffad18b38273eae42b3e8f7ea7672f@Artifacts/evidence/HFS-C-0038/acceptance.yaml",
+    "sha256:443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123@Artifacts/evidence/HFS-C-0040/acceptance.yaml",
+    "sha256:37a3dd288be5230c32ef1e9561774cdcf9826d1103d05cab1cccdcca959823a8@Artifacts/evidence/HFS-C-0084/acceptance.yaml"
+  ],
+  "watermarks": {
+    "rebalance_percent": 70,
+    "soft_pressure_percent": 80,
+    "high_percent": 85,
+    "critical_percent": 90
+  },
+  "invariants": {
+    "foreground_uses_minimum_ceiling": true,
+    "foreground_never_consumes_repair_reserve": true,
+    "urgent_repair_may_cross_foreground_ceiling": true,
+    "cluster_reserve_violation_freezes_all_foreground": true,
+    "foreground_resumes_only_after_invariant_restored": true
+  },
+  "source_bindings": [
+    {
+      "path": "include/harnessfs/quota/reserve/reserve.hpp",
+      "sha256": "ae9d820f63e3af3043ed88d1eed087a3c1813757719505938fd4bcdf4695c3b0",
+      "role": "capacity-ledger contract"
+    },
+    {
+      "path": "src/quota/reserve/reserve.cc",
+      "sha256": "a528b36ef96f9520119b07b991282dddbf3651373f346d0cb972fa875cd2d1e3",
+      "role": "production watermark and reserve enforcement"
+    },
+    {
+      "path": "tests/cpp/quota/reserve/reserve_contract_test.cc",
+      "sha256": "a4999e0974558466135c312837ca3f53394974626ed0cb710f1ed2b05bb9b205",
+      "role": "exact-boundary production contract"
+    },
+    {
+      "path": "src/quota/admission/admission.cc",
+      "sha256": "0b75b2ffc38e8820a27b6740095fbe261ba0f406949f2640acdcbc702c483758",
+      "role": "foreground pre-staging integration"
+    },
+    {
+      "path": "tests/cpp/quota/admission/admission_contract_test.cc",
+      "sha256": "ddb78c48cde1791c500cb2354a7e227e1fc485804771e7fe558506063acaf77d",
+      "role": "integrated reserve refusal and retry contract"
+    }
+  ],
+  "required_cpp_ctests": [
+    "cpp.quota_reserve_contract",
+    "cpp.quota_admission_contract"
+  ],
+  "watermark_round_trip": {
+    "total_bytes": 1000,
+    "initial_used_bytes": 699,
+    "urgent_repair_reserve_bytes": 0,
+    "trace": [
+      {"operation": "start", "used_bytes": 699, "watermark": "below-rebalance"},
+      {"operation": "foreground+1", "used_bytes": 700, "watermark": "rebalance"},
+      {"operation": "foreground+100", "used_bytes": 800, "watermark": "soft-pressure"},
+      {"operation": "foreground+50a", "used_bytes": 850, "watermark": "high"},
+      {"operation": "foreground+50b", "used_bytes": 900, "watermark": "critical"},
+      {"operation": "foreground+1-rejected", "used_bytes": 900, "watermark": "critical"},
+      {"operation": "repair-hold+100", "used_bytes": 1000, "watermark": "full"},
+      {"operation": "repair-release-100", "used_bytes": 900, "watermark": "critical"},
+      {"operation": "reclaim-1", "used_bytes": 899, "watermark": "high"},
+      {"operation": "reclaim-50a", "used_bytes": 849, "watermark": "soft-pressure"},
+      {"operation": "reclaim-50b", "used_bytes": 799, "watermark": "rebalance"},
+      {"operation": "reclaim-100", "used_bytes": 699, "watermark": "below-rebalance"}
+    ]
+  },
+  "repair_reserve_round_trip": {
+    "devices": [
+      {"id": "a", "total_bytes": 1000, "initial_used_bytes": 700, "urgent_repair_reserve_bytes": 200},
+      {"id": "b", "total_bytes": 1000, "initial_used_bytes": 100, "urgent_repair_reserve_bytes": 200}
+    ],
+    "events": [
+      {"operation": "foreground-a+100", "result": "accepted", "a_used_bytes": 800, "b_used_bytes": 100, "reserve_invariant": true},
+      {"operation": "foreground-a+1", "result": "repair-reserve", "a_used_bytes": 800, "b_used_bytes": 100, "reserve_invariant": true},
+      {"operation": "repair-a+150", "result": "accepted", "a_used_bytes": 950, "b_used_bytes": 100, "reserve_invariant": false},
+      {"operation": "foreground-b+1-frozen", "result": "cluster-reserve-frozen", "a_used_bytes": 950, "b_used_bytes": 100, "reserve_invariant": false},
+      {"operation": "reclaim-a-150", "result": "accepted", "a_used_bytes": 800, "b_used_bytes": 100, "reserve_invariant": true},
+      {"operation": "foreground-b+1-resumed", "result": "accepted", "a_used_bytes": 800, "b_used_bytes": 101, "reserve_invariant": true},
+      {"operation": "foreground-b-release-1", "result": "accepted", "a_used_bytes": 800, "b_used_bytes": 100, "reserve_invariant": true}
+    ]
+  }
+}

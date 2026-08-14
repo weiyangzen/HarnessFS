@@ -1,0 +1,1494 @@
+diff --git a/include/harnessfs/metrics/observability.hpp b/include/harnessfs/metrics/observability.hpp
+new file mode 100644
+index 0000000..2d3bbb9
+--- /dev/null
++++ b/include/harnessfs/metrics/observability.hpp
+@@ -0,0 +1,197 @@
++#pragma once
++
++#include <harnessfs/client/statfs/statfs.hpp>
++#include <harnessfs/repair/analyzer.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::metrics {
++
++// Workload names are a closed set so the public metrics endpoint cannot gain
++// unbounded label cardinality from paths, tenants, or request input.
++enum class Workload : std::uint8_t {
++  read = 0,
++  write,
++  fsync,
++  metadata,
++};
++
++inline constexpr std::size_t kWorkloadCount = 4;
++inline constexpr std::size_t kLatencyWindowSamples = 4096;
++
++[[nodiscard]] constexpr std::string_view to_string(Workload workload) noexcept {
++  switch (workload) {
++    case Workload::read: return "read";
++    case Workload::write: return "write";
++    case Workload::fsync: return "fsync";
++    case Workload::metadata: return "metadata";
++  }
++  return "unknown";
++}
++
++struct LatencyQuantiles {
++  std::uint64_t sample_count{};
++  std::uint64_t p50_nanoseconds{};
++  std::uint64_t p95_nanoseconds{};
++  std::uint64_t p99_nanoseconds{};
++
++  friend constexpr bool operator==(const LatencyQuantiles&,
++                                   const LatencyQuantiles&) = default;
++};
++
++struct WorkloadSnapshot {
++  Workload workload{Workload::read};
++  std::uint64_t operation_count{};
++  std::uint64_t logical_bytes{};
++  std::uint64_t physical_bytes{};
++  LatencyQuantiles latency;
++
++  friend constexpr bool operator==(const WorkloadSnapshot&,
++                                   const WorkloadSnapshot&) = default;
++};
++
++struct ProtectionObservation {
++  bool decodable{};
++  bool writable{};
++  bool self_heals_in_place{};
++  bool every_record_satisfies_policy{};
++  std::string self_healing_reason;
++
++  friend bool operator==(const ProtectionObservation&,
++                         const ProtectionObservation&) = default;
++};
++
++struct CapacityObservation {
++  std::uint64_t raw_total_bytes{};
++  std::uint64_t raw_used_bytes{};
++  std::uint64_t eligible_free_bytes{};
++  std::uint64_t writable_headroom_bytes{};
++  std::uint64_t repair_reserve_bytes{};
++  std::uint64_t stranded_capacity_bytes{};
++
++  friend constexpr bool operator==(const CapacityObservation&,
++                                   const CapacityObservation&) = default;
++};
++
++struct RepairObservation {
++  std::uint64_t bytes_at_risk{};
++  std::uint64_t bytes_remaining{};
++  std::uint64_t throughput_bytes_per_second{};
++  std::optional<std::uint64_t> eta_seconds;
++
++  friend constexpr bool operator==(const RepairObservation&,
++                                   const RepairObservation&) = default;
++};
++
++enum class RepairThrottleState : std::uint8_t {
++  no_signal = 0,
++  steady,
++  holding,
++  backing_off,
++  admission_stop,
++  recovering,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    RepairThrottleState state) noexcept {
++  switch (state) {
++    case RepairThrottleState::no_signal: return "no_signal";
++    case RepairThrottleState::steady: return "steady";
++    case RepairThrottleState::holding: return "holding";
++    case RepairThrottleState::backing_off: return "backing_off";
++    case RepairThrottleState::admission_stop: return "admission_stop";
++    case RepairThrottleState::recovering: return "recovering";
++  }
++  return "unknown";
++}
++
++struct RepairThrottleObservation {
++  RepairThrottleState state{RepairThrottleState::no_signal};
++  std::uint32_t repair_share_parts_per_million{};
++  std::uint64_t foreground_p99_nanoseconds{};
++  std::uint64_t backoff_guard_nanoseconds{};
++  std::uint64_t admission_threshold_nanoseconds{};
++  std::uint64_t backoff_events_total{};
++  std::uint64_t pre_admission_backoff_events_total{};
++  std::uint64_t admission_stops_total{};
++
++  friend constexpr bool operator==(const RepairThrottleObservation&,
++                                   const RepairThrottleObservation&) = default;
++};
++
++struct Snapshot {
++  std::uint64_t sequence{};
++  bool protection_observed{};
++  bool capacity_observed{};
++  bool repair_observed{};
++  bool throttle_observed{};
++  ProtectionObservation protection;
++  CapacityObservation capacity;
++  RepairObservation repair;
++  RepairThrottleObservation throttle;
++  std::vector<WorkloadSnapshot> workloads;
++  std::uint64_t logical_write_bytes{};
++  std::uint64_t physical_write_bytes{};
++
++  friend bool operator==(const Snapshot&, const Snapshot&) = default;
++};
++
++// Registry mutations are atomic and thread-safe. Latency quantiles use the
++// nearest-rank definition over the latest kLatencyWindowSamples observations;
++// operation and byte counters remain cumulative.
++class Registry final {
++ public:
++  Registry();
++  ~Registry();
++
++  Registry(const Registry&) = delete;
++  Registry& operator=(const Registry&) = delete;
++
++  [[nodiscard]] bool observe_workload(Workload workload,
++                                      std::uint64_t latency_nanoseconds,
++                                      std::uint64_t logical_write_bytes = 0,
++                                      std::uint64_t physical_write_bytes = 0);
++  [[nodiscard]] bool replace_protection(ProtectionObservation observation);
++  [[nodiscard]] bool replace_capacity(CapacityObservation observation);
++  [[nodiscard]] bool replace_repair(RepairObservation observation);
++  [[nodiscard]] bool replace_throttle(RepairThrottleObservation observation);
++  [[nodiscard]] Snapshot snapshot() const;
++
++ private:
++  class Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++// These adapters bind observability to the authoritative capacity and repair
++// engines instead of recomputing either safety decision in the metrics path.
++[[nodiscard]] bool capacity_observation(
++    const client::statfs::CapacitySnapshot& source,
++    const client::statfs::CapacityReport& report,
++    CapacityObservation& output) noexcept;
++[[nodiscard]] bool repair_observation(
++    const repair::Analysis& analysis, std::uint64_t bytes_remaining,
++    std::uint64_t throughput_bytes_per_second,
++    ProtectionObservation& protection,
++    RepairObservation& repair_output) noexcept;
++
++// A repair controller must not select the most favorable operation class.
++// This aggregate takes the maximum published p50/p95/p99 across every sampled
++// foreground workload and saturating-sums their sample counts.
++[[nodiscard]] LatencyQuantiles foreground_latency(
++    const Snapshot& snapshot) noexcept;
++
++// Prometheus exposition is deterministic, locale-independent, contains only
++// fixed labels, and ends with a newline.
++[[nodiscard]] std::string render_prometheus(const Snapshot& snapshot);
++
++// The status renderer emits at most eight newline-terminated lines and keeps
++// decodability, writability, and in-place self-healing separate.
++[[nodiscard]] std::string render_status(const Snapshot& snapshot);
++
++}  // namespace harnessfs::metrics
+diff --git a/include/harnessfs/metrics/repair_throttle.hpp b/include/harnessfs/metrics/repair_throttle.hpp
+new file mode 100644
+index 0000000..932128c
+--- /dev/null
++++ b/include/harnessfs/metrics/repair_throttle.hpp
+@@ -0,0 +1,92 @@
++#pragma once
++
++#include <harnessfs/metrics/observability.hpp>
++#include <harnessfs/repair/scheduler/scheduler.hpp>
++
++#include <cstdint>
++#include <optional>
++
++namespace harnessfs::repair::throttle {
++
++inline constexpr std::uint32_t kPartsPerMillion = 1'000'000;
++
++// All limits are frozen for the lifetime of Controller. The backoff guard and
++// recovery watermark are ratios of the admission threshold and must satisfy:
++// recovery < backoff < admission.
++struct Config {
++  std::uint64_t foreground_p99_admission_threshold_nanoseconds{15'000'000};
++  std::uint32_t backoff_guard_parts_per_million{900'000};
++  std::uint32_t recovery_parts_per_million{750'000};
++  std::uint32_t initial_repair_share_parts_per_million{250'000};
++  std::uint32_t minimum_repair_share_parts_per_million{10'000};
++  std::uint32_t maximum_repair_share_parts_per_million{500'000};
++  std::uint32_t multiplicative_decrease_parts_per_million{500'000};
++  std::uint32_t additive_increase_parts_per_million{25'000};
++  std::uint32_t safe_windows_before_increase{3};
++  std::uint64_t minimum_latency_samples{1};
++
++  friend constexpr bool operator==(const Config&, const Config&) = default;
++};
++
++struct Decision {
++  metrics::RepairThrottleState state{metrics::RepairThrottleState::no_signal};
++  std::uint64_t sequence{};
++  std::uint32_t previous_share_parts_per_million{};
++  std::uint32_t repair_share_parts_per_million{};
++  std::uint64_t foreground_p99_nanoseconds{};
++  std::uint64_t backoff_guard_nanoseconds{};
++  std::uint64_t recovery_watermark_nanoseconds{};
++  std::uint64_t admission_threshold_nanoseconds{};
++  std::uint64_t backoff_events_total{};
++  std::uint64_t pre_admission_backoff_events_total{};
++  std::uint64_t admission_stops_total{};
++  bool repair_allowed{};
++  bool pre_admission_backoff{};
++
++  friend constexpr bool operator==(const Decision&, const Decision&) = default;
++};
++
++class Controller final {
++ public:
++  [[nodiscard]] static std::optional<Controller> create(Config config) noexcept;
++
++  // Missing or malformed latency input fails closed for this decision and
++  // grants no repair resources. It does not erase the last valid controller
++  // state, so a later valid observation can recover normally.
++  [[nodiscard]] Decision update(
++      const metrics::LatencyQuantiles& foreground) noexcept;
++
++  [[nodiscard]] const Config& config() const noexcept { return config_; }
++  [[nodiscard]] std::uint64_t backoff_guard_nanoseconds() const noexcept {
++    return backoff_guard_nanoseconds_;
++  }
++  [[nodiscard]] std::uint64_t recovery_watermark_nanoseconds() const noexcept {
++    return recovery_watermark_nanoseconds_;
++  }
++
++ private:
++  Controller(Config config, std::uint64_t backoff_guard_nanoseconds,
++             std::uint64_t recovery_watermark_nanoseconds) noexcept;
++
++  Config config_;
++  std::uint64_t backoff_guard_nanoseconds_{};
++  std::uint64_t recovery_watermark_nanoseconds_{};
++  std::uint64_t sequence_{};
++  std::uint64_t backoff_events_total_{};
++  std::uint64_t pre_admission_backoff_events_total_{};
++  std::uint64_t admission_stops_total_{};
++  std::uint32_t repair_share_parts_per_million_{};
++  std::uint32_t consecutive_safe_windows_{};
++};
++
++// Applies the controller allowance to the actual repair scheduler resource
++// view. Already-active jobs are preserved; only additional dispatch capacity
++// is scaled. A fail-closed decision therefore admits no new repair work.
++[[nodiscard]] scheduler::ResourceSnapshot apply(
++    const Decision& decision,
++    const scheduler::ResourceSnapshot& resources) noexcept;
++
++[[nodiscard]] metrics::RepairThrottleObservation to_observation(
++    const Decision& decision) noexcept;
++
++}  // namespace harnessfs::repair::throttle
+diff --git a/src/control/status/hfs-module.cmake b/src/control/status/hfs-module.cmake
+new file mode 100644
+index 0000000..fc16989
+--- /dev/null
++++ b/src/control/status/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME control_status
++    TYPE STATIC_LIBRARY
++    SOURCES status.cc
++    MODULE_DEPENDENCIES metrics
++  )
++  target_include_directories(
++    hfs_control_status
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/control/status/status.cc b/src/control/status/status.cc
+new file mode 100644
+index 0000000..9e81dd9
+--- /dev/null
++++ b/src/control/status/status.cc
+@@ -0,0 +1,163 @@
++#include <harnessfs/metrics/observability.hpp>
++
++#include <algorithm>
++#include <iomanip>
++#include <locale>
++#include <sstream>
++#include <string>
++
++namespace harnessfs::metrics {
++namespace {
++
++std::string yes_no(bool value) { return value ? "yes" : "no"; }
++
++std::string status_reason(std::string_view input) {
++  std::string result;
++  result.reserve(std::min<std::size_t>(input.size(), 48));
++  for (const unsigned char byte : input) {
++    if (result.size() == 48) break;
++    result.push_back(byte < 0x20U || byte == 0x7fU ? ' '
++                                                    : static_cast<char>(byte));
++  }
++  while (!result.empty() && result.back() == ' ') result.pop_back();
++  return result.empty() ? "not certified" : result;
++}
++
++std::string bytes(std::uint64_t value) {
++  static constexpr const char* suffixes[]{"B", "KiB", "MiB", "GiB", "TiB",
++                                          "PiB", "EiB"};
++  std::size_t suffix = 0;
++  long double scaled = static_cast<long double>(value);
++  while (scaled >= 1024.0L && suffix + 1 < std::size(suffixes)) {
++    scaled /= 1024.0L;
++    ++suffix;
++  }
++  std::ostringstream output;
++  output.imbue(std::locale::classic());
++  if (suffix == 0) {
++    output << value;
++  } else {
++    output << std::fixed << std::setprecision(1) << scaled;
++  }
++  output << suffixes[suffix];
++  return output.str();
++}
++
++std::string latency(std::uint64_t nanoseconds) {
++  std::ostringstream output;
++  output.imbue(std::locale::classic());
++  if (nanoseconds < 1'000) {
++    output << nanoseconds << "ns";
++  } else if (nanoseconds < 1'000'000) {
++    output << std::fixed << std::setprecision(1)
++           << static_cast<long double>(nanoseconds) / 1'000.0L << "us";
++  } else if (nanoseconds < 1'000'000'000) {
++    output << std::fixed << std::setprecision(1)
++           << static_cast<long double>(nanoseconds) / 1'000'000.0L << "ms";
++  } else {
++    output << std::fixed << std::setprecision(2)
++           << static_cast<long double>(nanoseconds) / 1'000'000'000.0L << 's';
++  }
++  return output.str();
++}
++
++std::string duration(std::uint64_t seconds) {
++  if (seconds < 60) return std::to_string(seconds) + 's';
++  if (seconds < 3600) return std::to_string(seconds / 60) + 'm';
++  if (seconds < 86'400) return std::to_string(seconds / 3600) + 'h';
++  return std::to_string(seconds / 86'400) + 'd';
++}
++
++}  // namespace
++
++std::string render_status(const Snapshot& snapshot) {
++  std::ostringstream output;
++  output.imbue(std::locale::classic());
++  if (!snapshot.protection_observed) {
++    output << "HEALTH UNKNOWN  DECODABLE ?  WRITE ?  SELF-HEAL ?  POLICY ?\n";
++  } else {
++    const auto health = !snapshot.protection.decodable
++                            ? "CRITICAL"
++                            : snapshot.protection.writable &&
++                                      snapshot.protection.self_heals_in_place &&
++                                      snapshot.protection
++                                          .every_record_satisfies_policy
++                                  ? "OK"
++                                  : "DEGRADED";
++    output << "HEALTH " << health << "  DECODABLE "
++           << yes_no(snapshot.protection.decodable) << "  WRITE "
++           << yes_no(snapshot.protection.writable) << "  SELF-HEAL "
++           << yes_no(snapshot.protection.self_heals_in_place);
++    if (!snapshot.protection.self_heals_in_place) {
++      output << ':' << status_reason(
++                            snapshot.protection.self_healing_reason);
++    }
++    output << "  POLICY "
++           << yes_no(snapshot.protection.every_record_satisfies_policy)
++           << '\n';
++  }
++
++  if (snapshot.capacity_observed) {
++    output << "CAPACITY raw " << bytes(snapshot.capacity.raw_total_bytes)
++           << " used " << bytes(snapshot.capacity.raw_used_bytes)
++           << " eligible-free "
++           << bytes(snapshot.capacity.eligible_free_bytes)
++           << " writable "
++           << bytes(snapshot.capacity.writable_headroom_bytes)
++           << " reserve " << bytes(snapshot.capacity.repair_reserve_bytes)
++           << " stranded "
++           << bytes(snapshot.capacity.stranded_capacity_bytes) << '\n';
++  } else {
++    output << "CAPACITY unknown  reserve unknown  stranded unknown\n";
++  }
++
++  if (snapshot.repair_observed) {
++    output << "REPAIR risk " << bytes(snapshot.repair.bytes_at_risk)
++           << " remaining " << bytes(snapshot.repair.bytes_remaining)
++           << " ETA "
++           << (snapshot.repair.eta_seconds
++                   ? duration(*snapshot.repair.eta_seconds)
++                   : std::string("unknown"));
++  } else {
++    output << "REPAIR unknown";
++  }
++  output << "  AMPLIFICATION ";
++  if (snapshot.logical_write_bytes == 0) {
++    output << "unknown\n";
++  } else {
++    output << std::fixed << std::setprecision(2)
++           << static_cast<long double>(snapshot.physical_write_bytes) /
++                  static_cast<long double>(snapshot.logical_write_bytes)
++           << "x\n";
++  }
++
++  std::size_t workload_lines = 0;
++  for (const auto& workload : snapshot.workloads) {
++    if (workload.latency.sample_count == 0) continue;
++    if (workload_lines == kWorkloadCount) break;
++    output << "P99 " << to_string(workload.workload) << ' '
++           << latency(workload.latency.p99_nanoseconds) << "  p50 "
++           << latency(workload.latency.p50_nanoseconds) << "  p95 "
++           << latency(workload.latency.p95_nanoseconds) << "  samples "
++           << workload.latency.sample_count << '\n';
++    ++workload_lines;
++  }
++
++  if (!snapshot.throttle_observed) {
++    output << "REPAIR-THROTTLE unknown\n";
++  } else {
++    output << "REPAIR-THROTTLE " << to_string(snapshot.throttle.state)
++           << " share "
++           << snapshot.throttle.repair_share_parts_per_million / 10'000U
++           << "%  foreground-p99 "
++           << latency(snapshot.throttle.foreground_p99_nanoseconds)
++           << " guard "
++           << latency(snapshot.throttle.backoff_guard_nanoseconds)
++           << " admission "
++           << latency(snapshot.throttle.admission_threshold_nanoseconds)
++           << '\n';
++  }
++  return output.str();
++}
++
++}  // namespace harnessfs::metrics
+diff --git a/src/metrics/hfs-module.cmake b/src/metrics/hfs-module.cmake
+new file mode 100644
+index 0000000..337c236
+--- /dev/null
++++ b/src/metrics/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME metrics
++    TYPE STATIC_LIBRARY
++    SOURCES observability.cc
++    MODULE_DEPENDENCIES client_statfs repair_flow
++  )
++  target_include_directories(
++    hfs_metrics
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/metrics/observability.cc b/src/metrics/observability.cc
+new file mode 100644
+index 0000000..7d386a8
+--- /dev/null
++++ b/src/metrics/observability.cc
+@@ -0,0 +1,457 @@
++#include <harnessfs/metrics/observability.hpp>
++
++#include <algorithm>
++#include <array>
++#include <deque>
++#include <iomanip>
++#include <limits>
++#include <locale>
++#include <mutex>
++#include <sstream>
++#include <utility>
++
++namespace harnessfs::metrics {
++namespace {
++
++constexpr std::array<Workload, kWorkloadCount> kWorkloads{
++    Workload::read, Workload::write, Workload::fsync, Workload::metadata};
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) noexcept {
++  return right > std::numeric_limits<std::uint64_t>::max() - left;
++}
++
++std::uint64_t nearest_rank(const std::vector<std::uint64_t>& sorted,
++                           std::uint64_t numerator,
++                           std::uint64_t denominator) noexcept {
++  if (sorted.empty()) return 0;
++  const auto count = static_cast<std::uint64_t>(sorted.size());
++  const auto rank = (count / denominator) * numerator +
++                    ((count % denominator) * numerator + denominator - 1) /
++                        denominator;
++  return sorted[static_cast<std::size_t>(rank - 1)];
++}
++
++std::string prometheus_seconds(std::uint64_t nanoseconds) {
++  std::ostringstream output;
++  output.imbue(std::locale::classic());
++  output << nanoseconds / 1'000'000'000ULL << '.' << std::setw(9)
++         << std::setfill('0') << nanoseconds % 1'000'000'000ULL;
++  return output.str();
++}
++
++void family(std::ostringstream& output, std::string_view name,
++            std::string_view help, std::string_view type) {
++  output << "# HELP " << name << ' ' << help << '\n'
++         << "# TYPE " << name << ' ' << type << '\n';
++}
++
++void integer_metric(std::ostringstream& output, std::string_view name,
++                    std::uint64_t value) {
++  output << name << ' ' << value << '\n';
++}
++
++}  // namespace
++
++class Registry::Impl {
++ public:
++  struct WorkloadState {
++    std::uint64_t operation_count{};
++    std::uint64_t logical_bytes{};
++    std::uint64_t physical_bytes{};
++    std::deque<std::uint64_t> latencies;
++  };
++
++  mutable std::mutex mutex;
++  std::uint64_t sequence{};
++  bool protection_observed{};
++  bool capacity_observed{};
++  bool repair_observed{};
++  bool throttle_observed{};
++  ProtectionObservation protection;
++  CapacityObservation capacity;
++  RepairObservation repair;
++  RepairThrottleObservation throttle;
++  std::array<WorkloadState, kWorkloadCount> workloads;
++  std::uint64_t logical_write_bytes{};
++  std::uint64_t physical_write_bytes{};
++};
++
++Registry::Registry() : impl_(std::make_unique<Impl>()) {}
++Registry::~Registry() = default;
++
++bool Registry::observe_workload(Workload workload,
++                                std::uint64_t latency_nanoseconds,
++                                std::uint64_t logical_write_bytes,
++                                std::uint64_t physical_write_bytes) {
++  const auto index = static_cast<std::size_t>(workload);
++  if (index >= kWorkloadCount) return false;
++  std::scoped_lock lock(impl_->mutex);
++  auto& state = impl_->workloads[index];
++  if (impl_->sequence == std::numeric_limits<std::uint64_t>::max() ||
++      state.operation_count == std::numeric_limits<std::uint64_t>::max() ||
++      add_overflows(state.logical_bytes, logical_write_bytes) ||
++      add_overflows(state.physical_bytes, physical_write_bytes) ||
++      add_overflows(impl_->logical_write_bytes, logical_write_bytes) ||
++      add_overflows(impl_->physical_write_bytes, physical_write_bytes)) {
++    return false;
++  }
++  ++state.operation_count;
++  state.logical_bytes += logical_write_bytes;
++  state.physical_bytes += physical_write_bytes;
++  impl_->logical_write_bytes += logical_write_bytes;
++  impl_->physical_write_bytes += physical_write_bytes;
++  state.latencies.push_back(latency_nanoseconds);
++  if (state.latencies.size() > kLatencyWindowSamples) {
++    state.latencies.pop_front();
++  }
++  ++impl_->sequence;
++  return true;
++}
++
++bool Registry::replace_protection(ProtectionObservation observation) {
++  std::scoped_lock lock(impl_->mutex);
++  if (impl_->sequence == std::numeric_limits<std::uint64_t>::max()) {
++    return false;
++  }
++  impl_->protection = std::move(observation);
++  impl_->protection_observed = true;
++  ++impl_->sequence;
++  return true;
++}
++
++bool Registry::replace_capacity(CapacityObservation observation) {
++  if (observation.raw_used_bytes > observation.raw_total_bytes ||
++      observation.eligible_free_bytes > observation.raw_total_bytes ||
++      observation.writable_headroom_bytes >
++          observation.eligible_free_bytes) {
++    return false;
++  }
++  std::scoped_lock lock(impl_->mutex);
++  if (impl_->sequence == std::numeric_limits<std::uint64_t>::max()) {
++    return false;
++  }
++  impl_->capacity = observation;
++  impl_->capacity_observed = true;
++  ++impl_->sequence;
++  return true;
++}
++
++bool Registry::replace_repair(RepairObservation observation) {
++  if (!observation.eta_seconds) {
++    if (observation.bytes_remaining == 0) {
++      observation.eta_seconds = 0;
++    } else if (observation.throughput_bytes_per_second != 0) {
++      observation.eta_seconds =
++          observation.bytes_remaining /
++              observation.throughput_bytes_per_second +
++          (observation.bytes_remaining %
++                   observation.throughput_bytes_per_second !=
++               0
++           ? 1
++           : 0);
++    }
++  }
++  std::scoped_lock lock(impl_->mutex);
++  if (impl_->sequence == std::numeric_limits<std::uint64_t>::max()) {
++    return false;
++  }
++  impl_->repair = observation;
++  impl_->repair_observed = true;
++  ++impl_->sequence;
++  return true;
++}
++
++bool Registry::replace_throttle(RepairThrottleObservation observation) {
++  if (observation.repair_share_parts_per_million > 1'000'000 ||
++      observation.backoff_guard_nanoseconds >=
++          observation.admission_threshold_nanoseconds) {
++    return false;
++  }
++  std::scoped_lock lock(impl_->mutex);
++  if (impl_->sequence == std::numeric_limits<std::uint64_t>::max()) {
++    return false;
++  }
++  impl_->throttle = observation;
++  impl_->throttle_observed = true;
++  ++impl_->sequence;
++  return true;
++}
++
++Snapshot Registry::snapshot() const {
++  std::scoped_lock lock(impl_->mutex);
++  Snapshot result;
++  result.sequence = impl_->sequence;
++  result.protection_observed = impl_->protection_observed;
++  result.capacity_observed = impl_->capacity_observed;
++  result.repair_observed = impl_->repair_observed;
++  result.throttle_observed = impl_->throttle_observed;
++  result.protection = impl_->protection;
++  result.capacity = impl_->capacity;
++  result.repair = impl_->repair;
++  result.throttle = impl_->throttle;
++  result.logical_write_bytes = impl_->logical_write_bytes;
++  result.physical_write_bytes = impl_->physical_write_bytes;
++  result.workloads.reserve(kWorkloadCount);
++  for (std::size_t index = 0; index != kWorkloadCount; ++index) {
++    const auto& source = impl_->workloads[index];
++    std::vector<std::uint64_t> sorted(source.latencies.begin(),
++                                     source.latencies.end());
++    std::sort(sorted.begin(), sorted.end());
++    result.workloads.push_back(
++        {kWorkloads[index],
++         source.operation_count,
++         source.logical_bytes,
++         source.physical_bytes,
++         {static_cast<std::uint64_t>(sorted.size()),
++          nearest_rank(sorted, 50, 100), nearest_rank(sorted, 95, 100),
++          nearest_rank(sorted, 99, 100)}});
++  }
++  return result;
++}
++
++bool capacity_observation(const client::statfs::CapacitySnapshot& source,
++                          const client::statfs::CapacityReport& report,
++                          CapacityObservation& output) noexcept {
++  const client::statfs::MountOptions options{
++      report.mount.block_size, report.mount.name_max, report.mount.files,
++      report.mount.free_files};
++  if (!client::statfs::validate_report(source, options, report)) return false;
++  std::uint64_t reserve = 0;
++  for (const auto& device : source.topology.devices) {
++    if (add_overflows(reserve, device.repair_reserved_bytes)) return false;
++    reserve += device.repair_reserved_bytes;
++  }
++  output = {report.raw.discovered_total_bytes,
++            report.raw.discovered_used_bytes,
++            report.raw.eligible_free_bytes,
++            report.raw.writable_headroom_bytes,
++            reserve,
++            std::max(report.hot.stranded_free_bytes,
++                     report.cold.stranded_free_bytes)};
++  return true;
++}
++
++bool repair_observation(const repair::Analysis& analysis,
++                        std::uint64_t bytes_remaining,
++                        std::uint64_t throughput_bytes_per_second,
++                        ProtectionObservation& protection,
++                        RepairObservation& repair_output) noexcept {
++  if (!analysis || analysis.repair_bytes < bytes_remaining) return false;
++  protection.decodable = analysis.decodable;
++  protection.writable = analysis.writable;
++  protection.self_heals_in_place = analysis.self_heals_in_place;
++  protection.every_record_satisfies_policy =
++      analysis.every_record_satisfies_policy;
++  protection.self_healing_reason =
++      analysis.self_heals_in_place
++          ? std::string{}
++          : std::string(repair::to_string(
++                analysis.non_certification.reason));
++  repair_output.bytes_at_risk = analysis.bytes_at_risk;
++  repair_output.bytes_remaining = bytes_remaining;
++  repair_output.throughput_bytes_per_second = throughput_bytes_per_second;
++  if (bytes_remaining == 0) {
++    repair_output.eta_seconds = 0;
++  } else if (throughput_bytes_per_second == 0) {
++    repair_output.eta_seconds.reset();
++  } else {
++    repair_output.eta_seconds =
++        bytes_remaining / throughput_bytes_per_second +
++        (bytes_remaining % throughput_bytes_per_second != 0 ? 1 : 0);
++  }
++  return true;
++}
++
++LatencyQuantiles foreground_latency(const Snapshot& snapshot) noexcept {
++  LatencyQuantiles result;
++  for (const auto& workload : snapshot.workloads) {
++    if (add_overflows(result.sample_count,
++                      workload.latency.sample_count)) {
++      result.sample_count = std::numeric_limits<std::uint64_t>::max();
++    } else {
++      result.sample_count += workload.latency.sample_count;
++    }
++    result.p50_nanoseconds =
++        std::max(result.p50_nanoseconds, workload.latency.p50_nanoseconds);
++    result.p95_nanoseconds =
++        std::max(result.p95_nanoseconds, workload.latency.p95_nanoseconds);
++    result.p99_nanoseconds =
++        std::max(result.p99_nanoseconds, workload.latency.p99_nanoseconds);
++  }
++  return result;
++}
++
++std::string render_prometheus(const Snapshot& snapshot) {
++  std::ostringstream output;
++  output.imbue(std::locale::classic());
++
++  family(output, "harnessfs_observability_sequence",
++         "Monotonic sequence of the in-process observability snapshot.",
++         "gauge");
++  integer_metric(output, "harnessfs_observability_sequence",
++                 snapshot.sequence);
++  family(output, "harnessfs_observation_available",
++         "Whether each fixed observability domain has an authoritative observation.",
++         "gauge");
++  output << "harnessfs_observation_available{domain=\"protection\"} "
++         << (snapshot.protection_observed ? 1 : 0) << '\n'
++         << "harnessfs_observation_available{domain=\"capacity\"} "
++         << (snapshot.capacity_observed ? 1 : 0) << '\n'
++         << "harnessfs_observation_available{domain=\"repair\"} "
++         << (snapshot.repair_observed ? 1 : 0) << '\n'
++         << "harnessfs_observation_available{domain=\"throttle\"} "
++         << (snapshot.throttle_observed ? 1 : 0) << '\n';
++
++  family(output, "harnessfs_cluster_decodable",
++         "Whether committed records are currently decodable.", "gauge");
++  integer_metric(output, "harnessfs_cluster_decodable",
++                 snapshot.protection_observed &&
++                         snapshot.protection.decodable
++                     ? 1
++                     : 0);
++  family(output, "harnessfs_cluster_writable",
++         "Whether user-data publication is currently writable.", "gauge");
++  integer_metric(output, "harnessfs_cluster_writable",
++                 snapshot.protection_observed && snapshot.protection.writable
++                     ? 1
++                     : 0);
++  family(output, "harnessfs_cluster_self_heals_in_place",
++         "Whether certified survivor capacity can repair every missing shard.",
++         "gauge");
++  integer_metric(output, "harnessfs_cluster_self_heals_in_place",
++                 snapshot.protection_observed &&
++                         snapshot.protection.self_heals_in_place
++                     ? 1
++                     : 0);
++  family(output, "harnessfs_cluster_policy_satisfied",
++         "Whether every committed record currently satisfies policy.",
++         "gauge");
++  integer_metric(output, "harnessfs_cluster_policy_satisfied",
++                 snapshot.protection_observed &&
++                         snapshot.protection.every_record_satisfies_policy
++                     ? 1
++                     : 0);
++
++  family(output, "harnessfs_capacity_bytes",
++         "Capacity by fixed admission-relevant kind.", "gauge");
++  output << "harnessfs_capacity_bytes{kind=\"raw_total\"} "
++         << snapshot.capacity.raw_total_bytes << '\n'
++         << "harnessfs_capacity_bytes{kind=\"raw_used\"} "
++         << snapshot.capacity.raw_used_bytes << '\n'
++         << "harnessfs_capacity_bytes{kind=\"eligible_free\"} "
++         << snapshot.capacity.eligible_free_bytes << '\n'
++         << "harnessfs_capacity_bytes{kind=\"writable_headroom\"} "
++         << snapshot.capacity.writable_headroom_bytes << '\n';
++  family(output, "harnessfs_repair_reserve_bytes",
++         "Topology-derived bytes reserved for repair.", "gauge");
++  integer_metric(output, "harnessfs_repair_reserve_bytes",
++                 snapshot.capacity.repair_reserve_bytes);
++  family(output, "harnessfs_stranded_capacity_bytes",
++         "Free bytes stranded by placement constraints.", "gauge");
++  integer_metric(output, "harnessfs_stranded_capacity_bytes",
++                 snapshot.capacity.stranded_capacity_bytes);
++
++  family(output, "harnessfs_repair_bytes_at_risk",
++         "Estimated committed bytes exposed by the active failure.", "gauge");
++  integer_metric(output, "harnessfs_repair_bytes_at_risk",
++                 snapshot.repair.bytes_at_risk);
++  family(output, "harnessfs_repair_bytes_remaining",
++         "Bytes remaining in the active repair.", "gauge");
++  integer_metric(output, "harnessfs_repair_bytes_remaining",
++                 snapshot.repair.bytes_remaining);
++  family(output, "harnessfs_repair_eta_seconds",
++         "Estimated seconds until active repair completes; zero when unknown.",
++         "gauge");
++  integer_metric(output, "harnessfs_repair_eta_seconds",
++                 snapshot.repair.eta_seconds.value_or(0));
++  family(output, "harnessfs_repair_eta_known",
++         "Whether the repair ETA gauge is currently known.", "gauge");
++  integer_metric(output, "harnessfs_repair_eta_known",
++                 snapshot.repair_observed && snapshot.repair.eta_seconds ? 1
++                                                                         : 0);
++
++  family(output, "harnessfs_write_bytes_total",
++         "Cumulative logical and physical bytes used for write amplification.",
++         "counter");
++  output << "harnessfs_write_bytes_total{kind=\"logical\"} "
++         << snapshot.logical_write_bytes << '\n'
++         << "harnessfs_write_bytes_total{kind=\"physical\"} "
++         << snapshot.physical_write_bytes << '\n';
++  family(output, "harnessfs_write_amplification_ratio",
++         "Physical bytes divided by logical write bytes; zero before input.",
++         "gauge");
++  output << "harnessfs_write_amplification_ratio " << std::fixed
++         << std::setprecision(6)
++         << (snapshot.logical_write_bytes == 0
++                 ? 0.0L
++                 : static_cast<long double>(snapshot.physical_write_bytes) /
++                       static_cast<long double>(snapshot.logical_write_bytes))
++         << '\n';
++
++  family(output, "harnessfs_workload_operations_total",
++         "Cumulative observed foreground operations by fixed workload.",
++         "counter");
++  for (const auto& workload : snapshot.workloads) {
++    output << "harnessfs_workload_operations_total{workload=\""
++           << to_string(workload.workload) << "\"} "
++           << workload.operation_count << '\n';
++  }
++  family(output, "harnessfs_workload_latency_seconds",
++         "Nearest-rank foreground latency over the bounded recent window.",
++         "gauge");
++  for (const auto& workload : snapshot.workloads) {
++    const auto name = to_string(workload.workload);
++    output << "harnessfs_workload_latency_seconds{workload=\"" << name
++           << "\",quantile=\"0.50\"} "
++           << prometheus_seconds(workload.latency.p50_nanoseconds) << '\n'
++           << "harnessfs_workload_latency_seconds{workload=\"" << name
++           << "\",quantile=\"0.95\"} "
++           << prometheus_seconds(workload.latency.p95_nanoseconds) << '\n'
++           << "harnessfs_workload_latency_seconds{workload=\"" << name
++           << "\",quantile=\"0.99\"} "
++           << prometheus_seconds(workload.latency.p99_nanoseconds) << '\n';
++  }
++
++  family(output, "harnessfs_repair_throttle_share_ratio",
++         "Current repair scheduler resource share from zero through one.",
++         "gauge");
++  output << "harnessfs_repair_throttle_share_ratio " << std::fixed
++         << std::setprecision(6)
++         << static_cast<long double>(
++                snapshot.throttle.repair_share_parts_per_million) /
++                1'000'000.0L
++         << '\n';
++  family(output, "harnessfs_foreground_p99_seconds",
++         "Observed foreground p99, pre-admission guard, and frozen admission threshold.",
++         "gauge");
++  output << "harnessfs_foreground_p99_seconds{kind=\"observed\"} "
++         << prometheus_seconds(snapshot.throttle.foreground_p99_nanoseconds)
++         << '\n'
++         << "harnessfs_foreground_p99_seconds{kind=\"backoff_guard\"} "
++         << prometheus_seconds(snapshot.throttle.backoff_guard_nanoseconds)
++         << '\n'
++         << "harnessfs_foreground_p99_seconds{kind=\"admission_threshold\"} "
++         << prometheus_seconds(snapshot.throttle.admission_threshold_nanoseconds)
++         << '\n';
++  family(output, "harnessfs_repair_backoff_events_total",
++         "Repair backoff events by whether they preceded admission.",
++         "counter");
++  output << "harnessfs_repair_backoff_events_total{kind=\"all\"} "
++         << snapshot.throttle.backoff_events_total << '\n'
++         << "harnessfs_repair_backoff_events_total{kind=\"pre_admission\"} "
++         << snapshot.throttle.pre_admission_backoff_events_total << '\n';
++  family(output, "harnessfs_repair_admission_stops_total",
++         "Repair stops after foreground p99 reached the admission threshold.",
++         "counter");
++  integer_metric(output, "harnessfs_repair_admission_stops_total",
++                 snapshot.throttle.admission_stops_total);
++  family(output, "harnessfs_repair_throttle_state",
++         "Current repair throttle state as a fixed-cardinality label.",
++         "gauge");
++  output << "harnessfs_repair_throttle_state{state=\""
++         << to_string(snapshot.throttle.state) << "\"} "
++         << (snapshot.throttle_observed ? 1 : 0) << '\n';
++  return output.str();
++}
++
++}  // namespace harnessfs::metrics
+diff --git a/src/repair/throttle/hfs-module.cmake b/src/repair/throttle/hfs-module.cmake
+new file mode 100644
+index 0000000..f38b545
+--- /dev/null
++++ b/src/repair/throttle/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_throttle
++    TYPE STATIC_LIBRARY
++    SOURCES throttle.cc
++    MODULE_DEPENDENCIES metrics repair_scheduler
++  )
++  target_include_directories(
++    hfs_repair_throttle
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/throttle/throttle.cc b/src/repair/throttle/throttle.cc
+new file mode 100644
+index 0000000..186804d
+--- /dev/null
++++ b/src/repair/throttle/throttle.cc
+@@ -0,0 +1,186 @@
++#include <harnessfs/metrics/repair_throttle.hpp>
++
++#include <algorithm>
++#include <limits>
++
++namespace harnessfs::repair::throttle {
++namespace {
++
++std::uint64_t scale_down(std::uint64_t value,
++                         std::uint32_t parts_per_million) noexcept {
++  const auto scale = std::min(parts_per_million, kPartsPerMillion);
++  return (value / kPartsPerMillion) * scale +
++         ((value % kPartsPerMillion) * scale) / kPartsPerMillion;
++}
++
++void saturating_increment(std::uint64_t& value) noexcept {
++  if (value != std::numeric_limits<std::uint64_t>::max()) ++value;
++}
++
++bool valid(const Config& config, std::uint64_t guard,
++           std::uint64_t recovery) noexcept {
++  return config.foreground_p99_admission_threshold_nanoseconds > 1 &&
++         config.backoff_guard_parts_per_million > 0 &&
++         config.backoff_guard_parts_per_million < kPartsPerMillion &&
++         config.recovery_parts_per_million > 0 &&
++         config.recovery_parts_per_million <
++             config.backoff_guard_parts_per_million &&
++         config.minimum_repair_share_parts_per_million <=
++             config.initial_repair_share_parts_per_million &&
++         config.initial_repair_share_parts_per_million <=
++             config.maximum_repair_share_parts_per_million &&
++         config.maximum_repair_share_parts_per_million <= kPartsPerMillion &&
++         config.multiplicative_decrease_parts_per_million > 0 &&
++         config.multiplicative_decrease_parts_per_million < kPartsPerMillion &&
++         config.additive_increase_parts_per_million > 0 &&
++         config.safe_windows_before_increase > 0 &&
++         config.minimum_latency_samples > 0 && recovery < guard &&
++         guard < config.foreground_p99_admission_threshold_nanoseconds;
++}
++
++}  // namespace
++
++Controller::Controller(Config config, std::uint64_t backoff_guard_nanoseconds,
++                       std::uint64_t recovery_watermark_nanoseconds) noexcept
++    : config_(config),
++      backoff_guard_nanoseconds_(backoff_guard_nanoseconds),
++      recovery_watermark_nanoseconds_(recovery_watermark_nanoseconds),
++      repair_share_parts_per_million_(
++          config.initial_repair_share_parts_per_million) {}
++
++std::optional<Controller> Controller::create(Config config) noexcept {
++  const auto guard = scale_down(
++      config.foreground_p99_admission_threshold_nanoseconds,
++      config.backoff_guard_parts_per_million);
++  const auto recovery = scale_down(
++      config.foreground_p99_admission_threshold_nanoseconds,
++      config.recovery_parts_per_million);
++  if (!valid(config, guard, recovery)) return std::nullopt;
++  return Controller(config, guard, recovery);
++}
++
++Decision Controller::update(
++    const metrics::LatencyQuantiles& foreground) noexcept {
++  saturating_increment(sequence_);
++  const auto previous = repair_share_parts_per_million_;
++  const bool signal_valid =
++      foreground.sample_count >= config_.minimum_latency_samples &&
++      foreground.p50_nanoseconds <= foreground.p95_nanoseconds &&
++      foreground.p95_nanoseconds <= foreground.p99_nanoseconds;
++  if (!signal_valid) {
++    consecutive_safe_windows_ = 0;
++    return {metrics::RepairThrottleState::no_signal,
++            sequence_,
++            previous,
++            0,
++            foreground.p99_nanoseconds,
++            backoff_guard_nanoseconds_,
++            recovery_watermark_nanoseconds_,
++            config_.foreground_p99_admission_threshold_nanoseconds,
++            backoff_events_total_,
++            pre_admission_backoff_events_total_,
++            admission_stops_total_,
++            false,
++            false};
++  }
++
++  auto state = metrics::RepairThrottleState::steady;
++  bool pre_admission_backoff = false;
++  if (foreground.p99_nanoseconds >=
++      config_.foreground_p99_admission_threshold_nanoseconds) {
++    repair_share_parts_per_million_ = 0;
++    consecutive_safe_windows_ = 0;
++    saturating_increment(admission_stops_total_);
++    state = metrics::RepairThrottleState::admission_stop;
++  } else if (foreground.p99_nanoseconds >= backoff_guard_nanoseconds_) {
++    auto reduced = static_cast<std::uint32_t>(scale_down(
++        repair_share_parts_per_million_,
++        config_.multiplicative_decrease_parts_per_million));
++    reduced = std::max(reduced,
++                       config_.minimum_repair_share_parts_per_million);
++    repair_share_parts_per_million_ = reduced;
++    consecutive_safe_windows_ = 0;
++    if (repair_share_parts_per_million_ < previous) {
++      saturating_increment(backoff_events_total_);
++      saturating_increment(pre_admission_backoff_events_total_);
++      pre_admission_backoff = true;
++    }
++    state = metrics::RepairThrottleState::backing_off;
++  } else if (foreground.p99_nanoseconds <=
++             recovery_watermark_nanoseconds_) {
++    if (consecutive_safe_windows_ !=
++        std::numeric_limits<std::uint32_t>::max()) {
++      ++consecutive_safe_windows_;
++    }
++    if (consecutive_safe_windows_ >=
++            config_.safe_windows_before_increase &&
++        repair_share_parts_per_million_ <
++            config_.maximum_repair_share_parts_per_million) {
++      const auto room = config_.maximum_repair_share_parts_per_million -
++                        repair_share_parts_per_million_;
++      repair_share_parts_per_million_ +=
++          std::min(room, config_.additive_increase_parts_per_million);
++      consecutive_safe_windows_ = 0;
++      state = metrics::RepairThrottleState::recovering;
++    }
++  } else {
++    consecutive_safe_windows_ = 0;
++    state = metrics::RepairThrottleState::holding;
++  }
++
++  return {state,
++          sequence_,
++          previous,
++          repair_share_parts_per_million_,
++          foreground.p99_nanoseconds,
++          backoff_guard_nanoseconds_,
++          recovery_watermark_nanoseconds_,
++          config_.foreground_p99_admission_threshold_nanoseconds,
++          backoff_events_total_,
++          pre_admission_backoff_events_total_,
++          admission_stops_total_,
++          repair_share_parts_per_million_ != 0,
++          pre_admission_backoff};
++}
++
++scheduler::ResourceSnapshot apply(
++    const Decision& decision,
++    const scheduler::ResourceSnapshot& resources) noexcept {
++  auto result = resources;
++  const auto share =
++      decision.repair_allowed
++          ? std::min(decision.repair_share_parts_per_million,
++                     kPartsPerMillion)
++          : 0U;
++  result.available_bytes = scale_down(resources.available_bytes, share);
++  result.available_read_ios = scale_down(resources.available_read_ios, share);
++  result.available_write_ios = scale_down(resources.available_write_ios, share);
++  result.available_inflight_bytes =
++      scale_down(resources.available_inflight_bytes, share);
++  result.urgent_reserve_available_bytes =
++      scale_down(resources.urgent_reserve_available_bytes, share);
++  if (resources.available_concurrency < resources.active_jobs) {
++    result.available_concurrency = resources.available_concurrency;
++  } else {
++    const auto additional = resources.available_concurrency -
++                            resources.active_jobs;
++    result.available_concurrency =
++        resources.active_jobs + static_cast<std::uint32_t>(
++                                    scale_down(additional, share));
++  }
++  return result;
++}
++
++metrics::RepairThrottleObservation to_observation(
++    const Decision& decision) noexcept {
++  return {decision.state,
++          decision.repair_share_parts_per_million,
++          decision.foreground_p99_nanoseconds,
++          decision.backoff_guard_nanoseconds,
++          decision.admission_threshold_nanoseconds,
++          decision.backoff_events_total,
++          decision.pre_admission_backoff_events_total,
++          decision.admission_stops_total};
++}
++
++}  // namespace harnessfs::repair::throttle
+diff --git a/tests/cpp/metrics/hfs-module.cmake b/tests/cpp/metrics/hfs-module.cmake
+new file mode 100644
+index 0000000..e86f534
+--- /dev/null
++++ b/tests/cpp/metrics/hfs-module.cmake
+@@ -0,0 +1,17 @@
++hfs_add_cpp_module(
++  NAME metrics_integration_contract
++  TYPE TEST
++  SOURCES observability_contract_test.cc
++  MODULE_DEPENDENCIES metrics control_status repair_throttle client_statfs repair_flow repair_scheduler
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  target_include_directories(
++    hfs_metrics_integration_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.metrics_integration_contract
++    PROPERTIES LABELS "cpp;unit;metrics;metrics-integration;repair-backoff" TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/metrics/observability_contract_test.cc b/tests/cpp/metrics/observability_contract_test.cc
+new file mode 100644
+index 0000000..0ca3657
+--- /dev/null
++++ b/tests/cpp/metrics/observability_contract_test.cc
+@@ -0,0 +1,286 @@
++#include <harnessfs/metrics/observability.hpp>
++#include <harnessfs/metrics/repair_throttle.hpp>
++
++#include <algorithm>
++#include <atomic>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <vector>
++
++namespace metrics = harnessfs::metrics;
++namespace capacity = harnessfs::client::statfs;
++namespace repair = harnessfs::repair;
++namespace throttle = harnessfs::repair::throttle;
++namespace scheduler = harnessfs::repair::scheduler;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++capacity::CapacitySnapshot capacity_source() {
++  capacity::CapacitySnapshot source;
++  source.event_sequence = 7;
++  source.topology.generation = 3;
++  source.topology.hot = {1, 2};
++  source.topology.cold = {2, 2};
++  for (unsigned index = 0; index != 4; ++index) {
++    source.topology.devices.push_back(
++        {"node-" + std::to_string(index),
++         "device-" + std::to_string(index), 1'000, 100, 100, 90, true});
++  }
++  source.quota.generation = 4;
++  source.quota.logical_used_bytes = 200;
++  source.quota.raw_used_bytes = 400;
++  return source;
++}
++
++void bounded_quantiles_are_exact_and_thread_safe() {
++  metrics::Registry registry;
++  for (std::uint64_t sample = 1; sample <= 100; ++sample) {
++    CHECK(registry.observe_workload(metrics::Workload::read, sample));
++  }
++  CHECK(registry.observe_workload(metrics::Workload::write, 2'000, 200, 300));
++  CHECK(!registry.observe_workload(static_cast<metrics::Workload>(255), 1));
++  auto snapshot = registry.snapshot();
++  const auto& reads = snapshot.workloads[0];
++  CHECK(reads.workload == metrics::Workload::read);
++  CHECK(reads.operation_count == 100);
++  CHECK(reads.latency.sample_count == 100);
++  CHECK(reads.latency.p50_nanoseconds == 50);
++  CHECK(reads.latency.p95_nanoseconds == 95);
++  CHECK(reads.latency.p99_nanoseconds == 99);
++  const auto foreground = metrics::foreground_latency(snapshot);
++  CHECK(foreground.sample_count == 101);
++  CHECK(foreground.p99_nanoseconds == 2'000);
++  CHECK(snapshot.logical_write_bytes == 200);
++  CHECK(snapshot.physical_write_bytes == 300);
++
++  for (std::size_t sample = 0;
++       sample != metrics::kLatencyWindowSamples + 10; ++sample) {
++    CHECK(registry.observe_workload(metrics::Workload::metadata, sample));
++  }
++  snapshot = registry.snapshot();
++  CHECK(snapshot.workloads[3].latency.sample_count ==
++        metrics::kLatencyWindowSamples);
++  CHECK(snapshot.workloads[3].operation_count ==
++        metrics::kLatencyWindowSamples + 10);
++
++  metrics::Registry concurrent;
++  std::atomic<bool> successful{true};
++  std::vector<std::thread> workers;
++  for (unsigned worker = 0; worker != 4; ++worker) {
++    workers.emplace_back([&] {
++      for (unsigned sample = 0; sample != 500; ++sample) {
++        if (!concurrent.observe_workload(metrics::Workload::fsync, sample)) {
++          successful = false;
++        }
++      }
++    });
++  }
++  for (auto& worker : workers) worker.join();
++  CHECK(successful.load());
++  CHECK(concurrent.snapshot().workloads[2].operation_count == 2'000);
++}
++
++void authoritative_adapters_publish_capacity_reserve_and_eta() {
++  const auto source = capacity_source();
++  const auto computed = capacity::compute(source);
++  CHECK(computed);
++  if (!computed) return;
++  metrics::CapacityObservation observed_capacity;
++  CHECK(metrics::capacity_observation(source, computed.report,
++                                      observed_capacity));
++  CHECK(observed_capacity.raw_total_bytes == 4'000);
++  CHECK(observed_capacity.raw_used_bytes == 400);
++  CHECK(observed_capacity.repair_reserve_bytes == 400);
++  auto tampered = computed.report;
++  ++tampered.raw.discovered_total_bytes;
++  CHECK(!metrics::capacity_observation(source, tampered, observed_capacity));
++
++  repair::Analysis analysis;
++  analysis.error = repair::AnalysisErrc::none;
++  analysis.decodable = true;
++  analysis.writable = false;
++  analysis.every_record_satisfies_policy = false;
++  analysis.self_heals_in_place = false;
++  analysis.bytes_at_risk = 300;
++  analysis.repair_bytes = 500;
++  analysis.non_certification.reason =
++      repair::NonCertificationReason::insufficient_device_free_bytes;
++  metrics::ProtectionObservation protection;
++  metrics::RepairObservation repair_observed;
++  CHECK(metrics::repair_observation(analysis, 250, 60, protection,
++                                    repair_observed));
++  CHECK(protection.decodable);
++  CHECK(!protection.writable);
++  CHECK(!protection.self_heals_in_place);
++  CHECK(repair_observed.eta_seconds == 5);
++  CHECK(!metrics::repair_observation(analysis, 501, 60, protection,
++                                     repair_observed));
++
++  metrics::Registry registry;
++  CHECK(registry.replace_capacity(observed_capacity));
++  CHECK(registry.replace_protection(protection));
++  CHECK(registry.replace_repair(repair_observed));
++  CHECK(registry.observe_workload(metrics::Workload::write, 8'000'000, 2, 3));
++  const auto snapshot = registry.snapshot();
++  CHECK(snapshot.capacity.repair_reserve_bytes == 400);
++  CHECK(snapshot.repair.eta_seconds == 5);
++  CHECK(snapshot.protection.decodable);
++  CHECK(!snapshot.protection.writable);
++}
++
++throttle::Config throttle_config() {
++  throttle::Config config;
++  config.foreground_p99_admission_threshold_nanoseconds = 10'000;
++  config.backoff_guard_parts_per_million = 800'000;
++  config.recovery_parts_per_million = 500'000;
++  config.initial_repair_share_parts_per_million = 400'000;
++  config.minimum_repair_share_parts_per_million = 10'000;
++  config.maximum_repair_share_parts_per_million = 600'000;
++  config.multiplicative_decrease_parts_per_million = 500'000;
++  config.additive_increase_parts_per_million = 100'000;
++  config.safe_windows_before_increase = 2;
++  config.minimum_latency_samples = 10;
++  return config;
++}
++
++metrics::LatencyQuantiles latency(std::uint64_t p99) {
++  return {10, p99 / 2, p99 * 3 / 4, p99};
++}
++
++void repair_backs_off_before_the_frozen_admission_threshold() {
++  const auto config = throttle_config();
++  auto created = throttle::Controller::create(config);
++  CHECK(created);
++  if (!created) return;
++  auto controller = *created;
++  CHECK(controller.config() == config);
++  CHECK(controller.backoff_guard_nanoseconds() == 8'000);
++  CHECK(controller.backoff_guard_nanoseconds() <
++        config.foreground_p99_admission_threshold_nanoseconds);
++
++  CHECK(controller.update(latency(4'000)).repair_share_parts_per_million ==
++        400'000);
++  const auto recovered = controller.update(latency(4'000));
++  CHECK(recovered.state == metrics::RepairThrottleState::recovering);
++  CHECK(recovered.repair_share_parts_per_million == 500'000);
++
++  // This is the acceptance-critical transition: repair capacity is reduced
++  // while foreground p99 is still below the immutable admission threshold.
++  const auto backed_off = controller.update(latency(9'000));
++  CHECK(backed_off.foreground_p99_nanoseconds <
++        backed_off.admission_threshold_nanoseconds);
++  CHECK(backed_off.pre_admission_backoff);
++  CHECK(backed_off.state == metrics::RepairThrottleState::backing_off);
++  CHECK(backed_off.previous_share_parts_per_million == 500'000);
++  CHECK(backed_off.repair_share_parts_per_million == 250'000);
++  CHECK(backed_off.pre_admission_backoff_events_total == 1);
++
++  const scheduler::ResourceSnapshot resources{
++      1, 1'000, 100, 40, 10, 2, 800, 600};
++  const auto scaled = throttle::apply(backed_off, resources);
++  CHECK(scaled.available_bytes == 250);
++  CHECK(scaled.available_read_ios == 25);
++  CHECK(scaled.available_write_ios == 10);
++  CHECK(scaled.available_concurrency == 4);
++  CHECK(scaled.active_jobs == 2);
++  CHECK(scaled.available_inflight_bytes == 200);
++  CHECK(scaled.urgent_reserve_available_bytes == 150);
++
++  const auto stopped = controller.update(latency(10'000));
++  CHECK(stopped.state == metrics::RepairThrottleState::admission_stop);
++  CHECK(!stopped.repair_allowed);
++  const auto frozen = throttle::apply(stopped, resources);
++  CHECK(frozen.available_bytes == 0);
++  CHECK(frozen.available_concurrency == frozen.active_jobs);
++
++  const metrics::LatencyQuantiles missing{};
++  const auto fail_closed = controller.update(missing);
++  CHECK(fail_closed.state == metrics::RepairThrottleState::no_signal);
++  CHECK(!fail_closed.repair_allowed);
++  CHECK(controller.config() == config);
++
++  auto invalid = config;
++  invalid.backoff_guard_parts_per_million = throttle::kPartsPerMillion;
++  CHECK(!throttle::Controller::create(invalid));
++}
++
++void public_views_expose_every_required_signal_on_one_screen() {
++  metrics::Registry registry;
++  metrics::ProtectionObservation protection{true, false, false, false,
++                                             "no spare\nhost"};
++  CHECK(registry.replace_protection(protection));
++  CHECK(registry.replace_capacity({4'000, 400, 3'600, 2'500, 400, 200}));
++  CHECK(registry.replace_repair({300, 250, 60, std::nullopt}));
++  for (std::uint64_t sample = 1; sample <= 100; ++sample) {
++    CHECK(registry.observe_workload(metrics::Workload::read, sample * 1'000));
++  }
++  CHECK(registry.observe_workload(metrics::Workload::write, 8'000'000, 200,
++                                  300));
++  auto controller = *throttle::Controller::create(throttle_config());
++  const auto decision = controller.update(latency(9'000));
++  CHECK(registry.replace_throttle(throttle::to_observation(decision)));
++  const auto snapshot = registry.snapshot();
++
++  const auto status = metrics::render_status(snapshot);
++  CHECK(status.find("DECODABLE yes  WRITE no  SELF-HEAL no:no spare host") !=
++        std::string::npos);
++  CHECK(status.find("CAPACITY raw") != std::string::npos);
++  CHECK(status.find("reserve") != std::string::npos);
++  CHECK(status.find("stranded") != std::string::npos);
++  CHECK(status.find("ETA 5s") != std::string::npos);
++  CHECK(status.find("AMPLIFICATION 1.50x") != std::string::npos);
++  CHECK(status.find("P99 read") != std::string::npos);
++  CHECK(status.find("p50") != std::string::npos);
++  CHECK(status.find("p95") != std::string::npos);
++  CHECK(status.find("REPAIR-THROTTLE backing_off") != std::string::npos);
++  CHECK(std::count(status.begin(), status.end(), '\n') <= 8);
++
++  const auto prometheus = metrics::render_prometheus(snapshot);
++  for (const auto required : {
++           "harnessfs_cluster_decodable 1",
++           "harnessfs_cluster_writable 0",
++           "harnessfs_cluster_self_heals_in_place 0",
++           "harnessfs_observation_available{domain=\"capacity\"} 1",
++           "harnessfs_capacity_bytes{kind=\"writable_headroom\"}",
++           "harnessfs_repair_reserve_bytes 400",
++           "harnessfs_stranded_capacity_bytes 200",
++           "harnessfs_repair_eta_seconds 5",
++           "harnessfs_write_amplification_ratio 1.500000",
++           "quantile=\"0.50\"",
++           "quantile=\"0.95\"",
++           "quantile=\"0.99\"",
++           "harnessfs_repair_backoff_events_total{kind=\"pre_admission\"} 1",
++           "harnessfs_foreground_p99_seconds{kind=\"admission_threshold\"}"}) {
++    CHECK(prometheus.find(required) != std::string::npos);
++  }
++  CHECK(prometheus.find("NaN") == std::string::npos);
++  CHECK(prometheus.find("inf") == std::string::npos);
++  CHECK(!prometheus.empty() && prometheus.back() == '\n');
++}
++
++}  // namespace
++
++int main() {
++  bounded_quantiles_are_exact_and_thread_safe();
++  authoritative_adapters_publish_capacity_reserve_and_eta();
++  repair_backs_off_before_the_frozen_admission_threshold();
++  public_views_expose_every_required_signal_on_one_screen();
++  if (failures == 0) {
++    std::cout << "metrics integration contract passed\n";
++  }
++  return failures == 0 ? 0 : 1;
++}

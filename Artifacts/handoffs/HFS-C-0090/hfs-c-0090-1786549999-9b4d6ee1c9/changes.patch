@@ -1,0 +1,339 @@
+diff --git a/benchmarks/analysis/src/lib.rs b/benchmarks/analysis/src/lib.rs
+index fccd919..a1fff7b 100644
+--- a/benchmarks/analysis/src/lib.rs
++++ b/benchmarks/analysis/src/lib.rs
+@@ -122,6 +122,28 @@ impl Direction {
+     fn as_str(self) -> &'static str { match self { Self::Lower => "lower", Self::Higher => "higher" } }
+ }
+ 
++/// Classify a signed relative-effect confidence interval using the sealed
++/// practical-equivalence band.  Boundary contact is deliberately
++/// inconclusive: superiority/regression are strict while a tie includes the
++/// closed interval `[-margin, margin]`.
++pub fn classify_interval(lower: f64, upper: f64, practical_margin: f64) -> Result<String, AnalysisError> {
++    if !lower.is_finite() || !upper.is_finite() || !practical_margin.is_finite()
++        || practical_margin <= 0.0 || lower > upper
++    {
++        return Err(invalid("invalid confidence interval"));
++    }
++    Ok(if lower > practical_margin {
++        "harnessfs_superior"
++    } else if upper < -practical_margin {
++        "harnessfs_regression"
++    } else if lower >= -practical_margin && upper <= practical_margin {
++        "tie"
++    } else {
++        "inconclusive"
++    }
++    .into())
++}
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum WorkloadClass { Real, Macro, Micro }
+ impl WorkloadClass {
+@@ -363,7 +385,22 @@ fn take_u32(lines: &[&str], at: &mut usize, tag: &str) -> Result<u32, AnalysisEr
+ fn take_count(lines: &[&str], at: &mut usize, tag: &str) -> Result<usize, AnalysisError> { let value = take_u64(lines, at, tag)?; usize::try_from(value).map_err(|_| invalid("record count exceeds platform size")) }
+ fn parse_metrics(value: &str) -> Result<BTreeMap<String, u64>, AnalysisError> {
+     let mut result = BTreeMap::new();
+-    for item in value.split(',') { let mut pair = item.split('='); let name = pair.next().ok_or_else(|| invalid("malformed metric"))?; let number = pair.next().ok_or_else(|| invalid("malformed metric"))?; if pair.next().is_some() || !REQUIRED_METRICS.contains(&name) || result.insert(name.to_string(), number.parse().map_err(|_| invalid("metric is not an integer"))?).is_some() { return Err(invalid("metric set is malformed")); } }
++    for item in value.split(',') {
++        let mut pair = item.split('=');
++        let name = pair.next().ok_or_else(|| invalid("malformed metric"))?;
++        let number = pair.next().ok_or_else(|| invalid("malformed metric"))?;
++        let parsed: u64 = number.parse().map_err(|_| invalid("metric is not an integer"))?;
++        if pair.next().is_some() || !REQUIRED_METRICS.contains(&name)
++            || parsed == 0 || result.insert(name.to_string(), parsed).is_some()
++        {
++            return Err(invalid("metric set is malformed"));
++        }
++    }
++    if result.len() != REQUIRED_METRICS.len()
++        || REQUIRED_METRICS.iter().any(|name| !result.contains_key(*name))
++    {
++        return Err(invalid("metric set is incomplete"));
++    }
+     Ok(result)
+ }
+ 
+@@ -379,18 +416,43 @@ fn issue(issues: &mut Vec<CompletenessIssue>, kind: &str, key: impl Into<String>
+ 
+ fn sample_key(sample: &Sample) -> String { format!("{}:{}:{}", sample.system, sample.cell_id, sample.block_id) }
+ fn valid_metric_set(sample: &Sample) -> bool {
+-    sample.metrics.len() == REQUIRED_METRICS.len() && REQUIRED_METRICS.iter().all(|name| sample.metrics.contains_key(*name))
++    sample.metrics.len() == REQUIRED_METRICS.len()
++        && REQUIRED_METRICS.iter().all(|name| sample.metrics.get(*name).is_some_and(|value| *value > 0))
++}
++
++/// Deterministic nearest-rank p50/p95/p99 summaries.  The protocol never
++/// interpolates between samples: rank is `ceil(p*n)-1` after byte-stable
++/// numeric sorting.
++pub fn percentile_summary(values: &[u64]) -> Result<(u64, u64, u64), AnalysisError> {
++    if values.is_empty() { return Err(invalid("percentiles require at least one sample")); }
++    if values.iter().any(|value| *value == 0) { return Err(invalid("percentile samples must be positive")); }
++    let mut ordered = values.to_vec();
++    ordered.sort_unstable();
++    let rank = |probability: f64| -> u64 {
++        let index = ((probability * ordered.len() as f64).ceil() as usize)
++            .saturating_sub(1).min(ordered.len() - 1);
++        ordered[index]
++    };
++    Ok((rank(0.50), rank(0.95), rank(0.99)))
+ }
+ 
+ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec<CompletenessIssue>) {
+     if manifest.protocol_sha256 != anchor.protocol_sha256 { issue(issues, "protocol_changed", "protocol_sha256", "evidence is not bound to the sealed protocol"); }
+     if manifest.preregistration_sha256 != anchor.preregistration_sha256 { issue(issues, "preregistration_changed", "preregistration_sha256", "run preregistration digest differs from the trusted seal"); }
+     if manifest.protocol_sha256.to_hex() != SEALED_PROTOCOL_SHA256 { issue(issues, "protocol_changed", "protocol_sha256", "protocol digest is not the immutable community seal"); }
++    if manifest.sealed_at == 0 || manifest.scored_results_not_before == 0 || manifest.observed_at == 0 {
++        issue(issues, "invalid_timestamp", "manifest", "seal, scoring window, and observation timestamps must be positive");
++    }
+     if manifest.sealed_at >= manifest.scored_results_not_before { issue(issues, "protocol_changed", "timestamp_order", "scored results must be strictly after the protocol seal"); }
+     if manifest.observed_at < manifest.scored_results_not_before { issue(issues, "post_result_protocol_change", "observed_at", "result was observed before scored_results_not_before"); }
+     if manifest.bootstrap_seed == 0 { issue(issues, "invalid_oracle", "bootstrap_seed", "bootstrap seed must be non-zero"); }
+     if manifest.repetitions == 0 { issue(issues, "incomplete", "repetitions", "at least one independently reset block is required"); }
+     if manifest.practical_margin_ppm != 50_000 { issue(issues, "protocol_changed", "practical_margin", "practical margin must remain the sealed 0.05"); }
++    if manifest.cells.is_empty() { issue(issues, "incomplete", "cells", "the evidence matrix must contain at least one immutable cell"); }
++    if manifest.blocks.is_empty() { issue(issues, "incomplete", "blocks", "the evidence matrix must contain at least one reset block"); }
++    if manifest.claims.iter().collect::<BTreeSet<_>>().len() != manifest.claims.len() {
++        issue(issues, "duplicate_claim", "claims", "claims must not be repeated");
++    }
+     if manifest.systems.len() != expected_systems().len() { issue(issues, "altered_systems", "systems", "the sealed five-system order is required"); }
+     for (index, (id, role)) in expected_systems().iter().enumerate() {
+         match manifest.systems.get(index) {
+@@ -403,6 +465,22 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+         if !cell_ids.insert(cell.id) { issue(issues, "duplicate_cell", cell.id.to_hex(), "cell identity occurs more than once"); }
+         if cell.id != cell.derived_id() { issue(issues, "altered_cell", cell.id.to_hex(), "cell id does not match its canonical axes"); }
+         if !REQUIRED_METRICS.contains(&cell.primary_metric.as_str()) { issue(issues, "unsupported_claim", cell.id.to_hex(), "primary metric is not in the sealed metric set"); }
++        let expected_count = match cell.topology.as_str() {
++            "community-2-storage" => Some(2),
++            "community-3-storage" => Some(3),
++            "community-4-storage" => Some(4),
++            _ => None,
++        };
++        if expected_count != Some(cell.storage_count) {
++            issue(issues, "altered_cell", cell.id.to_hex(), "topology and storage count are not a sealed pair");
++        }
++        if cell.workload.is_empty() { issue(issues, "altered_cell", cell.id.to_hex(), "workload identity must not be empty"); }
++        if !matches!(cell.cache_state.as_str(), "cold" | "warm") {
++            issue(issues, "altered_cell", cell.id.to_hex(), "cache state is not in the sealed axis set");
++        }
++        if !matches!(cell.condition.as_str(), "healthy" | "one-storage-failure" | "repair" | "scrub") {
++            issue(issues, "altered_cell", cell.id.to_hex(), "condition is not in the sealed axis set");
++        }
+     }
+     if manifest.cells.windows(2).any(|pair| pair[0].id > pair[1].id) { issue(issues, "altered_cells", "order", "cells must use canonical digest order"); }
+     let cell_set: BTreeSet<_> = manifest.cells.iter().map(|c| c.id).collect();
+@@ -411,6 +489,10 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+         if !cell_set.contains(&block.cell_id) { issue(issues, "altered_block", block.id.clone(), "block references an unknown cell"); }
+         if !block_ids.insert((block.cell_id, block.id.clone())) { issue(issues, "duplicate_repetition", block.id.clone(), "paired block occurs more than once"); }
+         if block.id != block.derived_id().to_hex() { issue(issues, "altered_repetition", block.id.clone(), "block id does not match repetition and fault identity"); }
++        if block.repetition >= manifest.repetitions && manifest.repetitions != 0 {
++            issue(issues, "altered_repetition", block.id.clone(), "block repetition is outside the sealed reset range");
++        }
++        if block.fault_identity.is_empty() { issue(issues, "altered_repetition", block.id.clone(), "fault identity must remain explicit"); }
+     }
+     for cell in &manifest.cells {
+         let cell_blocks: Vec<_> = manifest.blocks.iter().filter(|b| b.cell_id == cell.id).collect();
+@@ -418,6 +500,9 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+         for repetition in 0..manifest.repetitions { if !cell_blocks.iter().any(|b| b.repetition == repetition) { issue(issues, "missing_repetition", format!("{}:{repetition}", cell.id), "reset repetition is missing"); } }
+     }
+     let mut threshold_ids = BTreeSet::new();
++    if manifest.thresholds.is_empty() {
++        issue(issues, "incomplete", "thresholds", "the sealed Design threshold oracle cannot be omitted");
++    }
+     for threshold in &manifest.thresholds {
+         if !threshold_ids.insert(threshold.id.clone()) { issue(issues, "duplicate_threshold", threshold.id.clone(), "threshold occurs more than once"); }
+         if !cell_set.contains(&threshold.cell_id) || !REQUIRED_METRICS.contains(&threshold.metric.as_str()) { issue(issues, "unsupported_threshold", threshold.id.clone(), "threshold target is not a sealed cell/metric"); }
+@@ -425,15 +510,18 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     let allowed = ["qualified:distributed-performance", "qualified:design-thresholds", "diagnostic:local-nvme-ceiling"];
+     for claim in &manifest.claims { if !allowed.contains(&claim.as_str()) { issue(issues, "unsupported_claim", claim.clone(), "claim is not defined by the sealed oracle"); } }
+     if !manifest.claims.iter().any(|c| c == "qualified:distributed-performance") { issue(issues, "unsupported_claim", "qualified:distributed-performance", "distributed performance claim is not explicitly registered"); }
++    if !manifest.cells.iter().any(|cell| cell.workload_class == WorkloadClass::Real) {
++        issue(issues, "incomplete", "real_workloads", "at least one real workload is required for composite admission");
++    }
+ }
+ 
+ fn metric_summary(cell_id: Digest, system: &str, samples: &[&Sample]) -> CellSummary {
+     let metrics = REQUIRED_METRICS.iter().map(|metric| {
+         let values: Vec<u64> = samples.iter().filter_map(|s| s.metrics.get(*metric).copied()).collect();
+         let mut sorted = values.clone(); sorted.sort_unstable();
+-        let percentile = |p: f64| -> u64 { let rank = (p * sorted.len() as f64).ceil() as usize; sorted[rank.saturating_sub(1).min(sorted.len() - 1)] };
++        let (p50, p95, p99) = percentile_summary(&values).expect("validated sample metrics");
+         MetricSummary { metric: (*metric).into(), mean: values.iter().map(|v| *v as f64).sum::<f64>() / values.len() as f64,
+-            p50: percentile(0.50), p95: percentile(0.95), p99: percentile(0.99), max: *sorted.last().unwrap() }
++            p50, p95, p99, max: *sorted.last().expect("validated sample metrics") }
+     }).collect();
+     CellSummary { cell_id, system: system.into(), metrics }
+ }
+@@ -441,7 +529,6 @@ fn metric_summary(cell_id: Digest, system: &str, samples: &[&Sample]) -> CellSum
+ #[derive(Clone, Copy)]
+ struct SplitMix64(u64);
+ impl SplitMix64 { fn next(&mut self) -> u64 { self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15); let mut z=self.0; z=(z^(z>>30)).wrapping_mul(0xbf58476d1ce4e5b9); z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb); z^(z>>31) } }
+-fn seed_for(seed: u64, fields: &[&str]) -> u64 { let seed_text = seed.to_string(); let mut all = fields.to_vec(); all.push(&seed_text); u64::from_be_bytes(field_digest("hfs-community-bootstrap-v1", &all).0[..8].try_into().unwrap()) }
+ fn unbiased_index(generator: &mut SplitMix64, bound: usize) -> usize {
+     let bound = bound as u64; let threshold = bound.wrapping_neg() % bound;
+     loop { let candidate = generator.next(); if candidate >= threshold { return (candidate % bound) as usize; } }
+@@ -451,7 +538,12 @@ fn ci_bounds(values: &mut [f64]) -> (f64, f64) { values.sort_by(|a,b| a.partial_
+ /// Paired percentile bootstrap from the sealed protocol.  The same sampled
+ /// index is applied to both systems; no unpaired or analytic interval is used.
+ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Direction, seed: u64, margin: f64) -> Result<(f64, f64, f64, String), AnalysisError> {
+-    if harnessfs.len() != competitor.len() || harnessfs.is_empty() { return Err(invalid("paired bootstrap requires equal non-empty samples")); }
++    if harnessfs.len() != competitor.len() || harnessfs.is_empty() {
++        return Err(invalid("paired bootstrap requires equal non-empty samples"));
++    }
++    if !margin.is_finite() || margin <= 0.0 || harnessfs.iter().chain(competitor).any(|v| *v == 0) {
++        return Err(invalid("paired bootstrap samples and margin must be finite and positive"));
++    }
+     let mut effects = Vec::with_capacity(BOOTSTRAP_RESAMPLES); let mut rng = SplitMix64(seed);
+     for _ in 0..BOOTSTRAP_RESAMPLES {
+         let mut left=0f64; let mut right=0f64;
+@@ -463,7 +555,7 @@ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Dir
+     let point = match direction { Direction::Lower => competitor.iter().map(|v|*v as f64).sum::<f64>() / harnessfs.iter().map(|v|*v as f64).sum::<f64>() - 1.0,
+         Direction::Higher => harnessfs.iter().map(|v|*v as f64).sum::<f64>() / competitor.iter().map(|v|*v as f64).sum::<f64>() - 1.0 };
+     let (lower, upper) = ci_bounds(&mut effects);
+-    let label = if lower > margin { "harnessfs_superior" } else if upper < -margin { "harnessfs_regression" } else if lower >= -margin && upper <= margin { "tie" } else { "inconclusive" };
++    let label = classify_interval(lower, upper, margin)?;
+     Ok((point, lower, upper, label.into()))
+ }
+ 
+@@ -477,12 +569,19 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+     let point = groups.iter().map(|(cell,pairs)| paired_ratio(pairs, cell.direction).ln()).sum::<f64>() / groups.len() as f64;
+     let point = point.exp();
+     let mut values = Vec::with_capacity(BOOTSTRAP_RESAMPLES);
+-    for draw in 0..BOOTSTRAP_RESAMPLES {
++    // The composite oracle uses one deterministic stream over the complete
++    // workload sequence.  Resetting a generator per cell changes the draw
++    // distribution and is not the sealed paired bootstrap algorithm.
++    let mut rng = SplitMix64(seed);
++    for _ in 0..BOOTSTRAP_RESAMPLES {
+         let mut logarithms = Vec::new();
+-        for (cell, pairs) in groups {
+-            let mut rng = SplitMix64(seed_for(seed.wrapping_add(draw as u64), &[&cell.id.to_hex()]));
++        for (_cell, pairs) in groups {
+             let mut h=0f64; let mut c=0f64;
+-            for _ in 0..pairs.len() { let i=(rng.next()%pairs.len() as u64) as usize; h += pairs[i].0.metrics["elapsed_ms"] as f64; c += pairs[i].1.metrics["elapsed_ms"] as f64; }
++            for _ in 0..pairs.len() {
++                let i = unbiased_index(&mut rng, pairs.len());
++                h += pairs[i].0.metrics["elapsed_ms"] as f64;
++                c += pairs[i].1.metrics["elapsed_ms"] as f64;
++            }
+             logarithms.push((c/h).ln());
+         }
+         values.push((logarithms.iter().sum::<f64>() / logarithms.len() as f64).exp());
+@@ -491,7 +590,7 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+ }
+ 
+ fn fmt_num(value: f64) -> String { format!("{value:.9}") }
+-fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
++fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'|' => "\\|".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
+ 
+ /// Analyze a parsed bundle.  Envelope checksum failures are returned as an
+ /// error by `Bundle::from_bytes`; semantic incompleteness is deliberately
+@@ -506,7 +605,12 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+     let blocks: BTreeMap<_, _> = bundle.manifest.blocks.iter().map(|b| ((b.cell_id, b.id.as_str()), b)).collect();
+     let mut seen = BTreeSet::new();
+     let mut valid_samples: BTreeMap<(String, Digest), Vec<&Sample>> = BTreeMap::new();
+-    for sample in &bundle.samples {
++    // Results are an append-only ledger, but callers may hand the analyzer an
++    // equivalent in-memory permutation.  Stable run-id order is the protocol
++    // input to every aggregate and bootstrap draw.
++    let mut ordered_samples: Vec<&Sample> = bundle.samples.iter().collect();
++    ordered_samples.sort_by_key(|sample| sample.run_id);
++    for sample in ordered_samples {
+         let key = sample_key(sample);
+         if !seen.insert(key.clone()) { issue(&mut issues, "duplicate_run", key.clone(), "run identity occurs more than once"); }
+         if sample.run_id != sample.derived_run_id() { issue(&mut issues, "altered_run", key.clone(), "run id does not match its paired axes"); }
+@@ -514,14 +618,28 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+         if cell.is_none() { issue(&mut issues, "altered_cell", key.clone(), "sample references an unknown cell"); }
+         if !systems.contains_key(sample.system.as_str()) { issue(&mut issues, "altered_systems", key.clone(), "sample references an unknown system"); }
+         if !blocks.contains_key(&(sample.cell_id, sample.block_id.as_str())) { issue(&mut issues, "altered_repetition", key.clone(), "sample references an unknown paired block"); }
++        if sample.observed_at == 0 { issue(&mut issues, "invalid_timestamp", key.clone(), "sample observation timestamp must be positive"); }
+         if sample.observed_at < bundle.manifest.scored_results_not_before { issue(&mut issues, "post_result_protocol_change", key.clone(), "sample timestamp predates the sealed result window"); }
++        if sample.observed_at > bundle.manifest.observed_at { issue(&mut issues, "timestamp_order", key.clone(), "sample timestamp exceeds the manifest observation boundary"); }
+         if !valid_metric_set(sample) { issue(&mut issues, "missing_metric", key.clone(), "all required metrics must be present exactly once"); }
+         match sample.status { SampleStatus::Completed if sample.correctness => {}, SampleStatus::Completed => issue(&mut issues, "correctness_failure", key.clone(), "failed correctness outcome is retained and blocks release"), _ => issue(&mut issues, "failed_run", key.clone(), format!("{} outcome is retained and blocks release", sample.status.as_str())) }
+-        if sample.system != "local-nvme" && sample.durability_profile != STABLE_DURABILITY { issue(&mut issues, "durability_mismatch", key.clone(), "distributed systems must acknowledge stable all-required-members durability"); }
++        let distributed_equivalent = sample.system == "local-nvme" || sample.durability_profile == STABLE_DURABILITY;
++        if sample.system != "local-nvme" && sample.durability_profile != STABLE_DURABILITY {
++            issue(&mut issues, "durability_mismatch", key.clone(), "distributed systems must acknowledge stable all-required-members durability");
++            issue(&mut issues, "non_equivalent_run", key.clone(), "diagnostic non-equivalent outcomes cannot enter competitive aggregates");
++        }
+         if sample.system == "local-nvme" && (sample.durability_profile == STABLE_DURABILITY || !sample.durability_profile.starts_with("local-")) { issue(&mut issues, "local_nvme_durability_mislabel", key.clone(), "single-host local NVMe must use an explicit local durability label"); }
+         if sample.raw_outcome.is_empty() { issue(&mut issues, "missing_raw_outcome", key.clone(), "raw outcome bytes must remain visible"); }
+         if sample.parser_input.is_empty() { issue(&mut issues, "missing_parser_input", key.clone(), "parser input bytes must remain visible"); }
+-        if sample.status == SampleStatus::Completed && sample.correctness && valid_metric_set(sample) && cell.is_some() && systems.contains_key(sample.system.as_str()) {
++        let valid_identity = cell.is_some()
++            && systems.contains_key(sample.system.as_str())
++            && blocks.contains_key(&(sample.cell_id, sample.block_id.as_str()))
++            && sample.run_id == sample.derived_run_id()
++            && sample.observed_at >= bundle.manifest.scored_results_not_before;
++        if sample.status == SampleStatus::Completed && sample.correctness && valid_metric_set(sample)
++            && distributed_equivalent && !sample.raw_outcome.is_empty() && !sample.parser_input.is_empty()
++            && valid_identity
++        {
+             valid_samples.entry((sample.system.clone(), sample.cell_id)).or_default().push(sample);
+         }
+     }
+diff --git a/benchmarks/evidence/README.md b/benchmarks/evidence/README.md
+index 19a2a97..05c977b 100644
+--- a/benchmarks/evidence/README.md
++++ b/benchmarks/evidence/README.md
+@@ -25,3 +25,10 @@ Cartesian system × cell × block matrix, paired SplitMix64 bootstrap intervals,
+ thresholds, release composites, and claims. Markdown reports include every raw
+ sample (including failures), all metric summaries, each oracle decision, and a
+ report checksum over every public field.
++
++Analysis is independent of input enumeration: samples are normalized by their
++derived run identity before aggregation. Metrics are required to be complete,
++finite, and positive; diagnostic/non-equivalent durability outcomes stay in
++the retained raw ledger but are excluded from competitive summaries and gates.
++Nearest-rank p50/p95/p99 values and the composite geometric-mean interval use
++the sealed deterministic stream, so a rerun produces identical bytes.
+diff --git a/tests/benchmark/analysis/analysis_contract.rs b/tests/benchmark/analysis/analysis_contract.rs
+index bfb4f09..83920bc 100644
+--- a/tests/benchmark/analysis/analysis_contract.rs
++++ b/tests/benchmark/analysis/analysis_contract.rs
+@@ -73,6 +73,8 @@ fn fixture_and_report_are_byte_reproducible() {
+     let parsed = Bundle::from_bytes(&bytes).expect("canonical fixture");
+     assert_eq!(parsed.to_bytes(), bytes);
+     let first = analyze(&parsed, &anchor(&parsed)); let second = analyze(&parsed, &anchor(&parsed));
++    let mut permuted = fixture(); permuted.samples.reverse();
++    assert_eq!(first.markdown, analyze(&permuted, &anchor(&permuted)).markdown);
+     assert!(first.pass, "issues: {:?}, composites: {:?}", first.issues, first.composites);
+     assert_eq!(first.markdown, second.markdown); validate_report(&first.markdown).unwrap();
+     assert_eq!(first.summaries.len(), 10); assert_eq!(first.summaries.iter().map(|s| s.metrics.len()).sum::<usize>(), 120);
+@@ -97,6 +99,16 @@ fn sha256_and_bootstrap_have_stable_known_shape() {
+     assert!(point > 0.20 && point < 0.40); assert!(lower > 0.05); assert!(upper > lower); assert_eq!(label, "harnessfs_superior");
+ }
+ 
++#[test]
++fn percentile_and_practical_equivalence_boundaries_are_fail_closed() {
++    assert_eq!(percentile_summary(&[5, 1, 4, 2, 3]).unwrap(), (3, 5, 5));
++    assert!(percentile_summary(&[]).is_err());
++    assert_eq!(classify_interval(0.05, 0.10, 0.05).unwrap(), "inconclusive");
++    assert_eq!(classify_interval(-0.05, 0.05, 0.05).unwrap(), "tie");
++    assert_eq!(classify_interval(-0.10, -0.051, 0.05).unwrap(), "harnessfs_regression");
++    assert!(classify_interval(0.2, 0.1, 0.05).is_err());
++}
++
+ #[test]
+ fn missing_duplicate_and_altered_cells_fail_closed() {
+     let mut missing = fixture(); missing.samples.pop(); let report = analyze(&Bundle::from_bytes(&missing.to_bytes()).unwrap(), &anchor(&missing)); assert!(has_issue(&report, "missing_run")); assert!(!report.pass);
+@@ -117,3 +129,17 @@ fn failed_outcomes_unsupported_claims_and_local_durability_never_silently_pass()
+     let mut claim = fixture(); claim.manifest.claims.push("harnessfs_wins_everything".into()); let report = analyze(&Bundle::from_bytes(&claim.to_bytes()).unwrap(), &anchor(&claim)); assert!(has_issue(&report, "unsupported_claim"));
+     let mut local = fixture(); local.samples.iter_mut().find(|s| s.system == "local-nvme").unwrap().durability_profile = STABLE_DURABILITY.into(); let report = analyze(&Bundle::from_bytes(&local.to_bytes()).unwrap(), &anchor(&local)); assert!(has_issue(&report, "local_nvme_durability_mislabel")); assert!(!report.comparisons.iter().any(|c| c.competitor == "local-nvme"));
+ }
++
++#[test]
++fn non_equivalent_distributed_outcomes_remain_visible_but_are_not_ranked() {
++    let mut bundle = fixture();
++    let sample = bundle.samples.iter_mut().find(|s| s.system == "beegfs").unwrap();
++    let altered_cell = sample.cell_id;
++    sample.durability_profile = "diagnostic-non-equivalent-v1".into();
++    let parsed = Bundle::from_bytes(&bundle.to_bytes()).unwrap();
++    let report = analyze(&parsed, &anchor(&parsed));
++    assert!(has_issue(&report, "non_equivalent_run"));
++    assert!(!report.comparisons.iter().any(|c| c.competitor == "beegfs" && c.cell_id == altered_cell));
++    assert!(report.markdown.contains("diagnostic-non-equivalent-v1"));
++    assert!(!report.pass);
++}

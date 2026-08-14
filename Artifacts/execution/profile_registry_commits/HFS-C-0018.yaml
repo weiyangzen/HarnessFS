@@ -1,0 +1,52 @@
+{
+  "acceptance_transaction_path": "m/0018/1786338237-473d402e/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0018/acceptance.yaml",
+  "accepted_evidence_sha256": "1a4495889656a81d3985ede1353d3c2aae2a0570641cbcb2e3bdc62ebeefdf99",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0018-1786337340-984465ca88",
+  "committed_at": "2026-08-10T05:12:41+00:00",
+  "integration_card_sha256": "c911fb9b130cb76ce577fbd1970ce5424533744b6752ed9760f622327114cbb4",
+  "integration_id": "master-hfs-c-0018-1786338237-473d402e",
+  "item_id": "HFS-C-0018",
+  "new_registry_digest": "ccd46d447b6c0d728c1657b5df20038b5525eb0abe417e93644240af7a85df45",
+  "old_registry_digest": "e1a2930fc7d95441ce43eb62281899997abced41fc61cdd2e54e398e8fa9fa9f",
+  "profile_entries": {
+    "CLI-integration": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and self-cleaning temporary control-state/device fixtures beneath the build tree or /tmp; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/control/control.hpp",
+        "src/control/**",
+        "src/cli/**",
+        "tests/cpp/cli/**"
+      ],
+      "oracle": "exit 0; exactly cpp.control_contract, cpp.cli_command_contract, and cli.operator_integration pass, proving plan-only and guarded apply behavior, exact destructive identity and intent, idempotent init/mount/scrub/fsck retry semantics, stale identity/epoch rejection, and translation-unit command self-registration without shared dispatcher edits",
+      "producer": "HFS-C-0018"
+    }
+  },
+  "profile_names": [
+    "CLI-integration"
+  ],
+  "record_digest": "8682d490be836cffbd3f0f5e3875d82ebaf321dca89004858282b8867fe44efd",
+  "registry_after_sha256": "b1ac9d26c51d96b019be0e0dc581ccf5be2c1a06a0548129a9b16835e657db10",
+  "registry_before_sha256": "a4086b9c5b68ee9813f9ca073b396107d2d8bf50dff69115bc03da1e9af8d48b",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

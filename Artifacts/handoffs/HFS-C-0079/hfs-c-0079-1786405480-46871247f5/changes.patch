@@ -1,0 +1,1537 @@
+diff --git a/include/harnessfs/capability/fencing/fencing.hpp b/include/harnessfs/capability/fencing/fencing.hpp
+new file mode 100644
+index 0000000..1d61e95
+--- /dev/null
++++ b/include/harnessfs/capability/fencing/fencing.hpp
+@@ -0,0 +1,240 @@
++#pragma once
++
++#include "harnessfs/capability/token/token.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <map>
++#include <optional>
++#include <span>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::capability::fencing {
++
++using WriteEpoch = std::uint64_t;
++
++// V1 capability tokens carry the write epoch in the first eight bytes of the
++// signed token ID and an issuer-chosen nonce in the remaining eight. This
++// gives every action-specific token an explicit, authenticated epoch binding
++// without widening the canonical capability format.
++[[nodiscard]] token::TokenId epoch_token_id(WriteEpoch epoch,
++                                            std::uint64_t nonce) noexcept;
++
++enum class Action : std::uint8_t {
++  cached_read = 1,
++  write = 2,
++  repair = 3,
++  deletion = 4,
++  publication = 5,
++};
++
++enum class Decision : std::uint8_t { deny = 0, allow = 1 };
++
++enum class Errc : std::uint8_t {
++  ok = 0,
++  invalid_argument,
++  invalid_configuration,
++  invalid_commit_proof,
++  stale_commit,
++  stale_term,
++  no_quorum,
++  stale_session,
++  session_expired,
++  callback_unavailable,
++  stale_callback_generation,
++  lease_conflict,
++  stale_epoch,
++  lease_expired,
++  counter_exhausted,
++  corrupt_checkpoint,
++};
++
++struct Status {
++  Errc code{Errc::ok};
++  std::string message;
++  std::uint64_t current{};
++  std::uint64_t proposed{};
++
++  [[nodiscard]] static Status success() { return {}; }
++  [[nodiscard]] static Status failure(Errc code, std::string message,
++                                      std::uint64_t current = 0,
++                                      std::uint64_t proposed = 0) {
++    return {code, std::move(message), current, proposed};
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return code == Errc::ok;
++  }
++};
++
++template <class T>
++struct Result {
++  Status status;
++  T value{};
++
++  [[nodiscard]] static Result success(T value) {
++    return {Status::success(), std::move(value)};
++  }
++  [[nodiscard]] static Result failure(Status status) {
++    return {std::move(status), {}};
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return static_cast<bool>(status);
++  }
++};
++
++struct Configuration {
++  token::ClusterId cluster{};
++  std::uint32_t voter_count{};
++  std::uint64_t configuration_epoch{};
++  std::uint64_t maximum_callback_silence_seconds{};
++};
++
++// A CommitProof represents the already-committed Raft entry enclosing a
++// transition. It is deliberately not a network vote collector. Callers pass a
++// proof only after durable majority commitment; this component additionally
++// rejects minority counts, configuration drift, stale terms, and reused log
++// indexes.
++struct CommitProof {
++  session::Term term{};
++  session::CommitIndex index{};
++  std::uint64_t configuration_epoch{};
++  std::uint32_t voter_count{};
++  std::uint32_t acknowledgements{};
++};
++
++struct Lease {
++  token::ObjectId object{};
++  session::SessionToken session{};
++  session::Term term{};
++  WriteEpoch epoch{};
++  std::uint64_t expires_at_unix_seconds{};
++
++  friend bool operator==(const Lease&, const Lease&) = default;
++};
++
++struct CallbackConnection {
++  session::SessionToken session{};
++  std::uint64_t generation{};
++
++  friend bool operator==(const CallbackConnection&,
++                         const CallbackConnection&) = default;
++};
++
++// The capability is signed by capability::token. The remaining fields bind it
++// to the current Raft/session/write-epoch and callback-channel authority.
++struct Credential {
++  token::PrincipalId principal{};
++  token::ObjectId object{};
++  session::SessionToken session{};
++  session::Term term{};
++  WriteEpoch epoch{};
++  std::uint64_t callback_generation{};
++  Action action{};
++  std::vector<std::byte> capability;
++};
++
++// Authority is a single-threaded deterministic Raft-state-machine component.
++// observe_voters, callback methods, and advance_time are local fail-closed
++// observations; they can remove authority but cannot grant it. Every granting
++// transition requires a fresh CommitProof.
++class Authority final {
++ public:
++  [[nodiscard]] static Result<Authority> create(
++      Configuration configuration, token::Verifier verifier,
++      std::uint64_t initial_time_unix_seconds = 0);
++
++  [[nodiscard]] const Configuration& configuration() const noexcept;
++  [[nodiscard]] session::Term term() const noexcept;
++  [[nodiscard]] session::CommitIndex last_commit_index() const noexcept;
++  [[nodiscard]] std::uint64_t now() const noexcept;
++  [[nodiscard]] bool quorum_confirmed() const noexcept;
++
++  // Seeing a minority immediately and permanently revokes current local
++  // sessions, callbacks, cached-read authority, and write epochs. Merely seeing
++  // peers again does not restore authority; a committed transition is needed.
++  [[nodiscard]] Status observe_voters(std::uint32_t available_voters);
++  [[nodiscard]] Status commit_barrier(const CommitProof& proof);
++
++  [[nodiscard]] Status commit_session(
++      session::SessionToken session, std::uint64_t expires_at_unix_seconds,
++      const CommitProof& proof);
++  [[nodiscard]] Status renew_session(
++      session::SessionToken session, std::uint64_t expires_at_unix_seconds,
++      const CommitProof& proof);
++
++  [[nodiscard]] Result<CallbackConnection> connect_callbacks(
++      session::SessionToken session, std::uint64_t generation);
++  [[nodiscard]] Result<bool> receive_callback(
++      CallbackConnection connection, std::uint64_t sequence);
++  [[nodiscard]] Result<bool> report_callback_loss(
++      CallbackConnection connection);
++  [[nodiscard]] Status advance_time(std::uint64_t now_unix_seconds);
++
++  [[nodiscard]] Result<Lease> commit_lease(
++      session::SessionToken session, token::ObjectId object,
++      std::uint64_t expires_at_unix_seconds, const CommitProof& proof);
++  [[nodiscard]] Status commit_release(const Lease& lease,
++                                      const CommitProof& proof);
++
++  [[nodiscard]] Decision authorize(
++      const Credential& credential) const noexcept;
++
++  template <class Operation>
++    requires std::invocable<Operation>
++  Decision authorize_and_apply(const Credential& credential,
++                               Operation&& operation) const {
++    const auto decision = authorize(credential);
++    if (decision == Decision::deny) return decision;
++    std::invoke(std::forward<Operation>(operation));
++    return Decision::allow;
++  }
++
++  // Durable state includes monotonic session and object-epoch counters. Local
++  // quorum/callback authority is intentionally absent: restore starts fenced
++  // and requires a newer committed session and epoch before granting access.
++  [[nodiscard]] std::vector<std::byte> checkpoint() const;
++  [[nodiscard]] static Result<Authority> restore(
++      std::span<const std::byte> checkpoint, token::Verifier verifier);
++
++ private:
++  struct SessionRecord {
++    session::SessionToken token;
++    std::uint64_t expires_at{};
++    bool locally_fenced{true};
++  };
++  struct CallbackRecord {
++    CallbackConnection connection;
++    std::uint64_t maximum_generation{};
++    std::uint64_t last_sequence{};
++    std::uint64_t deadline{};
++    bool healthy{};
++  };
++  struct LeaseRecord {
++    WriteEpoch last_epoch{};
++    std::optional<Lease> current;
++    bool revoked{true};
++  };
++
++  Configuration configuration_;
++  token::Verifier verifier_;
++  session::Term term_{};
++  session::CommitIndex last_commit_index_{};
++  std::uint64_t now_{};
++  bool quorum_confirmed_{};
++  std::map<session::ClientId, SessionRecord> sessions_;
++  std::map<session::ClientId, CallbackRecord> callbacks_;
++  std::map<token::ObjectId, LeaseRecord> leases_;
++
++  [[nodiscard]] Status validate_proof(const CommitProof& proof) const;
++  void accept_proof(const CommitProof& proof);
++  [[nodiscard]] Status require_session(
++      session::SessionToken session) const;
++  [[nodiscard]] Status require_callback(
++      session::SessionToken session) const;
++  void fence_session(session::ClientId client);
++};
++
++}  // namespace harnessfs::capability::fencing
+diff --git a/src/capability/fencing/fencing.cc b/src/capability/fencing/fencing.cc
+new file mode 100644
+index 0000000..71d110e
+--- /dev/null
++++ b/src/capability/fencing/fencing.cc
+@@ -0,0 +1,619 @@
++#include "harnessfs/capability/fencing/fencing.hpp"
++
++#include <algorithm>
++#include <array>
++#include <limits>
++#include <string_view>
++
++namespace harnessfs::capability::fencing {
++namespace {
++
++constexpr std::uint32_t kCheckpointMagic = 0x46434648U;  // HFCF
++constexpr std::uint16_t kCheckpointVersion = 1;
++constexpr std::size_t kMaximumCheckpointBytes = 64U * 1024U * 1024U;
++constexpr std::uint64_t kMaximumRecords = 1024U * 1024U;
++
++template <class T>
++bool all_zero(const T& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](auto byte) { return byte == 0; });
++}
++
++bool valid_action(Action action) noexcept {
++  const auto value = static_cast<std::uint8_t>(action);
++  return value >= static_cast<std::uint8_t>(Action::cached_read) &&
++         value <= static_cast<std::uint8_t>(Action::publication);
++}
++
++token::Operation operation_for(Action action) noexcept {
++  switch (action) {
++    case Action::cached_read:
++      return token::Operation::read_data;
++    case Action::write:
++      return token::Operation::store_extent;
++    case Action::repair:
++      return token::Operation::repair_extent;
++    case Action::deletion:
++      return token::Operation::remove_extent;
++    case Action::publication:
++      return token::Operation::mutate_file;
++  }
++  return static_cast<token::Operation>(0);
++}
++
++WriteEpoch token_epoch(const token::TokenId& token_id) noexcept {
++  WriteEpoch value{};
++  for (std::size_t index = 0; index != sizeof(value); ++index) {
++    value = (value << 8U) | token_id[index];
++  }
++  return value;
++}
++
++Status failure(Errc code, std::string_view message,
++               std::uint64_t current = 0, std::uint64_t proposed = 0) {
++  return Status::failure(code, std::string(message), current, proposed);
++}
++
++void put_u8(std::vector<std::byte>& output, std::uint8_t value) {
++  output.push_back(static_cast<std::byte>(value));
++}
++
++void put_u16(std::vector<std::byte>& output, std::uint16_t value) {
++  for (unsigned shift = 0; shift != 16; shift += 8) {
++    put_u8(output, static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++void put_u32(std::vector<std::byte>& output, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    put_u8(output, static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++void put_u64(std::vector<std::byte>& output, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    put_u8(output, static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++template <class T>
++void put_bytes(std::vector<std::byte>& output, const T& value) {
++  for (const auto byte : value) put_u8(output, static_cast<std::uint8_t>(byte));
++}
++
++std::uint32_t crc32c(std::span<const std::byte> bytes) {
++  std::uint32_t crc = ~std::uint32_t{};
++  for (const auto value : bytes) {
++    crc ^= std::to_integer<std::uint8_t>(value);
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f63b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++class Reader {
++ public:
++  explicit Reader(std::span<const std::byte> input) : input_(input) {}
++
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) return false;
++    value = std::to_integer<std::uint8_t>(input_[offset_++]);
++    return true;
++  }
++  bool u16(std::uint16_t& value) {
++    std::uint64_t wide{};
++    if (!integer(2, wide)) return false;
++    value = static_cast<std::uint16_t>(wide);
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    std::uint64_t wide{};
++    if (!integer(4, wide)) return false;
++    value = static_cast<std::uint32_t>(wide);
++    return true;
++  }
++  bool u64(std::uint64_t& value) { return integer(8, value); }
++
++  template <class T>
++  bool bytes(T& value) {
++    if (remaining() < value.size()) return false;
++    for (auto& byte : value) {
++      byte = std::to_integer<std::uint8_t>(input_[offset_++]);
++    }
++    return true;
++  }
++
++  [[nodiscard]] bool empty() const noexcept { return offset_ == input_.size(); }
++
++ private:
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return input_.size() - offset_;
++  }
++  bool integer(std::size_t count, std::uint64_t& value) {
++    if (remaining() < count) return false;
++    value = 0;
++    for (std::size_t index = 0; index != count; ++index) {
++      value |= static_cast<std::uint64_t>(
++                   std::to_integer<std::uint8_t>(input_[offset_++]))
++               << (index * 8U);
++    }
++    return true;
++  }
++
++  std::span<const std::byte> input_;
++  std::size_t offset_{};
++};
++
++}  // namespace
++
++token::TokenId epoch_token_id(WriteEpoch epoch,
++                              std::uint64_t nonce) noexcept {
++  token::TokenId result{};
++  for (std::size_t index = 0; index != sizeof(epoch); ++index) {
++    const auto shift = static_cast<unsigned>((sizeof(epoch) - index - 1) * 8U);
++    result[index] = static_cast<std::uint8_t>(epoch >> shift);
++    result[sizeof(epoch) + index] =
++        static_cast<std::uint8_t>(nonce >> shift);
++  }
++  return result;
++}
++
++Result<Authority> Authority::create(Configuration configuration,
++                                    token::Verifier verifier,
++                                    std::uint64_t initial_time_unix_seconds) {
++  if (all_zero(configuration.cluster) || configuration.voter_count < 2 ||
++      configuration.configuration_epoch == 0 ||
++      configuration.maximum_callback_silence_seconds == 0) {
++    return Result<Authority>::failure(
++        failure(Errc::invalid_configuration, "invalid fencing configuration"));
++  }
++  Authority authority;
++  authority.configuration_ = configuration;
++  authority.verifier_ = std::move(verifier);
++  authority.now_ = initial_time_unix_seconds;
++  return Result<Authority>::success(std::move(authority));
++}
++
++const Configuration& Authority::configuration() const noexcept {
++  return configuration_;
++}
++session::Term Authority::term() const noexcept { return term_; }
++session::CommitIndex Authority::last_commit_index() const noexcept {
++  return last_commit_index_;
++}
++std::uint64_t Authority::now() const noexcept { return now_; }
++bool Authority::quorum_confirmed() const noexcept { return quorum_confirmed_; }
++
++Status Authority::validate_proof(const CommitProof& proof) const {
++  const auto majority = configuration_.voter_count / 2U + 1U;
++  if (proof.voter_count != configuration_.voter_count ||
++      proof.configuration_epoch != configuration_.configuration_epoch ||
++      proof.acknowledgements < majority ||
++      proof.acknowledgements > proof.voter_count || proof.term == 0 ||
++      proof.index == 0) {
++    return failure(Errc::invalid_commit_proof,
++                   "proof is not a majority commit for this configuration");
++  }
++  if (proof.term < term_) {
++    return failure(Errc::stale_term, "commit proof term is stale", term_,
++                   proof.term);
++  }
++  if (proof.index <= last_commit_index_) {
++    return failure(Errc::stale_commit, "commit index did not advance",
++                   last_commit_index_, proof.index);
++  }
++  return Status::success();
++}
++
++void Authority::accept_proof(const CommitProof& proof) {
++  if (proof.term > term_) {
++    for (auto& [object, lease] : leases_) {
++      (void)object;
++      lease.revoked = true;
++    }
++  }
++  term_ = proof.term;
++  last_commit_index_ = proof.index;
++  quorum_confirmed_ = true;
++}
++
++Status Authority::observe_voters(std::uint32_t available_voters) {
++  if (available_voters > configuration_.voter_count) {
++    return failure(Errc::invalid_argument, "available voters exceed membership",
++                   configuration_.voter_count, available_voters);
++  }
++  const auto majority = configuration_.voter_count / 2U + 1U;
++  if (available_voters < majority) {
++    quorum_confirmed_ = false;
++    for (auto& [client, session] : sessions_) {
++      (void)session;
++      fence_session(client);
++    }
++    for (auto& [object, lease] : leases_) {
++      (void)object;
++      lease.revoked = true;
++    }
++  }
++  return Status::success();
++}
++
++Status Authority::commit_barrier(const CommitProof& proof) {
++  if (const auto status = validate_proof(proof); !status) return status;
++  accept_proof(proof);
++  return Status::success();
++}
++
++Status Authority::commit_session(session::SessionToken session,
++                                 std::uint64_t expires_at_unix_seconds,
++                                 const CommitProof& proof) {
++  if (session.client.nil() || session.fencing_epoch == 0 ||
++      expires_at_unix_seconds <= now_) {
++    return failure(Errc::invalid_argument, "invalid session grant");
++  }
++  if (const auto status = validate_proof(proof); !status) return status;
++  const auto found = sessions_.find(session.client);
++  if (found != sessions_.end() &&
++      session.fencing_epoch <= found->second.token.fencing_epoch) {
++    return failure(Errc::stale_session, "session epoch did not advance",
++                   found->second.token.fencing_epoch, session.fencing_epoch);
++  }
++  accept_proof(proof);
++  for (auto& [object, lease] : leases_) {
++    (void)object;
++    if (lease.current && lease.current->session.client == session.client) {
++      lease.revoked = true;
++    }
++  }
++  sessions_[session.client] = {session, expires_at_unix_seconds, false};
++  auto& callback = callbacks_[session.client];
++  callback.connection = {session, 0};
++  callback.last_sequence = 0;
++  callback.deadline = 0;
++  callback.healthy = false;
++  return Status::success();
++}
++
++Status Authority::renew_session(session::SessionToken session,
++                                std::uint64_t expires_at_unix_seconds,
++                                const CommitProof& proof) {
++  if (expires_at_unix_seconds <= now_) {
++    return failure(Errc::invalid_argument, "session expiry is not in the future");
++  }
++  if (const auto status = validate_proof(proof); !status) return status;
++  if (const auto status = require_session(session); !status) return status;
++  accept_proof(proof);
++  sessions_.find(session.client)->second.expires_at = expires_at_unix_seconds;
++  return Status::success();
++}
++
++Status Authority::require_session(session::SessionToken session) const {
++  const auto found = sessions_.find(session.client);
++  if (found == sessions_.end() || found->second.token != session ||
++      found->second.locally_fenced) {
++    return failure(Errc::stale_session, "session has no current authority");
++  }
++  if (now_ >= found->second.expires_at) {
++    return failure(Errc::session_expired, "session authority expired");
++  }
++  return Status::success();
++}
++
++Status Authority::require_callback(session::SessionToken session) const {
++  const auto found = callbacks_.find(session.client);
++  if (found == callbacks_.end() || found->second.connection.session != session ||
++      !found->second.healthy || found->second.connection.generation == 0 ||
++      now_ >= found->second.deadline) {
++    return failure(Errc::callback_unavailable,
++                   "callback recall channel is not authoritative");
++  }
++  return Status::success();
++}
++
++Result<CallbackConnection> Authority::connect_callbacks(
++    session::SessionToken session, std::uint64_t generation) {
++  if (!quorum_confirmed_) {
++    return Result<CallbackConnection>::failure(
++        failure(Errc::no_quorum, "quorum has not been committed locally"));
++  }
++  if (const auto status = require_session(session); !status) {
++    return Result<CallbackConnection>::failure(status);
++  }
++  auto& callback = callbacks_[session.client];
++  if (generation == 0 || generation <= callback.maximum_generation) {
++    return Result<CallbackConnection>::failure(failure(
++        Errc::stale_callback_generation,
++        "callback connection generation did not advance",
++        callback.maximum_generation, generation));
++  }
++  if (now_ > std::numeric_limits<std::uint64_t>::max() -
++                 configuration_.maximum_callback_silence_seconds) {
++    return Result<CallbackConnection>::failure(
++        failure(Errc::counter_exhausted, "callback deadline overflow"));
++  }
++  callback.connection = {session, generation};
++  callback.maximum_generation = generation;
++  callback.last_sequence = 0;
++  callback.deadline =
++      now_ + configuration_.maximum_callback_silence_seconds;
++  callback.healthy = true;
++  return Result<CallbackConnection>::success(callback.connection);
++}
++
++Result<bool> Authority::receive_callback(CallbackConnection connection,
++                                         std::uint64_t sequence) {
++  const auto found = callbacks_.find(connection.session.client);
++  if (found == callbacks_.end() ||
++      found->second.connection != connection || sequence == 0 ||
++      sequence <= found->second.last_sequence) {
++    return Result<bool>::failure(failure(
++        Errc::stale_callback_generation, "stale or replayed callback"));
++  }
++  if (const auto status = require_session(connection.session); !status) {
++    return Result<bool>::failure(status);
++  }
++  if (!found->second.healthy || now_ >= found->second.deadline) {
++    fence_session(connection.session.client);
++    return Result<bool>::failure(
++        failure(Errc::callback_unavailable, "callback channel was lost"));
++  }
++  if (now_ > std::numeric_limits<std::uint64_t>::max() -
++                 configuration_.maximum_callback_silence_seconds) {
++    return Result<bool>::failure(
++        failure(Errc::counter_exhausted, "callback deadline overflow"));
++  }
++  found->second.last_sequence = sequence;
++  found->second.deadline =
++      now_ + configuration_.maximum_callback_silence_seconds;
++  return Result<bool>::success(true);
++}
++
++Result<bool> Authority::report_callback_loss(CallbackConnection connection) {
++  const auto found = callbacks_.find(connection.session.client);
++  if (found == callbacks_.end() || found->second.connection != connection) {
++    return Result<bool>::success(false);
++  }
++  if (!found->second.healthy) return Result<bool>::success(false);
++  fence_session(connection.session.client);
++  return Result<bool>::success(true);
++}
++
++void Authority::fence_session(session::ClientId client) {
++  const auto session_found = sessions_.find(client);
++  if (session_found != sessions_.end()) session_found->second.locally_fenced = true;
++  const auto callback_found = callbacks_.find(client);
++  if (callback_found != callbacks_.end()) callback_found->second.healthy = false;
++  for (auto& [object, lease] : leases_) {
++    (void)object;
++    if (lease.current && lease.current->session.client == client) {
++      lease.revoked = true;
++    }
++  }
++}
++
++Status Authority::advance_time(std::uint64_t now_unix_seconds) {
++  if (now_unix_seconds < now_) {
++    return failure(Errc::invalid_argument, "time moved backwards", now_,
++                   now_unix_seconds);
++  }
++  now_ = now_unix_seconds;
++  std::vector<session::ClientId> fenced;
++  for (const auto& [client, value] : sessions_) {
++    const auto callback = callbacks_.find(client);
++    if (!value.locally_fenced &&
++        (now_ >= value.expires_at ||
++         (callback != callbacks_.end() && callback->second.healthy &&
++          now_ >= callback->second.deadline))) {
++      fenced.push_back(client);
++    }
++  }
++  for (const auto& client : fenced) fence_session(client);
++  return Status::success();
++}
++
++Result<Lease> Authority::commit_lease(
++    session::SessionToken session, token::ObjectId object,
++    std::uint64_t expires_at_unix_seconds, const CommitProof& proof) {
++  if (all_zero(object) || expires_at_unix_seconds <= now_) {
++    return Result<Lease>::failure(
++        failure(Errc::invalid_argument, "invalid write-epoch grant"));
++  }
++  if (const auto status = validate_proof(proof); !status) {
++    return Result<Lease>::failure(status);
++  }
++  if (const auto status = require_session(session); !status) {
++    return Result<Lease>::failure(status);
++  }
++  if (const auto status = require_callback(session); !status) {
++    return Result<Lease>::failure(status);
++  }
++  const auto session_expiry = sessions_.find(session.client)->second.expires_at;
++  if (expires_at_unix_seconds > session_expiry) {
++    return Result<Lease>::failure(failure(
++        Errc::invalid_argument, "write epoch outlives its session",
++        session_expiry, expires_at_unix_seconds));
++  }
++  auto& record = leases_[object];
++  const bool current_in_proposed_term =
++      record.current && !record.revoked &&
++      record.current->term == proof.term &&
++      now_ < record.current->expires_at_unix_seconds;
++  if (current_in_proposed_term && record.current->session != session) {
++    return Result<Lease>::failure(
++        failure(Errc::lease_conflict, "another session owns this write epoch",
++                record.current->epoch, record.current->epoch));
++  }
++  if (record.last_epoch == std::numeric_limits<WriteEpoch>::max()) {
++    return Result<Lease>::failure(
++        failure(Errc::counter_exhausted, "write epoch exhausted"));
++  }
++  accept_proof(proof);
++  Lease lease{object, session, term_, record.last_epoch + 1,
++              expires_at_unix_seconds};
++  record.last_epoch = lease.epoch;
++  record.current = lease;
++  record.revoked = false;
++  return Result<Lease>::success(lease);
++}
++
++Status Authority::commit_release(const Lease& lease,
++                                 const CommitProof& proof) {
++  if (const auto status = validate_proof(proof); !status) return status;
++  const auto found = leases_.find(lease.object);
++  if (found == leases_.end() || !found->second.current ||
++      *found->second.current != lease || found->second.revoked ||
++      lease.term != proof.term) {
++    return failure(Errc::stale_epoch, "write epoch is not current");
++  }
++  accept_proof(proof);
++  found->second.revoked = true;
++  return Status::success();
++}
++
++Decision Authority::authorize(const Credential& credential) const noexcept {
++  if (!quorum_confirmed_ || !valid_action(credential.action) ||
++      credential.term != term_) {
++    return Decision::deny;
++  }
++  const auto session_found = sessions_.find(credential.session.client);
++  if (session_found == sessions_.end() ||
++      session_found->second.token != credential.session ||
++      session_found->second.locally_fenced ||
++      now_ >= session_found->second.expires_at) {
++    return Decision::deny;
++  }
++  const auto callback_found = callbacks_.find(credential.session.client);
++  if (callback_found == callbacks_.end() || !callback_found->second.healthy ||
++      callback_found->second.connection.session != credential.session ||
++      callback_found->second.connection.generation !=
++          credential.callback_generation ||
++      now_ >= callback_found->second.deadline) {
++    return Decision::deny;
++  }
++  const auto lease_found = leases_.find(credential.object);
++  if (lease_found == leases_.end() || !lease_found->second.current ||
++      lease_found->second.revoked ||
++      lease_found->second.current->object != credential.object ||
++      lease_found->second.current->session != credential.session ||
++      lease_found->second.current->term != credential.term ||
++      lease_found->second.current->epoch != credential.epoch ||
++      now_ >= lease_found->second.current->expires_at_unix_seconds) {
++    return Decision::deny;
++  }
++  const auto capability = verifier_.verify(credential.capability, now_);
++  if (!capability) return Decision::deny;
++  const auto& grant = capability->grant;
++  return grant.cluster == configuration_.cluster &&
++                 grant.principal == credential.principal &&
++                 grant.object == credential.object &&
++                 grant.operation == operation_for(credential.action) &&
++                 grant.term == credential.term &&
++                 grant.session == credential.session &&
++                 token_epoch(grant.token_id) == credential.epoch
++             ? Decision::allow
++             : Decision::deny;
++}
++
++std::vector<std::byte> Authority::checkpoint() const {
++  std::vector<std::byte> output;
++  put_u32(output, kCheckpointMagic);
++  put_u16(output, kCheckpointVersion);
++  put_u16(output, 0);
++  put_bytes(output, configuration_.cluster);
++  put_u32(output, configuration_.voter_count);
++  put_u64(output, configuration_.configuration_epoch);
++  put_u64(output, configuration_.maximum_callback_silence_seconds);
++  put_u64(output, term_);
++  put_u64(output, last_commit_index_);
++  put_u64(output, now_);
++  put_u64(output, sessions_.size());
++  for (const auto& [client, value] : sessions_) {
++    put_bytes(output, client.bytes);
++    put_u64(output, value.token.fencing_epoch);
++    put_u64(output, value.expires_at);
++  }
++  put_u64(output, leases_.size());
++  for (const auto& [object, value] : leases_) {
++    put_bytes(output, object);
++    put_u64(output, value.last_epoch);
++  }
++  put_u32(output, crc32c(output));
++  return output;
++}
++
++Result<Authority> Authority::restore(std::span<const std::byte> checkpoint,
++                                     token::Verifier verifier) {
++  auto corrupt = [](std::string_view detail) {
++    return Result<Authority>::failure(
++        failure(Errc::corrupt_checkpoint, detail));
++  };
++  if (checkpoint.size() < 4 || checkpoint.size() > kMaximumCheckpointBytes) {
++    return corrupt("invalid checkpoint length");
++  }
++  const auto payload = checkpoint.first(checkpoint.size() - 4);
++  Reader checksum_reader(checkpoint.last(4));
++  std::uint32_t checksum{};
++  if (!checksum_reader.u32(checksum) || checksum != crc32c(payload)) {
++    return corrupt("checkpoint checksum mismatch");
++  }
++  Reader reader(payload);
++  std::uint32_t magic{};
++  std::uint16_t version{};
++  std::uint16_t reserved{};
++  Configuration configuration;
++  session::Term term{};
++  session::CommitIndex commit_index{};
++  std::uint64_t now{};
++  std::uint64_t session_count{};
++  if (!reader.u32(magic) || magic != kCheckpointMagic ||
++      !reader.u16(version) || version != kCheckpointVersion ||
++      !reader.u16(reserved) || reserved != 0 ||
++      !reader.bytes(configuration.cluster) ||
++      !reader.u32(configuration.voter_count) ||
++      !reader.u64(configuration.configuration_epoch) ||
++      !reader.u64(configuration.maximum_callback_silence_seconds) ||
++      !reader.u64(term) || !reader.u64(commit_index) || !reader.u64(now) ||
++      !reader.u64(session_count) || session_count > kMaximumRecords) {
++    return corrupt("invalid checkpoint header");
++  }
++  auto created = create(configuration, std::move(verifier), now);
++  if (!created) return corrupt("invalid checkpoint configuration");
++  auto authority = std::move(created.value);
++  authority.term_ = term;
++  authority.last_commit_index_ = commit_index;
++  for (std::uint64_t index = 0; index != session_count; ++index) {
++    session::ClientId client;
++    std::uint64_t epoch{};
++    std::uint64_t expiry{};
++    if (!reader.bytes(client.bytes) || !reader.u64(epoch) ||
++        !reader.u64(expiry) || client.nil() || epoch == 0 ||
++        !authority.sessions_
++             .emplace(client,
++                      SessionRecord{{client, epoch}, expiry, true})
++             .second) {
++      return corrupt("invalid session record");
++    }
++  }
++  std::uint64_t lease_count{};
++  if (!reader.u64(lease_count) || lease_count > kMaximumRecords) {
++    return corrupt("invalid lease count");
++  }
++  for (std::uint64_t index = 0; index != lease_count; ++index) {
++    token::ObjectId object{};
++    std::uint64_t epoch{};
++    if (!reader.bytes(object) || !reader.u64(epoch) || all_zero(object) ||
++        epoch == 0 ||
++        !authority.leases_
++             .emplace(object, LeaseRecord{epoch, std::nullopt, true})
++             .second) {
++      return corrupt("invalid lease record");
++    }
++  }
++  if (!reader.empty() || (term == 0) != (commit_index == 0)) {
++    return corrupt("inconsistent checkpoint tail");
++  }
++  return Result<Authority>::success(std::move(authority));
++}
++
++}  // namespace harnessfs::capability::fencing
+diff --git a/src/capability/fencing/hfs-module.cmake b/src/capability/fencing/hfs-module.cmake
+new file mode 100644
+index 0000000..203a64e
+--- /dev/null
++++ b/src/capability/fencing/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME capability_fencing
++    TYPE STATIC_LIBRARY
++    SOURCES fencing.cc
++    MODULE_DEPENDENCIES capability_token
++  )
++  target_include_directories(
++    hfs_capability_fencing
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/capability/fencing/fencing_contract_test.cc b/tests/cpp/capability/fencing/fencing_contract_test.cc
+new file mode 100644
+index 0000000..fe12ef7
+--- /dev/null
++++ b/tests/cpp/capability/fencing/fencing_contract_test.cc
+@@ -0,0 +1,378 @@
++#include "harnessfs/capability/fencing/fencing.hpp"
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace fencing = harnessfs::capability::fencing;
++namespace session = harnessfs::session;
++namespace token = harnessfs::capability::token;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++template <class T>
++T filled(std::uint8_t value) {
++  T result{};
++  result.fill(value);
++  return result;
++}
++
++const auto kCluster = filled<token::ClusterId>(0x11);
++const auto kPrincipal = filled<token::PrincipalId>(0x22);
++const auto kObject = filled<token::ObjectId>(0x33);
++const auto kOtherObject = filled<token::ObjectId>(0x34);
++const auto kIssuerId = filled<token::IssuerId>(0x44);
++const auto kSigningKey = filled<token::SigningKey>(0x55);
++
++session::SessionToken client(std::uint8_t tag, std::uint64_t epoch = 1) {
++  session::ClientId id;
++  id.bytes.back() = tag;
++  return {id, epoch};
++}
++
++token::Operation operation_for(fencing::Action action) {
++  switch (action) {
++    case fencing::Action::cached_read:
++      return token::Operation::read_data;
++    case fencing::Action::write:
++      return token::Operation::store_extent;
++    case fencing::Action::repair:
++      return token::Operation::repair_extent;
++    case fencing::Action::deletion:
++      return token::Operation::remove_extent;
++    case fencing::Action::publication:
++      return token::Operation::mutate_file;
++  }
++  return static_cast<token::Operation>(0);
++}
++
++token::Verifier verifier() {
++  token::Verifier value({600});
++  REQUIRE(value.trust({kIssuerId, kSigningKey}));
++  return value;
++}
++
++fencing::Authority authority() {
++  auto created = fencing::Authority::create(
++      {kCluster, 3, 7, 500}, verifier(), 1'000);
++  REQUIRE(created);
++  return std::move(created.value);
++}
++
++fencing::CommitProof proof(std::uint64_t term, std::uint64_t index,
++                           std::uint32_t acknowledgements = 2) {
++  return {term, index, 7, 3, acknowledgements};
++}
++
++std::vector<std::byte> capability(
++    fencing::Action action, session::SessionToken owner, std::uint64_t term,
++    fencing::WriteEpoch epoch, token::ObjectId object = kObject,
++    std::uint64_t expires_at = 1'400,
++    std::uint8_t token_tag = 0x66) {
++  const token::Grant grant{kCluster,
++                           kPrincipal,
++                           object,
++                           operation_for(action),
++                           term,
++                           owner,
++                           1'000,
++                           expires_at,
++                           fencing::epoch_token_id(
++                               epoch, static_cast<std::uint64_t>(token_tag))};
++  const auto encoded = token::Issuer(kIssuerId, kSigningKey, {600}).issue(grant);
++  REQUIRE(encoded);
++  return {encoded->begin(), encoded->end()};
++}
++
++fencing::Credential credential(
++    const fencing::Lease& lease,
++    const fencing::CallbackConnection& connection, fencing::Action action,
++    std::uint64_t capability_expiry = 1'400) {
++  return {kPrincipal,
++          lease.object,
++          lease.session,
++          lease.term,
++          lease.epoch,
++          connection.generation,
++          action,
++          capability(action, lease.session, lease.term, lease.epoch,
++                     lease.object,
++                     capability_expiry,
++                     static_cast<std::uint8_t>(0x70 +
++                                               static_cast<unsigned>(action)))};
++}
++
++struct LiveAuthority {
++  fencing::Authority state;
++  session::SessionToken owner;
++  fencing::CallbackConnection callback;
++  fencing::Lease lease;
++  std::uint64_t next_index{3};
++};
++
++LiveAuthority live() {
++  auto state = authority();
++  const auto owner = client(1);
++  REQUIRE(state.commit_session(owner, 1'900, proof(5, 1)));
++  const auto callback = state.connect_callbacks(owner, 10);
++  REQUIRE(callback);
++  const auto lease = state.commit_lease(owner, kObject, 1'800, proof(5, 2));
++  REQUIRE(lease && lease.value.epoch == 1);
++  return {std::move(state), owner, callback.value, lease.value, 3};
++}
++
++constexpr std::array kActions{
++    fencing::Action::cached_read, fencing::Action::write,
++    fencing::Action::repair, fencing::Action::deletion,
++    fencing::Action::publication};
++
++void all_positive_paths_share_one_exclusive_committed_epoch() {
++  auto active = live();
++  std::size_t progress{};
++  for (const auto action : kActions) {
++    const auto request = credential(active.lease, active.callback, action);
++    REQUIRE(active.state.authorize_and_apply(request, [&] { ++progress; }) ==
++            fencing::Decision::allow);
++  }
++  REQUIRE(progress == kActions.size());
++
++  const auto other = client(2);
++  REQUIRE(active.state.commit_session(other, 1'900, proof(5, 3)));
++  const auto other_callback = active.state.connect_callbacks(other, 1);
++  REQUIRE(other_callback);
++  const auto conflict =
++      active.state.commit_lease(other, kObject, 1'800, proof(5, 4));
++  REQUIRE(!conflict && conflict.status.code == fencing::Errc::lease_conflict &&
++          active.state.last_commit_index() == 3);
++
++  const auto rotated =
++      active.state.commit_lease(active.owner, kObject, 1'800, proof(5, 4));
++  REQUIRE(rotated && rotated.value.epoch == 2);
++  for (const auto action : kActions) {
++    std::size_t forbidden{};
++    REQUIRE(active.state.authorize_and_apply(
++                credential(active.lease, active.callback, action),
++                [&] { ++forbidden; }) == fencing::Decision::deny);
++    REQUIRE(forbidden == 0);
++  }
++  auto relabeled_old_token =
++      credential(rotated.value, active.callback, fencing::Action::write);
++  relabeled_old_token.capability =
++      capability(fencing::Action::write, active.owner, 5, 1);
++  REQUIRE(active.state.authorize(relabeled_old_token) ==
++          fencing::Decision::deny);
++}
++
++void stale_term_session_epoch_and_capability_all_fail_closed() {
++  auto active = live();
++  const auto original = credential(active.lease, active.callback,
++                                   fencing::Action::publication);
++  REQUIRE(active.state.commit_barrier(proof(6, 3)));
++  REQUIRE(active.state.authorize(original) == fencing::Decision::deny);
++
++  const auto current_term_lease =
++      active.state.commit_lease(active.owner, kObject, 1'800, proof(6, 4));
++  REQUIRE(current_term_lease && current_term_lease.value.epoch == 2);
++  const auto current = credential(current_term_lease.value, active.callback,
++                                  fencing::Action::publication);
++  REQUIRE(active.state.authorize(current) == fencing::Decision::allow);
++  REQUIRE(!active.state.commit_release(current_term_lease.value,
++                                       proof(7, 5)));
++
++  const auto replacement = client(1, 2);
++  REQUIRE(active.state.commit_session(replacement, 1'900, proof(6, 5)));
++  const auto replacement_callback =
++      active.state.connect_callbacks(replacement, 11);
++  REQUIRE(replacement_callback);
++  const auto replacement_lease =
++      active.state.commit_lease(replacement, kObject, 1'800, proof(6, 6));
++  REQUIRE(replacement_lease && replacement_lease.value.epoch == 3);
++  REQUIRE(active.state.authorize(current) == fencing::Decision::deny);
++
++  for (const auto action : kActions) {
++    auto stale_epoch = credential(replacement_lease.value,
++                                  replacement_callback.value, action);
++    --stale_epoch.epoch;
++    REQUIRE(active.state.authorize(stale_epoch) == fencing::Decision::deny);
++  }
++
++  auto short_lived = credential(replacement_lease.value,
++                                replacement_callback.value,
++                                fencing::Action::write, 1'010);
++  REQUIRE(active.state.authorize(short_lived) == fencing::Decision::allow);
++  REQUIRE(active.state.advance_time(1'010));
++  std::size_t mutations{};
++  REQUIRE(active.state.authorize_and_apply(short_lived,
++                                           [&] { ++mutations; }) ==
++          fencing::Decision::deny);
++  REQUIRE(mutations == 0);
++}
++
++void callback_loss_is_irreversible_for_that_session() {
++  auto active = live();
++  const auto old_read = credential(active.lease, active.callback,
++                                   fencing::Action::cached_read);
++  REQUIRE(active.state.report_callback_loss(active.callback).value);
++  for (const auto action : kActions) {
++    REQUIRE(active.state.authorize(
++                credential(active.lease, active.callback, action)) ==
++            fencing::Decision::deny);
++  }
++  REQUIRE(!active.state.connect_callbacks(active.owner, 11));
++
++  const auto replacement = client(1, 2);
++  REQUIRE(active.state.commit_session(replacement, 1'900, proof(5, 3)));
++  const auto new_callback = active.state.connect_callbacks(replacement, 11);
++  REQUIRE(new_callback);
++  const auto new_lease =
++      active.state.commit_lease(replacement, kObject, 1'800, proof(5, 4));
++  REQUIRE(new_lease && new_lease.value.epoch == 2);
++  const auto fresh = credential(new_lease.value, new_callback.value,
++                                fencing::Action::cached_read);
++  REQUIRE(active.state.authorize(fresh) == fencing::Decision::allow);
++
++  // Loss and callback messages delayed from the pre-reconnect generation are
++  // inert and cannot either revoke or revive the current authority.
++  REQUIRE(!active.state.report_callback_loss(active.callback).value);
++  REQUIRE(!active.state.receive_callback(active.callback, 99));
++  REQUIRE(active.state.authorize(old_read) == fencing::Decision::deny);
++  REQUIRE(active.state.authorize(fresh) == fencing::Decision::allow);
++}
++
++void callback_deadline_and_minority_partition_require_fresh_authority() {
++  auto timed_out = live();
++  REQUIRE(timed_out.state.advance_time(1'500));
++  REQUIRE(timed_out.state.authorize(
++              credential(timed_out.lease, timed_out.callback,
++                         fencing::Action::cached_read)) ==
++          fencing::Decision::deny);
++  REQUIRE(!timed_out.state.connect_callbacks(timed_out.owner, 11));
++
++  auto partitioned = live();
++  const auto stale = credential(partitioned.lease, partitioned.callback,
++                                fencing::Action::write);
++  REQUIRE(partitioned.state.observe_voters(1));
++  REQUIRE(!partitioned.state.quorum_confirmed());
++  for (const auto action : kActions) {
++    REQUIRE(partitioned.state.authorize(
++                credential(partitioned.lease, partitioned.callback, action)) ==
++            fencing::Decision::deny);
++  }
++  REQUIRE(partitioned.state.observe_voters(3));
++  REQUIRE(!partitioned.state.quorum_confirmed());
++  REQUIRE(partitioned.state.commit_barrier(proof(5, 3)));
++  REQUIRE(partitioned.state.quorum_confirmed());
++  REQUIRE(partitioned.state.authorize(stale) == fencing::Decision::deny);
++
++  const auto replacement = client(1, 2);
++  REQUIRE(partitioned.state.commit_session(replacement, 1'900, proof(5, 4)));
++  const auto callback = partitioned.state.connect_callbacks(replacement, 11);
++  REQUIRE(callback);
++  const auto lease =
++      partitioned.state.commit_lease(replacement, kObject, 1'800, proof(5, 5));
++  REQUIRE(lease && lease.value.epoch == 2);
++  REQUIRE(partitioned.state.authorize(
++              credential(lease.value, callback.value,
++                         fencing::Action::write)) ==
++          fencing::Decision::allow);
++  REQUIRE(!partitioned.state.commit_barrier(proof(5, 3)));
++}
++
++void proof_validation_and_exact_capability_scope_deny_before_apply() {
++  auto active = live();
++  const auto last = active.state.last_commit_index();
++  REQUIRE(!active.state.commit_barrier(proof(5, 3, 1)));
++  auto wrong_configuration = proof(5, 3);
++  ++wrong_configuration.configuration_epoch;
++  REQUIRE(!active.state.commit_barrier(wrong_configuration));
++  REQUIRE(active.state.last_commit_index() == last);
++
++  auto request = credential(active.lease, active.callback,
++                            fencing::Action::repair);
++  request.principal[0] ^= 1;
++  std::size_t mutations{};
++  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
++          fencing::Decision::deny);
++  request = credential(active.lease, active.callback,
++                       fencing::Action::repair);
++  request.capability.pop_back();
++  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
++          fencing::Decision::deny);
++  request = credential(active.lease, active.callback,
++                       fencing::Action::repair);
++  request.action = fencing::Action::deletion;
++  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
++          fencing::Decision::deny);
++  REQUIRE(mutations == 0);
++}
++
++void checkpoint_preserves_counters_but_restores_without_authority() {
++  auto active = live();
++  const auto old = credential(active.lease, active.callback,
++                              fencing::Action::write);
++  auto image = active.state.checkpoint();
++  auto restored = fencing::Authority::restore(image, verifier());
++  REQUIRE(restored && restored.value.term() == 5 &&
++          restored.value.last_commit_index() == 2 &&
++          !restored.value.quorum_confirmed());
++  REQUIRE(restored.value.authorize(old) == fencing::Decision::deny);
++  REQUIRE(restored.value.commit_barrier(proof(5, 3)));
++  REQUIRE(restored.value.authorize(old) == fencing::Decision::deny);
++
++  const auto replacement = client(1, 2);
++  REQUIRE(restored.value.commit_session(replacement, 1'900, proof(5, 4)));
++  const auto callback = restored.value.connect_callbacks(replacement, 1);
++  REQUIRE(callback);
++  const auto lease = restored.value.commit_lease(
++      replacement, kObject, 1'800, proof(5, 5));
++  REQUIRE(lease && lease.value.epoch == 2);
++  REQUIRE(restored.value.authorize(
++              credential(lease.value, callback.value,
++                         fencing::Action::write)) ==
++          fencing::Decision::allow);
++
++  image[12] ^= std::byte{0x80};
++  auto corrupt = fencing::Authority::restore(image, verifier());
++  REQUIRE(!corrupt && corrupt.status.code == fencing::Errc::corrupt_checkpoint);
++  REQUIRE(!fencing::Authority::restore(
++      std::span<const std::byte>{image}.first(image.size() - 1), verifier()));
++
++  auto empty_trust = fencing::Authority::create(
++      {kCluster, 3, 7, 500}, token::Verifier({600}), 1'000);
++  REQUIRE(empty_trust);
++  REQUIRE(empty_trust.value.commit_session(client(8), 1'900, proof(1, 1)));
++  const auto no_trust_callback =
++      empty_trust.value.connect_callbacks(client(8), 1);
++  const auto no_trust_lease = empty_trust.value.commit_lease(
++      client(8), kOtherObject, 1'800, proof(1, 2));
++  REQUIRE(no_trust_callback && no_trust_lease);
++  REQUIRE(empty_trust.value.authorize(
++              credential(no_trust_lease.value, no_trust_callback.value,
++                         fencing::Action::write)) ==
++          fencing::Decision::deny);
++}
++
++}  // namespace
++
++int main() {
++  all_positive_paths_share_one_exclusive_committed_epoch();
++  stale_term_session_epoch_and_capability_all_fail_closed();
++  callback_loss_is_irreversible_for_that_session();
++  callback_deadline_and_minority_partition_require_fresh_authority();
++  proof_validation_and_exact_capability_scope_deny_before_apply();
++  checkpoint_preserves_counters_but_restores_without_authority();
++  return 0;
++}
+diff --git a/tests/cpp/capability/fencing/hfs-module.cmake b/tests/cpp/capability/fencing/hfs-module.cmake
+new file mode 100644
+index 0000000..36262ce
+--- /dev/null
++++ b/tests/cpp/capability/fencing/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME capability_fencing_contract
++  TYPE TEST
++  SOURCES fencing_contract_test.cc
++  MODULE_DEPENDENCIES capability_fencing capability_token
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.capability_fencing_contract
++    PROPERTIES LABELS "cpp;unit;capability;fencing;write-epoch" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/fault/fencing/fencing_fault_matrix_test.cc b/tests/fault/fencing/fencing_fault_matrix_test.cc
+new file mode 100644
+index 0000000..f46bda4
+--- /dev/null
++++ b/tests/fault/fencing/fencing_fault_matrix_test.cc
+@@ -0,0 +1,220 @@
++#include "harnessfs/capability/fencing/fencing.hpp"
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace fencing = harnessfs::capability::fencing;
++namespace session = harnessfs::session;
++namespace token = harnessfs::capability::token;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++template <class T>
++T filled(std::uint8_t value) {
++  T result{};
++  result.fill(value);
++  return result;
++}
++
++const auto kCluster = filled<token::ClusterId>(0x81);
++const auto kPrincipal = filled<token::PrincipalId>(0x82);
++const auto kObject = filled<token::ObjectId>(0x83);
++const auto kIssuer = filled<token::IssuerId>(0x84);
++const auto kKey = filled<token::SigningKey>(0x85);
++
++session::SessionToken session_token(std::uint64_t epoch) {
++  session::ClientId client;
++  client.bytes.back() = 1;
++  return {client, epoch};
++}
++
++fencing::CommitProof proof(std::uint64_t term, std::uint64_t index,
++                           std::uint32_t acknowledgements = 2) {
++  return {term, index, 19, 3, acknowledgements};
++}
++
++token::Operation operation_for(fencing::Action action) {
++  switch (action) {
++    case fencing::Action::cached_read:
++      return token::Operation::read_data;
++    case fencing::Action::write:
++      return token::Operation::store_extent;
++    case fencing::Action::repair:
++      return token::Operation::repair_extent;
++    case fencing::Action::deletion:
++      return token::Operation::remove_extent;
++    case fencing::Action::publication:
++      return token::Operation::mutate_file;
++  }
++  return static_cast<token::Operation>(0);
++}
++
++std::vector<std::byte> signed_capability(fencing::Action action,
++                                         const fencing::Lease& lease,
++                                         std::uint64_t expires_at = 1'900) {
++  const auto id = fencing::epoch_token_id(
++      lease.epoch,
++      static_cast<std::uint64_t>(0x90 + static_cast<unsigned>(action)));
++  const token::Grant grant{kCluster,
++                           kPrincipal,
++                           lease.object,
++                           operation_for(action),
++                           lease.term,
++                           lease.session,
++                           1'000,
++                           expires_at,
++                           id};
++  const auto encoded = token::Issuer(kIssuer, kKey, {1'000}).issue(grant);
++  REQUIRE(encoded);
++  return {encoded->begin(), encoded->end()};
++}
++
++fencing::Credential credential(const fencing::Lease& lease,
++                               fencing::CallbackConnection callback,
++                               fencing::Action action,
++                               std::uint64_t capability_expiry = 1'900) {
++  return {kPrincipal,
++          lease.object,
++          lease.session,
++          lease.term,
++          lease.epoch,
++          callback.generation,
++          action,
++          signed_capability(action, lease, capability_expiry)};
++}
++
++fencing::Authority authority() {
++  token::Verifier verifier({1'000});
++  REQUIRE(verifier.trust({kIssuer, kKey}));
++  auto created = fencing::Authority::create(
++      {kCluster, 3, 19, 100}, std::move(verifier), 1'000);
++  REQUIRE(created);
++  return std::move(created.value);
++}
++
++constexpr std::array kActions{
++    fencing::Action::cached_read, fencing::Action::write,
++    fencing::Action::repair, fencing::Action::deletion,
++    fencing::Action::publication};
++
++void require_denied_matrix(const fencing::Authority& authority,
++                           const fencing::Lease& lease,
++                           fencing::CallbackConnection callback,
++                           std::size_t& effects) {
++  for (const auto action : kActions) {
++    REQUIRE(authority.authorize_and_apply(
++                credential(lease, callback, action), [&] { ++effects; }) ==
++            fencing::Decision::deny);
++  }
++}
++
++void delayed_partition_traffic_never_revives_old_authority() {
++  auto state = authority();
++  const auto old_session = session_token(1);
++  REQUIRE(state.commit_session(old_session, 2'000, proof(7, 1)));
++  const auto old_callback = state.connect_callbacks(old_session, 40);
++  REQUIRE(old_callback);
++  const auto old_lease =
++      state.commit_lease(old_session, kObject, 1'950, proof(7, 2));
++  REQUIRE(old_lease);
++
++  std::size_t effects{};
++  for (const auto action : kActions) {
++    REQUIRE(state.authorize_and_apply(
++                credential(old_lease.value, old_callback.value, action),
++                [&] { ++effects; }) == fencing::Decision::allow);
++  }
++  REQUIRE(effects == kActions.size());
++
++  REQUIRE(state.observe_voters(1));
++  require_denied_matrix(state, old_lease.value, old_callback.value, effects);
++  REQUIRE(effects == kActions.size());
++
++  // Peer visibility and a delayed old callback are observations, not grants.
++  REQUIRE(state.observe_voters(3));
++  REQUIRE(!state.receive_callback(old_callback.value, 500));
++  require_denied_matrix(state, old_lease.value, old_callback.value, effects);
++
++  // Even a current-term quorum barrier cannot revive partitioned sessions or
++  // their epochs. A committed replacement plus a new callback and epoch can.
++  REQUIRE(state.commit_barrier(proof(7, 3)));
++  require_denied_matrix(state, old_lease.value, old_callback.value, effects);
++  const auto replacement = session_token(2);
++  REQUIRE(state.commit_session(replacement, 2'000, proof(7, 4)));
++  const auto current_callback = state.connect_callbacks(replacement, 41);
++  REQUIRE(current_callback);
++  const auto current_lease =
++      state.commit_lease(replacement, kObject, 1'950, proof(7, 5));
++  REQUIRE(current_lease && current_lease.value.epoch == 2);
++
++  require_denied_matrix(state, old_lease.value, old_callback.value, effects);
++  for (const auto action : kActions) {
++    REQUIRE(state.authorize_and_apply(
++                credential(current_lease.value, current_callback.value, action),
++                [&] { ++effects; }) == fencing::Decision::allow);
++  }
++  REQUIRE(effects == kActions.size() * 2);
++
++  // Packets delayed across the reconnect boundary cannot alter the successor.
++  REQUIRE(!state.report_callback_loss(old_callback.value).value);
++  REQUIRE(!state.commit_barrier(proof(7, 3)));
++  REQUIRE(state.authorize(credential(current_lease.value,
++                                     current_callback.value,
++                                     fencing::Action::publication)) ==
++          fencing::Decision::allow);
++}
++
++void lost_callback_and_expired_credential_matrix_has_zero_effects() {
++  auto state = authority();
++  const auto owner = session_token(1);
++  REQUIRE(state.commit_session(owner, 2'000, proof(4, 1)));
++  const auto callback = state.connect_callbacks(owner, 9);
++  REQUIRE(callback);
++  const auto lease = state.commit_lease(owner, kObject, 1'950, proof(4, 2));
++  REQUIRE(lease);
++
++  REQUIRE(state.report_callback_loss(callback.value).value);
++  std::size_t effects{};
++  require_denied_matrix(state, lease.value, callback.value, effects);
++  REQUIRE(effects == 0);
++  REQUIRE(!state.connect_callbacks(owner, 10));
++
++  auto expiry_state = authority();
++  REQUIRE(expiry_state.commit_session(owner, 2'000, proof(4, 1)));
++  const auto expiry_callback = expiry_state.connect_callbacks(owner, 9);
++  const auto expiry_lease =
++      expiry_state.commit_lease(owner, kObject, 1'950, proof(4, 2));
++  REQUIRE(expiry_callback && expiry_lease);
++  REQUIRE(expiry_state.advance_time(1'099));
++  REQUIRE(expiry_state.receive_callback(expiry_callback.value, 1));
++  REQUIRE(expiry_state.advance_time(1'100));
++  for (const auto action : kActions) {
++    REQUIRE(expiry_state.authorize_and_apply(
++                credential(expiry_lease.value, expiry_callback.value, action,
++                           1'100),
++                [&] { ++effects; }) == fencing::Decision::deny);
++  }
++  REQUIRE(effects == 0);
++}
++
++}  // namespace
++
++int main() {
++  delayed_partition_traffic_never_revives_old_authority();
++  lost_callback_and_expired_credential_matrix_has_zero_effects();
++  return 0;
++}
+diff --git a/tests/fault/fencing/hfs-module.cmake b/tests/fault/fencing/hfs-module.cmake
+new file mode 100644
+index 0000000..a106398
+--- /dev/null
++++ b/tests/fault/fencing/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME fencing_fault_matrix
++  TYPE TEST
++  SOURCES fencing_fault_matrix_test.cc
++  MODULE_DEPENDENCIES capability_fencing capability_token
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.fencing_fault_matrix
++    PROPERTIES LABELS "cpp;fault;capability;fencing;fencing-fault" TIMEOUT 30
++  )
++endif()

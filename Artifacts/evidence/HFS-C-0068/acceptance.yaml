@@ -1,0 +1,250 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0068",
+  "claim_id": "hfs-c-0068-1786322352-eef3864761",
+  "integration_id": "master-hfs-c-0068-1786323395-f704c8f0",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "c64f10425c2552b14f44195c65ebe04a63cc88fd3c9613d26ba202a8b0ec4235",
+  "handoff_digest": "26bd1232adce2fb9531f3f59dcfa1035584b1d29d6f3b5fb56deb4f9dafa035c",
+  "worker_claim_sha256": "c37d5baeeb1d44dcf00b4e39941e0e5946c9b0efd7f5862027dd5fafb9602e63",
+  "worker_result_sha256": "24828e6073c131732274143f19981995b7d98f912f819aa09a3572cad8153ca5",
+  "worker_patch_sha256": "f616a21a27ff4effbc63abff11717fcf3a1f3304abbe564df55c8c8176775704",
+  "worker_loc_auditor_sha256": "c54096b8148ea5dc743f05b38b292bc82123c84cbf3c7e5a62c85c2d966da2cb",
+  "deliverable": "write-ahead-logged segment index, durable checkpoint, bounded scan rebuild, and corruption-aware restart recovery",
+  "acceptance": "clean and crash restarts rebuild or restore the same index from sealed headers/footers, expose only valid records, bound scan memory, reject corrupt checkpoints, and preserve a positive healthy read/write path",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/store/index/index.hpp",
+    "include/harnessfs/store/recovery/recovery.hpp",
+    "src/store/index/hfs-module.cmake",
+    "src/store/index/index.cc",
+    "src/store/recovery/hfs-module.cmake",
+    "src/store/recovery/recovery.cc",
+    "tests/cpp/store/index/hfs-module.cmake",
+    "tests/cpp/store/index/index_contract_test.cc",
+    "tests/cpp/store/recovery/hfs-module.cmake",
+    "tests/cpp/store/recovery/recovery_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, source-snapshot, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable card matched sha256 c64f10425c2552b14f44195c65ebe04a63cc88fd3c9613d26ba202a8b0ec4235 and mode 0444. Handoff, claim, worker result, patch, and worker auditor hashes matched every recursive binding and authority pin. The ten patch paths were absent as declared, were the only patch entries, and were covered by the six owned globs. Accepted dependency HFS-C-0011 matched final-evidence sha256 44bd3ab75689a852cfe6e3896f603eea1f88ab498985340c0e712ae4c77bb9ed. All 143 frozen source-snapshot entries matched canonical bytes and snapshot sha256 55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70. HFS-C-0068 remained [_], final evidence/candidate/result were absent, and git apply --check --binary passed."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0068-master-cpp-build.vQt2vM",
+      "exit_code": 0,
+      "result": "A fresh offline C++20 configure and aggregate hfs_cpp_build passed, including the new hfs_store_index and hfs_store_recovery static libraries and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0068-master-cpp-unit.yOYYzW",
+      "exit_code": 0,
+      "result": "All 18 freshly configured and built C++ unit, property, lifecycle, storage, and build-contract tests passed, including cpp.store_index_contract and cpp.store_recovery_contract."
+    },
+    {
+      "profile": "storage-restart",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0068-master-cpp-unit.yOYYzW",
+      "exit_code": 0,
+      "result": "Exactly 2/2 storage restart tests passed. They prove WAL durability/replay and torn-tail handling; clean checkpoint restore; deterministic state-loss and sealed crash-gap rebuild; bounded one-footer scan accounting; healthy admit/read/checkpoint; and fail-closed corrupt checkpoint, WAL, segment, and missing-segment handling without exposing invalid locators."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0068/hfs-c-0068-1786322352-eef3864761/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0068/hfs-c-0068-1786322352-eef3864761/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0068/hfs-c-0068-1786322352-eef3864761/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 c54096b8148ea5dc743f05b38b292bc82123c84cbf3c7e5a62c85c2d966da2cb: additions=1722, deletions=0, total=1722, total<=4300, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline fresh reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "A fresh empty root plus immutable worker patch sha256 f616a21a27ff4effbc63abff11717fcf3a1f3304abbe564df55c8c8176775704 reconstructed all ten files byte-for-byte and mode-for-mode. Controller.verify_integrated_worker_patch and git apply --reverse --check --binary both passed against the canonical tree."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, single root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline granted-path, protected-tree, Blueprint/registry/Gantt, pending-item, evidence, and profile-absence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Only the ten immutable-patch product/test paths were written. All 422 protected repository entries retained exact path, type, mode, symlink target, and content fingerprint sha256 078de0b34ab87cb16af8d8555ee05eb33837abc637b2e4e0beb1b0d66ac20842. Blueprint sha256 f424becf7f2c272120ec2c380bdb972087d52438c5310f75e11392354d8eb6b8, derived Gantt sha256 08a502f78ade1e3e1d05f558844d4a0e176108127c3329755663cbfee9c20cfc, and registry file sha256 9d8ddece6547b7824a89744ccbf604d2d6f7a074105dd3741ce181b3e1b5e12a remained unchanged. HFS-C-0068 remained [_], final evidence stayed absent, and storage-restart remained absent from the live registry."
+    }
+  ],
+  "profile_entries": {
+    "storage-restart": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/store/index/index.hpp",
+        "include/harnessfs/store/recovery/recovery.hpp",
+        "include/harnessfs/store/segment/segment.hpp",
+        "src/store/index/**",
+        "src/store/recovery/**",
+        "src/store/segment/**",
+        "tests/cpp/store/index/**",
+        "tests/cpp/store/recovery/**",
+        "tests/cpp/store/segment/**"
+      ],
+      "oracle": "exit 0; exactly cpp.store_index_contract and cpp.store_recovery_contract pass, proving WAL-before-visibility replay, clean checkpoint restore, torn-tail crash recovery, deterministic sealed-footer rebuild with one-footer-at-a-time scan bounds, valid-record-only exposure, corrupt checkpoint/WAL/segment rejection, missing-segment fail-closed behavior, and healthy admit/read/checkpoint",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning temporary segment/index fixtures beneath /tmp; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0068"
+    }
+  },
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1722,
+    "deletions": 0,
+    "total": 1722,
+    "planned_max": 4300,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0068/1786323395-f704c8f0/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T01:03:59Z"
+}

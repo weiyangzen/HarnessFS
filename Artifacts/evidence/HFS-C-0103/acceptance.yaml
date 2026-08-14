@@ -1,0 +1,360 @@
+{
+  "acceptance": "from a clean task-owned sparse 1 TiB device, only a successfully reopened durable store and namespace may transition PENDING to SERVING; `hfs mount` establishes an actual `fuse.harnessfs` mount rather than a host-directory or model substitute; nonempty create, read, write, truncate, sparse, rename, unlink, fsync, unmount, clean restart, and forced-restart probes preserve committed data; missing or corrupt backing state fails closed without serving; and a clean-deployment integration profile proves process cleanup and zero leaked mounts",
+  "acceptance_amendment": {
+    "accepted_at": "2026-08-10T15:28:19+00:00",
+    "changed_path": "tests/acceptance/m1/deployment/hfs-module.cmake",
+    "delta": {
+      "additions": 1,
+      "amended_total": 4454,
+      "deletions": 1,
+      "max_exclusive": 5000,
+      "planned_max": 4800,
+      "prior_accepted_total": 4452,
+      "total": 2
+    },
+    "new_member_sha256": "67cbf9d79231d6be894ba684f0755a4ff329eeb6b9c3378cb4684db5f7921940",
+    "old_member_sha256": "e3005e994693d36e62251fb2b471feb1d755da45eee613a045a0688b214cc659",
+    "reason": "The downstream HFS-C-0104 exact selector proved one-host deployment was misclassified as mount-smoke.",
+    "source_gate_integration_id": "master-hfs-c-0104-1786374722-20aa33e1",
+    "source_gate_item_id": "HFS-C-0104",
+    "source_gate_result_sha256": "d042832ab2983181fe7c3520b587786fdb4da74f66ee249fb8bab04e45141881",
+    "transaction_path": "/home/sansha/.local/state/hfc/74099410a6/structural/HFS-C-0105/10-control-10/accepted-dependency-amendment.json",
+    "transaction_sha256": "f2b66bdf71d588f42ff0be8c6c0e2e37752a7af4b039b2e386f58f3f9a57c59a",
+    "validation_path": "/home/sansha/.local/state/hfc/74099410a6/structural/HFS-C-0105/10-control-10/profile-label-validation.json",
+    "validation_sha256": "70c3e781a8ada0765210795e33bff0cc50f11daba7a5b402d02919fc7e4fb88c"
+  },
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "d7196a8e6eecf6c644c9e1f52e4d60ea03b6f8f5262ea95b6d9dde550f6e4311",
+  "blueprint_generation": 8,
+  "canonical_source_snapshot_digest": "31d9941a151ff0a3391be2b81b7ed60b115c1d7f3af69853c60f41edf009ed82",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/control/control.hpp",
+    "include/harnessfs/one_host/assembly.hpp",
+    "src/cli/commands.cc",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/control/control.cc",
+    "src/control/hfs-module.cmake",
+    "src/daemon/core/hfs-module.cmake",
+    "src/daemon/core/main.cc",
+    "src/one_host/assembly.cc",
+    "src/one_host/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/cli/cli_integration_test.cmake",
+    "tests/cpp/cli/command_contract_test.cc",
+    "tests/cpp/cli/control_contract_test.cc",
+    "tests/cpp/one_host/hfs-module.cmake",
+    "tests/cpp/one_host/one_host_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/control/control.hpp",
+    "include/harnessfs/one_host/assembly.hpp",
+    "src/cli/commands.cc",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/control/control.cc",
+    "src/control/hfs-module.cmake",
+    "src/daemon/core/hfs-module.cmake",
+    "src/daemon/core/main.cc",
+    "src/one_host/assembly.cc",
+    "src/one_host/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/hfs-module.cmake",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/cli/cli_integration_test.cmake",
+    "tests/cpp/cli/command_contract_test.cc",
+    "tests/cpp/cli/control_contract_test.cc",
+    "tests/cpp/one_host/hfs-module.cmake",
+    "tests/cpp/one_host/one_host_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0103-1786343162-8b4bbb4d13",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, source-snapshot, authority-pin, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 3d26330fa03a47bf97eda386781e150f8563d843ae4b48a9b496c86992a46c24. Handoff, claim, worker result, patch, and worker auditor hashes matched every recursive binding. All 22 canonical/saved preimages, 19 declared patch paths, ownership globs, seven accepted dependency evidence hashes, authority pins, source snapshot 31d9941a151ff0a3391be2b81b7ed60b115c1d7f3af69853c60f41edf009ed82, pending item state, absent final evidence/outputs, deadline, and git apply check passed before application."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0103/hfs-c-0103-1786343162-8b4bbb4d13/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0103/hfs-c-0103-1786343162-8b4bbb4d13/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0103/hfs-c-0103-1786343162-8b4bbb4d13/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh auditor reproduced the immutable worker auditor byte-for-byte at sha256 1e47180f801088596dc50fb230cac4efe818f8a16a7276c7aaf40c796342c6c3 with valid=true and errors=[]; 3,981 cumulative PLOC is below planned_max 4,800 and strict max_exclusive 5,000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch and binary reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all 19 canonical product/test paths exactly from immutable preimages plus patch sha256 ee9c1df4bdcc3e2163bc248bcb4dc1058fa15bee6930a9ea5ae5b21da0b2a3aa; byte, existence, and executable-mode comparisons passed, as did git apply --reverse --check --binary."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "The fresh offline C++20 profile configured and built every registered product target, including hfs, hfsd, client mount/core, control, and the one-host assembly."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "All 44/44 freshly configured and built C++ unit, integration, property, lifecycle, storage, publication, CLI, FUSE deployment, and build-contract tests passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "storage-restart",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "Exactly 2/2 store index and recovery contracts passed independently."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^mount-smoke$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "mount-smoke",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "Exactly 2/2 mount-smoke tests passed, including cpp.one_host_deployment on a real fuse.harnessfs mount and cpp.client_supervisor_contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "Exactly 3/3 control, CLI command, and operator integration contracts passed independently."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^one-host-deployment$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "one-host-deployment",
+      "resolved_build_root": "/tmp/hfs-c-0103-master.SeHYu6",
+      "result": "Exactly 1/1 clean-deployment test passed using an actual fuse.harnessfs mount and a process-scoped sparse 1 TiB device. It proved durable PENDING-to-SERVING promotion, create/read/write/truncate/sparse/rename/unlink/fsync, clean remount, forced restart, missing/corrupt fail-closed behavior, cleanup, and zero leaked mounts or processes."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 8 has 101 nodes and 289 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 101 items, 289 edges, one root, complete topology, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact patch, protected-surface, pending-item, registry-candidate, and deployment-leak audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-and-cleanup-audit",
+      "result": "The exact patch remained byte-identical. Blueprint sha256 5f6aa1f38ca809b2780428575d9f07f21a4e402f95e520cf0f587393cbf55b00 and registry sha256 6249531c8188a8319b6449ae0782989ba680264833d21ff4c787b724e21307f3 retained their preimages; HFS-C-0103 remained [_], final evidence stayed absent, and one-host-deployment stayed absent from the live registry. Controller.registry_candidate accepted the complete profile and produced generation 27 digest 2317ef0870c0b9a46575e283b6e6a2f4b36fe6646ee46cf2fcfa0be2a3ca3bf0 without mutation. Zero fuse.harnessfs mounts, mount-serving hfsd processes, and deployment fixtures leaked."
+    }
+  ],
+  "deliverable": "executable one-host assembly that durably advances a sealed cluster from PENDING to SERVING, wires `hfs` and `hfsd` through the real low-level libfuse mount, namespace, publication, locator, recovery, and block-device store, and preserves the same namespace across remount and restart",
+  "handoff_digest": "08738a0ce16f3890206e30be3797ed3910b2df610955002beb4d972f6ffccf2d",
+  "integration_card_sha256": "3d26330fa03a47bf97eda386781e150f8563d843ae4b48a9b496c86992a46c24",
+  "integration_id": "master-hfs-c-0103-1786344361-f652fce8",
+  "item_id": "HFS-C-0103",
+  "loc_report": {
+    "additions": 3741,
+    "deletions": 240,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4800,
+    "total": 3981,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0103/1786344361-f652fce8/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "one-host-deployment": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^one-host-deployment$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build; creates only process-scoped sparse device, state, and mount fixtures beneath /tmp and CTest logs beneath <fresh-build-root>/cpp-unit; unmounts, reaps, and removes fixtures; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "usable /dev/fuse and fusermount3",
+        "built hfs and hfsd binaries",
+        "task-owned sparse 1 TiB device plus isolated state and mount directories beneath /tmp",
+        "tests/acceptance/m1/deployment/**"
+      ],
+      "oracle": "exit 0; exactly cpp.one_host_deployment passes using an actual fuse.harnessfs mount and proves PENDING-to-SERVING durability, create/read/write/truncate/sparse/rename/unlink/fsync, clean and forced restart persistence, fail-closed missing/corrupt backing state, process cleanup, and zero leaked mounts",
+      "producer": "HFS-C-0103"
+    }
+  },
+  "registry_candidate_digest": "2317ef0870c0b9a46575e283b6e6a2f4b36fe6646ee46cf2fcfa0be2a3ca3bf0",
+  "registry_candidate_generation": 27,
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 2,
+  "spec_digest": "845080783d397d57cb4828addd97cb08401beeb60699fb8fc6ebd3aadb5092d6",
+  "validated_at": "2026-08-10T06:52:45Z",
+  "validation_registry_digest": "4cfd307b5212b5625f02130fb0574b42df2b2373476a90f322a3da7ebf60e7ca",
+  "worker_claim_sha256": "31998101aa36558f14efc71aec6473ff17b6450a910599f546b8cd131be971af",
+  "worker_loc_auditor_sha256": "1e47180f801088596dc50fb230cac4efe818f8a16a7276c7aaf40c796342c6c3",
+  "worker_patch_sha256": "ee9c1df4bdcc3e2163bc248bcb4dc1058fa15bee6930a9ea5ae5b21da0b2a3aa",
+  "worker_result_sha256": "d66593cc9931ac7c90b4423fd6424f98e35bb65acbb3f7d7da69239f766e922e"
+}

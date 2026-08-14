@@ -1,0 +1,252 @@
+{
+  "acceptance": "each system completes a nonempty correctness-equivalent durable fixture with exact commands/configuration and enforced host/device/network/CPU/memory ceilings; stable-write, replication/EC, and metadata-durability assertions are positively verified, while non-equivalent configuration, failed cache reset, hidden retune, or resource drift is labeled diagnostic and cannot enter a scored cell",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "1a5021283980b13938021fa4b4666c12475901afdb97adabda698f4366f42bf8",
+  "changed_canonical_product_paths": [
+    "benchmarks/adapters/README.md",
+    "benchmarks/adapters/beegfs.v1.json",
+    "benchmarks/adapters/cephfs.v1.json",
+    "benchmarks/adapters/harnessfs-community.v1.json",
+    "benchmarks/adapters/local-nvme.v1.json",
+    "benchmarks/adapters/nfsv4.2.v1.json",
+    "benchmarks/adapters/system_adapter.cc",
+    "benchmarks/adapters/system_adapter.hpp",
+    "benchmarks/environment/community-reference.v1.json",
+    "benchmarks/runner/adapters/main.cc",
+    "tests/benchmark/adapters/adapter_manifest_contract.cmake",
+    "tests/benchmark/adapters/hfs-module.cmake",
+    "tests/benchmark/adapters/system_adapters_contract_test.cc"
+  ],
+  "changed_paths": [
+    "benchmarks/adapters/README.md",
+    "benchmarks/adapters/beegfs.v1.json",
+    "benchmarks/adapters/cephfs.v1.json",
+    "benchmarks/adapters/harnessfs-community.v1.json",
+    "benchmarks/adapters/local-nvme.v1.json",
+    "benchmarks/adapters/nfsv4.2.v1.json",
+    "benchmarks/adapters/system_adapter.cc",
+    "benchmarks/adapters/system_adapter.hpp",
+    "benchmarks/environment/community-reference.v1.json",
+    "benchmarks/runner/adapters/main.cc",
+    "tests/benchmark/adapters/adapter_manifest_contract.cmake",
+    "tests/benchmark/adapters/hfs-module.cmake",
+    "tests/benchmark/adapters/system_adapters_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0088-1786483998-4a5651148a",
+  "commands": [
+    {
+      "argv": [
+        "/bin/bash",
+        "<immutable-card, handoff, authority, ownership, dependency, preimage, and patch verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 32b4ab3e629284f9a79cae1f9008c3a8be243dfda3e212bd104ceab7fddf51a6. The live integration state and recursive handoff chain matched every identity, authority, claim, result, patch, and LOC-auditor digest. Exactly 13 unique patch paths were covered by the declared ownership families; every product preimage remained absent, the blueprint preimage matched sha256 60d439ebb4b80de7a21d4a5933c9f20a747a89dd42f551b5a18cc502e9f87bf7, both dependency evidence files matched their pinned digests, and git apply --check passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0088-master.yezicaE3",
+      "result": "A fresh offline Release configuration built the complete registered C++20 product graph to 100%, including hfs_benchmark_adapters and hfs_benchmark_adapter_runner."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0088-master.yezicaE3",
+      "result": "A fresh offline Debug configuration built all product and test targets and passed 106/106 tests, including all five adapter durable fixtures, byte-pinned manifest binding, fail-closed scoring, the complete Community production flow, and module self-registration isolation."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c0088-master.yezicaE3",
+      "result": "The exact selector passed 4/4 current tests: release repair-reserve protection, the integrated Community production flow, the five-system durable-adapter/scoring contract, and byte-exact public manifest/compiled-plan binding."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.benchmark_adapters_contract|benchmark\\.adapter_manifest_contract)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "system-adapters-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c0088-master.yezicaE3",
+      "result": "Both adapter-specific tests passed independently. All five systems wrote, fsynced, atomically renamed, directory-fsynced, reopened, and exactly read back nonempty fixtures; exact versions, manifest bytes, argv plans, REP2/RAID1/buddy/size-2 protection, stable-member acknowledgements, metadata durability, cache generations, and host/device/network/CPU/memory/scratch enforcement admitted scoring, while configuration drift, failed cache reset, hidden retune, resource drift, unsafe durability, and missing stable/protection/metadata proof remained diagnostic."
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0088/hfs-c-0088-1786483998-4a5651148a/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0088/hfs-c-0088-1786483998-4a5651148a/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0088/hfs-c-0088-1786483998-4a5651148a/changes.patch"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent read-only auditor returned valid=true and errors=[] with additions=1190, deletions=0, total=1190, total<=planned_max 4500, and total<max_exclusive 5000, reproducing the card-pinned worker auditor identity."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<Controller.verify_integrated_worker_patch and authenticated postimage verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "Controller.verify_integrated_worker_patch reconstructed every declared postimage byte-for-byte and executable-mode-for-executable-mode from the saved preimages and immutable patch. The live authenticator returned exactly the 13 declared paths with errors=[], and git apply --reverse --check --binary passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; the generation-10 selector and registry pins matched, and the 67-node/242-edge Enterprise successor remained sealed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the 103-node topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/bin/bash",
+        "<exact-patch, pending-item, dependency, registry, blueprint, evidence, candidate, and Gantt audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-audit",
+      "result": "The exact patch remained authenticated; HFS-C-0088 remained [_] while HFS-C-0040 and HFS-C-0041 remained [x]. Blueprint sha256 remained 60d439ebb4b80de7a21d4a5933c9f20a747a89dd42f551b5a18cc502e9f87bf7; registry bytes remained 72fa5cca7ec1ebd35610639327bb9825a98089ff7c16cfab018a3136287d8f26 with logical digest f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed. Final evidence and the controller-generated acceptance candidate remained absent, and the Master never edited the derived Gantt or any unrelated canonical product path."
+    }
+  ],
+  "deliverable": "public HarnessFS, local-NVMe, NFSv4.2, BeeGFS, and CephFS adapters plus pinned hardware/software inventory, resource enforcement, durability proof, and cache-reset controls",
+  "handoff_digest": "7187e250acea5ce3df27baf1a4547928e451fada58117858cdd85c3bae975c9c",
+  "integration_card_sha256": "32b4ab3e629284f9a79cae1f9008c3a8be243dfda3e212bd104ceab7fddf51a6",
+  "integration_id": "master-hfs-c-0088-1786491190-2f8f5178",
+  "item_id": "HFS-C-0088",
+  "loc_report": {
+    "additions": 1190,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "1a5021283980b13938021fa4b4666c12475901afdb97adabda698f4366f42bf8",
+    "planned_max": 4500,
+    "total": 1190,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0088/1786491190-2f8f5178/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0088/1786491190-2f8f5178/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0088/1786491190-2f8f5178/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0088/1786491190-2f8f5178/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0088/1786491190-2f8f5178/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "39eb0791a3c8ec7acefaeb073ae877ed016e75d7e237704a6292bfde272b4497",
+  "validated_at": "2026-08-12T00:08:38Z",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed",
+  "worker_claim_sha256": "4d0be0e66bda18bd8416101c0df42eb6735aecd584b8897b0d99a093467dc502",
+  "worker_loc_auditor_sha256": "81fa80b41e80d3ed793d406108d138b05018eee61a6af9cfb13cb53092e77e8d",
+  "worker_patch_sha256": "f1e5bf318ace281e56e201f786ea05136f31f841c9ba89a528503ed894926147",
+  "worker_result_sha256": "be62addec43f78e54c3cd3a7e3a8c8954e4780cb791e3a0ba879262911a7758d"
+}

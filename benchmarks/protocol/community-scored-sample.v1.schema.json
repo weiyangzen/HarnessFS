@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/community-scored-sample.v1.schema.json",
+  "title": "HarnessFS Community scored benchmark sample v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "manifest_sha256", "case_id", "run_id", "observed_at", "topology", "storage_count", "system",
+    "workload", "cache_state", "condition", "repetition", "fault_identity", "status",
+    "equivalence", "correctness", "metrics", "environment_digest", "raw_sample_digest",
+    "parser_input_digest"
+  ],
+  "properties": {
+    "schema_version": {"const": "harnessfs.community-scored-sample.v1"},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "case_id": {"$ref": "#/$defs/digest"},
+    "run_id": {"$ref": "#/$defs/digest"},
+    "observed_at": {"$ref": "#/$defs/time"},
+    "topology": {"enum": ["community-2-storage", "community-3-storage", "community-4-storage"]},
+    "storage_count": {"enum": [2, 3, 4]},
+    "system": {"enum": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]},
+    "workload": {"type": "string", "minLength": 1},
+    "cache_state": {"enum": ["cold", "warm"]},
+    "condition": {"enum": ["healthy", "one-storage-failure", "repair", "scrub"]},
+    "repetition": {"type": "integer", "minimum": 0},
+    "fault_identity": {"type": ["string", "null"]},
+    "status": {"enum": ["completed", "failed", "timed_out"]},
+    "equivalence": {"enum": ["equivalent", "diagnostic_non_equivalent"]},
+    "correctness": {"enum": ["passed", "failed", "not_completed"]},
+    "metrics": {
+      "type": "object",
+      "additionalProperties": {"type": ["number", "integer", "string", "boolean", "null"]},
+      "required": [
+        "completion_time_ms_or_throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns",
+        "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes", "network_bytes_per_logical_byte",
+        "ec_amplification", "rebuild_time_ms", "foreground_latency_p99_under_repair_ns", "error_outcome"
+      ]
+    },
+    "environment_digest": {"$ref": "#/$defs/digest"},
+    "raw_sample_digest": {"$ref": "#/$defs/digest"},
+    "parser_input_digest": {"$ref": "#/$defs/digest"}
+  },
+  "allOf": [
+    {"if": {"properties": {"topology": {"const": "community-2-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 2}}}},
+    {"if": {"properties": {"topology": {"const": "community-3-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 3}}}},
+    {"if": {"properties": {"topology": {"const": "community-4-storage"}}, "required": ["topology"]}, "then": {"properties": {"storage_count": {"const": 4}}}}
+  ],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}
+  }
+}

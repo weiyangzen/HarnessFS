@@ -1,0 +1,751 @@
+diff --git a/Docs/decisions/build_system.md b/Docs/decisions/build_system.md
+new file mode 100644
+index 0000000..165c16f
+--- /dev/null
++++ b/Docs/decisions/build_system.md
+@@ -0,0 +1,102 @@
++# Build and validation entry points
++
++Status: accepted bootstrap contract (registry schema 1).
++
++## Decision
++
++HarnessFS keeps one source-tree-clean bootstrap at `tools/build/bootstrap` and
++one machine-readable validation registry at `tools/build/registry.json`. The
++claim-card bootstrap argv, run from the repository root, is:
++
++```sh
++tools/build/bootstrap --build-root /tmp/harnessfs-card-build all
++```
++
++The build root is mandatory, absolute, and rejected if it resolves inside the
++source tree. Consequently configuration, compiler outputs, Cargo state,
++downloads, and the installed Rust toolchain never alter a clean checkout. A
++caller that has already populated the pinned toolchain cache may add
++`--offline`; Cargo itself is always run locked and offline.
++
++The four complete versioned profiles are:
++
++| Profile | Configure | Build | Unit tests | Network |
++|---|---:|---:|---:|---|
++| `cpp-build` | yes | all C++ product targets | no | forbidden |
++| `cpp-unit` | yes | all C++ unit targets and dependencies | yes | forbidden |
++| `rust-build` | Cargo metadata | all independent Rust tool targets | no | checksum-pinned toolchain bootstrap only |
++| `rust-unit` | Cargo metadata | all independent Rust tool targets | yes | checksum-pinned toolchain bootstrap only |
++
++Each registry entry contains its runnable argv and declares configure, build,
++test, network, and source-write behavior. The `all` argv executes entries in
++the table's order. Failure of any configure, compile, link, or test command is a
++profile failure.
++
++## C++20 module self-registration
++
++`cpp.mk` discovers every file named `hfs.module.mk`, recursively and in lexical
++order, below `src/`, `tests/cpp/`, and `tools/`. A later item registers next to
++the module it owns; it must not append a source or target to `cpp.mk` or another
++shared manifest. Schema `hfs-cpp-module-v1` permits these declarations:
++
++```make
++HFS_CPP_LIBRARIES += namespace
++namespace_SOURCES := src/namespace/catalog.cc
++
++HFS_CPP_EXECUTABLES += hfsd
++hfsd_SOURCES := src/server/main.cc
++hfsd_DEPS := namespace
++
++HFS_CPP_UNIT_TESTS += namespace_unit
++namespace_unit_SOURCES := tests/cpp/namespace/catalog_test.cc
++namespace_unit_DEPS := namespace
++```
++
++Target names are globally unique. `SOURCES` is mandatory and contains only
++repository-relative `.cc` paths without a parent traversal. `DEPS` may name
++registered first-party libraries only and must form an acyclic graph. Transitive
++static-library dependencies are linked in declaration order. Product
++executables and unit tests link only through those declared libraries. All
++targets receive the frozen C++20,
++warnings-as-errors, and deterministic-archive policy. A missing source, unknown
++dependency, duplicate target, or repository with no manifest fails during
++configuration.
++
++The manifest is declarative by contract: assignments outside the documented
++target lists and their `_SOURCES`/`_DEPS` fields are rejected in review. The
++bootstrap smoke manifest lives under `tools/build/modules/` because the two
++smoke translation units are deliberately single files; substantive modules
++place their manifest in their own directory.
++
++## Rust independent-tool self-registration
++
++The bootstrap discovers every `Cargo.toml` recursively under `tools/rust/` and
++`tests/rust/`, then configures and runs each discovered independent package.
++Adding a crate in either declared root therefore
++requires no shared workspace edit. Each crate owns its `Cargo.toml`, source,
++tests, and adjacent `Cargo.lock`. Shipped filesystem product paths remain C++20;
++these roots are for the bounded independent tools and validators allowed by the
++architecture.
++
++The bootstrap crate proves that an empty product tree still exercises real Rust
++compilation and a unit test. Later crates must set `publish = false`, use the
++frozen edition/license/toolchain floor, and commit all resolved packages to
++their item-local `Cargo.lock` in the same item that changes dependencies. A
++missing or stale lockfile fails configuration.
++
++## Pinned dependency and host policy
++
++`dependencies.lock.json` is the versioned dependency policy. The initial C++
++and Rust smoke targets have no third-party product dependency. New C++ sources
++may not download code during configure or link an undeclared host library: an
++external dependency first needs an immutable version, source URL, SHA-256, and
++license entry in that lock. Floating Git references are forbidden.
++
++Rust crate resolution is always `--locked --offline`. The only allowed network
++operation is fetching the minimal Rust 1.85.1 x86_64 Linux `cargo`, `rust-std`,
++and `rustc` component archives named in `rust-toolchain.lock`; the bootstrap
++verifies each frozen SHA-256 before installation outside the checkout. GNU Make
++4+, a C++20 compiler/linker, `ar`, GNU coreutils, POSIX `find`/`grep`/`sort`,
++`curl`, `tar`, and `xz` form the declared bootstrap host boundary, not product
++dependencies. Updating a toolchain version or digest is a reviewed lock-policy
++change and must pass every registry profile from a fresh build root.
+diff --git a/src/build_smoke.cc b/src/build_smoke.cc
+new file mode 100644
+index 0000000..cec3ef5
+--- /dev/null
++++ b/src/build_smoke.cc
+@@ -0,0 +1,16 @@
++// Copyright (c) HarnessFS contributors.
++// SPDX-License-Identifier: Apache-2.0
++
++#include <cstdint>
++
++namespace hfs::build {
++
++std::uint64_t language_level() noexcept {
++  return __cplusplus;
++}
++
++bool has_required_language_level() noexcept {
++  return language_level() >= 202002L;
++}
++
++}  // namespace hfs::build
+diff --git a/tests/cpp/build_smoke.cc b/tests/cpp/build_smoke.cc
+new file mode 100644
+index 0000000..79f720f
+--- /dev/null
++++ b/tests/cpp/build_smoke.cc
+@@ -0,0 +1,23 @@
++// Copyright (c) HarnessFS contributors.
++// SPDX-License-Identifier: Apache-2.0
++
++#include <cstdint>
++#include <iostream>
++
++namespace hfs::build {
++std::uint64_t language_level() noexcept;
++bool has_required_language_level() noexcept;
++}  // namespace hfs::build
++
++int main() {
++  if (!hfs::build::has_required_language_level()) {
++    std::cerr << "expected C++20 or newer, got __cplusplus="
++              << hfs::build::language_level() << '\n';
++    return 1;
++  }
++  if (hfs::build::language_level() < 202002L) {
++    std::cerr << "inconsistent build-smoke language result\n";
++    return 1;
++  }
++  return 0;
++}
+diff --git a/tools/build/bootstrap b/tools/build/bootstrap
+new file mode 100755
+index 0000000..cae9e2d
+--- /dev/null
++++ b/tools/build/bootstrap
+@@ -0,0 +1,272 @@
++#!/bin/sh
++# Copyright (c) HarnessFS contributors.
++# SPDX-License-Identifier: Apache-2.0
++
++set -eu
++
++usage() {
++    cat <<'EOF'
++usage: tools/build/bootstrap --build-root ABSOLUTE_PATH [--offline] PROFILE
++
++Profiles:
++  cpp-build   configure and build every registered C++20 product target
++  cpp-unit    configure, build, and run every registered C++20 unit target
++  rust-build  configure and build every registered independent Rust tool
++  rust-unit   configure, build, and run every registered Rust unit target
++  all         run the four versioned validation profiles in registry order
++EOF
++}
++
++script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
++source_root=$(CDPATH= cd -- "$script_dir/../.." && pwd -P)
++build_root=
++offline=0
++profile=
++
++while [ "$#" -gt 0 ]; do
++    case "$1" in
++        --build-root)
++            [ "$#" -ge 2 ] || { usage >&2; exit 64; }
++            build_root=$2
++            shift 2
++            ;;
++        --offline)
++            offline=1
++            shift
++            ;;
++        --help|-h)
++            usage
++            exit 0
++            ;;
++        --*)
++            echo "bootstrap: unknown option: $1" >&2
++            usage >&2
++            exit 64
++            ;;
++        *)
++            [ -z "$profile" ] || {
++                echo "bootstrap: exactly one profile is required" >&2
++                usage >&2
++                exit 64
++            }
++            profile=$1
++            shift
++            ;;
++    esac
++done
++
++[ -n "$profile" ] || { usage >&2; exit 64; }
++[ -n "$build_root" ] || {
++    echo "bootstrap: --build-root is required (outputs must be outside the source tree)" >&2
++    exit 64
++}
++case "$build_root" in
++    /*) ;;
++    *) echo "bootstrap: --build-root must be absolute" >&2; exit 64 ;;
++esac
++
++# realpath -m does not require the leaf to exist.  Refuse source-tree output so
++# every registry argv has the same clean-tree behavior.
++build_root=$(realpath -m -- "$build_root")
++case "$build_root/" in
++    "$source_root/"|"$source_root/"*)
++        echo "bootstrap: --build-root must be outside $source_root" >&2
++        exit 64
++        ;;
++esac
++
++mkdir -p -- "$build_root"
++
++run_cpp() {
++    cpp_goal=$1
++    command -v make >/dev/null 2>&1 || {
++        echo "bootstrap: GNU Make is required for C++ profiles" >&2
++        exit 69
++    }
++    make --no-builtin-rules \
++        -f "$script_dir/cpp.mk" \
++        HFS_SOURCE_ROOT="$source_root" \
++        HFS_BUILD_ROOT="$build_root/cpp" \
++        configure "$cpp_goal"
++}
++
++ensure_rust_toolchain() {
++    lock_file=$script_dir/rust-toolchain.lock
++    IFS=' ' read -r lock_kind rust_version rust_host extra < "$lock_file"
++    [ "$lock_kind" = rust ] && [ -n "$rust_version" ] &&
++        [ -n "$rust_host" ] && [ -z "${extra:-}" ] || {
++        echo "bootstrap: malformed $lock_file" >&2
++        exit 65
++    }
++
++    rust_toolchain=$build_root/toolchains/rust-$rust_version-$rust_host
++    if [ ! -x "$rust_toolchain/bin/rustc" ] || [ ! -x "$rust_toolchain/bin/cargo" ]; then
++        mkdir -p -- "$build_root/downloads" "$build_root/toolchains"
++        [ ! -e "$rust_toolchain" ] || {
++            echo "bootstrap: incomplete Rust toolchain exists at $rust_toolchain" >&2
++            exit 65
++        }
++        command -v curl >/dev/null 2>&1 || {
++            echo "bootstrap: curl is required to fetch the pinned Rust toolchain" >&2
++            exit 69
++        }
++        component_count=0
++        while IFS=' ' read -r component component_url component_sha component_extra; do
++            [ "$component" != rust ] || continue
++            component_count=$((component_count + 1))
++            [ -n "$component" ] && [ -n "$component_url" ] &&
++                [ -n "$component_sha" ] && [ -z "${component_extra:-}" ] || {
++                echo "bootstrap: malformed component in $lock_file" >&2
++                exit 65
++            }
++            printf '%s\n' "$component_sha" | grep -Eq '^[0-9a-f]{64}$' || {
++                echo "bootstrap: malformed digest for Rust component $component" >&2
++                exit 65
++            }
++            component_archive=$build_root/downloads/$component-$rust_version-$rust_host.tar.xz
++            component_part=$component_archive.part
++            if [ ! -f "$component_archive" ]; then
++                [ "$offline" -eq 0 ] || {
++                    echo "bootstrap: pinned Rust component $component is not cached; rerun without --offline" >&2
++                    exit 69
++                }
++                # A persistent .part file makes both curl retries and later
++                # bootstrap invocations resume instead of restarting.
++                touch -- "$component_part"
++                download_attempt=1
++                while ! curl --fail --location --proto '=https' --tlsv1.2 \
++                    --proto-redir '=https' \
++                    --continue-at - --output "$component_part" "$component_url"; do
++                    [ "$download_attempt" -lt 6 ] || {
++                        echo "bootstrap: could not fetch Rust component $component" >&2
++                        exit 69
++                    }
++                    download_attempt=$((download_attempt + 1))
++                    echo "bootstrap: resuming $component (attempt $download_attempt/6)" >&2
++                    sleep 2
++                done
++                printf '%s  %s\n' "$component_sha" "$component_part" | sha256sum --check --status || {
++                    echo "bootstrap: Rust component $component digest mismatch" >&2
++                    exit 65
++                }
++                mv -- "$component_part" "$component_archive"
++            fi
++            printf '%s  %s\n' "$component_sha" "$component_archive" | sha256sum --check --status || {
++                echo "bootstrap: cached Rust component $component digest mismatch" >&2
++                exit 65
++            }
++        done < "$lock_file"
++        [ "$component_count" -eq 3 ] || {
++            echo "bootstrap: expected exactly three pinned Rust components" >&2
++            exit 65
++        }
++
++        extract_dir=$(mktemp -d "$build_root/toolchains/.rust-install.XXXXXX")
++        install_prefix=$(mktemp -d "$build_root/toolchains/.rust-prefix.XXXXXX")
++        trap 'rm -rf -- "${extract_dir:-}" "${install_prefix:-}"' EXIT HUP INT TERM
++        while IFS=' ' read -r component component_url component_sha component_extra; do
++            [ "$component" != rust ] || continue
++            component_archive=$build_root/downloads/$component-$rust_version-$rust_host.tar.xz
++            tar -xJf "$component_archive" -C "$extract_dir"
++            "$extract_dir/$component-$rust_version-$rust_host/install.sh" \
++                --prefix="$install_prefix" --disable-ldconfig
++        done < "$lock_file"
++        mv -- "$install_prefix" "$rust_toolchain"
++        install_prefix=
++        rm -rf -- "$extract_dir"
++        extract_dir=
++        trap - EXIT HUP INT TERM
++    fi
++
++    actual_version=$($rust_toolchain/bin/rustc --version)
++    case "$actual_version" in
++        "rustc $rust_version "*) ;;
++        *)
++            echo "bootstrap: expected rustc $rust_version, got $actual_version" >&2
++            exit 65
++            ;;
++    esac
++    actual_cargo_version=$($rust_toolchain/bin/cargo --version)
++    case "$actual_cargo_version" in
++        "cargo $rust_version "*) ;;
++        *)
++            echo "bootstrap: expected cargo $rust_version, got $actual_cargo_version" >&2
++            exit 65
++            ;;
++    esac
++}
++
++run_rust() {
++    rust_goal=$1
++    ensure_rust_toolchain
++    mkdir -p -- "$build_root/cargo-home" "$build_root/rust-target"
++    export PATH="$rust_toolchain/bin:$PATH"
++    export CARGO_HOME="$build_root/cargo-home"
++    export CARGO_NET_OFFLINE=true
++    export SOURCE_DATE_EPOCH=0
++    export RUSTFLAGS="-Dwarnings -Cdebuginfo=0 --remap-path-prefix=$source_root=."
++
++    rust_manifests=$(
++        for rust_root in "$script_dir/rust/smoke" "$source_root/tools/rust" "$source_root/tests/rust"; do
++            [ ! -d "$rust_root" ] || find "$rust_root" -type f -name Cargo.toml -print
++        done | LC_ALL=C sort
++    )
++    [ -n "$rust_manifests" ] || {
++        echo "bootstrap: no Rust module manifests were discovered" >&2
++        exit 65
++    }
++    printf 'Rust module manifests:\n%s\n' "$rust_manifests"
++
++    old_ifs=$IFS
++    IFS=$(printf '\n_')
++    IFS=${IFS%_}
++    for rust_manifest in $rust_manifests; do
++        rust_module_dir=$(dirname -- "$rust_manifest")
++        [ -f "$rust_module_dir/Cargo.lock" ] || {
++            echo "bootstrap: Rust module has no committed Cargo.lock: $rust_manifest" >&2
++            exit 65
++        }
++        rust_module_id=$(printf '%s' "$rust_manifest" | sha256sum | cut -c1-16)
++        export CARGO_TARGET_DIR="$build_root/rust-target/$rust_module_id"
++        cargo metadata --manifest-path "$rust_manifest" \
++            --locked --offline --no-deps --format-version 1 >/dev/null
++        case "$rust_goal" in
++            build)
++                cargo build --manifest-path "$rust_manifest" \
++                    --all-targets --locked --offline
++                ;;
++            test)
++                cargo test --manifest-path "$rust_manifest" \
++                    --all-targets --locked --offline --no-fail-fast
++                ;;
++        esac
++    done
++    IFS=$old_ifs
++}
++
++run_profile() {
++    case "$1" in
++        cpp-build) run_cpp all ;;
++        cpp-unit) run_cpp test ;;
++        rust-build) run_rust build ;;
++        rust-unit) run_rust test ;;
++        *) echo "bootstrap: profile is not registered: $1" >&2; exit 64 ;;
++    esac
++}
++
++case "$profile" in
++    cpp-build|cpp-unit|rust-build|rust-unit)
++        run_profile "$profile"
++        ;;
++    all)
++        for registered_profile in cpp-build cpp-unit rust-build rust-unit; do
++            printf '\n==> %s\n' "$registered_profile"
++            run_profile "$registered_profile"
++        done
++        ;;
++    *)
++        echo "bootstrap: profile is not registered: $profile" >&2
++        usage >&2
++        exit 64
++        ;;
++esac
+diff --git a/tools/build/cpp.mk b/tools/build/cpp.mk
+new file mode 100644
+index 0000000..4857ba3
+--- /dev/null
++++ b/tools/build/cpp.mk
+@@ -0,0 +1,124 @@
++# HarnessFS C++20 build entry point. Invoke through tools/build/bootstrap.
++
++HFS_SOURCE_ROOT ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
++HFS_BUILD_ROOT ?= /tmp/harnessfs-build/cpp
++HFS_CXX ?= c++
++HFS_AR ?= ar
++
++ifneq ($(words $(HFS_SOURCE_ROOT)),1)
++$(error HFS_SOURCE_ROOT may not contain whitespace)
++endif
++ifneq ($(words $(HFS_BUILD_ROOT)),1)
++$(error HFS_BUILD_ROOT may not contain whitespace)
++endif
++
++HFS_OBJ_DIR := $(HFS_BUILD_ROOT)/obj
++HFS_LIB_DIR := $(HFS_BUILD_ROOT)/lib
++HFS_BIN_DIR := $(HFS_BUILD_ROOT)/bin
++override HFS_CPPFLAGS := -I$(HFS_SOURCE_ROOT)
++override HFS_CXXFLAGS := -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -fno-common
++override HFS_LDFLAGS :=
++
++HFS_CPP_LIBRARIES :=
++HFS_CPP_EXECUTABLES :=
++HFS_CPP_UNIT_TESTS :=
++
++# A module owns its hfs.module.mk. Discovery is recursive and sorted, so a new
++# module registers locally without changing this shared file.
++HFS_MODULE_MANIFESTS := $(shell find \
++    "$(HFS_SOURCE_ROOT)/src" \
++    "$(HFS_SOURCE_ROOT)/tests/cpp" \
++    "$(HFS_SOURCE_ROOT)/tools" \
++    -type f -name hfs.module.mk -print 2>/dev/null | LC_ALL=C sort)
++
++ifeq ($(strip $(HFS_MODULE_MANIFESTS)),)
++$(error no C++ module manifests were discovered)
++endif
++
++include $(HFS_MODULE_MANIFESTS)
++
++HFS_ALL_TARGETS := $(HFS_CPP_LIBRARIES) $(HFS_CPP_EXECUTABLES) $(HFS_CPP_UNIT_TESTS)
++ifneq ($(words $(sort $(HFS_ALL_TARGETS))),$(words $(HFS_ALL_TARGETS)))
++$(error duplicate C++ target registration)
++endif
++HFS_INVALID_TARGETS := $(shell printf '%s\n' $(HFS_ALL_TARGETS) | LC_ALL=C grep -Ev '^[a-z][a-z0-9_]*$$' || true)
++ifneq ($(strip $(HFS_INVALID_TARGETS)),)
++$(error invalid C++ target names: $(HFS_INVALID_TARGETS))
++endif
++
++define hfs_validate_target
++$(if $($(1)_SOURCES),,$(error target $(1) has no SOURCES))
++$(foreach source,$($(1)_SOURCES),\
++  $(if $(filter %.cc,$(source)),,\
++    $(error target $(1) source must end in .cc: $(source)))\
++  $(if $(or $(filter /%,$(source)),$(findstring ..,$(source))),\
++    $(error target $(1) has non-local source $(source)),)\
++  $(if $(wildcard $(HFS_SOURCE_ROOT)/$(source)),,\
++    $(error target $(1) source does not exist: $(source))))
++$(foreach dep,$($(1)_DEPS),\
++  $(if $(filter $(dep),$(HFS_CPP_LIBRARIES)),,\
++    $(error target $(1) has unknown library dependency $(dep))))
++endef
++$(foreach target,$(HFS_ALL_TARGETS),$(eval $(call hfs_validate_target,$(target))))
++
++HFS_LIBRARY_ARTIFACTS :=
++HFS_EXECUTABLE_ARTIFACTS :=
++HFS_UNIT_ARTIFACTS :=
++HFS_ALL_OBJECTS :=
++
++# Direct dependencies retain declaration order; each library's dependencies
++# immediately follow it, which is the order required by one-pass static links.
++hfs_link_deps = $(foreach dep,$($(1)_DEPS),$(dep) $(call hfs_link_deps,$(dep)))
++
++define hfs_emit_library
++$(1)_OBJECTS := $$(patsubst %.cc,$$(HFS_OBJ_DIR)/%.o,$$($(1)_SOURCES))
++HFS_ALL_OBJECTS += $$($(1)_OBJECTS)
++HFS_LIBRARY_ARTIFACTS += $$(HFS_LIB_DIR)/lib$(1).a
++$$(HFS_LIB_DIR)/lib$(1).a: $$($(1)_OBJECTS) | $$(HFS_LIB_DIR)
++	$$(HFS_AR) rcsD $$@ $$^
++endef
++
++define hfs_emit_executable
++$(1)_OBJECTS := $$(patsubst %.cc,$$(HFS_OBJ_DIR)/%.o,$$($(1)_SOURCES))
++$(1)_LIBRARIES := $$(foreach dep,$$(call hfs_link_deps,$(1)),$$(HFS_LIB_DIR)/lib$$(dep).a)
++HFS_ALL_OBJECTS += $$($(1)_OBJECTS)
++HFS_EXECUTABLE_ARTIFACTS += $$(HFS_BIN_DIR)/$(1)
++$$(HFS_BIN_DIR)/$(1): $$($(1)_OBJECTS) $$($(1)_LIBRARIES) | $$(HFS_BIN_DIR)
++	$$(HFS_CXX) $$(HFS_LDFLAGS) -o $$@ $$^
++endef
++
++define hfs_emit_unit
++$(1)_OBJECTS := $$(patsubst %.cc,$$(HFS_OBJ_DIR)/%.o,$$($(1)_SOURCES))
++$(1)_LIBRARIES := $$(foreach dep,$$(call hfs_link_deps,$(1)),$$(HFS_LIB_DIR)/lib$$(dep).a)
++HFS_ALL_OBJECTS += $$($(1)_OBJECTS)
++HFS_UNIT_ARTIFACTS += $$(HFS_BIN_DIR)/$(1)
++$$(HFS_BIN_DIR)/$(1): $$($(1)_OBJECTS) $$($(1)_LIBRARIES) | $$(HFS_BIN_DIR)
++	$$(HFS_CXX) $$(HFS_LDFLAGS) -o $$@ $$^
++endef
++
++$(foreach target,$(HFS_CPP_LIBRARIES),$(eval $(call hfs_emit_library,$(target))))
++$(foreach target,$(HFS_CPP_EXECUTABLES),$(eval $(call hfs_emit_executable,$(target))))
++$(foreach target,$(HFS_CPP_UNIT_TESTS),$(eval $(call hfs_emit_unit,$(target))))
++
++.PHONY: all configure test
++all: $(HFS_LIBRARY_ARTIFACTS) $(HFS_EXECUTABLE_ARTIFACTS)
++
++configure:
++	@command -v "$(HFS_CXX)" >/dev/null 2>&1 || { echo "missing C++ compiler: $(HFS_CXX)" >&2; exit 69; }
++	@command -v "$(HFS_AR)" >/dev/null 2>&1 || { echo "missing archiver: $(HFS_AR)" >&2; exit 69; }
++	@printf 'C++20 manifests (%s):\n' "$(words $(HFS_MODULE_MANIFESTS))"
++	@printf '  %s\n' $(HFS_MODULE_MANIFESTS)
++	@printf 'C++ product targets: %s\n' "$(HFS_CPP_LIBRARIES) $(HFS_CPP_EXECUTABLES)"
++	@printf 'C++ unit targets: %s\n' "$(HFS_CPP_UNIT_TESTS)"
++
++test: $(HFS_UNIT_ARTIFACTS)
++	@set -eu; for unit in $(HFS_UNIT_ARTIFACTS); do printf 'RUN %s\n' "$$unit"; "$$unit"; done
++
++$(HFS_OBJ_DIR)/%.o: $(HFS_SOURCE_ROOT)/%.cc
++	@mkdir -p -- "$(@D)"
++	$(HFS_CXX) $(HFS_CPPFLAGS) $(HFS_CXXFLAGS) -MMD -MP -MF "$(@:.o=.d)" -c "$<" -o "$@"
++
++$(HFS_LIB_DIR) $(HFS_BIN_DIR):
++	@mkdir -p -- "$@"
++
++-include $(HFS_ALL_OBJECTS:.o=.d)
+diff --git a/tools/build/dependencies.lock.json b/tools/build/dependencies.lock.json
+new file mode 100644
+index 0000000..f1394cf
+--- /dev/null
++++ b/tools/build/dependencies.lock.json
+@@ -0,0 +1,22 @@
++{
++  "schema_version": 1,
++  "policy": {
++    "cpp": "Every external source must be named here with an immutable version and SHA-256 archive digest; floating branches, implicit downloads, and unversioned link inputs are forbidden.",
++    "rust": "Cargo.lock is committed; registry profiles always pass --locked and --offline after the checksum-pinned toolchain bootstrap.",
++    "system": "The bootstrap host boundary is GNU Make 4+, a C++20 compiler and linker, binutils ar, GNU coreutils, POSIX find/grep/sort utilities, curl, tar, and xz. Product dependencies may not be acquired from the host implicitly."
++  },
++  "cpp_external_dependencies": [],
++  "rust_external_crates": [],
++  "toolchains": {
++    "cpp_language": "C++20",
++    "rust": {
++      "version": "1.85.1",
++      "host": "x86_64-unknown-linux-gnu",
++      "component_sha256": {
++        "cargo": "7373132c13e394755d15f01bda4374af59b4daef01b12a83cb3df3f3be38e289",
++        "rust-std": "0aaeffba85359503f874315cd08e0ae8490275d14b41470d36d4fa57fd085916",
++        "rustc": "92a5c532b9e87912190128704e0d65825912e3b08a6ee9203c4068d6d1df62c4"
++      }
++    }
++  }
++}
+diff --git a/tools/build/modules/build_smoke/hfs.module.mk b/tools/build/modules/build_smoke/hfs.module.mk
+new file mode 100644
+index 0000000..72a31d8
+--- /dev/null
++++ b/tools/build/modules/build_smoke/hfs.module.mk
+@@ -0,0 +1,9 @@
++# Schema: hfs-cpp-module-v1
++# This bootstrap module proves product and unit target registration.
++
++HFS_CPP_LIBRARIES += hfs_build_smoke
++hfs_build_smoke_SOURCES := src/build_smoke.cc
++
++HFS_CPP_UNIT_TESTS += hfs_build_smoke_unit
++hfs_build_smoke_unit_SOURCES := tests/cpp/build_smoke.cc
++hfs_build_smoke_unit_DEPS := hfs_build_smoke
+diff --git a/tools/build/registry.json b/tools/build/registry.json
+new file mode 100644
+index 0000000..ba687f1
+--- /dev/null
++++ b/tools/build/registry.json
+@@ -0,0 +1,68 @@
++{
++  "schema_version": 1,
++  "dependency_policy": "tools/build/dependencies.lock.json",
++  "bootstrap_argv": [
++    "tools/build/bootstrap",
++    "--build-root",
++    "/tmp/harnessfs-card-build",
++    "all"
++  ],
++  "profiles": [
++    {
++      "id": "cpp-build",
++      "argv": [
++        "tools/build/bootstrap",
++        "--build-root",
++        "/tmp/harnessfs-card-build",
++        "cpp-build"
++      ],
++      "configures": true,
++      "builds": true,
++      "runs_unit_tests": false,
++      "network_policy": "forbidden",
++      "source_tree_writes": false
++    },
++    {
++      "id": "cpp-unit",
++      "argv": [
++        "tools/build/bootstrap",
++        "--build-root",
++        "/tmp/harnessfs-card-build",
++        "cpp-unit"
++      ],
++      "configures": true,
++      "builds": true,
++      "runs_unit_tests": true,
++      "network_policy": "forbidden",
++      "source_tree_writes": false
++    },
++    {
++      "id": "rust-build",
++      "argv": [
++        "tools/build/bootstrap",
++        "--build-root",
++        "/tmp/harnessfs-card-build",
++        "rust-build"
++      ],
++      "configures": true,
++      "builds": true,
++      "runs_unit_tests": false,
++      "network_policy": "checksum-pinned-toolchain-bootstrap-only",
++      "source_tree_writes": false
++    },
++    {
++      "id": "rust-unit",
++      "argv": [
++        "tools/build/bootstrap",
++        "--build-root",
++        "/tmp/harnessfs-card-build",
++        "rust-unit"
++      ],
++      "configures": true,
++      "builds": true,
++      "runs_unit_tests": true,
++      "network_policy": "checksum-pinned-toolchain-bootstrap-only",
++      "source_tree_writes": false
++    }
++  ]
++}
+diff --git a/tools/build/rust-toolchain.lock b/tools/build/rust-toolchain.lock
+new file mode 100644
+index 0000000..3791945
+--- /dev/null
++++ b/tools/build/rust-toolchain.lock
+@@ -0,0 +1,4 @@
++rust 1.85.1 x86_64-unknown-linux-gnu
++cargo https://static.rust-lang.org/dist/2025-03-18/cargo-1.85.1-x86_64-unknown-linux-gnu.tar.xz 7373132c13e394755d15f01bda4374af59b4daef01b12a83cb3df3f3be38e289
++rust-std https://static.rust-lang.org/dist/2025-03-18/rust-std-1.85.1-x86_64-unknown-linux-gnu.tar.xz 0aaeffba85359503f874315cd08e0ae8490275d14b41470d36d4fa57fd085916
++rustc https://static.rust-lang.org/dist/2025-03-18/rustc-1.85.1-x86_64-unknown-linux-gnu.tar.xz 92a5c532b9e87912190128704e0d65825912e3b08a6ee9203c4068d6d1df62c4
+diff --git a/tools/build/rust/smoke/Cargo.lock b/tools/build/rust/smoke/Cargo.lock
+new file mode 100644
+index 0000000..23b3d39
+--- /dev/null
++++ b/tools/build/rust/smoke/Cargo.lock
+@@ -0,0 +1,7 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 4
++
++[[package]]
++name = "hfs-build-smoke"
++version = "0.0.0"
+diff --git a/tools/build/rust/smoke/Cargo.toml b/tools/build/rust/smoke/Cargo.toml
+new file mode 100644
+index 0000000..8baeeb0
+--- /dev/null
++++ b/tools/build/rust/smoke/Cargo.toml
+@@ -0,0 +1,10 @@
++[package]
++name = "hfs-build-smoke"
++version = "0.0.0"
++edition = "2021"
++license = "Apache-2.0"
++rust-version = "1.85.1"
++publish = false
++
++[lib]
++path = "src/lib.rs"
+diff --git a/tools/build/rust/smoke/src/lib.rs b/tools/build/rust/smoke/src/lib.rs
+new file mode 100644
+index 0000000..f432873
+--- /dev/null
++++ b/tools/build/rust/smoke/src/lib.rs
+@@ -0,0 +1,22 @@
++//! Minimal independent-tool target used to prove the pinned Rust profiles.
++
++/// Registry contract version understood by this bootstrap crate.
++pub const BUILD_REGISTRY_SCHEMA: u32 = 1;
++
++/// Returns true only for the versioned registry schema compiled into the tool.
++#[must_use]
++pub const fn accepts_registry_schema(schema: u32) -> bool {
++    schema == BUILD_REGISTRY_SCHEMA
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{accepts_registry_schema, BUILD_REGISTRY_SCHEMA};
++
++    #[test]
++    fn accepts_only_the_frozen_schema() {
++        assert!(accepts_registry_schema(BUILD_REGISTRY_SCHEMA));
++        assert!(!accepts_registry_schema(0));
++        assert!(!accepts_registry_schema(BUILD_REGISTRY_SCHEMA + 1));
++    }
++}

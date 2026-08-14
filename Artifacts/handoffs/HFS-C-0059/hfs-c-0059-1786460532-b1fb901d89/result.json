@@ -1,0 +1,173 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0059/rep2-manifest-recovery.v1.json",
+    "tests/release/HFS-C-0059/Cargo.lock",
+    "tests/release/HFS-C-0059/Cargo.toml",
+    "tests/release/HFS-C-0059/README.md",
+    "tests/release/HFS-C-0059/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0059-1786460532-b1fb901d89",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0059-validation.WtvxZ4",
+      "result": "The exact card selector passed rust.publication_crash_matrix (1/1) in 33.00 seconds; its 396 isolated publication/checkpoint/cleaner crash-restart cells recovered exactly the selected old or new committed generation without torn, mixed, poison, superseded, or reachable-data-loss state."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-layout$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-layout",
+      "resolved_build_root": "/tmp/hfs-c0059-validation.WtvxZ4",
+      "result": "The exact card selector passed cpp.distributed_cold_contract and cpp.distributed_cold_loss_matrix (2/2), preserving exact declared-loss thresholds, verified-only reconstruction, and fail-closed unavailable, under-policy, or stale-layout outcomes."
+    }
+  ],
+  "completed_at_epoch": 1786461569,
+  "item_id": "HFS-C-0059",
+  "loc_report": {
+    "additions": 968,
+    "current_patch": {
+      "additions": 968,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 292,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0059/rep2-manifest-recovery.v1.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0059/Cargo.lock"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0059/Cargo.toml"
+        },
+        {
+          "additions": 25,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0059/README.md"
+        },
+        {
+          "additions": 633,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0059/src/main.rs"
+        }
+      ],
+      "patch_sha256": "147a435f02d0151aa6321cf80b89c40064e7358b68de26452bf345526dee68ab"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 968,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 292,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0059/rep2-manifest-recovery.v1.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0059/Cargo.lock"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0059/Cargo.toml"
+          },
+          {
+            "additions": 25,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0059/README.md"
+          },
+          {
+            "additions": 633,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0059/src/main.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "147a435f02d0151aa6321cf80b89c40064e7358b68de26452bf345526dee68ab",
+        "total": 968
+      }
+    ],
+    "files": [
+      {
+        "additions": 292,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0059/rep2-manifest-recovery.v1.json"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0059/Cargo.lock"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0059/Cargo.toml"
+      },
+      {
+        "additions": 25,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0059/README.md"
+      },
+      {
+        "additions": 633,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0059/src/main.rs"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2200,
+    "total": 968
+  },
+  "patch_sha256": "147a435f02d0151aa6321cf80b89c40064e7358b68de26452bf345526dee68ab",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786460532-b1fb901d89",
+  "schema_version": 2,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "status": "self_tested",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+}

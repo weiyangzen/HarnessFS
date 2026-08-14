@@ -1,0 +1,57 @@
+{
+  "acceptance_transaction_path": "m/0017/1786336662-d6cb1b1c/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0017/acceptance.yaml",
+  "accepted_evidence_sha256": "5e116dc272079f93cb15f8b56f61ffe67f648bc6170eb9522078c271e21ad16a",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0017-1786335351-dd5c1fd502",
+  "committed_at": "2026-08-10T04:49:00+00:00",
+  "integration_card_sha256": "e7ce7bbe3ee7840b55e88308f99fd26ac100ed47d7072e5b950458c361757c89",
+  "integration_id": "master-hfs-c-0017-1786336662-d6cb1b1c",
+  "item_id": "HFS-C-0017",
+  "new_registry_digest": "e1a2930fc7d95441ce43eb62281899997abced41fc61cdd2e54e398e8fa9fa9f",
+  "old_registry_digest": "6f14ac2964522e123dd0deba7a216ec72e321c85c296388d2b5b091bc81ae656",
+  "profile_entries": {
+    "cleaner-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^cleaner-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning temporary segment, index, and cleaner-intent fixtures beneath /tmp; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/gc/cleaner/cleaner.hpp",
+        "include/harnessfs/store/index/index.hpp",
+        "include/harnessfs/store/recovery/recovery.hpp",
+        "include/harnessfs/store/segment/segment.hpp",
+        "src/gc/cleaner/**",
+        "src/store/index/**",
+        "src/store/recovery/**",
+        "src/store/segment/**",
+        "tests/cpp/gc/cleaner/**"
+      ],
+      "oracle": "exit 0; exactly cpp.cleaner_fault passes, proving real process crashes at all nine durable cleaner cut points preserve every reachable record, checksummed intent/index replay and idempotent resume reclaim only the eligible source with no copy temporary left behind, normal restart reads remain exact, and corrupt intent fails closed",
+      "producer": "HFS-C-0017"
+    }
+  },
+  "profile_names": [
+    "cleaner-fault"
+  ],
+  "record_digest": "717abdee5afef0289a454a9ccd6df7b26f654543304eca13fe0593d89f0ce746",
+  "registry_after_sha256": "a4086b9c5b68ee9813f9ca073b396107d2d8bf50dff69115bc03da1e9af8d48b",
+  "registry_before_sha256": "53a3088b888c58a8c0de39db410f07bbb9570432222d308e33382264d9439639",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

@@ -1,0 +1,159 @@
+{
+  "acceptance": "every candidate has a public profile showing whether TCP, NVMe, FUSE, CPU, or copying is the measured bottleneck, a quantified benefit ceiling, correctness/security risk, and maintenance cost; all three remain explicit Community deferrals and only their immutable evidence digests may be handed to Enterprise for a later private implement-or-defer decision, while this item authorizes no Community code, allocates no ID, and edits neither phase DAG",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+  "changed_canonical_product_paths": [],
+  "changed_paths": [],
+  "claim_id": "master-only-hfs-c-0045-1786646989-20f0e0e8",
+  "commands": [
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "benchmark",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/fresh-build.e9eKLP",
+      "resolved_target_dir": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/fresh-build.e9eKLP/benchmark-target",
+      "result": "Fresh locked offline analysis_contract execution passed exactly 5/5 tests: fixture/report byte reproducibility; missing, duplicate, and altered-cell fail-closed checks; raw/protocol/report tamper detection; unsupported claims and failed outcomes; local-NVMe durability labeling; and stable SHA-256/bootstrap shape."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-c",
+        "<immutable-card, authority pins, recursive dependency closure, immutable source snapshot, and semantic profile audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "log": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/logs/01-dependency-authority-audit.log",
+      "profile": "dependency-and-authority-audit",
+      "resolved_source_root": "/home/sansha/Github/HarnessFS",
+      "result": "Immutable card sha256 92d6456fcbe840ebbe9aebacf903cabdcdbe3d218d5e89c6594d2f13101aedfb; selector, registry, spec, and source-snapshot pins passed; recursive closure contained 82 items including HFS-C-0045 and 81 checked-off dependencies, with every evidence digest matching and every manifest acceptance_satisfied=true (one legacy accepted_candidate manifest, HFS-C-0021); no authority errors."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 10 remained 103 nodes/295 edges and Enterprise remained sealed at 67 nodes/242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 103 items, 295 dependency edges, the single root HFS-C-0001, route, caps, cadence, and embedded authority checks passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-c",
+        "<fresh semantic public-dossier, bottleneck, ceiling, risk, maintenance, deferral, and no-grant acceptance audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "log": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/logs/03-semantic-dossier.log",
+      "profile": "fresh-semantic-acceptance",
+      "resolved_source_root": "/home/sansha/Github/HarnessFS",
+      "result": "Fresh semantic acceptance passed exactly three digest-bound public profiles: kernel-front-end measured FUSE bottleneck with 2,000 ns p50/10,000 ns p99 ceiling; SPDK measured NVMe bottleneck with >=0.85 media/link ratio and <=0.15 stack headroom; RDMA measured TCP bottleneck with a fixture-only <=90% HOT reduction (1000 to 100 us), 25 Gb/s line ceiling, and <=2x amplification. Every profile includes correctness/security risk, high maintenance cost, explicit Community defer, and Enterprise private implement-or-defer decision; only immutable evidence digests are handed off."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-c",
+        "<master-only zero-delta LOC, owned-path, no-ID, no-DAG, and protected-surface audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "log": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/logs/04-zero-delta.log",
+      "profile": "item-loc-budget",
+      "result": "Fresh master-only audit passed metric canonical_handwritten_delta_ploc_v1 with origin 8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d, additions=0, deletions=0, total=0, planned_max=1900, max_exclusive=5000, valid=true; changed_paths=[], changed_canonical_product_paths=[], owned paths absent, no ID allocation, no phase-DAG edit, and no acceptance candidate written."
+    }
+  ],
+  "deliverable": "public measurement dossier handing RDMA, SPDK, and kernel-front-end candidates to the Enterprise phase; no candidate is admitted to Community",
+  "handoff_digest": null,
+  "integration_card_sha256": "92d6456fcbe840ebbe9aebacf903cabdcdbe3d218d5e89c6594d2f13101aedfb",
+  "integration_id": "master-only-hfs-c-0045-1786646989-20f0e0e8",
+  "item_id": "HFS-C-0045",
+  "loc_report": {
+    "additions": 0,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 1900,
+    "total": 0,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0045/1786646989-20f0e0e8/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "validated_at": "2026-08-13T19:03:00Z",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "worker_claim_sha256": null,
+  "worker_loc_auditor_sha256": null,
+  "worker_patch_sha256": null,
+  "worker_result_sha256": null
+}

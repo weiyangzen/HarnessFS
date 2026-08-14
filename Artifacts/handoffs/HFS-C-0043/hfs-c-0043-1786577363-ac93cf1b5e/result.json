@@ -1,0 +1,255 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/cases/HFS-C-0043/passthrough.v1.json",
+    "src/client/fast_path_dispatch/HFS-C-0043.cc",
+    "src/client/fast_path_dispatch/HFS-C-0043.hpp",
+    "src/client/passthrough/hfs-module.cmake",
+    "src/client/passthrough/passthrough.cc",
+    "src/client/passthrough/passthrough.hpp",
+    "tests/cpp/client/passthrough/hfs-module.cmake",
+    "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0043-1786577363-ac93cf1b5e",
+  "commands": [
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix",
+      "result": "Resolved exact profile argv to /tmp/hfs-c0043-build.kgdAqn/hfs_posix_profile run --target /tmp/hfs-c0043-posix-repair.Jlp0To/mount --xfstests-root /tmp/hfs-c0043-xfstests-built.3Ro4cR --xfstests-config /tmp/hfs-c0043-posix-repair.Jlp0To/xfstests-scratch.config --artifacts /tmp/hfs-c0043-posix-repair.Jlp0To/artifacts-validation-1786581108902418786; exit 0. It ran as UID 0 in privileged container b1b8e40dcb339e3082498c8e152f418bc3430fbbf10a9754b1ef530c59e292da from image hfs-c0042-busybox:local (sha256:9094455d5c1d4b0b6a9ea4bc647f6738f73f5dac7c12a4be3499acfeb55ecbe2), with /dev/fuse, PATH=/opt/hfs-shims:/opt/attrroot/usr/bin:/opt/xfsroot/usr/sbin:/usr/sbin:/usr/bin:/sbin:/bin, GIT_CONFIG_GLOBAL=/tmp/hfs-c0043-posix-repair.Jlp0To/gitconfig-validation, HFS_ALLOW_FILE_DEVICE=1, and HFS_DEFER_FILE_DURABILITY=1. External fixture support used df/umount shims at /tmp/hfs-c0043-dfshim.qaFRh9 and attr tools at /tmp/hfs-c0043-attrpkg.QSILOP/root; the xfstests config used the mounted target as SCRATCH_DEV and SCRATCH_MNT. Pinned checkout acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509 was clean in tracked inputs. Artifacts are complete at /tmp/hfs-c0043-posix-repair.Jlp0To/artifacts-validation-1786581108902418786: native probes passed, 8 fsx seeds completed all required operations, and both xfstests iterations passed all 22 included cases (44 case-runs total); summary.tsv reports status=pass."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "result": "Resolved exact argv to ctest --test-dir /tmp/hfs-c0043-validation-final.NOdv3Z/rust-unit/tree --output-on-failure -R ^rust\\.publication_crash_matrix$ with CARGO_NET_OFFLINE=true, LC_ALL=C, SOURCE_DATE_EPOCH=0, and TZ=UTC. Fresh Rust build/configuration completed in /tmp/hfs-c0043-validation-final.NOdv3Z; the selector passed 1/1 rust.publication_crash_matrix in 20.22 seconds (checkpoint, cleaner, fault, publication, and rust labels). Exit code 0."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "benchmark",
+      "result": "Resolved exact argv to cargo test --manifest-path benchmarks/analysis/Cargo.toml --locked --offline --test analysis_contract -- --test-threads=1 with CARGO_NET_OFFLINE=true, LC_ALL=C, SOURCE_DATE_EPOCH=0, TZ=UTC and fresh external CARGO_TARGET_DIR=/tmp/hfs-c0043-analysis-target-final.UEputE. All 5 analysis_contract tests passed with one test thread; exit code 0."
+    }
+  ],
+  "completed_at_epoch": 1786581702,
+  "item_id": "HFS-C-0043",
+  "loc_report": {
+    "additions": 923,
+    "current_patch": {
+      "additions": 923,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "benchmarks/cases/HFS-C-0043/passthrough.v1.json"
+        },
+        {
+          "additions": 347,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0043.cc"
+        },
+        {
+          "additions": 112,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0043.hpp"
+        },
+        {
+          "additions": 27,
+          "deletions": 0,
+          "path": "src/client/passthrough/hfs-module.cmake"
+        },
+        {
+          "additions": 156,
+          "deletions": 0,
+          "path": "src/client/passthrough/passthrough.cc"
+        },
+        {
+          "additions": 85,
+          "deletions": 0,
+          "path": "src/client/passthrough/passthrough.hpp"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/client/passthrough/hfs-module.cmake"
+        },
+        {
+          "additions": 163,
+          "deletions": 0,
+          "path": "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 923,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "benchmarks/cases/HFS-C-0043/passthrough.v1.json"
+          },
+          {
+            "additions": 347,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0043.cc"
+          },
+          {
+            "additions": 112,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0043.hpp"
+          },
+          {
+            "additions": 27,
+            "deletions": 0,
+            "path": "src/client/passthrough/hfs-module.cmake"
+          },
+          {
+            "additions": 156,
+            "deletions": 0,
+            "path": "src/client/passthrough/passthrough.cc"
+          },
+          {
+            "additions": 85,
+            "deletions": 0,
+            "path": "src/client/passthrough/passthrough.hpp"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/client/passthrough/hfs-module.cmake"
+          },
+          {
+            "additions": 163,
+            "deletions": 0,
+            "path": "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627",
+        "total": 923
+      },
+      {
+        "additions": 0,
+        "attempt": 1,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627",
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "benchmarks/cases/HFS-C-0043/passthrough.v1.json"
+      },
+      {
+        "additions": 347,
+        "deletions": 0,
+        "path": "src/client/fast_path_dispatch/HFS-C-0043.cc"
+      },
+      {
+        "additions": 112,
+        "deletions": 0,
+        "path": "src/client/fast_path_dispatch/HFS-C-0043.hpp"
+      },
+      {
+        "additions": 27,
+        "deletions": 0,
+        "path": "src/client/passthrough/hfs-module.cmake"
+      },
+      {
+        "additions": 156,
+        "deletions": 0,
+        "path": "src/client/passthrough/passthrough.cc"
+      },
+      {
+        "additions": 85,
+        "deletions": 0,
+        "path": "src/client/passthrough/passthrough.hpp"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/client/passthrough/hfs-module.cmake"
+      },
+      {
+        "additions": 163,
+        "deletions": 0,
+        "path": "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4200,
+    "total": 923
+  },
+  "patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786577363-ac93cf1b5e",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

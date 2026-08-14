@@ -1,0 +1,168 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "changed_paths": [
+    "include/harnessfs/store/segment/segment.hpp",
+    "src/store/segment/hfs-module.cmake",
+    "src/store/segment/segment.cc",
+    "tests/cpp/store/segment/hfs-module.cmake",
+    "tests/cpp/store/segment/segment_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0011-1786321322-703ad3db43",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0011-cpp-build.1gkNuG",
+      "result": "Fresh Release configure and hfs_cpp_build completed successfully, including the registered immutable-segment product library."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0011-cpp-unit.fEPjrw",
+      "result": "Fresh Debug configure and complete C++ build passed all 16 CTest cases, including append/seal/read round trips, temporary invisibility, atomic no-overwrite sealing, and injected header, footer-index, footer, and payload corruption rejection."
+    }
+  ],
+  "completed_at_epoch": 1786321870,
+  "item_id": "HFS-C-0011",
+  "loc_report": {
+    "additions": 1590,
+    "current_patch": {
+      "additions": 1590,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 229,
+          "deletions": 0,
+          "path": "include/harnessfs/store/segment/segment.hpp"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/store/segment/hfs-module.cmake"
+        },
+        {
+          "additions": 938,
+          "deletions": 0,
+          "path": "src/store/segment/segment.cc"
+        },
+        {
+          "additions": 6,
+          "deletions": 0,
+          "path": "tests/cpp/store/segment/hfs-module.cmake"
+        },
+        {
+          "additions": 406,
+          "deletions": 0,
+          "path": "tests/cpp/store/segment/segment_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "fd06a80e25e565e77756b68110639e9fdad74259b946ea7f4cb7308f5eb5c6db"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1590,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 229,
+            "deletions": 0,
+            "path": "include/harnessfs/store/segment/segment.hpp"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/store/segment/hfs-module.cmake"
+          },
+          {
+            "additions": 938,
+            "deletions": 0,
+            "path": "src/store/segment/segment.cc"
+          },
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "tests/cpp/store/segment/hfs-module.cmake"
+          },
+          {
+            "additions": 406,
+            "deletions": 0,
+            "path": "tests/cpp/store/segment/segment_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "fd06a80e25e565e77756b68110639e9fdad74259b946ea7f4cb7308f5eb5c6db",
+        "total": 1590
+      }
+    ],
+    "files": [
+      {
+        "additions": 229,
+        "deletions": 0,
+        "path": "include/harnessfs/store/segment/segment.hpp"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/store/segment/hfs-module.cmake"
+      },
+      {
+        "additions": 938,
+        "deletions": 0,
+        "path": "src/store/segment/segment.cc"
+      },
+      {
+        "additions": 6,
+        "deletions": 0,
+        "path": "tests/cpp/store/segment/hfs-module.cmake"
+      },
+      {
+        "additions": 406,
+        "deletions": 0,
+        "path": "tests/cpp/store/segment/segment_contract_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4300,
+    "total": 1590
+  },
+  "patch_sha256": "fd06a80e25e565e77756b68110639e9fdad74259b946ea7f4cb7308f5eb5c6db",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786321322-703ad3db43",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "self_tested",
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54"
+}

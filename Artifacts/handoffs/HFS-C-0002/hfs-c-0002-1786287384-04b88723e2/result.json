@@ -1,0 +1,398 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "95c1e37f4ffc2194d5071f276adc6e51bf1e1cc09e531c73703b30a506c32317",
+  "blueprint_generation": 1,
+  "changed_paths": [
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc"
+  ],
+  "claim_id": "hfs-c-0002-1786287384-04b88723e2",
+  "commands": [
+    {
+      "actual_argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final",
+        "cpp-build"
+      ],
+      "actual_environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "baseline_head": "83b641c375363671dd44b282a0fa8bcde9e34457",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "fresh_build_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final",
+      "materialization_addendum": "../materialization_addendum.data.json",
+      "output": "-- [cpp-build] configure\n-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/c++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.2s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final/cpp-build/tree\n-- [cpp-build] build\n[ 50%] Building CXX object CMakeFiles/hfs_build_smoke.dir/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/src/build_smoke.cc.o\n[100%] Linking CXX executable hfs_build_smoke\n[100%] Built target hfs_build_smoke\n[100%] Built target hfs_cpp_build\n-- validation profile 'cpp-build' passed\n",
+      "output_stream": "combined stdout and stderr",
+      "profile": "cpp-build",
+      "profile_build_subtree": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final/cpp-build",
+      "profile_build_subtree_was_absent_before_execution": true,
+      "wall_time_seconds": 0.425578081,
+      "working_directory": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work"
+    },
+    {
+      "actual_argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final",
+        "cpp-unit"
+      ],
+      "actual_environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "baseline_head": "83b641c375363671dd44b282a0fa8bcde9e34457",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "fresh_build_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final",
+      "materialization_addendum": "../materialization_addendum.data.json",
+      "output": "-- [cpp-unit] configure\n-- The CXX compiler identification is GNU 13.3.0\n-- Detecting CXX compiler ABI info\n-- Detecting CXX compiler ABI info - done\n-- Check for working CXX compiler: /usr/bin/c++ - skipped\n-- Detecting CXX compile features\n-- Detecting CXX compile features - done\n-- Configuring done (0.2s)\n-- Generating done (0.0s)\n-- Build files have been written to: /home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final/cpp-unit/tree\n-- [cpp-unit] build\n[ 50%] Building CXX object CMakeFiles/hfs_build_smoke.dir/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/src/build_smoke.cc.o\n[100%] Linking CXX executable hfs_build_smoke\n[100%] Built target hfs_build_smoke\n[100%] Built target hfs_cpp_build\n[ 25%] Building CXX object CMakeFiles/hfs_build_smoke_unit.dir/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/tests/cpp/build_smoke.cc.o\n[ 50%] Linking CXX executable hfs_build_smoke_unit\n[ 50%] Built target hfs_build_smoke_unit\n[ 75%] Building CXX object CMakeFiles/hfs_format_contract.dir/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/tests/cpp/format/format_contract_test.cc.o\n[100%] Linking CXX executable hfs_format_contract\n[100%] Built target hfs_format_contract\n[100%] Built target hfs_cpp_tests\n-- [cpp-unit] unit\nRunning tests...\nTest project /home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final/cpp-unit/tree\n    Start 1: cpp.format_contract\n1/4 Test #1: cpp.format_contract ..............   Passed    0.00 sec\n    Start 2: cpp.build_smoke_unit\n2/4 Test #2: cpp.build_smoke_unit .............   Passed    0.00 sec\n    Start 3: build.registry_contract\n3/4 Test #3: build.registry_contract ..........   Passed    0.01 sec\n    Start 4: build.module_self_registration\n4/4 Test #4: build.module_self_registration ...   Passed    0.26 sec\n\n100% tests passed, 0 tests failed out of 4\n\nLabel Time Summary:\nbuild-contract    =   0.27 sec*proc (2 tests)\ncpp               =   0.27 sec*proc (4 tests)\nunit              =   0.00 sec*proc (2 tests)\n\nTotal Test time (real) =   0.27 sec\n-- validation profile 'cpp-unit' passed\n",
+      "output_stream": "combined stdout and stderr",
+      "profile": "cpp-unit",
+      "profile_build_subtree": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work/.hfs-validation-1786287384-04b88723e2-final/cpp-unit",
+      "profile_build_subtree_was_absent_before_execution": true,
+      "wall_time_seconds": 1.5217859009999999,
+      "working_directory": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0002/1786287384-04b88723e2/work"
+    }
+  ],
+  "completed_at_epoch": 1786288635,
+  "item_id": "HFS-C-0002",
+  "loc_report": {
+    "additions": 1860,
+    "current_patch": {
+      "additions": 1860,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 349,
+          "deletions": 0,
+          "path": "include/harnessfs/format/codec.hpp"
+        },
+        {
+          "additions": 574,
+          "deletions": 0,
+          "path": "include/harnessfs/format/formats.hpp"
+        },
+        {
+          "additions": 153,
+          "deletions": 0,
+          "path": "include/harnessfs/format/schemas.hpp"
+        },
+        {
+          "additions": 56,
+          "deletions": 0,
+          "path": "schemas/README.md"
+        },
+        {
+          "additions": 42,
+          "deletions": 0,
+          "path": "schemas/durable-receipt.v1.schema.json"
+        },
+        {
+          "additions": 46,
+          "deletions": 0,
+          "path": "schemas/persistent-header.v1.schema.json"
+        },
+        {
+          "additions": 61,
+          "deletions": 0,
+          "path": "schemas/placement-map.v1.schema.json"
+        },
+        {
+          "additions": 39,
+          "deletions": 0,
+          "path": "schemas/raft-command.v1.schema.json"
+        },
+        {
+          "additions": 44,
+          "deletions": 0,
+          "path": "schemas/wire-envelope.v1.schema.json"
+        },
+        {
+          "additions": 410,
+          "deletions": 0,
+          "path": "tests/cpp/format/format_contract_test.cc"
+        },
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "tests/cpp/format/hfs-module.cmake"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/persistent_v1.inc"
+        },
+        {
+          "additions": 23,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/placement_map_v1.inc"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/raft_command_v1.inc"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/receipt_v1.inc"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/wire_v1_0.inc"
+        },
+        {
+          "additions": 9,
+          "deletions": 0,
+          "path": "tests/fixtures/formats/wire_v1_1.inc"
+        }
+      ],
+      "patch_sha256": "6bc06b906df19bb229fb4d2b18cb3ae6676863db258e33f79ece6ac9813ccf18"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1860,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 349,
+            "deletions": 0,
+            "path": "include/harnessfs/format/codec.hpp"
+          },
+          {
+            "additions": 574,
+            "deletions": 0,
+            "path": "include/harnessfs/format/formats.hpp"
+          },
+          {
+            "additions": 153,
+            "deletions": 0,
+            "path": "include/harnessfs/format/schemas.hpp"
+          },
+          {
+            "additions": 56,
+            "deletions": 0,
+            "path": "schemas/README.md"
+          },
+          {
+            "additions": 42,
+            "deletions": 0,
+            "path": "schemas/durable-receipt.v1.schema.json"
+          },
+          {
+            "additions": 46,
+            "deletions": 0,
+            "path": "schemas/persistent-header.v1.schema.json"
+          },
+          {
+            "additions": 61,
+            "deletions": 0,
+            "path": "schemas/placement-map.v1.schema.json"
+          },
+          {
+            "additions": 39,
+            "deletions": 0,
+            "path": "schemas/raft-command.v1.schema.json"
+          },
+          {
+            "additions": 44,
+            "deletions": 0,
+            "path": "schemas/wire-envelope.v1.schema.json"
+          },
+          {
+            "additions": 410,
+            "deletions": 0,
+            "path": "tests/cpp/format/format_contract_test.cc"
+          },
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "tests/cpp/format/hfs-module.cmake"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/persistent_v1.inc"
+          },
+          {
+            "additions": 23,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/placement_map_v1.inc"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/raft_command_v1.inc"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/receipt_v1.inc"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/wire_v1_0.inc"
+          },
+          {
+            "additions": 9,
+            "deletions": 0,
+            "path": "tests/fixtures/formats/wire_v1_1.inc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "6bc06b906df19bb229fb4d2b18cb3ae6676863db258e33f79ece6ac9813ccf18",
+        "total": 1860
+      }
+    ],
+    "files": [
+      {
+        "additions": 349,
+        "deletions": 0,
+        "path": "include/harnessfs/format/codec.hpp"
+      },
+      {
+        "additions": 574,
+        "deletions": 0,
+        "path": "include/harnessfs/format/formats.hpp"
+      },
+      {
+        "additions": 153,
+        "deletions": 0,
+        "path": "include/harnessfs/format/schemas.hpp"
+      },
+      {
+        "additions": 56,
+        "deletions": 0,
+        "path": "schemas/README.md"
+      },
+      {
+        "additions": 42,
+        "deletions": 0,
+        "path": "schemas/durable-receipt.v1.schema.json"
+      },
+      {
+        "additions": 46,
+        "deletions": 0,
+        "path": "schemas/persistent-header.v1.schema.json"
+      },
+      {
+        "additions": 61,
+        "deletions": 0,
+        "path": "schemas/placement-map.v1.schema.json"
+      },
+      {
+        "additions": 39,
+        "deletions": 0,
+        "path": "schemas/raft-command.v1.schema.json"
+      },
+      {
+        "additions": 44,
+        "deletions": 0,
+        "path": "schemas/wire-envelope.v1.schema.json"
+      },
+      {
+        "additions": 410,
+        "deletions": 0,
+        "path": "tests/cpp/format/format_contract_test.cc"
+      },
+      {
+        "additions": 15,
+        "deletions": 0,
+        "path": "tests/cpp/format/hfs-module.cmake"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/persistent_v1.inc"
+      },
+      {
+        "additions": 23,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/placement_map_v1.inc"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/raft_command_v1.inc"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/receipt_v1.inc"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/wire_v1_0.inc"
+      },
+      {
+        "additions": 9,
+        "deletions": 0,
+        "path": "tests/fixtures/formats/wire_v1_1.inc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "3780f7d2fa4c29c738881129c3d325a4ffbe9bcdc2a137102a03498a90784c85",
+    "planned_max": 4550,
+    "total": 1860
+  },
+  "patch_sha256": "6bc06b906df19bb229fb4d2b18cb3ae6676863db258e33f79ece6ac9813ccf18",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786287384-04b88723e2",
+  "schema_version": 2,
+  "spec_digest": "b024d35837d1b98f2ecebb0cbb7ff269bc9af84022e297b39af9bf17803fc9fb",
+  "status": "self_tested",
+  "validation_registry_digest": "9990b3cf239d29d38f85843aa64fead472529ad948dddb18146ebc55437581e2"
+}

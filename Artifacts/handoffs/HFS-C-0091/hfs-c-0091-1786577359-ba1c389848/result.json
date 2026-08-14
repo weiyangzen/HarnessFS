@@ -1,0 +1,181 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tools/release/sbom/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0091-1786577359-ba1c389848",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: fresh isolated offline Release Rust build completed for all registered Rust tools, including hfs-community-release",
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0091-final-validation.8EqCpf"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: all 19 Rust unit/profile tests passed, including deterministic release graph, fixture rejection, detached-signature, and package metadata checks",
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0091-final-validation.8EqCpf"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: exact package label selector passed all 5 tests, including community bootstrap, CLI join, DEB contract, membership boundary, and release metadata",
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0091-final-validation.8EqCpf"
+    }
+  ],
+  "completed_at_epoch": 1786578282,
+  "item_id": "HFS-C-0091",
+  "loc_report": {
+    "additions": 11,
+    "current_patch": {
+      "additions": 1741,
+      "deletions": 1524,
+      "files": [
+        {
+          "additions": 3,
+          "deletions": 3,
+          "path": "provenance/harnessfs-community.source.intoto.json"
+        },
+        {
+          "additions": 1727,
+          "deletions": 1521,
+          "path": "sbom/harnessfs-community.spdx.json"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "tools/release/sbom/src/lib.rs"
+        }
+      ],
+      "patch_sha256": "65c8844fcdba21c001b270201db5af02d2fc7ddbfc764c10277921cff01311a2"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 11,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 3,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 3,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "59ff4c748d78f8a6eadd7609a43de1a7fdd68747c5bc4dbb96fee9392d24d21d"
+            },
+            "output_sha256": "12e89124da0ff375d7952c223a84ff654ef04d14a0cdda8cc375f869026b2b83",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 1727,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 1521,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "59ff4c748d78f8a6eadd7609a43de1a7fdd68747c5bc4dbb96fee9392d24d21d"
+            },
+            "output_sha256": "f9b290aa632c243a744bab263fae6a2c41eb984474f8af4637a7cd20089bfbab",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "65c8844fcdba21c001b270201db5af02d2fc7ddbfc764c10277921cff01311a2",
+        "physical_additions": 1741,
+        "physical_deletions": 1524,
+        "physical_total": 3265,
+        "total": 11
+      }
+    ],
+    "files": [
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "tools/release/sbom/src/lib.rs"
+      }
+    ],
+    "generated_output_loc_policy": {
+      "classification": "deterministic_generated_output_v1",
+      "generator_paths": [
+        "tools/release/sbom/src/lib.rs"
+      ],
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ],
+      "required_validation_profiles": [
+        "rust-unit"
+      ],
+      "schema_version": 1
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4600,
+    "total": 11
+  },
+  "patch_sha256": "65c8844fcdba21c001b270201db5af02d2fc7ddbfc764c10277921cff01311a2",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786577359-ba1c389848",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

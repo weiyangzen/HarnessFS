@@ -1,0 +1,1515 @@
+diff --git a/include/harnessfs/repair/scrub/scrub.hpp b/include/harnessfs/repair/scrub/scrub.hpp
+new file mode 100644
+index 0000000..d3d2e3d
+--- /dev/null
++++ b/include/harnessfs/repair/scrub/scrub.hpp
+@@ -0,0 +1,204 @@
++#pragma once
++
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::repair::scrub {
++
++enum class Invocation : std::uint8_t {
++  scheduled = 1,
++  operator_requested = 2,
++};
++
++enum class DamageKind : std::uint8_t {
++  missing = 1,
++  corrupt_checksum,
++  unverified_source,
++  content_root_mismatch,
++};
++
++enum class NonRepairableReason : std::uint8_t {
++  none = 0,
++  invalid_record_contract,
++  insufficient_verified_shards,
++  reconstruction_failed,
++  content_root_mismatch,
++  reconstructed_shard_checksum_mismatch,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    NonRepairableReason reason) noexcept {
++  switch (reason) {
++    case NonRepairableReason::none: return "none";
++    case NonRepairableReason::invalid_record_contract:
++      return "invalid_record_contract";
++    case NonRepairableReason::insufficient_verified_shards:
++      return "insufficient_verified_shards";
++    case NonRepairableReason::reconstruction_failed:
++      return "reconstruction_failed";
++    case NonRepairableReason::content_root_mismatch:
++      return "content_root_mismatch";
++    case NonRepairableReason::reconstructed_shard_checksum_mismatch:
++      return "reconstructed_shard_checksum_mismatch";
++  }
++  return "unknown";
++}
++
++inline constexpr std::uint8_t kRecordLevelDamage = 0xffU;
++
++struct FrozenRecord {
++  verify::RecordExpectation expected;
++  std::vector<std::optional<verify::Candidate>> candidates;
++
++  friend bool operator==(const FrozenRecord&, const FrozenRecord&) = default;
++};
++
++struct FrozenCatalog {
++  std::uint64_t catalog_epoch{};
++  std::vector<FrozenRecord> records;
++
++  friend bool operator==(const FrozenCatalog&, const FrozenCatalog&) = default;
++};
++
++struct Damage {
++  verify::RecordId record;
++  std::uint8_t shard_index{};
++  DamageKind kind{DamageKind::missing};
++  verify::CandidateRejectReason verification_reason{
++      verify::CandidateRejectReason::none};
++
++  friend bool operator==(const Damage&, const Damage&) = default;
++};
++
++struct RepairDecision {
++  verify::RecordId record;
++  std::uint8_t shard_index{};
++  std::vector<verify::VerifiedSource> sources;
++  verify::Bytes repaired_payload;
++  NonRepairableReason non_repairable{NonRepairableReason::none};
++  bool source_checksums_verified{};
++  bool content_root_verified{};
++
++  [[nodiscard]] bool repairable() const noexcept {
++    return non_repairable == NonRepairableReason::none && !sources.empty() &&
++           source_checksums_verified && content_root_verified;
++  }
++  friend bool operator==(const RepairDecision&, const RepairDecision&) =
++      default;
++};
++
++struct ScrubLimits {
++  std::size_t maximum_records_per_run{1024};
++  // Must admit one maximum-width Community record, which guarantees positive
++  // progress whenever the frozen catalog is nonempty.
++  std::size_t maximum_shards_per_run{4096};
++  std::size_t maximum_catalog_records{4'000'000};
++  std::uint64_t schedule_interval_ticks{3600};
++  std::uint64_t first_scheduled_tick{};
++};
++
++enum class ScrubErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_snapshot,
++  not_due,
++  counter_exhausted,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(ScrubErrc error) noexcept {
++  switch (error) {
++    case ScrubErrc::none: return "none";
++    case ScrubErrc::invalid_config: return "invalid_config";
++    case ScrubErrc::invalid_snapshot: return "invalid_snapshot";
++    case ScrubErrc::not_due: return "not_due";
++    case ScrubErrc::counter_exhausted: return "counter_exhausted";
++  }
++  return "unknown";
++}
++
++struct ScrubError {
++  ScrubErrc code{ScrubErrc::none};
++  std::size_t record_index{};
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(ScrubErrc code, std::size_t record_index = 0) {
++    Result result;
++    result.error_ = {code, record_index};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const ScrubError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  ScrubError error_{};
++};
++
++struct ScrubReport {
++  Invocation invocation{Invocation::scheduled};
++  std::uint64_t catalog_epoch{};
++  std::size_t start_cursor{};
++  std::size_t next_cursor{};
++  std::size_t records_examined{};
++  std::size_t shards_examined{};
++  std::size_t clean_records{};
++  std::uint64_t next_scheduled_tick{};
++  bool cycle_complete{};
++  std::vector<Damage> damage;
++  std::vector<RepairDecision> repairs;
++  // Scrub reports repair input; it never seals, places, or commits a shard.
++  std::size_t storage_mutations{};
++
++  friend bool operator==(const ScrubReport&, const ScrubReport&) = default;
++};
++
++// One cursor is shared by scheduled and operator requests so either invocation
++// advances the bounded walk. A new frozen catalog epoch restarts at record 0.
++// Calls are serialized and the supplied catalog is read through a const view.
++class ScrubEngine {
++ public:
++  ScrubEngine() noexcept;
++  ~ScrubEngine();
++  ScrubEngine(ScrubEngine&&) noexcept;
++  ScrubEngine& operator=(ScrubEngine&&) noexcept;
++  ScrubEngine(const ScrubEngine&) = delete;
++  ScrubEngine& operator=(const ScrubEngine&) = delete;
++
++  [[nodiscard]] static Result<ScrubEngine> create(ScrubLimits limits = {});
++
++  [[nodiscard]] Result<ScrubReport> run_scheduled(
++      const FrozenCatalog& catalog, std::uint64_t now_tick);
++  [[nodiscard]] Result<ScrubReport> run_operator(
++      const FrozenCatalog& catalog);
++
++  [[nodiscard]] std::size_t cursor() const noexcept;
++  [[nodiscard]] std::uint64_t next_scheduled_tick() const noexcept;
++
++ private:
++  struct Impl;
++  explicit ScrubEngine(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::repair::scrub
+diff --git a/include/harnessfs/repair/verify/verify.hpp b/include/harnessfs/repair/verify/verify.hpp
+new file mode 100644
+index 0000000..dc41ff6
+--- /dev/null
++++ b/include/harnessfs/repair/verify/verify.hpp
+@@ -0,0 +1,198 @@
++#pragma once
++
++#include <harnessfs/codec/codec.hpp>
++#include <harnessfs/format/formats.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::repair::verify {
++
++using Byte = format::Byte;
++using Bytes = format::Bytes;
++using Digest256 = format::Digest256;
++using DurableReceipt = format::DurableReceipt;
++using Uuid = format::Uuid;
++
++struct RecordId {
++  Digest256 object_id{};
++  std::uint64_t data_generation{};
++  std::uint64_t extent_index{};
++
++  friend constexpr bool operator==(const RecordId&, const RecordId&) = default;
++  friend constexpr auto operator<=>(const RecordId&, const RecordId&) = default;
++};
++
++struct ShardExpectation {
++  std::uint8_t shard_index{};
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++
++  friend constexpr bool operator==(const ShardExpectation&,
++                                   const ShardExpectation&) = default;
++};
++
++// This is a frozen locator/catalog view. The content root is the immutable
++// logical identity, while each shard digest and target come from the sealed
++// physical generation selected by layout_epoch.
++struct RecordExpectation {
++  Uuid cluster_uuid{};
++  RecordId record;
++  std::uint64_t layout_epoch{};
++  codec::MatrixId matrix_id{codec::MatrixId::rep2_v1};
++  std::uint32_t logical_length{};
++  Digest256 content_root{};
++  std::vector<ShardExpectation> shards;
++
++  friend bool operator==(const RecordExpectation&,
++                         const RecordExpectation&) = default;
++};
++
++struct Candidate {
++  DurableReceipt receipt;
++  Bytes payload;
++
++  friend bool operator==(const Candidate&, const Candidate&) = default;
++};
++
++enum class CandidateRejectReason : std::uint8_t {
++  none = 0,
++  missing,
++  invalid_receipt,
++  identity_mismatch,
++  layout_mismatch,
++  geometry_mismatch,
++  shard_index_mismatch,
++  target_mismatch,
++  length_mismatch,
++  checksum_mismatch,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    CandidateRejectReason reason) noexcept {
++  switch (reason) {
++    case CandidateRejectReason::none: return "none";
++    case CandidateRejectReason::missing: return "missing";
++    case CandidateRejectReason::invalid_receipt: return "invalid_receipt";
++    case CandidateRejectReason::identity_mismatch: return "identity_mismatch";
++    case CandidateRejectReason::layout_mismatch: return "layout_mismatch";
++    case CandidateRejectReason::geometry_mismatch: return "geometry_mismatch";
++    case CandidateRejectReason::shard_index_mismatch:
++      return "shard_index_mismatch";
++    case CandidateRejectReason::target_mismatch: return "target_mismatch";
++    case CandidateRejectReason::length_mismatch: return "length_mismatch";
++    case CandidateRejectReason::checksum_mismatch: return "checksum_mismatch";
++  }
++  return "unknown";
++}
++
++enum class VerificationErrc : std::uint8_t {
++  none = 0,
++  invalid_expectation,
++  candidate_count_mismatch,
++  invalid_repair_shard,
++  insufficient_verified_sources,
++  reconstruction_failed,
++  content_root_mismatch,
++  repaired_shard_checksum_mismatch,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    VerificationErrc error) noexcept {
++  switch (error) {
++    case VerificationErrc::none: return "none";
++    case VerificationErrc::invalid_expectation: return "invalid_expectation";
++    case VerificationErrc::candidate_count_mismatch:
++      return "candidate_count_mismatch";
++    case VerificationErrc::invalid_repair_shard:
++      return "invalid_repair_shard";
++    case VerificationErrc::insufficient_verified_sources:
++      return "insufficient_verified_sources";
++    case VerificationErrc::reconstruction_failed:
++      return "reconstruction_failed";
++    case VerificationErrc::content_root_mismatch:
++      return "content_root_mismatch";
++    case VerificationErrc::repaired_shard_checksum_mismatch:
++      return "repaired_shard_checksum_mismatch";
++  }
++  return "unknown";
++}
++
++struct CandidateAssessment {
++  std::uint8_t shard_index{};
++  CandidateRejectReason reason{CandidateRejectReason::none};
++
++  [[nodiscard]] constexpr bool verified() const noexcept {
++    return reason == CandidateRejectReason::none;
++  }
++  friend constexpr bool operator==(const CandidateAssessment&,
++                                   const CandidateAssessment&) = default;
++};
++
++struct VerifiedSource {
++  std::uint8_t shard_index{};
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++  Digest256 payload_blake3{};
++
++  friend constexpr bool operator==(const VerifiedSource&,
++                                   const VerifiedSource&) = default;
++};
++
++struct RecordVerification {
++  VerificationErrc error{VerificationErrc::none};
++  std::vector<CandidateAssessment> candidates;
++  std::vector<VerifiedSource> sources;
++  bool content_root_verified{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == VerificationErrc::none && content_root_verified;
++  }
++  friend bool operator==(const RecordVerification&,
++                         const RecordVerification&) = default;
++};
++
++struct RepairSourceSelection {
++  VerificationErrc error{VerificationErrc::none};
++  std::uint8_t repair_shard{};
++  std::vector<CandidateAssessment> candidates;
++  std::vector<VerifiedSource> sources;
++  Bytes repaired_payload;
++  bool source_checksums_verified{};
++  bool content_root_verified{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == VerificationErrc::none && !sources.empty() &&
++           source_checksums_verified && content_root_verified;
++  }
++  friend bool operator==(const RepairSourceSelection&,
++                         const RepairSourceSelection&) = default;
++};
++
++// Rejects malformed geometry, non-distinct targets, zero identities, and
++// shard lengths that do not match the frozen codec geometry.
++[[nodiscard]] VerificationErrc validate_expectation(
++    const RecordExpectation& expected) noexcept;
++
++// Verifies every candidate's sealed receipt and payload checksum, then chooses
++// a deterministic minimum-k set whose reconstruction matches content_root.
++// It never treats a per-shard checksum alone as logical-root authority.
++[[nodiscard]] RecordVerification verify_record(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates);
++
++// The repair target is excluded from the source set. Success returns the exact
++// canonical bytes for that shard only after both source checksums and the
++// reconstructed logical content root have been verified.
++[[nodiscard]] RepairSourceSelection select_repair_sources(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates,
++    std::uint8_t repair_shard);
++
++}  // namespace harnessfs::repair::verify
+diff --git a/src/repair/scrub/hfs-module.cmake b/src/repair/scrub/hfs-module.cmake
+new file mode 100644
+index 0000000..91d4155
+--- /dev/null
++++ b/src/repair/scrub/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_scrub
++    TYPE STATIC_LIBRARY
++    SOURCES scrub.cc
++    MODULE_DEPENDENCIES repair_verify
++  )
++  target_include_directories(
++    hfs_repair_scrub
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/scrub/scrub.cc b/src/repair/scrub/scrub.cc
+new file mode 100644
+index 0000000..d3d6562
+--- /dev/null
++++ b/src/repair/scrub/scrub.cc
+@@ -0,0 +1,236 @@
++#include <harnessfs/repair/scrub/scrub.hpp>
++
++#include <harnessfs/codec/codec.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <mutex>
++#include <utility>
++
++namespace harnessfs::repair::scrub {
++namespace {
++
++DamageKind damage_kind(verify::CandidateRejectReason reason) noexcept {
++  switch (reason) {
++    case verify::CandidateRejectReason::missing:
++      return DamageKind::missing;
++    case verify::CandidateRejectReason::checksum_mismatch:
++      return DamageKind::corrupt_checksum;
++    case verify::CandidateRejectReason::none:
++      break;
++    case verify::CandidateRejectReason::invalid_receipt:
++    case verify::CandidateRejectReason::identity_mismatch:
++    case verify::CandidateRejectReason::layout_mismatch:
++    case verify::CandidateRejectReason::geometry_mismatch:
++    case verify::CandidateRejectReason::shard_index_mismatch:
++    case verify::CandidateRejectReason::target_mismatch:
++    case verify::CandidateRejectReason::length_mismatch:
++      return DamageKind::unverified_source;
++  }
++  return DamageKind::unverified_source;
++}
++
++NonRepairableReason non_repairable_reason(
++    verify::VerificationErrc error) noexcept {
++  switch (error) {
++    case verify::VerificationErrc::none:
++      return NonRepairableReason::none;
++    case verify::VerificationErrc::insufficient_verified_sources:
++      return NonRepairableReason::insufficient_verified_shards;
++    case verify::VerificationErrc::reconstruction_failed:
++      return NonRepairableReason::reconstruction_failed;
++    case verify::VerificationErrc::content_root_mismatch:
++      return NonRepairableReason::content_root_mismatch;
++    case verify::VerificationErrc::repaired_shard_checksum_mismatch:
++      return NonRepairableReason::reconstructed_shard_checksum_mismatch;
++    case verify::VerificationErrc::invalid_expectation:
++    case verify::VerificationErrc::candidate_count_mismatch:
++    case verify::VerificationErrc::invalid_repair_shard:
++      return NonRepairableReason::invalid_record_contract;
++  }
++  return NonRepairableReason::invalid_record_contract;
++}
++
++RepairDecision decision_for(const FrozenRecord& record,
++                            std::uint8_t damaged_shard) {
++  auto selected = verify::select_repair_sources(
++      record.expected, record.candidates, damaged_shard);
++  RepairDecision decision;
++  decision.record = record.expected.record;
++  decision.shard_index = damaged_shard;
++  decision.non_repairable = non_repairable_reason(selected.error);
++  if (selected) {
++    decision.sources = std::move(selected.sources);
++    decision.repaired_payload = std::move(selected.repaired_payload);
++    decision.source_checksums_verified = selected.source_checksums_verified;
++    decision.content_root_verified = selected.content_root_verified;
++  }
++  return decision;
++}
++
++}  // namespace
++
++struct ScrubEngine::Impl {
++  explicit Impl(ScrubLimits configured_limits)
++      : limits(configured_limits),
++        next_due(configured_limits.first_scheduled_tick) {}
++
++  ScrubLimits limits;
++  mutable std::mutex mutex;
++  std::uint64_t catalog_epoch{};
++  std::size_t catalog_size{};
++  std::size_t cursor{};
++  std::uint64_t next_due{};
++
++  Result<ScrubReport> run(const FrozenCatalog& catalog, Invocation invocation,
++                          std::uint64_t now_tick) {
++    std::lock_guard lock(mutex);
++    if (invocation == Invocation::scheduled && now_tick < next_due) {
++      return Result<ScrubReport>::failure(ScrubErrc::not_due);
++    }
++    if (catalog.catalog_epoch == 0 ||
++        catalog.records.size() > limits.maximum_catalog_records ||
++        (catalog_epoch != 0 && catalog.catalog_epoch < catalog_epoch) ||
++        (catalog_epoch == catalog.catalog_epoch &&
++         catalog.records.size() != catalog_size)) {
++      return Result<ScrubReport>::failure(ScrubErrc::invalid_snapshot);
++    }
++    std::uint64_t resulting_due = next_due;
++    if (invocation == Invocation::scheduled) {
++      if (now_tick > std::numeric_limits<std::uint64_t>::max() -
++                         limits.schedule_interval_ticks) {
++        return Result<ScrubReport>::failure(ScrubErrc::counter_exhausted);
++      }
++      resulting_due = now_tick + limits.schedule_interval_ticks;
++    }
++
++    const bool new_catalog = catalog.catalog_epoch != catalog_epoch;
++    const std::size_t start = new_catalog ? 0 : cursor;
++    ScrubReport report;
++    report.invocation = invocation;
++    report.catalog_epoch = catalog.catalog_epoch;
++    report.start_cursor = start;
++    report.next_cursor = start;
++    report.next_scheduled_tick = resulting_due;
++    if (catalog.records.empty()) {
++      report.start_cursor = 0;
++      report.next_cursor = 0;
++      report.cycle_complete = true;
++      catalog_epoch = catalog.catalog_epoch;
++      catalog_size = 0;
++      cursor = 0;
++      next_due = resulting_due;
++      return Result<ScrubReport>::success(std::move(report));
++    }
++    if (start >= catalog.records.size()) {
++      return Result<ScrubReport>::failure(ScrubErrc::invalid_snapshot);
++    }
++
++    const std::size_t remaining = catalog.records.size() - start;
++    const std::size_t record_budget =
++        std::min(limits.maximum_records_per_run, remaining);
++    for (std::size_t offset = 0; offset != record_budget; ++offset) {
++      const std::size_t record_index = start + offset;
++      const auto& record = catalog.records[record_index];
++      if (verify::validate_expectation(record.expected) !=
++              verify::VerificationErrc::none ||
++          record.candidates.size() != record.expected.shards.size()) {
++        return Result<ScrubReport>::failure(ScrubErrc::invalid_snapshot,
++                                            record_index);
++      }
++      const auto width = record.expected.shards.size();
++      if (report.records_examined != 0 &&
++          width > limits.maximum_shards_per_run - report.shards_examined) {
++        break;
++      }
++      // create() requires enough budget for the maximum codec width, so the
++      // first selected record can never be stranded here.
++      if (width > limits.maximum_shards_per_run) {
++        return Result<ScrubReport>::failure(ScrubErrc::invalid_config,
++                                            record_index);
++      }
++
++      auto verified = verify::verify_record(record.expected,
++                                            record.candidates);
++      bool physical_damage = false;
++      for (const auto& assessment : verified.candidates) {
++        if (assessment.verified()) continue;
++        physical_damage = true;
++        report.damage.push_back(
++            {record.expected.record, assessment.shard_index,
++             damage_kind(assessment.reason), assessment.reason});
++        report.repairs.push_back(
++            decision_for(record, assessment.shard_index));
++      }
++      if (!physical_damage && !verified) {
++        report.damage.push_back(
++            {record.expected.record, kRecordLevelDamage,
++             DamageKind::content_root_mismatch,
++             verify::CandidateRejectReason::none});
++        report.repairs.push_back(
++            {record.expected.record, kRecordLevelDamage, {}, {},
++             non_repairable_reason(verified.error), false, false});
++      }
++      if (!physical_damage && verified) ++report.clean_records;
++      ++report.records_examined;
++      report.shards_examined += width;
++    }
++
++    if (report.records_examined == 0) {
++      return Result<ScrubReport>::failure(ScrubErrc::invalid_config, start);
++    }
++    const auto end = start + report.records_examined;
++    report.cycle_complete = end == catalog.records.size();
++    report.next_cursor = report.cycle_complete ? 0 : end;
++    catalog_epoch = catalog.catalog_epoch;
++    catalog_size = catalog.records.size();
++    cursor = report.next_cursor;
++    next_due = resulting_due;
++    return Result<ScrubReport>::success(std::move(report));
++  }
++};
++
++ScrubEngine::ScrubEngine() noexcept = default;
++ScrubEngine::~ScrubEngine() = default;
++ScrubEngine::ScrubEngine(ScrubEngine&&) noexcept = default;
++ScrubEngine& ScrubEngine::operator=(ScrubEngine&&) noexcept = default;
++
++ScrubEngine::ScrubEngine(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<ScrubEngine> ScrubEngine::create(ScrubLimits limits) {
++  if (limits.maximum_records_per_run == 0 ||
++      limits.maximum_shards_per_run < codec::kMaximumShards ||
++      limits.maximum_catalog_records == 0 ||
++      limits.schedule_interval_ticks == 0) {
++    return Result<ScrubEngine>::failure(ScrubErrc::invalid_config);
++  }
++  return Result<ScrubEngine>::success(
++      ScrubEngine(std::make_unique<Impl>(limits)));
++}
++
++Result<ScrubReport> ScrubEngine::run_scheduled(
++    const FrozenCatalog& catalog, std::uint64_t now_tick) {
++  if (!impl_) return Result<ScrubReport>::failure(ScrubErrc::invalid_config);
++  return impl_->run(catalog, Invocation::scheduled, now_tick);
++}
++
++Result<ScrubReport> ScrubEngine::run_operator(
++    const FrozenCatalog& catalog) {
++  if (!impl_) return Result<ScrubReport>::failure(ScrubErrc::invalid_config);
++  return impl_->run(catalog, Invocation::operator_requested, 0);
++}
++
++std::size_t ScrubEngine::cursor() const noexcept {
++  if (!impl_) return 0;
++  std::lock_guard lock(impl_->mutex);
++  return impl_->cursor;
++}
++
++std::uint64_t ScrubEngine::next_scheduled_tick() const noexcept {
++  if (!impl_) return 0;
++  std::lock_guard lock(impl_->mutex);
++  return impl_->next_due;
++}
++
++}  // namespace harnessfs::repair::scrub
+diff --git a/src/repair/verify/hfs-module.cmake b/src/repair/verify/hfs-module.cmake
+new file mode 100644
+index 0000000..1c07d10
+--- /dev/null
++++ b/src/repair/verify/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_verify
++    TYPE STATIC_LIBRARY
++    SOURCES verify.cc
++    MODULE_DEPENDENCIES codec format manifest
++  )
++  target_include_directories(
++    hfs_repair_verify
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/verify/verify.cc b/src/repair/verify/verify.cc
+new file mode 100644
+index 0000000..8745c02
+--- /dev/null
++++ b/src/repair/verify/verify.cc
+@@ -0,0 +1,234 @@
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <bit>
++#include <limits>
++#include <optional>
++#include <set>
++#include <utility>
++
++namespace harnessfs::repair::verify {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++std::vector<CandidateAssessment> assess_candidates(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates) {
++  const auto geometry = codec::geometry(expected.matrix_id).value();
++  std::vector<CandidateAssessment> assessments;
++  assessments.reserve(candidates.size());
++  for (std::size_t index = 0; index != candidates.size(); ++index) {
++    CandidateRejectReason reason = CandidateRejectReason::none;
++    const auto& candidate = candidates[index];
++    const auto& shard = expected.shards[index];
++    if (!candidate) {
++      reason = CandidateRejectReason::missing;
++    } else if (!format::encode_receipt(candidate->receipt)) {
++      reason = CandidateRejectReason::invalid_receipt;
++    } else if (candidate->receipt.cluster_uuid != expected.cluster_uuid ||
++               candidate->receipt.object_id != expected.record.object_id ||
++               candidate->receipt.data_generation !=
++                   expected.record.data_generation ||
++               candidate->receipt.extent_index != expected.record.extent_index) {
++      reason = CandidateRejectReason::identity_mismatch;
++    } else if (candidate->receipt.layout_epoch != expected.layout_epoch) {
++      reason = CandidateRejectReason::layout_mismatch;
++    } else if (candidate->receipt.k != geometry.data_shards ||
++               candidate->receipt.m != geometry.parity_shards) {
++      reason = CandidateRejectReason::geometry_mismatch;
++    } else if (candidate->receipt.shard_index != shard.shard_index) {
++      reason = CandidateRejectReason::shard_index_mismatch;
++    } else if (candidate->receipt.storage_node_uuid !=
++                   shard.storage_node_uuid ||
++               candidate->receipt.device_uuid != shard.device_uuid) {
++      reason = CandidateRejectReason::target_mismatch;
++    } else if (candidate->receipt.payload_length != shard.payload_length ||
++               candidate->payload.size() != shard.payload_length) {
++      reason = CandidateRejectReason::length_mismatch;
++    } else if (candidate->receipt.payload_blake3 != shard.payload_blake3 ||
++               manifest::blake3_256(candidate->payload) !=
++                   shard.payload_blake3) {
++      reason = CandidateRejectReason::checksum_mismatch;
++    }
++    assessments.push_back(
++        {static_cast<std::uint8_t>(index), reason});
++  }
++  return assessments;
++}
++
++struct SourceSet {
++  VerificationErrc error{VerificationErrc::none};
++  std::vector<std::uint8_t> indices;
++  codec::EncodedStripe stripe;
++};
++
++SourceSet find_root_verified_sources(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates,
++    std::span<const CandidateAssessment> assessments,
++    std::optional<std::uint8_t> excluded) {
++  const auto geometry = codec::geometry(expected.matrix_id).value();
++  const auto width = expected.shards.size();
++  std::size_t available = 0;
++  for (std::size_t index = 0; index != width; ++index) {
++    if (assessments[index].verified() &&
++        (!excluded || index != *excluded)) {
++      ++available;
++    }
++  }
++  if (available < geometry.data_shards) {
++    return {VerificationErrc::insufficient_verified_sources, {}, {}};
++  }
++
++  bool reconstructed_any = false;
++  const auto limit = std::uint32_t{1} << width;
++  for (std::uint32_t mask = 0; mask != limit; ++mask) {
++    if (std::popcount(mask) != geometry.data_shards) continue;
++    std::vector<std::optional<codec::Shard>> selected(width);
++    std::vector<std::uint8_t> indices;
++    bool usable = true;
++    for (std::size_t index = 0; index != width; ++index) {
++      if ((mask & (std::uint32_t{1} << index)) == 0) continue;
++      if (!assessments[index].verified() ||
++          (excluded && index == *excluded)) {
++        usable = false;
++        break;
++      }
++      selected[index] = candidates[index]->payload;
++      indices.push_back(static_cast<std::uint8_t>(index));
++    }
++    if (!usable) continue;
++    auto stripe = codec::reconstruct(expected.matrix_id,
++                                     expected.logical_length, selected);
++    if (!stripe) continue;
++    auto logical = codec::decode(expected.matrix_id, expected.logical_length,
++                                 selected);
++    if (!logical) continue;
++    reconstructed_any = true;
++    if (manifest::blake3_256(logical.value()) != expected.content_root) {
++      continue;
++    }
++    return {VerificationErrc::none, std::move(indices),
++            std::move(stripe).value()};
++  }
++  return {reconstructed_any ? VerificationErrc::content_root_mismatch
++                            : VerificationErrc::reconstruction_failed,
++          {}, {}};
++}
++
++std::vector<VerifiedSource> source_proofs(
++    const RecordExpectation& expected,
++    std::span<const std::uint8_t> indices) {
++  std::vector<VerifiedSource> sources;
++  sources.reserve(indices.size());
++  for (const auto index : indices) {
++    const auto& shard = expected.shards[index];
++    sources.push_back({index, shard.storage_node_uuid, shard.device_uuid,
++                       shard.payload_blake3});
++  }
++  return sources;
++}
++
++}  // namespace
++
++VerificationErrc validate_expectation(
++    const RecordExpectation& expected) noexcept {
++  const auto geometry = codec::geometry(expected.matrix_id);
++  if (!geometry || all_zero(expected.cluster_uuid) ||
++      all_zero(expected.record.object_id) ||
++      expected.record.data_generation == 0 || expected.layout_epoch == 0 ||
++      expected.logical_length == 0 ||
++      expected.logical_length > codec::kMaximumLogicalExtent ||
++      all_zero(expected.content_root) ||
++      expected.shards.size() != geometry->total_shards()) {
++    return VerificationErrc::invalid_expectation;
++  }
++  const auto expected_payload = geometry->replicated()
++                                    ? expected.logical_length
++                                    : (expected.logical_length +
++                                       geometry->data_shards - 1U) /
++                                          geometry->data_shards;
++  std::set<Uuid> nodes;
++  std::set<Uuid> devices;
++  for (std::size_t index = 0; index != expected.shards.size(); ++index) {
++    const auto& shard = expected.shards[index];
++    if (shard.shard_index != index || all_zero(shard.storage_node_uuid) ||
++        all_zero(shard.device_uuid) ||
++        shard.payload_length != expected_payload ||
++        all_zero(shard.payload_blake3) ||
++        !nodes.insert(shard.storage_node_uuid).second ||
++        !devices.insert(shard.device_uuid).second) {
++      return VerificationErrc::invalid_expectation;
++    }
++  }
++  return VerificationErrc::none;
++}
++
++RecordVerification verify_record(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates) {
++  RecordVerification result;
++  result.error = validate_expectation(expected);
++  if (result.error != VerificationErrc::none) return result;
++  if (candidates.size() != expected.shards.size()) {
++    result.error = VerificationErrc::candidate_count_mismatch;
++    return result;
++  }
++  result.candidates = assess_candidates(expected, candidates);
++  auto selected = find_root_verified_sources(expected, candidates,
++                                              result.candidates, std::nullopt);
++  result.error = selected.error;
++  if (selected.error == VerificationErrc::none) {
++    result.sources = source_proofs(expected, selected.indices);
++    result.content_root_verified = true;
++  }
++  return result;
++}
++
++RepairSourceSelection select_repair_sources(
++    const RecordExpectation& expected,
++    std::span<const std::optional<Candidate>> candidates,
++    std::uint8_t repair_shard) {
++  RepairSourceSelection result;
++  result.repair_shard = repair_shard;
++  result.error = validate_expectation(expected);
++  if (result.error != VerificationErrc::none) return result;
++  if (candidates.size() != expected.shards.size()) {
++    result.error = VerificationErrc::candidate_count_mismatch;
++    return result;
++  }
++  if (repair_shard >= expected.shards.size()) {
++    result.error = VerificationErrc::invalid_repair_shard;
++    return result;
++  }
++  result.candidates = assess_candidates(expected, candidates);
++  auto selected = find_root_verified_sources(expected, candidates,
++                                              result.candidates, repair_shard);
++  result.error = selected.error;
++  if (selected.error != VerificationErrc::none) return result;
++  if (repair_shard >= selected.stripe.shards.size()) {
++    result.error = VerificationErrc::reconstruction_failed;
++    return result;
++  }
++  auto repaired = std::move(selected.stripe.shards[repair_shard]);
++  if (repaired.size() != expected.shards[repair_shard].payload_length ||
++      manifest::blake3_256(repaired) !=
++          expected.shards[repair_shard].payload_blake3) {
++    result.error = VerificationErrc::repaired_shard_checksum_mismatch;
++    return result;
++  }
++  result.sources = source_proofs(expected, selected.indices);
++  result.repaired_payload.assign(repaired.begin(), repaired.end());
++  result.source_checksums_verified = true;
++  result.content_root_verified = true;
++  return result;
++}
++
++}  // namespace harnessfs::repair::verify
+diff --git a/tests/cpp/repair/scrub/hfs-module.cmake b/tests/cpp/repair/scrub/hfs-module.cmake
+new file mode 100644
+index 0000000..2482086
+--- /dev/null
++++ b/tests/cpp/repair/scrub/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME repair_scrub_contract
++  TYPE TEST
++  SOURCES scrub_contract_test.cc
++  MODULE_DEPENDENCIES repair_scrub repair_verify codec manifest
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_scrub_contract
++    PROPERTIES LABELS "cpp;unit;repair;scrub" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/repair/scrub/scrub_contract_test.cc b/tests/cpp/repair/scrub/scrub_contract_test.cc
+new file mode 100644
+index 0000000..afc6bf7
+--- /dev/null
++++ b/tests/cpp/repair/scrub/scrub_contract_test.cc
+@@ -0,0 +1,244 @@
++#include <harnessfs/repair/scrub/scrub.hpp>
++
++#include "../verify/test_support.hpp"
++
++#include <array>
++#include <cstdint>
++#include <iostream>
++#include <limits>
++#include <string_view>
++
++namespace scrub = harnessfs::repair::scrub;
++namespace verify = harnessfs::repair::verify;
++namespace support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++scrub::FrozenRecord frozen(harnessfs::codec::MatrixId matrix,
++                           std::uint8_t seed) {
++  auto value = support::fixture(matrix, seed);
++  return {std::move(value.expected), std::move(value.candidates)};
++}
++
++void scheduled_and_operator_runs_make_bounded_read_only_progress() {
++  scrub::FrozenCatalog catalog;
++  catalog.catalog_epoch = 10;
++  for (std::uint8_t seed = 1; seed != 6; ++seed) {
++    catalog.records.push_back(
++        frozen(harnessfs::codec::MatrixId::rep3_v1, seed));
++  }
++  const auto before = catalog;
++  auto created = scrub::ScrubEngine::create(
++      {2, 6, 100, 50, 100});
++  CHECK(created);
++  if (!created) return;
++  auto engine = std::move(created).value();
++
++  auto early = engine.run_scheduled(catalog, 99);
++  CHECK(!early);
++  CHECK(early.error().code == scrub::ScrubErrc::not_due);
++  CHECK(engine.cursor() == 0);
++
++  auto first = engine.run_scheduled(catalog, 100);
++  CHECK(first);
++  CHECK(first.value().invocation == scrub::Invocation::scheduled);
++  CHECK(first.value().records_examined == 2);
++  CHECK(first.value().shards_examined == 6);
++  CHECK(first.value().clean_records == 2);
++  CHECK(first.value().damage.empty());
++  CHECK(first.value().repairs.empty());
++  CHECK(first.value().storage_mutations == 0);
++  CHECK(!first.value().cycle_complete);
++  CHECK(first.value().next_cursor == 2);
++  CHECK(first.value().next_scheduled_tick == 150);
++  CHECK(engine.cursor() == 2);
++  CHECK(catalog == before);
++
++  auto still_early = engine.run_scheduled(catalog, 149);
++  CHECK(!still_early);
++  CHECK(still_early.error().code == scrub::ScrubErrc::not_due);
++  auto invoked = engine.run_operator(catalog);
++  CHECK(invoked);
++  CHECK(invoked.value().invocation == scrub::Invocation::operator_requested);
++  CHECK(invoked.value().records_examined == 2);
++  CHECK(invoked.value().start_cursor == 2);
++  CHECK(invoked.value().next_cursor == 4);
++  CHECK(invoked.value().next_scheduled_tick == 150);
++
++  auto final = engine.run_scheduled(catalog, 150);
++  CHECK(final);
++  CHECK(final.value().records_examined == 1);
++  CHECK(final.value().shards_examined == 3);
++  CHECK(final.value().cycle_complete);
++  CHECK(final.value().next_cursor == 0);
++  CHECK(engine.cursor() == 0);
++  CHECK(catalog == before);
++}
++
++void every_declared_missing_or_corrupt_shard_is_reported() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 20);
++  fixture.candidates[0].reset();
++  fixture.candidates[1]->payload[0] ^= 0x40U;
++  scrub::FrozenCatalog catalog{1, {{fixture.expected, fixture.candidates}}};
++  const auto before = catalog;
++  auto engine = std::move(scrub::ScrubEngine::create()).value();
++  auto report = engine.run_operator(catalog);
++  CHECK(report);
++  CHECK(report.value().records_examined == 1);
++  CHECK(report.value().shards_examined == 3);
++  CHECK(report.value().clean_records == 0);
++  CHECK(report.value().damage.size() == 2);
++  CHECK(report.value().damage[0].shard_index == 0);
++  CHECK(report.value().damage[0].kind == scrub::DamageKind::missing);
++  CHECK(report.value().damage[1].shard_index == 1);
++  CHECK(report.value().damage[1].kind ==
++        scrub::DamageKind::corrupt_checksum);
++  CHECK(report.value().repairs.size() == 2);
++  for (const auto& repair : report.value().repairs) {
++    CHECK(repair.repairable());
++    CHECK(repair.sources.size() == 1);
++    CHECK(repair.sources.front().shard_index == 2);
++    CHECK(!repair.repaired_payload.empty());
++  }
++  CHECK(report.value().storage_mutations == 0);
++  CHECK(catalog == before);
++}
++
++void unverified_sources_are_excluded_from_repair() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 21);
++  fixture.candidates[0].reset();
++  fixture.candidates[1]->receipt.storage_node_uuid = support::uuid(99);
++  scrub::FrozenCatalog catalog{2, {{fixture.expected, fixture.candidates}}};
++  auto engine = std::move(scrub::ScrubEngine::create()).value();
++  auto report = engine.run_operator(catalog);
++  CHECK(report);
++  CHECK(report.value().damage.size() == 2);
++  CHECK(report.value().damage[1].kind ==
++        scrub::DamageKind::unverified_source);
++  CHECK(report.value().damage[1].verification_reason ==
++        verify::CandidateRejectReason::target_mismatch);
++  for (const auto& repair : report.value().repairs) {
++    CHECK(repair.repairable());
++    CHECK(repair.sources.size() == 1);
++    CHECK(repair.sources[0].shard_index == 2);
++  }
++}
++
++void every_frozen_layout_loss_is_identified_and_decided() {
++  constexpr std::array layouts{
++      harnessfs::codec::MatrixId::rep2_v1,
++      harnessfs::codec::MatrixId::rep3_v1,
++      harnessfs::codec::MatrixId::xor_2_1_v1,
++      harnessfs::codec::MatrixId::xor_3_1_v1,
++      harnessfs::codec::MatrixId::pq_2_2_v1,
++  };
++  std::uint64_t epoch = 30;
++  std::uint8_t seed = 30;
++  for (const auto matrix : layouts) {
++    auto fixture = support::fixture(matrix, seed++);
++    for (std::size_t lost = 0; lost != fixture.candidates.size(); ++lost) {
++      auto one_loss = fixture;
++      one_loss.candidates[lost].reset();
++      scrub::FrozenCatalog catalog{
++          epoch++, {{one_loss.expected, one_loss.candidates}}};
++      auto engine = std::move(scrub::ScrubEngine::create()).value();
++      auto report = engine.run_operator(catalog);
++      CHECK(report);
++      CHECK(report.value().damage.size() == 1);
++      CHECK(report.value().damage[0].shard_index == lost);
++      CHECK(report.value().repairs.size() == 1);
++      CHECK(report.value().repairs[0].repairable());
++      CHECK(!report.value().repairs[0].sources.empty());
++    }
++  }
++}
++
++void beyond_tolerance_has_an_exact_non_repairable_reason() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::xor_2_1_v1, 50);
++  fixture.candidates[0].reset();
++  fixture.candidates[1]->payload[0] ^= 1U;
++  scrub::FrozenCatalog catalog{50, {{fixture.expected, fixture.candidates}}};
++  auto engine = std::move(scrub::ScrubEngine::create()).value();
++  auto report = engine.run_operator(catalog);
++  CHECK(report);
++  CHECK(report.value().damage.size() == 2);
++  CHECK(report.value().repairs.size() == 2);
++  for (const auto& repair : report.value().repairs) {
++    CHECK(!repair.repairable());
++    CHECK(repair.sources.empty());
++    CHECK(repair.non_repairable ==
++          scrub::NonRepairableReason::insufficient_verified_shards);
++  }
++}
++
++void checksum_valid_but_root_invalid_is_non_repairable() {
++  auto fixture = support::fixture(harnessfs::codec::MatrixId::rep2_v1, 60);
++  auto wrong_payload = fixture.logical;
++  wrong_payload[0] ^= 0x20U;
++  support::replace_candidate_payload(fixture, 0, wrong_payload);
++  support::replace_candidate_payload(fixture, 1, std::move(wrong_payload));
++  scrub::FrozenCatalog catalog{60, {{fixture.expected, fixture.candidates}}};
++  auto engine = std::move(scrub::ScrubEngine::create()).value();
++  auto report = engine.run_operator(catalog);
++  CHECK(report);
++  if (!report) return;
++  CHECK(report.value().damage.size() == 1);
++  CHECK(report.value().damage[0].shard_index == scrub::kRecordLevelDamage);
++  CHECK(report.value().damage[0].kind ==
++        scrub::DamageKind::content_root_mismatch);
++  CHECK(report.value().repairs.size() == 1);
++  CHECK(report.value().repairs[0].non_repairable ==
++        scrub::NonRepairableReason::content_root_mismatch);
++  CHECK(!report.value().repairs[0].repairable());
++}
++
++void epoch_and_resource_contracts_fail_closed() {
++  CHECK(!scrub::ScrubEngine::create({0, 6, 10, 1, 0}));
++  CHECK(!scrub::ScrubEngine::create({1, 5, 10, 1, 0}));
++  CHECK(!scrub::ScrubEngine::create({1, 6, 10, 0, 0}));
++  auto engine = std::move(scrub::ScrubEngine::create({1, 6, 1, 10, 0})).value();
++  scrub::FrozenCatalog too_large{
++      1, {frozen(harnessfs::codec::MatrixId::rep2_v1, 70),
++          frozen(harnessfs::codec::MatrixId::rep2_v1, 71)}};
++  CHECK(engine.run_operator(too_large).error().code ==
++        scrub::ScrubErrc::invalid_snapshot);
++  scrub::FrozenCatalog current{
++      2, {frozen(harnessfs::codec::MatrixId::rep2_v1, 72)}};
++  CHECK(engine.run_operator(current));
++  current.catalog_epoch = 1;
++  CHECK(engine.run_operator(current).error().code ==
++        scrub::ScrubErrc::invalid_snapshot);
++
++  auto overflow = std::move(scrub::ScrubEngine::create(
++      {1, 6, 10, 2, 0})).value();
++  current.catalog_epoch = 3;
++  CHECK(overflow.run_scheduled(
++            current, std::numeric_limits<std::uint64_t>::max())
++            .error()
++            .code == scrub::ScrubErrc::counter_exhausted);
++}
++
++}  // namespace
++
++int main() {
++  scheduled_and_operator_runs_make_bounded_read_only_progress();
++  every_declared_missing_or_corrupt_shard_is_reported();
++  unverified_sources_are_excluded_from_repair();
++  every_frozen_layout_loss_is_identified_and_decided();
++  beyond_tolerance_has_an_exact_non_repairable_reason();
++  checksum_valid_but_root_invalid_is_non_repairable();
++  epoch_and_resource_contracts_fail_closed();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/repair/verify/hfs-module.cmake b/tests/cpp/repair/verify/hfs-module.cmake
+new file mode 100644
+index 0000000..645f6d9
+--- /dev/null
++++ b/tests/cpp/repair/verify/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME repair_verify_contract
++  TYPE TEST
++  SOURCES verify_contract_test.cc
++  MODULE_DEPENDENCIES repair_verify codec manifest
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_verify_contract
++    PROPERTIES LABELS "cpp;unit;repair;source-verification" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/repair/verify/test_support.hpp b/tests/cpp/repair/verify/test_support.hpp
+new file mode 100644
+index 0000000..5bc9e8f
+--- /dev/null
++++ b/tests/cpp/repair/verify/test_support.hpp
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include <harnessfs/manifest/manifest.hpp>
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::repair::verify::test_support {
++
++inline Uuid uuid(std::uint8_t seed) {
++  Uuid result{};
++  result.back() = seed;
++  return result;
++}
++
++inline Digest256 digest(std::uint8_t seed) {
++  Digest256 result{};
++  result.fill(seed);
++  return result;
++}
++
++inline Bytes bytes(std::string_view text) {
++  return {text.begin(), text.end()};
++}
++
++struct Fixture {
++  RecordExpectation expected;
++  std::vector<std::optional<Candidate>> candidates;
++  codec::EncodedStripe stripe;
++  Bytes logical;
++};
++
++inline Fixture fixture(codec::MatrixId matrix_id, std::uint8_t seed,
++                       std::string_view text = "scrub-verification-payload") {
++  Fixture result;
++  result.logical = bytes(text);
++  auto encoded = codec::encode(matrix_id, result.logical);
++  if (!encoded) return result;
++  result.stripe = encoded.value();
++  const auto geometry = codec::geometry(matrix_id).value();
++  result.expected.cluster_uuid = uuid(1);
++  result.expected.record = {
++      digest(seed), std::uint64_t{10} + seed, std::uint64_t{20} + seed};
++  result.expected.layout_epoch = std::uint64_t{100} + seed;
++  result.expected.matrix_id = matrix_id;
++  result.expected.logical_length =
++      static_cast<std::uint32_t>(result.logical.size());
++  result.expected.content_root = manifest::blake3_256(result.logical);
++  for (std::size_t index = 0; index != result.stripe.shards.size(); ++index) {
++    ShardExpectation expected_shard;
++    expected_shard.shard_index = static_cast<std::uint8_t>(index);
++    expected_shard.storage_node_uuid =
++        uuid(static_cast<std::uint8_t>(10 + index));
++    expected_shard.device_uuid =
++        uuid(static_cast<std::uint8_t>(40 + index));
++    expected_shard.payload_length =
++        static_cast<std::uint32_t>(result.stripe.shards[index].size());
++    expected_shard.payload_blake3 =
++        manifest::blake3_256(result.stripe.shards[index]);
++    result.expected.shards.push_back(expected_shard);
++
++    DurableReceipt receipt;
++    receipt.cluster_uuid = result.expected.cluster_uuid;
++    receipt.object_id = result.expected.record.object_id;
++    receipt.data_generation = result.expected.record.data_generation;
++    receipt.extent_index = result.expected.record.extent_index;
++    receipt.layout_epoch = result.expected.layout_epoch;
++    receipt.storage_node_uuid = expected_shard.storage_node_uuid;
++    receipt.device_uuid = expected_shard.device_uuid;
++    receipt.shard_index = expected_shard.shard_index;
++    receipt.k = geometry.data_shards;
++    receipt.m = geometry.parity_shards;
++    receipt.payload_length = expected_shard.payload_length;
++    receipt.payload_blake3 = expected_shard.payload_blake3;
++    receipt.seal_sequence = 1000 + index;
++    result.candidates.emplace_back(
++        Candidate{receipt, result.stripe.shards[index]});
++  }
++  return result;
++}
++
++inline void replace_candidate_payload(Fixture& value, std::size_t index,
++                                      Bytes payload) {
++  const auto checksum = manifest::blake3_256(payload);
++  value.expected.shards[index].payload_length =
++      static_cast<std::uint32_t>(payload.size());
++  value.expected.shards[index].payload_blake3 = checksum;
++  value.candidates[index]->receipt.payload_length =
++      static_cast<std::uint32_t>(payload.size());
++  value.candidates[index]->receipt.payload_blake3 = checksum;
++  value.candidates[index]->payload = std::move(payload);
++}
++
++}  // namespace harnessfs::repair::verify::test_support
+diff --git a/tests/cpp/repair/verify/verify_contract_test.cc b/tests/cpp/repair/verify/verify_contract_test.cc
+new file mode 100644
+index 0000000..20e09cc
+--- /dev/null
++++ b/tests/cpp/repair/verify/verify_contract_test.cc
+@@ -0,0 +1,186 @@
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include "test_support.hpp"
++
++#include <array>
++#include <cstdint>
++#include <iostream>
++#include <string_view>
++
++namespace verify = harnessfs::repair::verify;
++namespace support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++constexpr std::array kFrozenLayouts{
++    harnessfs::codec::MatrixId::rep2_v1,
++    harnessfs::codec::MatrixId::rep3_v1,
++    harnessfs::codec::MatrixId::xor_2_1_v1,
++    harnessfs::codec::MatrixId::xor_3_1_v1,
++    harnessfs::codec::MatrixId::pq_2_2_v1,
++};
++
++void every_frozen_hot_cold_loss_has_verified_sources() {
++  std::uint8_t seed = 10;
++  for (const auto matrix : kFrozenLayouts) {
++    auto intact = support::fixture(matrix, seed++);
++    const auto geometry = harnessfs::codec::geometry(matrix).value();
++    CHECK(verify::validate_expectation(intact.expected) ==
++          verify::VerificationErrc::none);
++    auto healthy = verify::verify_record(intact.expected, intact.candidates);
++    CHECK(healthy);
++    CHECK(healthy.sources.size() == geometry.data_shards);
++    for (std::size_t lost = 0; lost != intact.candidates.size(); ++lost) {
++      auto damaged = intact;
++      damaged.candidates[lost].reset();
++      auto selected = verify::select_repair_sources(
++          damaged.expected, damaged.candidates,
++          static_cast<std::uint8_t>(lost));
++      CHECK(selected);
++      CHECK(selected.sources.size() == geometry.data_shards);
++      CHECK(selected.repaired_payload == intact.stripe.shards[lost]);
++      CHECK(selected.source_checksums_verified);
++      CHECK(selected.content_root_verified);
++      CHECK(selected.candidates[lost].reason ==
++            verify::CandidateRejectReason::missing);
++      for (const auto& source : selected.sources) {
++        CHECK(source.shard_index != lost);
++      }
++    }
++  }
++}
++
++void every_within_tolerance_multi_loss_reconstructs() {
++  for (const auto matrix : {harnessfs::codec::MatrixId::rep3_v1,
++                            harnessfs::codec::MatrixId::pq_2_2_v1}) {
++    auto intact = support::fixture(matrix, static_cast<std::uint8_t>(matrix));
++    auto damaged = intact;
++    damaged.candidates[0].reset();
++    damaged.candidates[1].reset();
++    for (std::uint8_t lost : {std::uint8_t{0}, std::uint8_t{1}}) {
++      auto selected = verify::select_repair_sources(
++          damaged.expected, damaged.candidates, lost);
++      CHECK(selected);
++      CHECK(selected.repaired_payload == intact.stripe.shards[lost]);
++    }
++  }
++}
++
++void beyond_tolerance_is_exact_and_never_fabricates_a_source() {
++  std::uint8_t seed = 40;
++  for (const auto matrix : kFrozenLayouts) {
++    auto damaged = support::fixture(matrix, seed++);
++    const auto geometry = harnessfs::codec::geometry(matrix).value();
++    for (std::size_t index = 0;
++         index != static_cast<std::size_t>(geometry.parity_shards) + 1;
++         ++index) {
++      damaged.candidates[index].reset();
++    }
++    auto selected = verify::select_repair_sources(
++        damaged.expected, damaged.candidates, 0);
++    CHECK(!selected);
++    CHECK(selected.error ==
++          verify::VerificationErrc::insufficient_verified_sources);
++    CHECK(selected.sources.empty());
++    CHECK(!selected.source_checksums_verified);
++    CHECK(!selected.content_root_verified);
++  }
++}
++
++void corrupt_and_unsealed_candidates_are_rejected() {
++  auto damaged = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 60);
++  damaged.candidates[0]->payload[0] ^= 0x80U;
++  damaged.candidates[1]->receipt.object_id = support::digest(99);
++  auto verified = verify::verify_record(damaged.expected, damaged.candidates);
++  CHECK(verified);
++  CHECK(verified.candidates[0].reason ==
++        verify::CandidateRejectReason::checksum_mismatch);
++  CHECK(verified.candidates[1].reason ==
++        verify::CandidateRejectReason::identity_mismatch);
++  CHECK(verified.sources.size() == 1);
++  CHECK(verified.sources.front().shard_index == 2);
++
++  auto stale = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 61);
++  --stale.candidates[0]->receipt.layout_epoch;
++  stale.candidates[1]->receipt.seal_sequence = 0;
++  auto inspected = verify::verify_record(stale.expected, stale.candidates);
++  CHECK(inspected);
++  CHECK(inspected.candidates[0].reason ==
++        verify::CandidateRejectReason::layout_mismatch);
++  CHECK(inspected.candidates[1].reason ==
++        verify::CandidateRejectReason::invalid_receipt);
++  CHECK(inspected.sources.front().shard_index == 2);
++}
++
++void logical_root_is_required_in_addition_to_shard_checksum() {
++  auto forged = support::fixture(harnessfs::codec::MatrixId::rep2_v1, 70);
++  auto wrong_payload = forged.logical;
++  wrong_payload[0] ^= 0x20U;
++  support::replace_candidate_payload(forged, 0, std::move(wrong_payload));
++  forged.candidates[1].reset();
++  auto selected = verify::select_repair_sources(forged.expected,
++                                                forged.candidates, 1);
++  CHECK(!selected);
++  CHECK(selected.candidates.size() == 2);
++  if (selected.candidates.size() == 2) {
++    CHECK(selected.candidates[0].verified());
++  }
++  CHECK(selected.error == verify::VerificationErrc::content_root_mismatch);
++  CHECK(selected.sources.empty());
++  CHECK(!selected.content_root_verified);
++}
++
++void reconstructed_target_must_match_its_frozen_checksum() {
++  auto damaged = support::fixture(harnessfs::codec::MatrixId::xor_2_1_v1, 71);
++  damaged.candidates[0].reset();
++  damaged.expected.shards[0].payload_blake3 = support::digest(0xa5);
++  auto selected = verify::select_repair_sources(damaged.expected,
++                                                damaged.candidates, 0);
++  CHECK(!selected);
++  CHECK(selected.error ==
++        verify::VerificationErrc::repaired_shard_checksum_mismatch);
++  CHECK(selected.sources.empty());
++}
++
++void malformed_frozen_contracts_fail_closed() {
++  auto invalid = support::fixture(harnessfs::codec::MatrixId::rep2_v1, 80);
++  invalid.expected.shards[1].storage_node_uuid =
++      invalid.expected.shards[0].storage_node_uuid;
++  CHECK(verify::validate_expectation(invalid.expected) ==
++        verify::VerificationErrc::invalid_expectation);
++  CHECK(verify::verify_record(invalid.expected, invalid.candidates).error ==
++        verify::VerificationErrc::invalid_expectation);
++
++  auto wrong_count = support::fixture(harnessfs::codec::MatrixId::rep2_v1, 81);
++  wrong_count.candidates.pop_back();
++  CHECK(verify::verify_record(wrong_count.expected, wrong_count.candidates)
++            .error == verify::VerificationErrc::candidate_count_mismatch);
++  CHECK(verify::select_repair_sources(wrong_count.expected,
++                                     wrong_count.candidates, 9)
++            .error == verify::VerificationErrc::candidate_count_mismatch);
++}
++
++}  // namespace
++
++int main() {
++  every_frozen_hot_cold_loss_has_verified_sources();
++  every_within_tolerance_multi_loss_reconstructs();
++  beyond_tolerance_is_exact_and_never_fabricates_a_source();
++  corrupt_and_unsealed_candidates_are_rejected();
++  logical_root_is_required_in_addition_to_shard_checksum();
++  reconstructed_target_must_match_its_frozen_checksum();
++  malformed_frozen_contracts_fail_closed();
++  return failures == 0 ? 0 : 1;
++}

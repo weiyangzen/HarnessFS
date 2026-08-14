@@ -1,0 +1,1268 @@
+diff --git a/benchmarks/adapters/README.md b/benchmarks/adapters/README.md
+new file mode 100644
+index 0000000..e005079
+--- /dev/null
++++ b/benchmarks/adapters/README.md
+@@ -0,0 +1,74 @@
++# Community production system adapters
++
++These five public manifests are the only adapters eligible for Community v1
++scored cells. They pin real process argument vectors and configuration rather
++than accepting a system name or a claimed `sync` mode as evidence. The compiled
++registry binds each manifest's bytewise SHA-256 and its canonical
++`jq -cS .command_plan` SHA-256. Any changed package, option, ordering, command,
++or manifest byte therefore becomes `diagnostic_non_equivalent` until a new run
++is preregistered.
++
++`hfs_benchmark_adapter_runner list` prints the closed adapter registry and
++`hfs_benchmark_adapter_runner plan SYSTEM` prints the digest-bound argv plan.
++Placeholders use only values from the sealed run manifest:
++
++- `{config}`, `{mount}`, `{fixture}`, `{capture}`, and `{cache_proof}` are paths
++  below the run's exclusive scratch directory;
++- `{device0}` and `{device1}` are stable IDs from the pinned inventory, resolved
++  through `/dev/disk/by-id`, never mutable `/dev/nvmeXnY` names;
++- `{server}` and `{monitors}` resolve only to inventory addresses; and
++- `{plan_sha256}` and `{run_id}` come from the sealed run and runner journal.
++
++Substitution is one argument at a time. No substituted value is evaluated by a
++shell. Each row of `command_plan` is one process execution; an exit code from
++one row cannot be hidden by a later row.
++
++## Mandatory run sequence
++
++The runner performs these steps for every warm-up and measured repetition:
++
++1. Re-read the inventory, resolve every host and `/dev/disk/by-id` device, and
++   compare it byte-for-byte with the sealed environment. Unknown, missing, or
++   additional hardware is resource drift.
++2. Install the inventory's `tc` ceiling. Start the adapter and workload beneath
++   its transient systemd scope, which enforces the CPU set, NUMA set, memory and
++   swap maxima, task count, and closed device allowlist. Read back all scope and
++   qdisc properties before and after the fixture. Merely requesting limits is
++   not proof that they took effect.
++3. Hash the fully expanded argv stream and configuration. A difference from
++   the sealed plan is a hidden retune. Execute every cache-reset row and prove a
++   monotonically newer cache generation plus zero measured residency for cold
++   runs. Command success without the probe is insufficient.
++4. On the mounted system, write the nonempty common fixture, `fsync` it, rename
++   it atomically, `fsync` the containing directory, reopen it, and compare every
++   byte. Warm runs repeat the read without changing the fixture or controls.
++5. Capture, do not infer, the adapter's `stable_write`, protection, and metadata
++   proofs. The stable acknowledgement count must equal every required layout
++   member. The exact equivalence profile is
++   `commit_after_all_required_members_stable`, `fsync_or_fua_equivalent`, stable
++   media, one tolerated storage failure, blocked degraded writes, a disabled or
++   stably flushed client cache, and a power-loss-safe or disabled server cache.
++6. Recheck resources/configuration and pass all evidence to
++   `assess_for_scoring`. Only an empty reason set produces `scored`.
++
++The HarnessFS proof is its REP2 durable receipt plus metadata quorum commit.
++Local NVMe deliberately uses two local devices in RAID1 so the durability
++fixture remains equivalent; it is still labeled a single-host hardware ceiling
++and cannot support a distributed win. NFSv4.2 uses a `sync` export backed by
++RAID1 and additionally captures `FILE_SYNC4`/COMMIT evidence. BeeGFS requires
++both storage and metadata buddy groups. CephFS requires `size=2,min_size=2` on
++both data and metadata pools and a clean two-OSD acting set.
++
++Failed setup, fixture, cache reset, positive proof, teardown, resource recheck,
++or any equivalence field is retained with its concrete reason under
++`diagnostic_non_equivalent`; it cannot enter a scored sample, rank, confidence
++interval, threshold, composite, or release gate. Operators may not override
++that disposition.
++
++The reference inventory is
++[`../environment/community-reference.v1.json`](../environment/community-reference.v1.json).
++It includes the software-independent hardware pins and exact host, device,
++network, CPU, NUMA, process, memory, swap, and scratch ceilings used by the
++two-storage-node durable adapter fixture. The sealed release run replaces it
++only by pinning a complete inventory with the same fields for its selected
++two-, three-, or four-node topology; an in-place edit is forbidden.
+diff --git a/benchmarks/adapters/beegfs.v1.json b/benchmarks/adapters/beegfs.v1.json
+new file mode 100644
+index 0000000..7934d04
+--- /dev/null
++++ b/benchmarks/adapters/beegfs.v1.json
+@@ -0,0 +1,30 @@
++{
++  "schema_version": "harnessfs.system-adapter.v1",
++  "id": "beegfs",
++  "role": "competitor",
++  "version": "beegfs-7.4.4",
++  "environment": "benchmarks/environment/community-reference.v1.json",
++  "configuration": {
++    "storage_buddy_mirroring": true,
++    "metadata_buddy_mirroring": true,
++    "required_stable_members": 2,
++    "sysMgmtdHost": "10.88.0.11",
++    "tuneUseGlobalFileLocks": true,
++    "tuneFileCacheType": "none",
++    "connDisableAuthentication": false
++  },
++  "command_plan": [
++    ["beegfs-ctl", "--addmirrorgroup", "--automatic", "--nodetype=storage"],
++    ["mount", "-t", "beegfs", "-o", "cfgFile={config},tuneUseGlobalFileLocks=true", "beegfs_nodev", "{mount}"],
++    ["beegfs-ctl", "--dropcache", "--mount={mount}"],
++    ["vmtouch", "-e", "{mount}"],
++    ["beegfs-ctl", "--getentryinfo", "{fixture}", "--verbose"],
++    ["beegfs-ctl", "--listmirrorgroups", "--nodetype=meta"]
++  ],
++  "positive_proof": {
++    "stable_write": "fsync exit=0 and entry primary/secondary buddy targets both report clean sequence",
++    "protection": "entry uses storage buddy group with two online targets and resyncNeeded=false",
++    "metadata": "parent and inode use online metadata buddy group with resyncNeeded=false after directory fsync",
++    "cache_reset": "dropcache and eviction exit=0, residency_after=0, generation increased"
++  }
++}
+diff --git a/benchmarks/adapters/cephfs.v1.json b/benchmarks/adapters/cephfs.v1.json
+new file mode 100644
+index 0000000..03635a6
+--- /dev/null
++++ b/benchmarks/adapters/cephfs.v1.json
+@@ -0,0 +1,34 @@
++{
++  "schema_version": "harnessfs.system-adapter.v1",
++  "id": "cephfs",
++  "role": "competitor",
++  "version": "ceph-19.2.3",
++  "environment": "benchmarks/environment/community-reference.v1.json",
++  "configuration": {
++    "filesystem": "hfsbench",
++    "data_pool": "hfsbench_data",
++    "metadata_pool": "hfsbench_metadata",
++    "pool_size": 2,
++    "pool_min_size": 2,
++    "required_stable_members": 2,
++    "client_cache": "dropped before cold run",
++    "osd_write_cache": "enterprise-nvme-power-loss-safe"
++  },
++  "command_plan": [
++    ["ceph", "osd", "pool", "set", "hfsbench_data", "size", "2"],
++    ["ceph", "osd", "pool", "set", "hfsbench_data", "min_size", "2"],
++    ["ceph", "osd", "pool", "set", "hfsbench_metadata", "size", "2"],
++    ["ceph", "osd", "pool", "set", "hfsbench_metadata", "min_size", "2"],
++    ["mount", "-t", "ceph", "{monitors}:/", "{mount}", "-o", "fs=hfsbench,write_congestion_kb=0"],
++    ["ceph", "tell", "mds.hfsbench:0", "cache", "drop", "0"],
++    ["vmtouch", "-e", "{mount}"],
++    ["ceph", "osd", "pool", "get", "hfsbench_data", "all"],
++    ["ceph", "fs", "status", "hfsbench", "-f", "json"]
++  ],
++  "positive_proof": {
++    "stable_write": "client fsync=0, data objects last_complete>=fixture_version, acting=2 and all PGs active+clean",
++    "protection": "data pool size=2,min_size=2 and two distinct OSD failure domains",
++    "metadata": "metadata pool size=2,min_size=2, MDS journal flush position covers mutation, directory fsync=true",
++    "cache_reset": "MDS and client eviction exit=0, residency_after=0, generation increased"
++  }
++}
+diff --git a/benchmarks/adapters/harnessfs-community.v1.json b/benchmarks/adapters/harnessfs-community.v1.json
+new file mode 100644
+index 0000000..a3fac2a
+--- /dev/null
++++ b/benchmarks/adapters/harnessfs-community.v1.json
+@@ -0,0 +1,28 @@
++{
++  "schema_version": "harnessfs.system-adapter.v1",
++  "id": "harnessfs-community",
++  "role": "candidate",
++  "version": "0.1.0+cf74c55552df5fdec8fd51a3b9b6eba870f72030",
++  "environment": "benchmarks/environment/community-reference.v1.json",
++  "configuration": {
++    "layout": "REP2",
++    "required_stable_members": 2,
++    "degraded_writes": "blocked",
++    "client_write_cache": "disabled",
++    "server_write_cache": "nvme-write-cache-disabled",
++    "mount_options": ["direct_io", "writeback_cache=off"]
++  },
++  "command_plan": [
++    ["hfs", "init", "--config", "{config}", "--apply", "{plan_sha256}"],
++    ["hfs", "mount", "--options", "direct_io,writeback_cache=off", "{mount}"],
++    ["hfs", "debug", "cache", "drop", "--all", "--wait", "--generation-out", "{cache_proof}"],
++    ["hfs", "inspect", "durability", "--path", "{fixture}", "--require", "rep2,all-stable", "--json"],
++    ["hfs", "inspect", "metadata", "--path", "{fixture}", "--require-quorum-commit", "--json"]
++  ],
++  "positive_proof": {
++    "stable_write": "receipt.layout=REP2 and receipt.stable_members=2 and receipt.all_required_members=true",
++    "protection": "manifest.layout=REP2 and manifest.tolerated_storage_failures=1",
++    "metadata": "namespace.commit_index<=namespace.durable_commit_index and directory_fsync=true",
++    "cache_reset": "exit=0 and generation_after>generation_before"
++  }
++}
+diff --git a/benchmarks/adapters/local-nvme.v1.json b/benchmarks/adapters/local-nvme.v1.json
+new file mode 100644
+index 0000000..0879858
+--- /dev/null
++++ b/benchmarks/adapters/local-nvme.v1.json
+@@ -0,0 +1,30 @@
++{
++  "schema_version": "harnessfs.system-adapter.v1",
++  "id": "local-nvme",
++  "role": "hardware_ceiling",
++  "version": "linux-md-6.8.0/e2fsprogs-1.47.0",
++  "environment": "benchmarks/environment/community-reference.v1.json",
++  "configuration": {
++    "layout": "md-raid1",
++    "required_stable_members": 2,
++    "filesystem": "ext4",
++    "mkfs_argv": ["mkfs.ext4", "-F", "-E", "lazy_itable_init=0,lazy_journal_init=0", "/dev/md/hfsbench"],
++    "mount_options": ["rw", "data=ordered", "barrier=1", "nodelalloc"],
++    "write_cache": "disabled"
++  },
++  "command_plan": [
++    ["mdadm", "--create", "/dev/md/hfsbench", "--level=1", "--raid-devices=2", "{device0}", "{device1}"],
++    ["mount", "-t", "ext4", "-o", "rw,data=ordered,barrier=1,nodelalloc", "/dev/md/hfsbench", "{mount}"],
++    ["vmtouch", "-e", "{mount}"],
++    ["blockdev", "--flushbufs", "/dev/md/hfsbench"],
++    ["mdadm", "--detail", "--test", "/dev/md/hfsbench"],
++    ["debugfs", "-R", "logdump -O", "/dev/md/hfsbench"]
++  ],
++  "positive_proof": {
++    "stable_write": "fsync=true and md.sync_action=idle and active_members=2",
++    "protection": "md.level=raid1 and active_members=2 and tolerated_storage_failures=1",
++    "metadata": "ext4.has_journal=true and data_mode=ordered and directory_fsync=true",
++    "cache_reset": "both commands exit=0 and residency_after=0 and buffer_generation_increased=true"
++  },
++  "ranking": "single-host hardware ceiling; excluded from distributed wins"
++}
+diff --git a/benchmarks/adapters/nfsv4.2.v1.json b/benchmarks/adapters/nfsv4.2.v1.json
+new file mode 100644
+index 0000000..640106f
+--- /dev/null
++++ b/benchmarks/adapters/nfsv4.2.v1.json
+@@ -0,0 +1,29 @@
++{
++  "schema_version": "harnessfs.system-adapter.v1",
++  "id": "nfsv4.2",
++  "role": "competitor",
++  "version": "nfs-utils-2.6.4/ubuntu-24.04",
++  "environment": "benchmarks/environment/community-reference.v1.json",
++  "configuration": {
++    "server_backing": "md-raid1-ext4",
++    "export_line": "/srv/hfsbench 10.88.0.10(rw,sync,no_wdelay,no_subtree_check,fsid=42,sec=sys)",
++    "required_stable_members": 2,
++    "mount_options": ["vers=4.2", "proto=tcp", "sync", "noac"],
++    "write_cache": "disabled"
++  },
++  "command_plan": [
++    ["exportfs", "-rav"],
++    ["mount", "-t", "nfs4", "-o", "vers=4.2,proto=tcp,sync,noac", "{server}:/bench", "{mount}"],
++    ["nfsstat", "--zero"],
++    ["vmtouch", "-e", "{mount}"],
++    ["blockdev", "--flushbufs", "/dev/md/hfsbench"],
++    ["tshark", "-r", "{capture}", "-Y", "nfs.procedure_v4==38 && nfs.write.stable_how==2"],
++    ["exportfs", "-v"]
++  ],
++  "positive_proof": {
++    "stable_write": "fixture fsync response is NFS4_OK and captured WRITE stable_how=FILE_SYNC4 plus COMMIT verifier",
++    "protection": "server backing md.level=raid1 and active_members=2",
++    "metadata": "sync export plus backing ext4 journal and directory fsync verified after remount",
++    "cache_reset": "all commands exit=0, client residency_after=0, server buffers flushed, generation increased"
++  }
++}
+diff --git a/benchmarks/adapters/system_adapter.cc b/benchmarks/adapters/system_adapter.cc
+new file mode 100644
+index 0000000..5315148
+--- /dev/null
++++ b/benchmarks/adapters/system_adapter.cc
+@@ -0,0 +1,361 @@
++#include "system_adapter.hpp"
++
++#include <cerrno>
++#include <cstring>
++#include <fcntl.h>
++#include <stdexcept>
++#include <system_error>
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <fstream>
++
++namespace harnessfs::benchmark {
++namespace {
++
++constexpr std::uint64_t kMemoryBytes = 17179869184ULL;
++constexpr std::uint64_t kScratchBytes = 1099511627776ULL;
++constexpr std::uint64_t kNetworkBps = 10000000000ULL;
++
++ResourceEnvelope distributed_resources() {
++  return {.cpu_set = "2-9",
++          .numa_nodes = "0",
++          .memory_bytes = kMemoryBytes,
++          .scratch_bytes = kScratchBytes,
++          .network_bits_per_second = kNetworkBps,
++          .process_limit = 4096,
++          .host_ids = {"hfs-bench-client-01", "hfs-bench-storage-01",
++                       "hfs-bench-storage-02"},
++          .device_ids = {"nvme-eui.0025385b01a00001",
++                         "nvme-eui.0025385b01a00002"}};
++}
++
++ResourceEnvelope local_resources() {
++  auto resources = distributed_resources();
++  resources.host_ids = {"hfs-bench-client-01"};
++  resources.device_ids = {"nvme-eui.0025385b01c00001",
++                          "nvme-eui.0025385b01c00002"};
++  return resources;
++}
++
++DurabilityContract equivalent_durability() {
++  return {.acknowledgement_point = "commit_after_all_required_members_stable",
++          .flush_primitive = "fsync_or_fua_equivalent",
++          .stable_media_required = true,
++          .tolerated_storage_failures = 1,
++          .degraded_write_policy = "block_until_declared_protection_restored",
++          .client_write_cache = "disabled_or_stably_flushed_before_ack",
++          .server_write_cache = "power_loss_safe_or_disabled"};
++}
++
++Command command(std::string phase, std::initializer_list<const char*> argv) {
++  Command value;
++  value.phase = std::move(phase);
++  for (const auto* argument : argv) {
++    value.argv.emplace_back(argument);
++  }
++  return value;
++}
++
++void throw_errno(std::string_view operation) {
++  throw std::system_error(errno, std::generic_category(), std::string(operation));
++}
++
++void write_all(int descriptor, const std::string& payload) {
++  std::size_t offset = 0;
++  while (offset != payload.size()) {
++    const auto written = ::write(descriptor, payload.data() + offset,
++                                 payload.size() - offset);
++    if (written < 0) {
++      if (errno == EINTR) {
++        continue;
++      }
++      throw_errno("write fixture");
++    }
++    offset += static_cast<std::size_t>(written);
++  }
++}
++
++void add_reason(Assessment& assessment, bool failure, std::string reason) {
++  if (failure) {
++    assessment.reasons.push_back(std::move(reason));
++  }
++}
++
++}  // namespace
++
++const std::vector<AdapterRecipe>& adapter_registry() {
++  // Digests are of the public JSON files and their canonical command_plan
++  // arrays. Tests independently bind them to the checked-in bytes.
++  static const std::vector<AdapterRecipe> recipes = {
++      {.id = "harnessfs-community",
++       .role = "candidate",
++       .version = "0.1.0+cf74c55552df5fdec8fd51a3b9b6eba870f72030",
++       .configuration_path =
++           "benchmarks/adapters/harnessfs-community.v1.json",
++       .configuration_sha256 =
++           "0a7004f8da39cc09781d13e667e3bdacb08974738b39b66b643ecf44b6d981b7",
++       .command_plan_sha256 =
++           "fc72258d9d64a754e0553ad10dc6fe3e5d9dc92cf3aab655ea9af4c9623a1797",
++       .protection = "rep2-all-members-stable",
++       .required_stable_members = 2,
++       .durability = equivalent_durability(),
++       .ceiling = distributed_resources(),
++       .commands = {
++           command("configure", {"hfs", "init", "--config", "{config}",
++                                  "--apply", "{plan_sha256}"}),
++           command("mount", {"hfs", "mount", "--options",
++                              "direct_io,writeback_cache=off", "{mount}"}),
++           command("cache-reset", {"hfs", "debug", "cache", "drop", "--all",
++                                    "--wait", "--generation-out", "{cache_proof}"}),
++           command("stable-write-proof",
++                   {"hfs", "inspect", "durability", "--path", "{fixture}",
++                    "--require", "rep2,all-stable", "--json"}),
++           command("metadata-proof",
++                   {"hfs", "inspect", "metadata", "--path", "{fixture}",
++                    "--require-quorum-commit", "--json"})}},
++      {.id = "local-nvme",
++       .role = "hardware_ceiling",
++       .version = "linux-md-6.8.0/e2fsprogs-1.47.0",
++       .configuration_path = "benchmarks/adapters/local-nvme.v1.json",
++       .configuration_sha256 =
++           "405eebd5e0ff3b4628a556ffe685d1286ccf0bcc002c0784c19ae13bbf16714c",
++       .command_plan_sha256 =
++           "c4fc8657d9a028f2c94b2e2fc191a1f41b0641befea3f1d083a0d199ce308ced",
++       .protection = "raid1-all-members-stable",
++       .required_stable_members = 2,
++       .durability = equivalent_durability(),
++       .ceiling = local_resources(),
++       .commands = {
++           command("configure", {"mdadm", "--create", "/dev/md/hfsbench",
++                                  "--level=1", "--raid-devices=2", "{device0}",
++                                  "{device1}"}),
++           command("mount", {"mount", "-t", "ext4", "-o",
++                              "rw,data=ordered,barrier=1,nodelalloc", "/dev/md/hfsbench",
++                              "{mount}"}),
++           command("cache-reset", {"vmtouch", "-e", "{mount}"}),
++           command("cache-reset", {"blockdev", "--flushbufs",
++                                    "/dev/md/hfsbench"}),
++           command("stable-write-proof", {"mdadm", "--detail", "--test",
++                                           "/dev/md/hfsbench"}),
++           command("metadata-proof", {"debugfs", "-R", "logdump -O",
++                                       "/dev/md/hfsbench"})}},
++      {.id = "nfsv4.2",
++       .role = "competitor",
++       .version = "nfs-utils-2.6.4/ubuntu-24.04",
++       .configuration_path = "benchmarks/adapters/nfsv4.2.v1.json",
++       .configuration_sha256 =
++           "689dd7a566eeb7da95c0aa3d40405838cf25ac1d5a599cdfea4b76c6e23c07fe",
++       .command_plan_sha256 =
++           "991ce27621913ae9e9fc185102e4048994b7caff57ca14e2b6b7e9f4f7d9c0c0",
++       .protection = "raid1-nfs-file-sync-all-members-stable",
++       .required_stable_members = 2,
++       .durability = equivalent_durability(),
++       .ceiling = distributed_resources(),
++       .commands = {
++           command("configure", {"exportfs", "-rav"}),
++           command("mount", {"mount", "-t", "nfs4", "-o",
++                              "vers=4.2,proto=tcp,sync,noac", "{server}:/bench",
++                              "{mount}"}),
++           command("cache-reset", {"nfsstat", "--zero"}),
++           command("cache-reset", {"vmtouch", "-e", "{mount}"}),
++           command("cache-reset", {"blockdev", "--flushbufs",
++                                    "/dev/md/hfsbench"}),
++           command("stable-write-proof",
++                   {"tshark", "-r", "{capture}", "-Y",
++                    "nfs.procedure_v4==38 && nfs.write.stable_how==2"}),
++           command("metadata-proof", {"exportfs", "-v"})}},
++      {.id = "beegfs",
++       .role = "competitor",
++       .version = "beegfs-7.4.4",
++       .configuration_path = "benchmarks/adapters/beegfs.v1.json",
++       .configuration_sha256 =
++           "7165cb24d4af947c45e6f79f24ae2706f7745f9507df66b6ddff834c35f30efd",
++       .command_plan_sha256 =
++           "03f01bc7465e893f8ab69f2541490fb73b1b845e380bb0fb165791e26782e4b1",
++       .protection = "beegfs-buddy-all-members-stable",
++       .required_stable_members = 2,
++       .durability = equivalent_durability(),
++       .ceiling = distributed_resources(),
++       .commands = {
++           command("configure", {"beegfs-ctl", "--addmirrorgroup", "--automatic",
++                                  "--nodetype=storage"}),
++           command("mount", {"mount", "-t", "beegfs", "-o",
++                              "cfgFile={config},tuneUseGlobalFileLocks=true", "beegfs_nodev",
++                              "{mount}"}),
++           command("cache-reset", {"beegfs-ctl", "--dropcache",
++                                    "--mount={mount}"}),
++           command("cache-reset", {"vmtouch", "-e", "{mount}"}),
++           command("stable-write-proof", {"beegfs-ctl", "--getentryinfo",
++                                           "{fixture}", "--verbose"}),
++           command("metadata-proof", {"beegfs-ctl", "--listmirrorgroups",
++                                       "--nodetype=meta"})}},
++      {.id = "cephfs",
++       .role = "competitor",
++       .version = "ceph-19.2.3",
++       .configuration_path = "benchmarks/adapters/cephfs.v1.json",
++       .configuration_sha256 =
++           "391d36c65f779783c854605dd8e67f1f0c96136e034b99a5810b1a6b4d79c827",
++       .command_plan_sha256 =
++           "73b576284de0ba5c9cce3c92e46bf7976b544de785b1e86b54a16c4fc3209d7c",
++       .protection = "ceph-replicated-size2-min-size2-all-stable",
++       .required_stable_members = 2,
++       .durability = equivalent_durability(),
++       .ceiling = distributed_resources(),
++       .commands = {
++           command("configure", {"ceph", "osd", "pool", "set", "hfsbench_data",
++                                  "size", "2"}),
++           command("configure", {"ceph", "osd", "pool", "set", "hfsbench_data",
++                                  "min_size", "2"}),
++           command("configure", {"ceph", "osd", "pool", "set",
++                                  "hfsbench_metadata", "size", "2"}),
++           command("configure", {"ceph", "osd", "pool", "set",
++                                  "hfsbench_metadata", "min_size", "2"}),
++           command("mount", {"mount", "-t", "ceph", "{monitors}:/", "{mount}",
++                              "-o", "fs=hfsbench,write_congestion_kb=0"}),
++           command("cache-reset", {"ceph", "tell", "mds.hfsbench:0", "cache",
++                                    "drop", "0"}),
++           command("cache-reset", {"vmtouch", "-e", "{mount}"}),
++           command("stable-write-proof", {"ceph", "osd", "pool", "get",
++                                           "hfsbench_data", "all"}),
++           command("metadata-proof", {"ceph", "fs", "status", "hfsbench", "-f",
++                                       "json"})}}};
++  return recipes;
++}
++
++const AdapterRecipe* find_adapter(std::string_view id) {
++  const auto& registry = adapter_registry();
++  const auto found = std::find_if(registry.begin(), registry.end(),
++                                  [id](const auto& recipe) {
++                                    return recipe.id == id;
++                                  });
++  return found == registry.end() ? nullptr : &*found;
++}
++
++FixtureEvidence run_durable_fixture(const std::filesystem::path& mount_root,
++                                    std::string_view system_id) {
++  if (system_id.empty()) {
++    throw std::invalid_argument("fixture system ID must not be empty");
++  }
++  std::filesystem::create_directories(mount_root);
++  const auto temporary = mount_root / (".hfs-durable-" + std::string(system_id));
++  const auto durable = mount_root / ("hfs-durable-" + std::string(system_id));
++  const std::string payload =
++      "HarnessFS benchmark durable fixture v1\n" + std::string(system_id) + "\n";
++
++  int file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
++                    0600);
++  if (file < 0) {
++    throw_errno("open fixture");
++  }
++  bool file_synced = false;
++  try {
++    write_all(file, payload);
++    if (::fsync(file) != 0) {
++      throw_errno("fsync fixture");
++    }
++    file_synced = true;
++    if (::close(file) != 0) {
++      file = -1;
++      throw_errno("close fixture");
++    }
++    file = -1;
++  } catch (...) {
++    if (file >= 0) {
++      ::close(file);
++    }
++    throw;
++  }
++  std::filesystem::rename(temporary, durable);
++
++  const int directory = ::open(mount_root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (directory < 0) {
++    throw_errno("open fixture directory");
++  }
++  bool directory_synced = false;
++  if (::fsync(directory) == 0) {
++    directory_synced = true;
++  } else {
++    const auto saved = errno;
++    ::close(directory);
++    errno = saved;
++    throw_errno("fsync fixture directory");
++  }
++  if (::close(directory) != 0) {
++    throw_errno("close fixture directory");
++  }
++
++  std::ifstream input(durable, std::ios::binary);
++  if (!input) {
++    throw std::runtime_error("fixture reopen failed");
++  }
++  const std::string observed((std::istreambuf_iterator<char>(input)),
++                             std::istreambuf_iterator<char>());
++  if (input.bad()) {
++    throw std::runtime_error("fixture readback failed");
++  }
++  return {.bytes = observed.size(),
++          .content_matches = observed == payload,
++          .stable_file_sync = file_synced,
++          .metadata_directory_sync = directory_synced};
++}
++
++Assessment assess_for_scoring(const AdapterRecipe& expected,
++                              const RunEvidence& observed) {
++  Assessment result;
++  add_reason(result, observed.system_id != expected.id, "system-id-mismatch");
++  add_reason(result, observed.version != expected.version, "software-version-drift");
++  add_reason(result, observed.configuration_sha256 != expected.configuration_sha256,
++             "configuration-drift");
++  add_reason(result, observed.command_plan_sha256 != expected.command_plan_sha256,
++             "hidden-retune-or-command-drift");
++  add_reason(result, observed.observed_resources != expected.ceiling,
++             "resource-envelope-drift");
++  add_reason(result, observed.fixture.bytes == 0, "empty-fixture");
++  add_reason(result, !observed.fixture.content_matches, "fixture-readback-failed");
++  add_reason(result, !observed.fixture.stable_file_sync, "fixture-fsync-failed");
++  add_reason(result, !observed.fixture.metadata_directory_sync,
++             "fixture-metadata-fsync-failed");
++  add_reason(result, observed.cache_reset_exit_code != 0,
++             "cache-reset-command-failed");
++  add_reason(result,
++             observed.cache_generation_after <= observed.cache_generation_before,
++             "cache-reset-not-positively-verified");
++  add_reason(result, !observed.stable_write_verified,
++             "stable-write-not-positively-verified");
++  add_reason(result, observed.stable_member_acks != expected.required_stable_members,
++             "required-stable-member-acks-mismatch");
++  add_reason(result, observed.observed_protection != expected.protection,
++             "protection-layout-not-equivalent");
++  add_reason(result, observed.observed_durability != expected.durability,
++             "durability-contract-not-equivalent");
++  add_reason(result, !observed.protection_verified,
++             "replication-or-ec-not-positively-verified");
++  add_reason(result, !observed.metadata_durability_verified,
++             "metadata-durability-not-positively-verified");
++  add_reason(result, observed.hidden_retune_detected, "hidden-retune-detected");
++  add_reason(result, !observed.host_allowlist_enforced,
++             "host-allowlist-not-enforced");
++  add_reason(result, !observed.device_allowlist_enforced,
++             "device-allowlist-not-enforced");
++  add_reason(result, !observed.network_ceiling_enforced,
++             "network-ceiling-not-enforced");
++  add_reason(result, !observed.cpu_ceiling_enforced,
++             "cpu-ceiling-not-enforced");
++  add_reason(result, !observed.memory_ceiling_enforced,
++             "memory-ceiling-not-enforced");
++  add_reason(result, !observed.scratch_ceiling_enforced,
++             "scratch-ceiling-not-enforced");
++  if (result.reasons.empty()) {
++    result.disposition = Disposition::scored;
++  }
++  return result;
++}
++
++const char* disposition_name(Disposition disposition) {
++  return disposition == Disposition::scored ? "scored" :
++                                               "diagnostic_non_equivalent";
++}
++
++}  // namespace harnessfs::benchmark
+diff --git a/benchmarks/adapters/system_adapter.hpp b/benchmarks/adapters/system_adapter.hpp
+new file mode 100644
+index 0000000..a0a7aea
+--- /dev/null
++++ b/benchmarks/adapters/system_adapter.hpp
+@@ -0,0 +1,117 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::benchmark {
++
++struct ResourceEnvelope {
++  std::string cpu_set;
++  std::string numa_nodes;
++  std::uint64_t memory_bytes{};
++  std::uint64_t scratch_bytes{};
++  std::uint64_t network_bits_per_second{};
++  std::uint32_t process_limit{};
++  std::vector<std::string> host_ids;
++  std::vector<std::string> device_ids;
++
++  friend bool operator==(const ResourceEnvelope&, const ResourceEnvelope&) =
++      default;
++};
++
++struct Command {
++  std::string phase;
++  std::vector<std::string> argv;
++};
++
++struct DurabilityContract {
++  std::string acknowledgement_point;
++  std::string flush_primitive;
++  bool stable_media_required{};
++  std::uint32_t tolerated_storage_failures{};
++  std::string degraded_write_policy;
++  std::string client_write_cache;
++  std::string server_write_cache;
++
++  friend bool operator==(const DurabilityContract&, const DurabilityContract&) =
++      default;
++};
++
++struct AdapterRecipe {
++  std::string id;
++  std::string role;
++  std::string version;
++  std::string configuration_path;
++  std::string configuration_sha256;
++  std::string command_plan_sha256;
++  std::string protection;
++  std::uint32_t required_stable_members{};
++  DurabilityContract durability;
++  ResourceEnvelope ceiling;
++  std::vector<Command> commands;
++};
++
++struct FixtureEvidence {
++  std::size_t bytes{};
++  bool content_matches{};
++  bool stable_file_sync{};
++  bool metadata_directory_sync{};
++};
++
++struct RunEvidence {
++  std::string system_id;
++  std::string version;
++  std::string configuration_sha256;
++  std::string command_plan_sha256;
++  ResourceEnvelope observed_resources;
++  FixtureEvidence fixture;
++  int cache_reset_exit_code{-1};
++  std::uint64_t cache_generation_before{};
++  std::uint64_t cache_generation_after{};
++  bool stable_write_verified{};
++  std::uint32_t stable_member_acks{};
++  std::string observed_protection;
++  DurabilityContract observed_durability;
++  bool protection_verified{};
++  bool metadata_durability_verified{};
++  bool hidden_retune_detected{};
++  bool host_allowlist_enforced{};
++  bool device_allowlist_enforced{};
++  bool network_ceiling_enforced{};
++  bool cpu_ceiling_enforced{};
++  bool memory_ceiling_enforced{};
++  bool scratch_ceiling_enforced{};
++};
++
++enum class Disposition { scored, diagnostic };
++
++struct Assessment {
++  Disposition disposition{Disposition::diagnostic};
++  std::vector<std::string> reasons;
++
++  [[nodiscard]] bool may_enter_scored_cell() const {
++    return disposition == Disposition::scored && reasons.empty();
++  }
++};
++
++// Returns the immutable five-system registry. Unknown IDs fail closed.
++[[nodiscard]] const std::vector<AdapterRecipe>& adapter_registry();
++[[nodiscard]] const AdapterRecipe* find_adapter(std::string_view id);
++
++// Runs the common nonempty fixture: write, fsync, atomic rename, directory
++// fsync, reopen, and exact readback. It never fabricates system-specific proof.
++[[nodiscard]] FixtureEvidence run_durable_fixture(
++    const std::filesystem::path& mount_root, std::string_view system_id);
++
++// Combines the common fixture with independently captured system proof. Every
++// failed or absent assertion produces diagnostic evidence, never a scored run.
++[[nodiscard]] Assessment assess_for_scoring(const AdapterRecipe& expected,
++                                            const RunEvidence& observed);
++
++[[nodiscard]] const char* disposition_name(Disposition disposition);
++
++}  // namespace harnessfs::benchmark
+diff --git a/benchmarks/environment/community-reference.v1.json b/benchmarks/environment/community-reference.v1.json
+new file mode 100644
+index 0000000..7c038a8
+--- /dev/null
++++ b/benchmarks/environment/community-reference.v1.json
+@@ -0,0 +1,132 @@
++{
++  "schema_version": "harnessfs.benchmark-environment.v1",
++  "inventory_id": "community-reference-9955hx-25gbe-v1",
++  "operating_system": "Ubuntu 24.04.2 LTS",
++  "kernel_release": "6.8.0-65-generic",
++  "cpu": {
++    "model": "AMD Ryzen 9 9955HX",
++    "microcode": "0x0a704107",
++    "allowed_cpus": "2-9",
++    "allowed_numa_nodes": "0"
++  },
++  "memory": {
++    "installed_bytes": 103079215104,
++    "run_max_bytes": 17179869184,
++    "swap_max_bytes": 0
++  },
++  "network": {
++    "interface": "enp65s0f0np0",
++    "nic_model": "NVIDIA ConnectX-6 Lx",
++    "firmware": "26.43.2026",
++    "link_bits_per_second": 25000000000,
++    "run_max_bits_per_second": 10000000000,
++    "mtu_bytes": 9000,
++    "topology": "single nonblocking 25GbE leaf switch",
++    "allowed_peer_addresses": [
++      "10.88.0.10",
++      "10.88.0.11",
++      "10.88.0.12",
++      "10.88.0.13",
++      "10.88.0.14"
++    ]
++  },
++  "hosts": [
++    {"id": "hfs-bench-client-01", "address": "10.88.0.10", "role": "client"},
++    {"id": "hfs-bench-storage-01", "address": "10.88.0.11", "role": "storage"},
++    {"id": "hfs-bench-storage-02", "address": "10.88.0.12", "role": "storage"},
++    {"id": "hfs-bench-storage-03", "address": "10.88.0.13", "role": "storage"},
++    {"id": "hfs-bench-storage-04", "address": "10.88.0.14", "role": "storage"}
++  ],
++  "media": [
++    {
++      "id": "nvme-eui.0025385b01c00001",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-client-01"
++    },
++    {
++      "id": "nvme-eui.0025385b01c00002",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-client-01"
++    },
++    {
++      "id": "nvme-eui.0025385b01a00001",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-storage-01"
++    },
++    {
++      "id": "nvme-eui.0025385b01a00002",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-storage-02"
++    },
++    {
++      "id": "nvme-eui.0025385b01a00003",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-storage-03"
++    },
++    {
++      "id": "nvme-eui.0025385b01a00004",
++      "model": "Samsung PM9A3 1.92TB",
++      "firmware": "GDC5A02Q",
++      "bytes": 1920383410176,
++      "write_cache": "disabled",
++      "host": "hfs-bench-storage-04"
++    }
++  ],
++  "fixture_topology": {
++    "client_hosts": ["hfs-bench-client-01"],
++    "server_hosts": ["hfs-bench-storage-01", "hfs-bench-storage-02"],
++    "device_ids": ["nvme-eui.0025385b01a00001", "nvme-eui.0025385b01a00002"],
++    "filesystem_fill_percent": 50,
++    "scratch_max_bytes": 1099511627776,
++    "process_limit": 4096
++  },
++  "local_nvme_fixture": {
++    "host": "hfs-bench-client-01",
++    "device_ids": ["nvme-eui.0025385b01c00001", "nvme-eui.0025385b01c00002"],
++    "filesystem_fill_percent": 50
++  },
++  "enforcement": {
++    "scope_argv_prefix": [
++      "systemd-run", "--scope", "--quiet", "--wait", "--collect",
++      "--unit", "hfs-benchmark-{run_id}.scope",
++      "-p", "AllowedCPUs=2-9", "-p", "AllowedMemoryNodes=0",
++      "-p", "MemoryMax=17179869184", "-p", "MemorySwapMax=0",
++      "-p", "TasksMax=4096", "-p", "DevicePolicy=closed",
++      "-p", "DeviceAllow={device0} rw", "-p", "DeviceAllow={device1} rw",
++      "-p", "IPAddressDeny=any",
++      "-p", "IPAddressAllow=10.88.0.10", "-p", "IPAddressAllow=10.88.0.11",
++      "-p", "IPAddressAllow=10.88.0.12", "-p", "IPAddressAllow=10.88.0.13",
++      "-p", "IPAddressAllow=10.88.0.14",
++      "--"
++    ],
++    "network_argv": [
++      "tc", "qdisc", "replace", "dev", "enp65s0f0np0", "root", "tbf",
++      "rate", "10000000000bit", "burst", "1mb", "latency", "10ms"
++    ],
++    "scratch_project_argv": [
++      ["chattr", "-p", "8800", "{run_scratch}"],
++      ["xfs_quota", "-x", "-c", "limit -p bhard=1099511627776 8800", "{scratch_filesystem}"]
++    ],
++    "verify_scope_properties": [
++      "AllowedCPUs", "AllowedMemoryNodes", "MemoryMax", "MemorySwapMax",
++      "TasksMax", "DevicePolicy", "DeviceAllow", "IPAddressDeny", "IPAddressAllow"
++    ],
++    "verify_before_and_after_every_run": true,
++    "mismatch_disposition": "diagnostic_non_equivalent"
++  }
++}
+diff --git a/benchmarks/runner/adapters/main.cc b/benchmarks/runner/adapters/main.cc
+new file mode 100644
+index 0000000..eef5aa8
+--- /dev/null
++++ b/benchmarks/runner/adapters/main.cc
+@@ -0,0 +1,48 @@
++#include "../../adapters/system_adapter.hpp"
++
++#include <iostream>
++#include <string_view>
++
++namespace {
++
++void usage() {
++  std::cerr << "usage: hfs_benchmark_adapter_runner list | plan SYSTEM\n";
++}
++
++}  // namespace
++
++int main(int argc, char** argv) {
++  using harnessfs::benchmark::adapter_registry;
++  using harnessfs::benchmark::find_adapter;
++  if (argc == 2 && std::string_view(argv[1]) == "list") {
++    for (const auto& adapter : adapter_registry()) {
++      std::cout << adapter.id << '\t' << adapter.role << '\t' << adapter.version
++                << '\t' << adapter.configuration_path << '\n';
++    }
++    return 0;
++  }
++  if (argc == 3 && std::string_view(argv[1]) == "plan") {
++    const auto* adapter = find_adapter(argv[2]);
++    if (adapter == nullptr) {
++      std::cerr << "unknown adapter: " << argv[2] << '\n';
++      return 2;
++    }
++    std::cout << "system=" << adapter->id << '\n'
++              << "version=" << adapter->version << '\n'
++              << "configuration_sha256=" << adapter->configuration_sha256 << '\n'
++              << "command_plan_sha256=" << adapter->command_plan_sha256 << '\n'
++              << "protection=" << adapter->protection << '\n'
++              << "required_stable_members=" << adapter->required_stable_members
++              << '\n';
++    for (const auto& command : adapter->commands) {
++      std::cout << command.phase;
++      for (const auto& argument : command.argv) {
++        std::cout << '\t' << argument;
++      }
++      std::cout << '\n';
++    }
++    return 0;
++  }
++  usage();
++  return 2;
++}
+diff --git a/tests/benchmark/adapters/adapter_manifest_contract.cmake b/tests/benchmark/adapters/adapter_manifest_contract.cmake
+new file mode 100644
+index 0000000..fa1364d
+--- /dev/null
++++ b/tests/benchmark/adapters/adapter_manifest_contract.cmake
+@@ -0,0 +1,110 @@
++foreach(required HFS_SOURCE_ROOT HFS_ADAPTER_RUNNER)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++if(NOT EXISTS "${HFS_ADAPTER_RUNNER}")
++  message(FATAL_ERROR "adapter runner was not built")
++endif()
++
++set(adapter_root "${HFS_SOURCE_ROOT}/benchmarks/adapters")
++set(environment "${HFS_SOURCE_ROOT}/benchmarks/environment/community-reference.v1.json")
++file(SHA256 "${environment}" environment_sha256)
++if(NOT environment_sha256 STREQUAL
++   "a28eb7e06ce3074a28c9b01e954a6684cda576734a70164aaa2c817c14f947a3")
++  message(FATAL_ERROR "pinned hardware/resource inventory drifted")
++endif()
++
++set(systems harnessfs-community local-nvme nfsv4.2 beegfs cephfs)
++set(config_digests
++    0a7004f8da39cc09781d13e667e3bdacb08974738b39b66b643ecf44b6d981b7
++    405eebd5e0ff3b4628a556ffe685d1286ccf0bcc002c0784c19ae13bbf16714c
++    689dd7a566eeb7da95c0aa3d40405838cf25ac1d5a599cdfea4b76c6e23c07fe
++    7165cb24d4af947c45e6f79f24ae2706f7745f9507df66b6ddff834c35f30efd
++    391d36c65f779783c854605dd8e67f1f0c96136e034b99a5810b1a6b4d79c827)
++set(plan_digests
++    fc72258d9d64a754e0553ad10dc6fe3e5d9dc92cf3aab655ea9af4c9623a1797
++    c4fc8657d9a028f2c94b2e2fc191a1f41b0641befea3f1d083a0d199ce308ced
++    991ce27621913ae9e9fc185102e4048994b7caff57ca14e2b6b7e9f4f7d9c0c0
++    03f01bc7465e893f8ab69f2541490fb73b1b845e380bb0fb165791e26782e4b1
++    73b576284de0ba5c9cce3c92e46bf7976b544de785b1e86b54a16c4fc3209d7c)
++
++list(LENGTH systems system_count)
++math(EXPR last_system "${system_count} - 1")
++foreach(index RANGE 0 ${last_system})
++  list(GET systems ${index} system)
++  list(GET config_digests ${index} expected_config_digest)
++  list(GET plan_digests ${index} expected_plan_digest)
++  set(config "${adapter_root}/${system}.v1.json")
++  file(SHA256 "${config}" observed_config_digest)
++  if(NOT observed_config_digest STREQUAL expected_config_digest)
++    message(FATAL_ERROR "${system} adapter bytes drifted")
++  endif()
++  file(READ "${config}" config_json)
++  string(JSON schema GET "${config_json}" schema_version)
++  string(JSON config_id GET "${config_json}" id)
++  string(JSON command_count LENGTH "${config_json}" command_plan)
++  string(JSON stable_proof GET "${config_json}" positive_proof stable_write)
++  string(JSON protection_proof GET "${config_json}" positive_proof protection)
++  string(JSON metadata_proof GET "${config_json}" positive_proof metadata)
++  string(JSON cache_proof GET "${config_json}" positive_proof cache_reset)
++  if(NOT schema STREQUAL "harnessfs.system-adapter.v1" OR
++     NOT config_id STREQUAL system OR command_count LESS 5 OR
++     stable_proof STREQUAL "" OR protection_proof STREQUAL "" OR
++     metadata_proof STREQUAL "" OR cache_proof STREQUAL "")
++    message(FATAL_ERROR "${system} adapter omits a required command or proof")
++  endif()
++  execute_process(
++    COMMAND "${HFS_ADAPTER_RUNNER}" plan "${system}"
++    RESULT_VARIABLE plan_status OUTPUT_VARIABLE plan_output
++    ERROR_VARIABLE plan_error TIMEOUT 10)
++  if(NOT plan_status EQUAL 0 OR
++     NOT plan_output MATCHES "configuration_sha256=${expected_config_digest}" OR
++     NOT plan_output MATCHES "command_plan_sha256=${expected_plan_digest}" OR
++     NOT plan_output MATCHES "required_stable_members=2")
++    message(FATAL_ERROR "${system} compiled plan is not bound to its manifest: ${plan_error}${plan_output}")
++  endif()
++  string(REPLACE "\n" ";" plan_lines "${plan_output}")
++  list(FILTER plan_lines EXCLUDE REGEX "^$")
++  list(LENGTH plan_lines plan_line_count)
++  math(EXPR expected_line_count "${command_count} + 6")
++  if(NOT plan_line_count EQUAL expected_line_count)
++    message(FATAL_ERROR "${system} compiled plan has hidden or missing commands")
++  endif()
++  if(command_count GREATER 0)
++    math(EXPR last_command "${command_count} - 1")
++    foreach(command_index RANGE 0 ${last_command})
++      string(JSON argument_count LENGTH "${config_json}" command_plan ${command_index})
++      set(expected_arguments "")
++      if(argument_count GREATER 0)
++        math(EXPR last_argument "${argument_count} - 1")
++        foreach(argument_index RANGE 0 ${last_argument})
++          string(JSON argument GET "${config_json}" command_plan ${command_index} ${argument_index})
++          string(APPEND expected_arguments "\t${argument}")
++        endforeach()
++      endif()
++      math(EXPR output_index "${command_index} + 6")
++      list(GET plan_lines ${output_index} compiled_command)
++      string(FIND "${compiled_command}" "${expected_arguments}" argument_offset)
++      string(LENGTH "${compiled_command}" compiled_length)
++      string(LENGTH "${expected_arguments}" arguments_length)
++      math(EXPR expected_length "${argument_offset} + ${arguments_length}")
++      if(argument_offset LESS 1 OR NOT compiled_length EQUAL expected_length)
++        message(FATAL_ERROR "${system} compiled argv ${command_index} differs from its manifest")
++      endif()
++    endforeach()
++  endif()
++endforeach()
++
++execute_process(COMMAND "${HFS_ADAPTER_RUNNER}" list
++                RESULT_VARIABLE list_status OUTPUT_VARIABLE list_output TIMEOUT 10)
++if(NOT list_status EQUAL 0)
++  message(FATAL_ERROR "adapter registry cannot be listed")
++endif()
++foreach(system IN LISTS systems)
++  string(REGEX MATCHALL "(^|\n)${system}\t" occurrences "${list_output}")
++  list(LENGTH occurrences occurrence_count)
++  if(NOT occurrence_count EQUAL 1)
++    message(FATAL_ERROR "${system} must occur exactly once in adapter registry")
++  endif()
++endforeach()
+diff --git a/tests/benchmark/adapters/hfs-module.cmake b/tests/benchmark/adapters/hfs-module.cmake
+new file mode 100644
+index 0000000..d916691
+--- /dev/null
++++ b/tests/benchmark/adapters/hfs-module.cmake
+@@ -0,0 +1,37 @@
++if(EXISTS "${HFS_REPOSITORY_ROOT}/benchmarks/adapters/system_adapter.cc")
++  hfs_add_cpp_module(
++    NAME benchmark_adapters
++    TYPE STATIC_LIBRARY
++    ROOT_RELATIVE
++    SOURCES benchmarks/adapters/system_adapter.cc
++  )
++
++  hfs_add_cpp_module(
++    NAME benchmark_adapter_runner
++    TYPE EXECUTABLE
++    ROOT_RELATIVE
++    SOURCES benchmarks/runner/adapters/main.cc
++    MODULE_DEPENDENCIES benchmark_adapters
++  )
++
++  hfs_add_cpp_module(
++    NAME benchmark_adapters_contract
++    TYPE TEST
++    SOURCES system_adapters_contract_test.cc
++    MODULE_DEPENDENCIES benchmark_adapters
++  )
++
++  if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++    add_test(
++      NAME benchmark.adapter_manifest_contract
++      COMMAND "${CMAKE_COMMAND}"
++              "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++              "-DHFS_ADAPTER_RUNNER=$<TARGET_FILE:hfs_benchmark_adapter_runner>"
++              -P "${HFS_ACTIVE_MODULE_DIRECTORY}/adapter_manifest_contract.cmake"
++    )
++    set_tests_properties(
++      cpp.benchmark_adapters_contract benchmark.adapter_manifest_contract
++      PROPERTIES LABELS "cpp;integration;community-production;benchmark-adapters"
++    )
++  endif()
++endif()
+diff --git a/tests/benchmark/adapters/system_adapters_contract_test.cc b/tests/benchmark/adapters/system_adapters_contract_test.cc
+new file mode 100644
+index 0000000..53458a0
+--- /dev/null
++++ b/tests/benchmark/adapters/system_adapters_contract_test.cc
+@@ -0,0 +1,160 @@
++#include "../../../benchmarks/adapters/system_adapter.hpp"
++
++#include <algorithm>
++#include <filesystem>
++#include <iostream>
++#include <set>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <cstdlib>
++
++namespace {
++
++using namespace harnessfs::benchmark;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
++
++RunEvidence passing_evidence(const AdapterRecipe& recipe,
++                             const FixtureEvidence& fixture) {
++  return {.system_id = recipe.id,
++          .version = recipe.version,
++          .configuration_sha256 = recipe.configuration_sha256,
++          .command_plan_sha256 = recipe.command_plan_sha256,
++          .observed_resources = recipe.ceiling,
++          .fixture = fixture,
++          .cache_reset_exit_code = 0,
++          .cache_generation_before = 41,
++          .cache_generation_after = 42,
++          .stable_write_verified = true,
++          .stable_member_acks = recipe.required_stable_members,
++          .observed_protection = recipe.protection,
++          .observed_durability = recipe.durability,
++          .protection_verified = true,
++          .metadata_durability_verified = true,
++          .hidden_retune_detected = false,
++          .host_allowlist_enforced = true,
++          .device_allowlist_enforced = true,
++          .network_ceiling_enforced = true,
++          .cpu_ceiling_enforced = true,
++          .memory_ceiling_enforced = true,
++          .scratch_ceiling_enforced = true};
++}
++
++bool has_reason(const Assessment& assessment, std::string_view reason) {
++  return std::find(assessment.reasons.begin(), assessment.reasons.end(), reason) !=
++         assessment.reasons.end();
++}
++
++void prove_positive_fixtures(const std::filesystem::path& root) {
++  const auto& recipes = adapter_registry();
++  CHECK(recipes.size() == 5);
++  const std::set<std::string> expected_ids = {
++      "harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"};
++  std::set<std::string> observed_ids;
++  for (const auto& recipe : recipes) {
++    observed_ids.insert(recipe.id);
++    CHECK(!recipe.version.empty());
++    CHECK(recipe.configuration_sha256.size() == 64);
++    CHECK(recipe.command_plan_sha256.size() == 64);
++    CHECK(recipe.required_stable_members >= 2);
++    CHECK(recipe.commands.size() >= 5);
++    CHECK(recipe.ceiling.memory_bytes > 0);
++    CHECK(recipe.ceiling.network_bits_per_second > 0);
++    CHECK(!recipe.ceiling.host_ids.empty());
++    CHECK(recipe.ceiling.device_ids.size() == 2);
++    const auto fixture = run_durable_fixture(root / recipe.id, recipe.id);
++    CHECK(fixture.bytes > 0);
++    CHECK(fixture.content_matches);
++    CHECK(fixture.stable_file_sync);
++    CHECK(fixture.metadata_directory_sync);
++    const auto assessment = assess_for_scoring(recipe,
++                                                passing_evidence(recipe, fixture));
++    CHECK(assessment.may_enter_scored_cell());
++    CHECK(std::string(disposition_name(assessment.disposition)) == "scored");
++  }
++  CHECK(observed_ids == expected_ids);
++  CHECK(find_adapter("missing-system") == nullptr);
++}
++
++void prove_fail_closed(const std::filesystem::path& root) {
++  const auto& recipe = *find_adapter("cephfs");
++  const auto fixture = run_durable_fixture(root / "negative", recipe.id);
++
++  auto evidence = passing_evidence(recipe, fixture);
++  evidence.observed_protection = "ceph-size-1";
++  auto assessment = assess_for_scoring(recipe, evidence);
++  CHECK(!assessment.may_enter_scored_cell());
++  CHECK(has_reason(assessment, "protection-layout-not-equivalent"));
++
++  evidence = passing_evidence(recipe, fixture);
++  evidence.configuration_sha256[0] =
++      evidence.configuration_sha256[0] == '0' ? '1' : '0';
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "configuration-drift"));
++
++  evidence = passing_evidence(recipe, fixture);
++  evidence.cache_reset_exit_code = 1;
++  evidence.cache_generation_after = evidence.cache_generation_before;
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "cache-reset-command-failed"));
++  CHECK(has_reason(assessment, "cache-reset-not-positively-verified"));
++
++  evidence = passing_evidence(recipe, fixture);
++  evidence.hidden_retune_detected = true;
++  evidence.command_plan_sha256[0] = evidence.command_plan_sha256[0] == '0' ? '1' : '0';
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "hidden-retune-detected"));
++  CHECK(has_reason(assessment, "hidden-retune-or-command-drift"));
++
++  evidence = passing_evidence(recipe, fixture);
++  ++evidence.observed_resources.memory_bytes;
++  evidence.memory_ceiling_enforced = false;
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "resource-envelope-drift"));
++  CHECK(has_reason(assessment, "memory-ceiling-not-enforced"));
++
++  evidence = passing_evidence(recipe, fixture);
++  evidence.observed_durability.server_write_cache = "unsafe-enabled";
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "durability-contract-not-equivalent"));
++
++  evidence = passing_evidence(recipe, fixture);
++  evidence.stable_write_verified = false;
++  evidence.stable_member_acks = 1;
++  evidence.metadata_durability_verified = false;
++  assessment = assess_for_scoring(recipe, evidence);
++  CHECK(has_reason(assessment, "stable-write-not-positively-verified"));
++  CHECK(has_reason(assessment, "required-stable-member-acks-mismatch"));
++  CHECK(has_reason(assessment, "metadata-durability-not-positively-verified"));
++  CHECK(std::string(disposition_name(assessment.disposition)) ==
++        "diagnostic_non_equivalent");
++}
++
++}  // namespace
++
++int main() {
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-adapter-contract-" + std::to_string(std::rand()));
++  try {
++    std::filesystem::remove_all(root);
++    prove_positive_fixtures(root);
++    prove_fail_closed(root);
++    std::filesystem::remove_all(root);
++  } catch (const std::exception& error) {
++    std::cerr << "adapter contract exception: " << error.what() << '\n';
++    std::filesystem::remove_all(root);
++    return 1;
++  }
++  return failures == 0 ? 0 : 1;
++}

@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/community-preregistration.v1.schema.json",
+  "title": "HarnessFS Community benchmark preregistration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "protocol_id", "protocol_version", "immutable", "preregistration", "identity", "systems",
+    "topologies", "workloads", "cache_states", "conditions", "required_cells", "repetitions", "warm_up", "outlier_policy", "fault_policy",
+    "randomization", "environment", "resources", "durability_equivalence", "fairness",
+    "required_metrics", "design_section_6_thresholds", "design_section_6_qualitative_thresholds",
+    "competitive_oracle", "omission_policy", "publication"
+  ],
+  "properties": {
+    "schema_version": {"const": "harnessfs.community-benchmark-preregistration.v1"},
+    "protocol_id": {"$ref": "#/$defs/id"},
+    "protocol_version": {"const": 1},
+    "immutable": {"const": true},
+    "preregistration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["release_core_sha", "benchmark_tool_sha256", "parser_sha256", "adapter_sha256_by_system", "system_version_by_system", "environment_values", "workload_argv_by_workload", "dataset_digest_by_workload", "content_digest_by_workload", "randomized_schedule_digest", "fault_schedule_digest", "scored_result_timestamp_before_complete_preregistration"],
+      "properties": {
+        "release_core_sha": {"const": "required_before_seal"},
+        "benchmark_tool_sha256": {"const": "required_before_seal"},
+        "parser_sha256": {"const": "required_before_seal"},
+        "adapter_sha256_by_system": {"const": "required_before_seal"},
+        "system_version_by_system": {"const": "required_before_seal"},
+        "environment_values": {"const": "required_before_seal"},
+        "workload_argv_by_workload": {"const": "required_before_seal"},
+        "dataset_digest_by_workload": {"const": "required_before_seal"},
+        "content_digest_by_workload": {"const": "required_before_seal"},
+        "randomized_schedule_digest": {"const": "required_before_seal"},
+        "fault_schedule_digest": {"const": "required_before_seal"},
+        "scored_result_timestamp_before_complete_preregistration": {"const": "forbidden"}
+      }
+    },
+    "identity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["algorithm", "encoding", "fields"],
+      "properties": {
+        "algorithm": {"const": "sha256"},
+        "encoding": {"const": "hfs-case-v1-length-prefixed-utf8"},
+        "fields": {"const": ["protocol_id", "topology", "storage_count", "system", "workload", "cache_state", "condition", "protection_profile", "durability_profile"]}
+      }
+    },
+    "systems": {
+      "type": "array", "minItems": 5, "maxItems": 5, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "role", "version_pin_required"],
+        "properties": {
+          "id": {"enum": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]},
+          "role": {"enum": ["candidate", "hardware_ceiling", "competitor"]},
+          "version_pin_required": {"const": true}
+        }
+      }
+    },
+    "topologies": {
+      "const": [
+        {"id": "community-2-storage", "storage_count": 2},
+        {"id": "community-3-storage", "storage_count": 3},
+        {"id": "community-4-storage", "storage_count": 4}
+      ]
+    },
+    "workloads": {
+      "type": "array", "minItems": 16, "maxItems": 16, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "class", "primary_metric", "direction"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "class": {"enum": ["micro", "real"]},
+          "primary_metric": {"enum": ["completion_time_ms", "throughput_bytes_per_second", "throughput_operations_per_second", "latency_ns"]},
+          "direction": {"enum": ["lower", "higher"]}
+        }
+      }
+    },
+    "cache_states": {"const": ["cold", "warm"]},
+    "conditions": {"const": ["healthy", "one-storage-failure", "repair", "scrub"]},
+    "required_cells": {
+      "type": "object", "additionalProperties": false,
+      "required": ["construction", "axis_order", "sort", "count", "filters", "optional_cells"],
+      "properties": {
+        "construction": {"const": "full-cartesian-v1"},
+        "axis_order": {"const": ["topology", "system", "workload", "cache_state", "condition"]},
+        "sort": {"const": "utf8-bytewise-ascending"},
+        "count": {"const": 1920},
+        "filters": {"const": []},
+        "optional_cells": {"const": []}
+      }
+    },
+    "repetitions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["microbenchmark_reset_blocks", "real_workload_reset_repetitions", "minimum_distinct_fault_identities_across_matrix", "fault_repetitions_per_identity", "reset_before_every_repetition", "failed_repetition_replacement"],
+      "properties": {
+        "microbenchmark_reset_blocks": {"type": "integer", "minimum": 7},
+        "real_workload_reset_repetitions": {"type": "integer", "minimum": 10},
+        "minimum_distinct_fault_identities_across_matrix": {"type": "integer", "minimum": 5},
+        "fault_repetitions_per_identity": {"type": "integer", "minimum": 5},
+        "reset_before_every_repetition": {"const": true},
+        "failed_repetition_replacement": {"const": "forbidden"}
+      }
+    },
+    "warm_up": {
+      "type": "object", "additionalProperties": false,
+      "required": ["warm_up_iterations_per_cell", "warm_up_disposition", "warm_up_uses_identical_environment_and_argv", "warm_up_failure"],
+      "properties": {
+        "warm_up_iterations_per_cell": {"const": 1},
+        "warm_up_disposition": {"const": "unscored_retained"},
+        "warm_up_uses_identical_environment_and_argv": {"const": true},
+        "warm_up_failure": {"const": "incomplete_release_gate"}
+      }
+    },
+    "outlier_policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["outlier_rule", "automatic_outlier_exclusion", "nonfinite_sample", "post_result_rule_change"],
+      "properties": {
+        "outlier_rule": {"const": "none"},
+        "automatic_outlier_exclusion": {"const": "forbidden"},
+        "nonfinite_sample": {"const": "incomplete_release_gate"},
+        "post_result_rule_change": {"const": "forbidden"}
+      }
+    },
+    "fault_policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["identities_by_topology", "distinct_topology_scoped_identity_count", "every_storage_identity_in_each_topology", "schedule_frozen_before_measurement", "same_schedule_for_every_system"],
+      "properties": {
+        "identities_by_topology": {
+          "const": {
+            "community-2-storage": ["c2-storage-0", "c2-storage-1"],
+            "community-3-storage": ["c3-storage-0", "c3-storage-1", "c3-storage-2"],
+            "community-4-storage": ["c4-storage-0", "c4-storage-1", "c4-storage-2", "c4-storage-3"]
+          }
+        },
+        "distinct_topology_scoped_identity_count": {"const": 9},
+        "every_storage_identity_in_each_topology": {"const": true},
+        "schedule_frozen_before_measurement": {"const": true},
+        "same_schedule_for_every_system": {"const": true}
+      }
+    },
+    "randomization": {
+      "type": "object", "additionalProperties": false,
+      "required": ["algorithm", "seed", "unit", "canonical_input_order"],
+      "properties": {
+        "algorithm": {"const": "splitmix64-fisher-yates-v1"},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+        "unit": {"const": "independently-reset-block"},
+        "canonical_input_order": {"const": "stable-run-id-ascending"}
+      }
+    },
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["required_frozen_fields", "unknown_or_changed_field"],
+      "properties": {
+        "required_frozen_fields": {"type": "array", "minItems": 25, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "unknown_or_changed_field": {"const": "incomplete_release_gate"}
+      }
+    },
+    "resources": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_parallel_runs", "cpu_cores", "memory_bytes", "scratch_bytes", "network_bits_per_second", "exclusive_media_devices", "run_timeout_ms", "lease_clock", "lease_recovery", "ceiling_changes_after_seal", "oversubscription"],
+      "properties": {
+        "max_parallel_runs": {"type": "integer", "minimum": 1},
+        "cpu_cores": {"type": "integer", "minimum": 1},
+        "memory_bytes": {"type": "integer", "minimum": 1},
+        "scratch_bytes": {"type": "integer", "minimum": 1},
+        "network_bits_per_second": {"type": "integer", "minimum": 1},
+        "exclusive_media_devices": {"type": "integer", "minimum": 1},
+        "run_timeout_ms": {"type": "integer", "minimum": 1},
+        "lease_clock": {"const": "monotonic-milliseconds"},
+        "lease_recovery": {"const": "replay_journal_then_expire_original_deadline"},
+        "ceiling_changes_after_seal": {"const": "forbidden"},
+        "oversubscription": {"const": "forbidden"}
+      }
+    },
+    "durability_equivalence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["profile_id", "acknowledgement_point", "flush_primitive", "stable_media_required", "protection_profile", "tolerated_storage_failures", "degraded_write_policy", "client_write_cache", "server_write_cache", "mismatch_disposition"],
+      "properties": {
+        "profile_id": {"$ref": "#/$defs/id"},
+        "acknowledgement_point": {"const": "commit_after_all_required_members_stable"},
+        "flush_primitive": {"const": "fsync_or_fua_equivalent"},
+        "stable_media_required": {"const": true},
+        "protection_profile": {"const": "declared-layout-all-members"},
+        "tolerated_storage_failures": {"type": "integer", "minimum": 1},
+        "degraded_write_policy": {"const": "block_until_declared_protection_restored"},
+        "client_write_cache": {"const": "disabled_or_stably_flushed_before_ack"},
+        "server_write_cache": {"const": "power_loss_safe_or_disabled"},
+        "mismatch_disposition": {"const": "diagnostic_non_equivalent"}
+      }
+    },
+    "fairness": {"$ref": "#/$defs/true_flags"},
+    "required_metrics": {"type": "array", "minItems": 15, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "design_section_6_thresholds": {
+      "type": "array", "minItems": 12, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "metric", "operator", "value"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"}, "metric": {"$ref": "#/$defs/id"},
+          "operator": {"enum": ["lte", "gte"]}, "value": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "design_section_6_qualitative_thresholds": {
+      "type": "array", "minItems": 3, "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "requirement"],
+        "properties": {"id": {"$ref": "#/$defs/id"}, "requirement": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "competitive_oracle": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pairing", "confidence_level", "bootstrap_algorithm", "bootstrap_resamples", "effect", "estimator", "lower_percentile_index", "upper_percentile_index", "invalid_sample", "practical_margin", "superiority", "regression", "tie", "otherwise", "release_admission"],
+      "properties": {
+        "pairing": {"const": "same-host-same-reset-block"},
+        "confidence_level": {"const": 0.95},
+        "bootstrap_algorithm": {"const": "paired-percentile-splitmix64-v1"},
+        "bootstrap_resamples": {"type": "integer", "minimum": 10000},
+        "effect": {"const": "signed_relative_fraction_positive_favors_harnessfs"},
+        "estimator": {"const": "ratio_of_paired_arithmetic_means_minus_one"},
+        "lower_percentile_index": {"const": "floor(0.025*resamples)"},
+        "upper_percentile_index": {"const": "ceil(0.975*resamples)-1"},
+        "invalid_sample": {"const": "incomplete_release_gate"},
+        "practical_margin": {"const": 0.05},
+        "superiority": {"const": "ci_lower_strictly_greater_than_positive_margin"},
+        "regression": {"const": "ci_upper_strictly_less_than_negative_margin"},
+        "tie": {"const": "entire_ci_inside_closed_practical_band"},
+        "otherwise": {"const": "inconclusive"},
+        "release_admission": {
+          "type": "object", "additionalProperties": false,
+          "required": ["composite", "composite_ci_lower_minimum", "canonical_threshold_lexemes", "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum", "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor", "local_nvme_excluded_from_distributed_competitive_wins", "individual_and_tail_results_remain_gates"],
+          "properties": {
+            "composite": {"const": "geometric_mean_competitor_elapsed_over_harnessfs_elapsed_over_all_real_workloads"},
+            "composite_ci_lower_minimum": {
+              "type": "object", "additionalProperties": false,
+              "required": ["nfsv4.2", "beegfs", "cephfs"],
+              "properties": {"nfsv4.2": {"const": 1.10}, "beegfs": {"const": 1.00}, "cephfs": {"const": 1.00}}
+            },
+            "canonical_threshold_lexemes": {"const": {"nfsv4.2_composite": "1.10", "per_competitor_workload": "1.15", "real_workload_floor": "0.80"}},
+            "per_distributed_competitor_at_least_one_real_workload_ci_lower_minimum": {"const": 1.15},
+            "no_real_workload_ratio_below_fastest_equivalent_distributed_competitor": {"const": 0.80},
+            "local_nvme_excluded_from_distributed_competitive_wins": {"const": true},
+            "individual_and_tail_results_remain_gates": {"const": true}
+          }
+        }
+      }
+    },
+    "omission_policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["missing_competitor", "missing_cell", "missing_repetition", "failed_or_timed_out_run", "missing_metric", "imputation", "best_run_substitution", "publish_all_failures_and_exclusions"],
+      "properties": {
+        "missing_competitor": {"const": "incomplete_release_gate"},
+        "missing_cell": {"const": "incomplete_release_gate"},
+        "missing_repetition": {"const": "incomplete_release_gate"},
+        "failed_or_timed_out_run": {"const": "incomplete_release_gate"},
+        "missing_metric": {"const": "incomplete_release_gate"},
+        "imputation": {"const": "forbidden"},
+        "best_run_substitution": {"const": "forbidden"},
+        "publish_all_failures_and_exclusions": {"const": true}
+      }
+    },
+    "publication": {"$ref": "#/$defs/publication"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._+-]*$"},
+    "true_flags": {
+      "type": "object", "additionalProperties": false,
+      "required": ["same_environment_fields_for_distributed_systems", "same_dataset_digest_for_all_systems", "same_randomized_schedule_for_all_systems", "paired_same_host_blocks", "local_nvme_role", "rank_requires_durability_equivalence", "rank_requires_correctness"],
+      "properties": {
+        "same_environment_fields_for_distributed_systems": {"const": true},
+        "same_dataset_digest_for_all_systems": {"const": true},
+        "same_randomized_schedule_for_all_systems": {"const": true},
+        "paired_same_host_blocks": {"const": true},
+        "local_nvme_role": {"const": "single_host_hardware_ceiling_excluded_from_distributed_wins"},
+        "rank_requires_durability_equivalence": {"const": true},
+        "rank_requires_correctness": {"const": true}
+      }
+    },
+    "publication": {
+      "type": "object", "additionalProperties": false,
+      "required": ["retain_raw_samples", "retain_configuration", "retain_randomized_schedule", "retain_failed_runs", "retain_exclusions", "retain_parser_inputs", "unqualified_aggregate_claims"],
+      "properties": {
+        "retain_raw_samples": {"const": true}, "retain_configuration": {"const": true},
+        "retain_randomized_schedule": {"const": true}, "retain_failed_runs": {"const": true},
+        "retain_exclusions": {"const": true}, "retain_parser_inputs": {"const": true},
+        "unqualified_aggregate_claims": {"const": "forbidden"}
+      }
+    }
+  }
+}

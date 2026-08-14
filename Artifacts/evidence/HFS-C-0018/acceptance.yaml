@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0018",
+  "claim_id": "hfs-c-0018-1786337340-984465ca88",
+  "integration_id": "master-hfs-c-0018-1786338237-473d402e",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "e1a2930fc7d95441ce43eb62281899997abced41fc61cdd2e54e398e8fa9fa9f",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "c911fb9b130cb76ce577fbd1970ce5424533744b6752ed9760f622327114cbb4",
+  "handoff_digest": "989c5e8b79501c5666af42659b5ab2773d06f6669048263a64657599eecf7cf1",
+  "worker_claim_sha256": "a5d14383e1e50f15d35df83966fae716df22c834dcfb9fcd3db8bf4b8b3322f9",
+  "worker_result_sha256": "569b4101579fa19bd80df7886c9a080220ad9242ca983fb4e324a2f1de38ba83",
+  "worker_patch_sha256": "3626ee34860fdf163c1aac05b541c8418736cbfe4dfcc9abdf99bf1d7dd824d4",
+  "worker_loc_auditor_sha256": "6e6c59da70287bf5a55af3b605bb7332fe171b07b3de50ec064545c82da814db",
+  "deliverable": "plan-first \u0060init\u0060, \u0060mount\u0060, \u0060status\u0060, \u0060scrub\u0060, and \u0060fsck\u0060",
+  "acceptance": "commands are idempotent where required, destructive actions show exact identity and intent, and item-local command/control extensions can self-register without editing an undeclared shared dispatcher",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/control/control.hpp",
+    "src/cli/commands.cc",
+    "src/cli/hfs-module.cmake",
+    "src/cli/main.cc",
+    "src/control/control.cc",
+    "src/control/hfs-module.cmake",
+    "tests/cpp/cli/cli_integration_test.cmake",
+    "tests/cpp/cli/command_contract_test.cc",
+    "tests/cpp/cli/control_contract_test.cc",
+    "tests/cpp/cli/hfs-module.cmake"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/control/control.hpp",
+    "src/cli/commands.cc",
+    "src/cli/hfs-module.cmake",
+    "src/cli/main.cc",
+    "src/control/control.cc",
+    "src/control/hfs-module.cmake",
+    "tests/cpp/cli/cli_integration_test.cmake",
+    "tests/cpp/cli/command_contract_test.cc",
+    "tests/cpp/cli/control_contract_test.cc",
+    "tests/cpp/cli/hfs-module.cmake"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": ["/usr/bin/python3", "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, and patch-applicability verification>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Card sha256 c911fb9b130cb76ce577fbd1970ce5424533744b6752ed9760f622327114cbb4 and mode 0444 matched. Handoff, claim, worker result, patch, and auditor hashes and bindings matched. Git HEAD and all 143 frozen snapshot entries matched. All five dependency evidence digests and declared preimages matched; HFS-C-0018 remained [_], final evidence/candidate/result were absent, and the exact ten-path owned patch applied cleanly."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-build"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0018-master-cpp-build.FZBbLu",
+      "exit_code": 0,
+      "result": "Fresh offline aggregate C++20 build passed, including hfs_control, the hfs executable, and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-unit"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0018-master-cpp-unit.TvMox4",
+      "exit_code": 0,
+      "result": "All 41/41 fresh C++ tests passed, including cpp.control_contract, cpp.cli_command_contract, and cli.operator_integration."
+    },
+    {
+      "profile": "CLI-integration",
+      "argv": ["ctest", "--test-dir", "<fresh-build-root>/cpp-unit/tree", "--output-on-failure", "-R", "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "resolved_build_root": "/tmp/hfs-c-0018-master-cpp-unit.TvMox4",
+      "exit_code": 0,
+      "result": "Exactly 3/3 CLI/control tests passed, proving guarded plan/apply, exact destructive identity and intent, idempotent retries, PENDING mount refusal, stale identity rejection, competing-init serialization, and translation-unit extension self-registration."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": ["/usr/bin/python3", "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py", "verify-result", "--claim", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0018/hfs-c-0018-1786337340-984465ca88/claim.json", "--result", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0018/hfs-c-0018-1786337340-984465ca88/result.json", "--patch", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0018/hfs-c-0018-1786337340-984465ca88/changes.patch", "--output", "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/fresh-loc-auditor.json"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Fresh auditor reproduced sha256 6e6c59da70287bf5a55af3b605bb7332fe171b07b3de50ec064545c82da814db byte-for-byte: additions=2205, deletions=0, total=2205, total<=4250, total<5000, valid=true."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": ["/usr/bin/python3", "<inline fresh reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Fresh reconstruction matched all ten canonical files byte-for-byte and mode-for-mode; Controller.verify_integrated_worker_patch and git apply --reverse --check --binary passed."
+    },
+    {
+      "profile": "cli-control-repetition",
+      "argv": ["/bin/sh", "<inline 1000 control/command and 100 CLI-integration repetition runner>"],
+      "environment": {"LC_ALL": "C", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Control and dispatcher contracts passed 1000/1000 executions each, including forked competing initialization; the end-to-end CLI lifecycle passed 100/100 executions."
+    },
+    {
+      "profile": "cli-control-sanitizers",
+      "argv": ["/usr/bin/c++", "<inline ASan/UBSan control and dispatcher contract builds and executions>"],
+      "environment": {"ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1", "LC_ALL": "C", "TZ": "UTC", "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"},
+      "resolved_build_root": "/tmp/hfs-c-0018-master-sanitize.4JeBw8",
+      "exit_code": 0,
+      "result": "Warning-as-error ASan/UBSan C++20 builds and executions completed with no diagnostics, findings, leaks, or failures."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": ["/usr/bin/python3", "tools/harnessfs_execution_controller.py", "--repo", "/home/sansha/Github/HarnessFS", "validate-authority"],
+      "environment": {"LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Authority valid=true, errors=[]; Community generation 7 has 100 nodes/281 edges and Enterprise remains sealed at 67 nodes/242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": ["/usr/bin/python3", "tools/harnessfs_execution_controller.py", "--repo", "/home/sansha/Github/HarnessFS", "validate-only"],
+      "environment": {"LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Controller valid=true, errors=[]; 100 items, 281 edges, closure, root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": ["/usr/bin/python3", "<inline granted-path, protected-preimage, frozen-source, pending-item, evidence, registry-profile, and derived-Gantt audit>"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "Master wrote only the ten patch paths. All 143 frozen entries matched. Blueprint sha256 1e4e9e80ae8c51d723238be28c753c5146f23a55791379a43933f77742f3a98f and registry sha256 a4086b9c5b68ee9813f9ca073b396107d2d8bf50dff69115bc03da1e9af8d48b retained preimages; HFS-C-0018 remained [_], final evidence stayed absent, and CLI-integration stayed absent. A background controller regenerated the derived Gantt; Master issued no Gantt write and preserved unrelated dirty paths."
+    }
+  ],
+  "profile_entries": {
+    "CLI-integration": {
+      "argv": ["ctest", "--test-dir", "<fresh-build-root>/cpp-unit/tree", "--output-on-failure", "-R", "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "fixtures": ["registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree", "include/harnessfs/control/control.hpp", "src/control/**", "src/cli/**", "tests/cpp/cli/**"],
+      "oracle": "exit 0; exactly cpp.control_contract, cpp.cli_command_contract, and cli.operator_integration pass, proving plan-only and guarded apply behavior, exact destructive identity and intent, idempotent init/mount/scrub/fsck retry semantics, stale identity/epoch rejection, and translation-unit command self-registration without shared dispatcher edits",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and self-cleaning temporary control-state/device fixtures beneath the build tree or /tmp; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0018"
+    }
+  },
+  "loc_report": {"metric": "canonical_handwritten_delta_ploc_v1", "additions": 2205, "deletions": 0, "total": 2205, "planned_max": 4250, "max_exclusive": 5000, "valid": true},
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0018/1786338237-473d402e/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T05:09:30Z"
+}

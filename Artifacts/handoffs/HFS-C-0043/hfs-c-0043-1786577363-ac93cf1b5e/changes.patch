@@ -1,0 +1,971 @@
+diff --git a/benchmarks/cases/HFS-C-0043/passthrough.v1.json b/benchmarks/cases/HFS-C-0043/passthrough.v1.json
+new file mode 100644
+index 0000000..bca863f
+--- /dev/null
++++ b/benchmarks/cases/HFS-C-0043/passthrough.v1.json
+@@ -0,0 +1,20 @@
++{
++  "schema_version": "harnessfs.passthrough-fixture.v1",
++  "item_id": "HFS-C-0043",
++  "storage": "local-nvme",
++  "generation": {
++    "inode": 42,
++    "generation": 7,
++    "data_generation": 3,
++    "complete": true,
++    "immutable": true
++  },
++  "bytes": "immutable local nvme image",
++  "expected": {
++    "route": "fast_path",
++    "byte_identical": true,
++    "recall": "revoke-before-ack",
++    "generation_change": "reject-old",
++    "process_failure": "connection-unavailable"
++  }
++}
+diff --git a/src/client/fast_path_dispatch/HFS-C-0043.cc b/src/client/fast_path_dispatch/HFS-C-0043.cc
+new file mode 100644
+index 0000000..69718c3
+--- /dev/null
++++ b/src/client/fast_path_dispatch/HFS-C-0043.cc
+@@ -0,0 +1,347 @@
++#include "HFS-C-0043.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <tuple>
++#include <utility>
++
++namespace harnessfs::client::fast_path {
++namespace {
++
++bool valid(GenerationKey key) noexcept {
++  return key.inode != 0 && key.generation != 0 && key.data_generation != 0;
++}
++
++struct KeyLess {
++  bool operator()(GenerationKey left, GenerationKey right) const noexcept {
++    return std::tuple{left.inode, left.generation, left.data_generation} <
++           std::tuple{right.inode, right.generation, right.data_generation};
++  }
++};
++
++}  // namespace
++
++struct FastPathDispatch::Impl {
++  struct Entry {
++    std::uint64_t process_generation{};
++    bool recalling{};
++  };
++  struct Use {
++    GenerationKey key{};
++    std::uint64_t process_generation{};
++  };
++
++  mutable std::mutex mutex;
++  passthrough::GenerationStore store;
++  FallbackRead fallback;
++  std::map<GenerationKey, Entry, KeyLess> entries;
++  std::map<GenerationKey, bool, KeyLess> revoked;
++  std::map<std::uint64_t, Use> uses;
++  std::optional<std::pair<std::uint64_t, GenerationKey>> pending_recall;
++  std::map<std::uint64_t, GenerationKey> newest;
++  std::uint64_t process_generation{};
++  std::uint64_t next_ticket{1};
++  std::uint64_t acknowledged{};
++  DispatchStats counters{};
++  RevocationCause cause{RevocationCause::none};
++  bool healthy{};
++
++  bool used(GenerationKey key) const {
++    return std::any_of(uses.begin(), uses.end(), [key](const auto& pair) {
++      return pair.second.key == key;
++    });
++  }
++
++  void drop(GenerationKey key, RevocationCause why) {
++    entries.erase(key);
++    revoked.insert_or_assign(key, true);
++    (void)store.revoke(key);
++    cause = why;
++  }
++};
++
++FastPathDispatch::FastPathDispatch(FallbackRead fallback)
++    : impl_(std::make_unique<Impl>()) {
++  impl_->fallback = std::move(fallback);
++}
++FastPathDispatch::~FastPathDispatch() = default;
++FastPathDispatch::FastPathDispatch(FastPathDispatch&&) noexcept = default;
++FastPathDispatch& FastPathDispatch::operator=(FastPathDispatch&&) noexcept =
++    default;
++
++core::Error FastPathDispatch::restore(std::uint64_t process_generation) {
++  if (process_generation == 0) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->uses.empty()) return {EBUSY};
++  // A restarted child must carry a strictly newer identity. Accepting an old
++  // or reused process generation would let a delayed publication from the
++  // failed child repopulate the fast map after the failure fence.
++  if (impl_->process_generation != 0 &&
++      process_generation <= impl_->process_generation) {
++    return {ESTALE};
++  }
++  impl_->store.clear();
++  impl_->entries.clear();
++  impl_->revoked.clear();
++  impl_->newest.clear();
++  impl_->pending_recall.reset();
++  impl_->acknowledged = 0;
++  impl_->process_generation = process_generation;
++  impl_->cause = RevocationCause::none;
++  impl_->healthy = true;
++  return {};
++}
++
++core::Error FastPathDispatch::publish(
++    passthrough::ImmutableGeneration generation) {
++  if (!generation.eligible()) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->healthy) return {ENOTCONN};
++  const GenerationKey key = generation.key;
++  if (impl_->revoked.contains(key)) return {ESTALE};
++  const auto latest = impl_->newest.find(generation.key.inode);
++  if (latest != impl_->newest.end() &&
++      (generation.key.generation < latest->second.generation ||
++       (generation.key.generation == latest->second.generation &&
++        generation.key.data_generation < latest->second.data_generation))) {
++    return {ESTALE};
++  }
++  const core::Error stored = impl_->store.publish(std::move(generation));
++  if (stored) return stored;
++  if (latest != impl_->newest.end() && latest->second != key) {
++    for (auto it = impl_->entries.begin(); it != impl_->entries.end();) {
++      if (it->first.inode == key.inode && it->first != key) {
++        (void)impl_->store.revoke(it->first);
++        impl_->revoked.insert_or_assign(it->first, true);
++        it = impl_->entries.erase(it);
++      } else {
++        ++it;
++      }
++    }
++    impl_->cause = RevocationCause::generation_change;
++  }
++  impl_->entries.insert_or_assign(key, Impl::Entry{impl_->process_generation, false});
++  impl_->newest.insert_or_assign(key.inode, key);
++  return {};
++}
++
++core::Result<ReadLease> FastPathDispatch::begin_read(GenerationKey key) {
++  if (!valid(key)) return core::Result<ReadLease>::failure(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->healthy) {
++    ++impl_->counters.rejected_reads;
++    return core::Result<ReadLease>::failure(ENOTCONN);
++  }
++  const auto entry = impl_->entries.find(key);
++  if (entry == impl_->entries.end()) {
++    if (impl_->revoked.contains(key)) {
++      ++impl_->counters.rejected_reads;
++      return core::Result<ReadLease>::failure(ESTALE);
++    }
++    // Missing entries are eligible for the fallback only when no identity
++    // transition has fenced this inode.  The fallback cannot resurrect an old
++    // generation after recall or generation change.
++    const auto latest = impl_->newest.find(key.inode);
++    if (latest != impl_->newest.end() && latest->second != key) {
++      ++impl_->counters.rejected_reads;
++      return core::Result<ReadLease>::failure(ESTALE);
++    }
++    ++impl_->counters.fallback_reads;
++    return core::Result<ReadLease>::failure(ENOENT);
++  }
++  if (entry->second.recalling || entry->second.process_generation != impl_->process_generation) {
++    ++impl_->counters.rejected_reads;
++    return core::Result<ReadLease>::failure(ESTALE);
++  }
++  if (impl_->next_ticket == 0 ||
++      impl_->next_ticket == std::numeric_limits<std::uint64_t>::max()) {
++    return core::Result<ReadLease>::failure(EOVERFLOW);
++  }
++  const std::uint64_t ticket = impl_->next_ticket++;
++  impl_->uses.emplace(ticket, Impl::Use{key, impl_->process_generation});
++  ++impl_->counters.fast_reads;
++  return core::Result<ReadLease>::success({ticket, key});
++}
++
++core::Result<ReadResult> FastPathDispatch::read(ReadLease lease,
++                                                std::uint64_t offset,
++                                                std::size_t size) {
++  if (lease.ticket == 0 || !valid(lease.key)) {
++    return core::Result<ReadResult>::failure(EINVAL);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto use = impl_->uses.find(lease.ticket);
++  if (use == impl_->uses.end() || use->second.key != lease.key) {
++    return core::Result<ReadResult>::failure(ESTALE);
++  }
++  const auto entry = impl_->entries.find(lease.key);
++  if (!impl_->healthy || entry == impl_->entries.end() || entry->second.recalling ||
++      use->second.process_generation != impl_->process_generation) {
++    return core::Result<ReadResult>::failure(!impl_->healthy ? ENOTCONN : ESTALE);
++  }
++  auto bytes = impl_->store.read(lease.key, offset, size);
++  if (!bytes) return core::Result<ReadResult>::failure(bytes.error().number);
++  return core::Result<ReadResult>::success(
++      {std::move(bytes.value()), Route::fast_path, lease.key});
++}
++
++core::Result<ReadResult> FastPathDispatch::read(GenerationKey key,
++                                                std::uint64_t offset,
++                                                std::size_t size) {
++  auto lease = begin_read(key);
++  if (lease) {
++    auto result = read(lease.value(), offset, size);
++    const core::Error finished = finish_read(lease.value());
++    if (result && finished) {
++      return core::Result<ReadResult>::failure(finished.number);
++    }
++    return result;
++  }
++  if (lease.error().number != ENOENT) {
++    return core::Result<ReadResult>::failure(lease.error().number);
++  }
++  FallbackRead fallback;
++  std::uint64_t observed_process{};
++  std::optional<GenerationKey> observed_latest;
++  {
++    std::lock_guard lock(impl_->mutex);
++    if (!impl_->healthy) return core::Result<ReadResult>::failure(ENOTCONN);
++    const auto latest = impl_->newest.find(key.inode);
++    if (latest != impl_->newest.end() && latest->second != key) {
++      return core::Result<ReadResult>::failure(ESTALE);
++    }
++    fallback = impl_->fallback;
++    observed_process = impl_->process_generation;
++    if (latest != impl_->newest.end()) observed_latest = latest->second;
++  }
++  if (!fallback) return core::Result<ReadResult>::failure(ENOENT);
++  auto bytes = fallback(key, offset, size);
++  if (!bytes) return core::Result<ReadResult>::failure(bytes.error().number);
++  {
++    std::lock_guard lock(impl_->mutex);
++    const auto latest = impl_->newest.find(key.inode);
++    if (!impl_->healthy || impl_->process_generation != observed_process) {
++      return core::Result<ReadResult>::failure(ENOTCONN);
++    }
++    if (impl_->revoked.contains(key) ||
++        (latest != impl_->newest.end() && latest->second != key) ||
++        (observed_latest.has_value() != (latest != impl_->newest.end()))) {
++      return core::Result<ReadResult>::failure(ESTALE);
++    }
++  }
++  return core::Result<ReadResult>::success(
++      {std::move(bytes.value()), Route::fallback, key});
++}
++
++core::Error FastPathDispatch::write(GenerationKey key, std::uint64_t offset,
++                                    std::span<const std::byte> bytes) {
++  (void)key;
++  (void)offset;
++  (void)bytes;
++  return {EROFS};
++}
++
++core::Error FastPathDispatch::finish_read(ReadLease lease) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->uses.find(lease.ticket);
++  if (found == impl_->uses.end()) return {ENOENT};
++  if (found->second.key != lease.key) return {EINVAL};
++  impl_->uses.erase(found);
++  return {};
++}
++
++core::Error FastPathDispatch::recall(std::uint64_t sequence, GenerationKey key) {
++  if (sequence == 0 || !valid(key)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->healthy) return {ENOTCONN};
++  if (sequence <= impl_->acknowledged) return {};
++  if (impl_->pending_recall && *impl_->pending_recall != std::pair{sequence, key}) {
++    return {EBUSY};
++  }
++  impl_->pending_recall = std::pair{sequence, key};
++  const auto found = impl_->entries.find(key);
++  if (found != impl_->entries.end()) found->second.recalling = true;
++  if (impl_->used(key)) return {EBUSY};
++  impl_->drop(key, RevocationCause::recall);
++  impl_->acknowledged = sequence;
++  impl_->pending_recall.reset();
++  return {};
++}
++
++core::Error FastPathDispatch::generation_changed(std::uint64_t inode,
++                                                 GenerationKey current) {
++  if (inode == 0 || current.inode != inode || !valid(current)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->healthy) return {ENOTCONN};
++  const auto latest = impl_->newest.find(inode);
++  if (latest != impl_->newest.end() &&
++      (current.generation < latest->second.generation ||
++       (current.generation == latest->second.generation &&
++        current.data_generation < latest->second.data_generation))) {
++    return {ESTALE};
++  }
++  for (auto it = impl_->entries.begin(); it != impl_->entries.end();) {
++    if (it->first.inode == inode && it->first != current) {
++      (void)impl_->store.revoke(it->first);
++      impl_->revoked.insert_or_assign(it->first, true);
++      it = impl_->entries.erase(it);
++      impl_->cause = RevocationCause::generation_change;
++    } else {
++      ++it;
++    }
++  }
++  impl_->newest.insert_or_assign(inode, current);
++  return {};
++}
++
++core::Error FastPathDispatch::process_failed() {
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->healthy) return {};
++  impl_->healthy = false;
++  impl_->cause = RevocationCause::process_failure;
++  impl_->entries.clear();
++  impl_->revoked.clear();
++  impl_->store.clear();
++  impl_->pending_recall.reset();
++  return {};
++}
++
++bool FastPathDispatch::healthy() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->healthy;
++}
++
++std::uint64_t FastPathDispatch::process_generation() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->process_generation;
++}
++
++std::uint64_t FastPathDispatch::acknowledged_recall() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->acknowledged;
++}
++
++RevocationCause FastPathDispatch::last_revocation() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->cause;
++}
++
++DispatchStats FastPathDispatch::stats() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->counters;
++}
++
++std::size_t FastPathDispatch::in_flight() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->uses.size();
++}
++
++std::size_t FastPathDispatch::size() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->entries.size();
++}
++
++}  // namespace harnessfs::client::fast_path
+diff --git a/src/client/fast_path_dispatch/HFS-C-0043.hpp b/src/client/fast_path_dispatch/HFS-C-0043.hpp
+new file mode 100644
+index 0000000..dd90529
+--- /dev/null
++++ b/src/client/fast_path_dispatch/HFS-C-0043.hpp
+@@ -0,0 +1,112 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <optional>
++#include <span>
++
++#include "../passthrough/passthrough.hpp"
++
++namespace harnessfs::client::fast_path {
++
++using passthrough::GenerationKey;
++
++enum class Route {
++  fast_path,
++  fallback,
++};
++
++enum class RevocationCause {
++  none,
++  recall,
++  generation_change,
++  process_failure,
++};
++
++struct ReadLease {
++  std::uint64_t ticket{};
++  GenerationKey key{};
++};
++
++struct ReadResult {
++  core::Bytes bytes;
++  Route route{Route::fallback};
++  GenerationKey key{};
++};
++
++struct DispatchStats {
++  std::uint64_t fast_reads{};
++  std::uint64_t fallback_reads{};
++  std::uint64_t rejected_reads{};
++};
++
++using FallbackRead = std::function<core::Result<core::Bytes>(
++    GenerationKey, std::uint64_t, std::size_t)>;
++
++// FastPathDispatch is the safety boundary for the local-NVMe passthrough.
++// Only a complete immutable local generation can enter the fast map. Recall,
++// identity change, or child-process failure removes authorization before any
++// subsequent read can return bytes from the old image.
++class FastPathDispatch final {
++ public:
++  explicit FastPathDispatch(FallbackRead fallback = {});
++  ~FastPathDispatch();
++  FastPathDispatch(FastPathDispatch&&) noexcept;
++  FastPathDispatch& operator=(FastPathDispatch&&) noexcept;
++  FastPathDispatch(const FastPathDispatch&) = delete;
++  FastPathDispatch& operator=(const FastPathDispatch&) = delete;
++
++  [[nodiscard]] core::Error restore(std::uint64_t process_generation);
++  [[nodiscard]] core::Error publish(passthrough::ImmutableGeneration generation);
++  [[nodiscard]] core::Result<ReadLease> begin_read(GenerationKey key);
++  [[nodiscard]] core::Result<ReadResult> read(ReadLease lease,
++                                              std::uint64_t offset,
++                                              std::size_t size);
++  // Convenience operation for callers that do not need to hold a lease. It
++  // selects the fast path when authorized and otherwise invokes the supplied
++  // fallback for an eligible-but-not-materialized key.
++  [[nodiscard]] core::Result<ReadResult> read(GenerationKey key,
++                                              std::uint64_t offset,
++                                              std::size_t size);
++  // The local image has no write lease by design. This explicit operation is
++  // useful to adapters so an attempted mutation cannot accidentally fall
++  // through to a copy-on-write implementation.
++  [[nodiscard]] core::Error write(GenerationKey key,
++                                  std::uint64_t offset,
++                                  std::span<const std::byte> bytes);
++  [[nodiscard]] core::Error finish_read(ReadLease lease);
++
++  // A recall first blocks new readers. Retry after all leases for the key have
++  // finished; only then is the immutable image removed and the recall ACKed.
++  [[nodiscard]] core::Error recall(std::uint64_t sequence, GenerationKey key);
++  [[nodiscard]] core::Error generation_changed(std::uint64_t inode,
++                                                GenerationKey current);
++  [[nodiscard]] core::Error process_failed();
++
++  [[nodiscard]] bool healthy() const noexcept;
++  [[nodiscard]] std::uint64_t process_generation() const noexcept;
++  [[nodiscard]] std::uint64_t acknowledged_recall() const noexcept;
++  [[nodiscard]] RevocationCause last_revocation() const noexcept;
++  [[nodiscard]] DispatchStats stats() const noexcept;
++  [[nodiscard]] std::size_t in_flight() const noexcept;
++  [[nodiscard]] std::size_t size() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++using PassthroughDispatch = FastPathDispatch;
++
++}  // namespace harnessfs::client::fast_path
++
++// Keep the feature discoverable from either client namespace: callers that
++// own materialization naturally use `passthrough`, while mount dispatch code
++// can use `fast_path` without introducing a second implementation type.
++namespace harnessfs::client::passthrough {
++using FastPathDispatch = fast_path::FastPathDispatch;
++using PassthroughDispatch = fast_path::FastPathDispatch;
++using ReadOnlyPassthrough = fast_path::FastPathDispatch;
++}
+diff --git a/src/client/passthrough/hfs-module.cmake b/src/client/passthrough/hfs-module.cmake
+new file mode 100644
+index 0000000..abd869f
+--- /dev/null
++++ b/src/client/passthrough/hfs-module.cmake
+@@ -0,0 +1,27 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_passthrough
++    TYPE STATIC_LIBRARY
++    SOURCES passthrough.cc
++  )
++  target_include_directories(
++    hfs_client_passthrough
++    PUBLIC
++      "${HFS_REPOSITORY_ROOT}/include"
++      "${HFS_ACTIVE_MODULE_DIRECTORY}"
++  )
++  hfs_add_cpp_module(
++    NAME client_fast_path_dispatch
++    TYPE STATIC_LIBRARY
++    ROOT_RELATIVE
++    SOURCES src/client/fast_path_dispatch/HFS-C-0043.cc
++    MODULE_DEPENDENCIES client_passthrough
++  )
++  target_include_directories(
++    hfs_client_fast_path_dispatch
++    PUBLIC
++      "${HFS_REPOSITORY_ROOT}/include"
++      "${HFS_REPOSITORY_ROOT}/src/client/fast_path_dispatch"
++      "${HFS_REPOSITORY_ROOT}/src/client/passthrough"
++  )
++endif()
+diff --git a/src/client/passthrough/passthrough.cc b/src/client/passthrough/passthrough.cc
+new file mode 100644
+index 0000000..2b2ae61
+--- /dev/null
++++ b/src/client/passthrough/passthrough.cc
+@@ -0,0 +1,156 @@
++#include "passthrough.hpp"
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <tuple>
++#include <utility>
++
++namespace harnessfs::client::passthrough {
++namespace {
++
++bool valid(GenerationKey key) noexcept {
++  return key.inode != 0 && key.generation != 0 && key.data_generation != 0;
++}
++
++struct KeyLess {
++  bool operator()(GenerationKey left, GenerationKey right) const noexcept {
++    return std::tuple{left.inode, left.generation, left.data_generation} <
++           std::tuple{right.inode, right.generation, right.data_generation};
++  }
++};
++
++bool newer_or_equal(GenerationKey left, GenerationKey right) noexcept {
++  if (left.inode != right.inode) return false;
++  return left.generation > right.generation ||
++         (left.generation == right.generation &&
++          left.data_generation >= right.data_generation);
++}
++
++}  // namespace
++
++bool ImmutableGeneration::eligible() const noexcept {
++  return valid(key) && complete && immutable &&
++         materialization == Materialization::local_nvme;
++}
++
++struct GenerationStore::Impl {
++  mutable std::mutex mutex;
++  std::map<GenerationKey, std::shared_ptr<const core::Bytes>, KeyLess> images;
++  // The newest observed identity fences every older image, including images
++  // that have already been revoked from `images`.
++  std::map<std::uint64_t, GenerationKey> newest;
++};
++
++GenerationStore::GenerationStore() : impl_(std::make_unique<Impl>()) {}
++GenerationStore::~GenerationStore() = default;
++GenerationStore::GenerationStore(GenerationStore&&) noexcept = default;
++GenerationStore& GenerationStore::operator=(GenerationStore&&) noexcept =
++    default;
++
++core::Error GenerationStore::publish(ImmutableGeneration generation) {
++  if (!generation.eligible()) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  const auto latest = impl_->newest.find(generation.key.inode);
++  if (latest != impl_->newest.end() &&
++      !newer_or_equal(generation.key, latest->second)) {
++    return {ESTALE};
++  }
++  const auto found = impl_->images.find(generation.key);
++  auto image = std::make_shared<const core::Bytes>(std::move(generation.bytes));
++  if (found != impl_->images.end()) {
++    if (*found->second != *image) return {EEXIST};
++    return {};
++  }
++  impl_->images.emplace(generation.key, std::move(image));
++  if (latest == impl_->newest.end() ||
++      newer_or_equal(generation.key, latest->second)) {
++    impl_->newest.insert_or_assign(generation.key.inode, generation.key);
++  }
++  return {};
++}
++
++core::Result<ImmutableGeneration> GenerationStore::find(GenerationKey key) const {
++  if (!valid(key)) return core::Result<ImmutableGeneration>::failure(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->images.find(key);
++  if (found == impl_->images.end()) return core::Result<ImmutableGeneration>::failure(ENOENT);
++  ImmutableGeneration result;
++  result.key = key;
++  result.bytes = *found->second;
++  result.complete = true;
++  result.immutable = true;
++  result.materialization = Materialization::local_nvme;
++  return core::Result<ImmutableGeneration>::success(std::move(result));
++}
++
++core::Result<core::Bytes> GenerationStore::read(GenerationKey key,
++                                                std::uint64_t offset,
++                                                std::size_t size) const {
++  if (!valid(key)) return core::Result<core::Bytes>::failure(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->images.find(key);
++  if (found == impl_->images.end()) return core::Result<core::Bytes>::failure(ESTALE);
++  const auto& image = *found->second;
++  if (offset >= image.size() || size == 0) {
++    return core::Result<core::Bytes>::success({});
++  }
++  const auto begin = static_cast<std::size_t>(offset);
++  const auto count = std::min(size, image.size() - begin);
++  return core::Result<core::Bytes>::success(
++      {image.begin() + static_cast<std::ptrdiff_t>(begin),
++       image.begin() + static_cast<std::ptrdiff_t>(begin + count)});
++}
++
++core::Error GenerationStore::revoke(GenerationKey key) {
++  if (!valid(key)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  impl_->images.erase(key);
++  return {};
++}
++
++core::Error GenerationStore::generation_changed(std::uint64_t inode,
++                                                GenerationKey current) {
++  if (inode == 0 || current.inode != inode || !valid(current)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  auto latest = impl_->newest.find(inode);
++  if (latest != impl_->newest.end() && !newer_or_equal(current, latest->second)) {
++    return {ESTALE};
++  }
++  for (auto it = impl_->images.begin(); it != impl_->images.end();) {
++    if (it->first.inode == inode && it->first != current) {
++      it = impl_->images.erase(it);
++    } else {
++      ++it;
++    }
++  }
++  impl_->newest.insert_or_assign(inode, current);
++  return {};
++}
++
++void GenerationStore::clear() noexcept {
++  std::lock_guard lock(impl_->mutex);
++  impl_->images.clear();
++}
++
++std::size_t GenerationStore::size() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->images.size();
++}
++
++ImmutableGeneration make_generation(GenerationKey key,
++                                    std::span<const std::byte> bytes,
++                                    bool complete, bool immutable,
++                                    Materialization materialization) {
++  ImmutableGeneration result;
++  result.key = key;
++  result.bytes.assign(bytes.begin(), bytes.end());
++  result.complete = complete;
++  result.immutable = immutable;
++  result.materialization = materialization;
++  return result;
++}
++
++}  // namespace harnessfs::client::passthrough
+diff --git a/src/client/passthrough/passthrough.hpp b/src/client/passthrough/passthrough.hpp
+new file mode 100644
+index 0000000..593b06e
+--- /dev/null
++++ b/src/client/passthrough/passthrough.hpp
+@@ -0,0 +1,85 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <span>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/client/core/core.hpp>
++
++namespace harnessfs::client::passthrough {
++
++// A generation is the smallest identity that can authorize a local read.
++// The inode incarnation and its data generation are both included: an inode
++// number by itself is never sufficient to reuse a locally materialized image.
++struct GenerationKey {
++  std::uint64_t inode{};
++  std::uint64_t generation{};
++  std::uint64_t data_generation{};
++
++  friend constexpr bool operator==(const GenerationKey&, const GenerationKey&) =
++      default;
++  friend constexpr bool operator!=(const GenerationKey& left,
++                                   const GenerationKey& right) noexcept {
++    return !(left == right);
++  }
++};
++
++enum class Materialization {
++  local_nvme,
++  other,
++};
++
++// ImmutableGeneration owns a complete byte image.  A complete image is
++// published atomically and is never mutated in place; callers can therefore
++// compare every returned byte with the original image.
++struct ImmutableGeneration {
++  GenerationKey key{};
++  core::Bytes bytes;
++  bool complete{};
++  bool immutable{};
++  Materialization materialization{Materialization::other};
++
++  [[nodiscard]] bool eligible() const noexcept;
++};
++
++// The store is deliberately read-only after publication.  Replacing a key is
++// only allowed with an equal byte image; a different image is an immutable
++// conflict rather than a silent cache overwrite.
++class GenerationStore final {
++ public:
++  GenerationStore();
++  ~GenerationStore();
++  GenerationStore(GenerationStore&&) noexcept;
++  GenerationStore& operator=(GenerationStore&&) noexcept;
++  GenerationStore(const GenerationStore&) = delete;
++  GenerationStore& operator=(const GenerationStore&) = delete;
++
++  [[nodiscard]] core::Error publish(ImmutableGeneration generation);
++  [[nodiscard]] core::Result<ImmutableGeneration> find(GenerationKey key) const;
++  [[nodiscard]] core::Result<core::Bytes> read(GenerationKey key,
++                                               std::uint64_t offset,
++                                               std::size_t size) const;
++  [[nodiscard]] core::Error revoke(GenerationKey key);
++  [[nodiscard]] core::Error generation_changed(std::uint64_t inode,
++                                                GenerationKey current);
++  void clear() noexcept;
++  [[nodiscard]] std::size_t size() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++// A deterministic materializer used by the local-NVMe adapter.  The caller
++// supplies the already verified bytes and the trust boundary records whether
++// the source was complete, immutable, and local.  No partial image is ever
++// admitted to GenerationStore.
++[[nodiscard]] ImmutableGeneration make_generation(
++    GenerationKey key, std::span<const std::byte> bytes,
++    bool complete = true, bool immutable = true,
++    Materialization materialization = Materialization::local_nvme);
++
++}  // namespace harnessfs::client::passthrough
+diff --git a/tests/cpp/client/passthrough/hfs-module.cmake b/tests/cpp/client/passthrough/hfs-module.cmake
+new file mode 100644
+index 0000000..818ef2e
+--- /dev/null
++++ b/tests/cpp/client/passthrough/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_passthrough_contract
++  TYPE TEST
++  SOURCES passthrough_contract_test.cc
++  MODULE_DEPENDENCIES client_fast_path_dispatch
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_passthrough_contract
++    PROPERTIES LABELS "cpp;unit;client-passthrough;fast-path" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/passthrough/passthrough_contract_test.cc b/tests/cpp/client/passthrough/passthrough_contract_test.cc
+new file mode 100644
+index 0000000..eadf938
+--- /dev/null
++++ b/tests/cpp/client/passthrough/passthrough_contract_test.cc
+@@ -0,0 +1,163 @@
++#include "HFS-C-0043.hpp"
++#include "passthrough.hpp"
++
++#include <cerrno>
++#include <cstddef>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <utility>
++
++namespace fast_path = harnessfs::client::fast_path;
++namespace passthrough = harnessfs::client::passthrough;
++namespace core = harnessfs::client::core;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++core::Bytes bytes(std::string_view value) {
++  const auto* begin = reinterpret_cast<const std::byte*>(value.data());
++  return {begin, begin + value.size()};
++}
++
++std::string text(const core::Bytes& value) {
++  return {reinterpret_cast<const char*>(value.data()), value.size()};
++}
++
++passthrough::GenerationKey key(std::uint64_t generation = 7,
++                               std::uint64_t data_generation = 3) {
++  return {42, generation, data_generation};
++}
++
++void eligible_generation_uses_fast_path_byte_for_byte() {
++  int fallback_calls = 0;
++  fast_path::FastPathDispatch dispatch(
++      [&](fast_path::GenerationKey, std::uint64_t, std::size_t) {
++        ++fallback_calls;
++        return core::Result<core::Bytes>::success(bytes("fallback"));
++      });
++  expect(!dispatch.restore(11), "a live child process establishes the path");
++  const auto original = bytes("immutable local nvme image");
++  expect(!dispatch.publish(passthrough::make_generation(key(), original)),
++         "complete immutable local generation is admitted");
++  auto result = dispatch.read(key(), 0, original.size() + 10);
++  expect(result && result.value().route == fast_path::Route::fast_path &&
++             result.value().bytes == original,
++         "eligible generation takes the fast path without changing bytes");
++  expect(dispatch.write(key(), 0, original).number == EROFS,
++         "immutable passthrough rejects writes");
++  const auto stats = dispatch.stats();
++  expect(stats.fast_reads == 1 && stats.fallback_reads == 0 && fallback_calls == 0,
++         "fast-path accounting excludes the fallback");
++}
++
++void incomplete_or_nonlocal_generation_falls_back() {
++  int fallback_calls = 0;
++  fast_path::FastPathDispatch dispatch(
++      [&](fast_path::GenerationKey requested, std::uint64_t offset,
++          std::size_t size) {
++        ++fallback_calls;
++        expect(requested == key(8, 1), "fallback receives the requested identity");
++        expect(offset == 1 && size == 3, "fallback receives the exact range");
++        return core::Result<core::Bytes>::success(bytes("old"));
++      });
++  expect(!dispatch.restore(1), "fallback fixture process starts");
++  auto incomplete = passthrough::make_generation(
++      key(8, 1), bytes("partial"), false, true,
++      passthrough::Materialization::local_nvme);
++  expect(dispatch.publish(std::move(incomplete)).number == EINVAL,
++         "partial generation is rejected before fast-path publication");
++  auto result = dispatch.read(key(8, 1), 1, 3);
++  expect(result && result.value().route == fast_path::Route::fallback &&
++             text(result.value().bytes) == "old" && fallback_calls == 1,
++         "ineligible local data uses the ordinary read path");
++}
++
++void recall_drains_before_stale_image_is_removed() {
++  fast_path::FastPathDispatch dispatch;
++  expect(!dispatch.restore(2), "recall fixture process starts");
++  const auto original = bytes("recall me");
++  const auto image = key();
++  expect(!dispatch.publish(passthrough::make_generation(image, original)),
++         "recall image is admitted");
++  auto lease = dispatch.begin_read(image);
++  expect(static_cast<bool>(lease), "an access can start before recall");
++  expect(dispatch.recall(1, image).number == EBUSY,
++         "recall blocks behind the in-flight access");
++  expect(dispatch.begin_read(image).error().number == ESTALE,
++         "recall closes the gate before draining the old access");
++  if (lease) expect(!dispatch.finish_read(lease.value()), "old access drains");
++  expect(!dispatch.recall(1, image) && dispatch.acknowledged_recall() == 1,
++         "recall removes the image before acknowledging it");
++  expect(dispatch.read(image, 0, original.size()).error().number == ESTALE,
++         "stale image cannot be served after acknowledged recall");
++}
++
++void identity_change_and_process_failure_revoke_before_read() {
++  fast_path::FastPathDispatch dispatch;
++  expect(!dispatch.restore(3), "failure fixture process starts");
++  const auto old_key = key(4, 2);
++  expect(!dispatch.publish(passthrough::make_generation(old_key, bytes("old"))),
++         "old identity is admitted");
++  expect(!dispatch.generation_changed(42, key(5, 1)),
++         "identity transition fences the old generation");
++  expect(dispatch.read(old_key, 0, 3).error().number == ESTALE,
++         "identity change rejects old bytes before serving");
++
++  expect(!dispatch.publish(passthrough::make_generation(key(5, 1), bytes("new"))),
++         "new immutable identity can be admitted");
++  auto lease = dispatch.begin_read(key(5, 1));
++  expect(static_cast<bool>(lease), "new identity has an active read");
++  expect(!dispatch.process_failed(), "child failure revokes the fast path");
++  if (lease) {
++    expect(dispatch.read(lease.value(), 0, 3).error().number == ENOTCONN,
++           "child failure rejects an in-flight stale read");
++    expect(!dispatch.finish_read(lease.value()), "failed read can be retired");
++  }
++  expect(dispatch.read(key(5, 1), 0, 3).error().number == ENOTCONN,
++         "child failure cannot fall back to stale local bytes");
++  expect(dispatch.restore(3).number == ESTALE,
++         "a failed child generation cannot be reused");
++  expect(!dispatch.restore(4), "a new child process starts clean");
++  expect(dispatch.size() == 0 && dispatch.healthy(),
++         "restore has no inherited local authorization");
++}
++
++void store_rejects_mutation_and_stale_republication() {
++  passthrough::GenerationStore store;
++  const auto image = key(9, 1);
++  expect(!store.publish(passthrough::make_generation(image, bytes("same"))),
++         "store accepts one immutable image");
++  expect(!store.publish(passthrough::make_generation(image, bytes("same"))),
++         "identical replay is idempotent");
++  expect(store.publish(passthrough::make_generation(image, bytes("changed"))).number == EEXIST,
++         "same identity cannot be overwritten with different bytes");
++  expect(!store.generation_changed(42, key(10, 1)),
++         "store records the newer identity");
++  expect(store.publish(passthrough::make_generation(image, bytes("old again"))).number == ESTALE,
++         "an older identity cannot be republished after a transition");
++}
++
++}  // namespace
++
++int main() {
++  eligible_generation_uses_fast_path_byte_for_byte();
++  incomplete_or_nonlocal_generation_falls_back();
++  recall_drains_before_stale_image_is_removed();
++  identity_change_and_process_failure_revoke_before_read();
++  store_rejects_mutation_and_stale_republication();
++  if (failures != 0) {
++    std::cerr << failures << " passthrough contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "immutable local-NVMe passthrough contract passed\n";
++  return 0;
++}

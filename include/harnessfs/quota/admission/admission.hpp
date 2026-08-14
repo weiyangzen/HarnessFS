@@ -1,0 +1,221 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+#include <harnessfs/client/statfs/statfs.hpp>
+#include <harnessfs/namespace/quota/quota.hpp>
+#include <harnessfs/quota/reserve/reserve.hpp>
+
+namespace harnessfs::quota::admission {
+
+using DirectoryId = namespace_handles::FileHandle;
+using OperationId = std::array<std::uint8_t, 16>;
+
+struct Amounts {
+  std::uint64_t logical_bytes{};
+  std::uint64_t raw_bytes{};
+
+  friend constexpr bool operator==(const Amounts&, const Amounts&) = default;
+};
+
+struct Limits {
+  std::optional<std::uint64_t> logical_bytes;
+  std::optional<std::uint64_t> raw_bytes;
+
+  friend bool operator==(const Limits&, const Limits&) = default;
+};
+
+struct QuotaAccount {
+  DirectoryId directory{};
+  std::uint64_t generation{};
+  Amounts committed;
+  Limits limits;
+
+  friend bool operator==(const QuotaAccount&, const QuotaAccount&) = default;
+};
+
+struct QuotaSnapshot {
+  QuotaAccount account;
+  Amounts held;
+
+  friend bool operator==(const QuotaSnapshot&, const QuotaSnapshot&) =
+      default;
+};
+
+// charge is the exact incremental quota charge and physical_charges are the
+// exact bytes that staging will consume. raw_bytes must equal their sum. A
+// write may have zero logical growth, but it must reserve positive raw bytes
+// so an admission can always make observable staging progress.
+struct WriteRequest {
+  OperationId operation{};
+  DirectoryId directory{};
+  std::uint64_t expected_quota_generation{};
+  Amounts charge;
+  std::vector<reserve::DeviceCharge> physical_charges;
+
+  friend bool operator==(const WriteRequest&, const WriteRequest&) = default;
+};
+
+// Reclamation has its own operation ID and is idempotent. It is the only path
+// that drains committed quota/capacity; a write's uncertain outcome never
+// guesses that bytes were unused.
+struct ReclaimRequest {
+  OperationId operation{};
+  DirectoryId directory{};
+  std::uint64_t expected_quota_generation{};
+  Amounts release;
+  std::vector<reserve::DeviceCharge> physical_charges;
+
+  friend bool operator==(const ReclaimRequest&, const ReclaimRequest&) =
+      default;
+};
+
+enum class Lifecycle : std::uint8_t {
+  held = 0,
+  staging,
+  committed,
+  released,
+};
+
+enum class Outcome : std::uint8_t {
+  // A durable commit converts the hold into committed usage exactly once.
+  committed = 0,
+  // A definitive pre-publication failure releases the complete hold. Retrying
+  // that operation ID replays the released terminal state.
+  definitive_failure,
+  // A timeout/lost reply retains the hold until the outcome is resolved.
+  unknown,
+};
+
+enum class Errc : std::uint8_t {
+  none = 0,
+  invalid_configuration,
+  invalid_request,
+  unknown_directory,
+  stale_quota,
+  logical_quota,
+  raw_quota,
+  no_space,
+  critical_watermark,
+  repair_reserve,
+  cluster_reserve_frozen,
+  capacity_overflow,
+  operation_conflict,
+  unknown_operation,
+  terminal_operation,
+  accounting_underflow,
+};
+
+[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
+  switch (error) {
+    case Errc::none: return "none";
+    case Errc::invalid_configuration: return "invalid-configuration";
+    case Errc::invalid_request: return "invalid-request";
+    case Errc::unknown_directory: return "unknown-directory";
+    case Errc::stale_quota: return "stale-quota";
+    case Errc::logical_quota: return "logical-quota";
+    case Errc::raw_quota: return "raw-quota";
+    case Errc::no_space: return "no-space";
+    case Errc::critical_watermark: return "critical-watermark";
+    case Errc::repair_reserve: return "repair-reserve";
+    case Errc::cluster_reserve_frozen: return "cluster-reserve-frozen";
+    case Errc::capacity_overflow: return "capacity-overflow";
+    case Errc::operation_conflict: return "operation-conflict";
+    case Errc::unknown_operation: return "unknown-operation";
+    case Errc::terminal_operation: return "terminal-operation";
+    case Errc::accounting_underflow: return "accounting-underflow";
+  }
+  return "unknown";
+}
+
+[[nodiscard]] int to_errno(Errc error) noexcept;
+
+struct Decision {
+  Errc error{Errc::none};
+  Lifecycle lifecycle{Lifecycle::held};
+  bool replayed{};
+  bool may_stage{};
+  bool charge_retained{};
+  Amounts charge;
+  reserve::Status capacity;
+
+  [[nodiscard]] explicit operator bool() const noexcept {
+    return error == Errc::none;
+  }
+};
+
+struct ReclaimDecision {
+  Errc error{Errc::none};
+  bool replayed{};
+
+  [[nodiscard]] explicit operator bool() const noexcept {
+    return error == Errc::none;
+  }
+};
+
+struct OpenResult {
+  std::shared_ptr<class Coordinator> coordinator;
+  Errc error{Errc::none};
+
+  [[nodiscard]] explicit operator bool() const noexcept {
+    return error == Errc::none;
+  }
+};
+
+// Coordinator is the mandatory pre-staging gate. admit() atomically holds
+// quota and physical bytes, begin_staging() is the explicit stage boundary,
+// and resolve() documents whether retries retain or release that one charge.
+// All methods are thread-safe and an operation fingerprint cannot be changed.
+class Coordinator final {
+ public:
+  [[nodiscard]] static OpenResult open(
+      std::vector<QuotaAccount> quotas,
+      std::vector<reserve::DeviceConfig> devices);
+  [[nodiscard]] static OpenResult open(
+      DirectoryId directory,
+      const client::statfs::CapacitySnapshot& capacity);
+  ~Coordinator();
+
+  Coordinator(const Coordinator&) = delete;
+  Coordinator& operator=(const Coordinator&) = delete;
+
+  [[nodiscard]] Decision admit(const WriteRequest& request);
+  [[nodiscard]] Decision begin_staging(OperationId operation);
+  [[nodiscard]] Decision resolve(OperationId operation, Outcome outcome);
+  [[nodiscard]] ReclaimDecision reclaim(const ReclaimRequest& request);
+
+  [[nodiscard]] Errc replace_quota(QuotaAccount authoritative);
+  [[nodiscard]] std::optional<QuotaSnapshot> quota(
+      DirectoryId directory) const;
+  [[nodiscard]] std::optional<Lifecycle> operation(
+      OperationId operation) const;
+  [[nodiscard]] std::vector<reserve::DeviceSnapshot> devices() const;
+
+  // Repair uses the same physical ledger but never a user quota. These calls
+  // are intentionally class-fixed so foreground code cannot request access to
+  // the frozen urgent reserve through the coordinator.
+  [[nodiscard]] reserve::Status hold_urgent_repair(
+      const std::vector<reserve::DeviceCharge>& charges);
+  [[nodiscard]] reserve::Status commit_urgent_repair(
+      const std::vector<reserve::DeviceCharge>& charges);
+  [[nodiscard]] reserve::Status release_urgent_repair(
+      const std::vector<reserve::DeviceCharge>& charges);
+
+ private:
+  struct Impl;
+  explicit Coordinator(std::unique_ptr<Impl> implementation);
+  std::unique_ptr<Impl> impl_;
+};
+
+// The namespace adapter preserves the full directory incarnation and imports
+// both logical/raw usage and limits from the Raft-committed quota ledger.
+[[nodiscard]] QuotaAccount from_namespace_quota(
+    const namespace_quota::QuotaStatus& status,
+    std::uint64_t quota_generation);
+
+}  // namespace harnessfs::quota::admission

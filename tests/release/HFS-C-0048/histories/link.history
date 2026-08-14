@@ -1,0 +1,21 @@
+HFS_NAMESPACE_HISTORY_V1
+meta id=link-complete-matrix operation=link
+initial path=/source inode=30
+initial path=/existing-target inode=31
+op call=link-success request=link-1 kind=link path=/source target=/linked inode=- invoke=1 respond=2 result=ok phase=steady retry=false
+op call=link-failed request=link-2 kind=link path=/missing target=/never inode=- invoke=3 respond=4 result=noent phase=steady retry=false
+op call=link-concurrent-a request=link-3 kind=link path=/source target=/race inode=- invoke=5 respond=9 result=ok phase=steady retry=false
+op call=link-concurrent-b request=link-4 kind=link path=/source target=/race inode=- invoke=6 respond=8 result=exists phase=steady retry=false
+op call=link-lost request=link-5 kind=link path=/source target=/lost-link inode=- invoke=10 respond=12 result=lost phase=steady retry=false
+op call=link-retry request=link-5 kind=link path=/source target=/lost-link inode=- invoke=13 respond=14 result=ok phase=steady retry=true
+event kind=election-start at=15
+op call=link-election request=link-6 kind=link path=/source target=/during-election inode=- invoke=16 respond=17 result=unavailable phase=election retry=false
+event kind=election-commit at=18
+event kind=partition-start at=19
+op call=link-minority request=link-7 kind=link path=/source target=/minority inode=- invoke=20 respond=21 result=unavailable phase=minority retry=false
+event kind=partition-heal at=22
+final path=/source inode=30
+final path=/existing-target inode=31
+final path=/linked inode=30
+final path=/race inode=30
+final path=/lost-link inode=30

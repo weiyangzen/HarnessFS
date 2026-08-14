@@ -1,0 +1,18 @@
+[package]
+name = "harnessfs-benchmark-analysis"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Checksum-bound, fail-closed Community benchmark evidence oracle"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "harnessfs-benchmark-analysis"
+path = "src/main.rs"
+
+[[test]]
+name = "analysis_contract"
+path = "../../tests/benchmark/analysis/analysis_contract.rs"

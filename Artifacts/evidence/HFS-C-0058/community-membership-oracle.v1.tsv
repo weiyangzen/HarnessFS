@@ -1,0 +1,25 @@
+# schema_version=1
+# distribution=official HarnessFS Community package
+# scope=official package support boundary; modifiable downstream forks are outside this claim
+# admitted continuity is identity-safe and never increases the storage count
+surface	case_id	operation	identity	role	current_storage	replaced_identity	fenced	expected_exit	expected_decision	expected_current	expected_proposed
+package_cli	fresh_storage_2	join	storage-2	storage	1	-	false	0	admitted	1	2
+package_cli	fresh_storage_3	join	storage-3	storage	2	-	false	0	admitted	2	3
+package_cli	fresh_storage_4	join	storage-4	storage	3	-	false	0	admitted	3	4
+package_cli	client_at_ceiling	join	client-1	client	4	-	false	0	admitted	4	4
+package_cli	witness_at_ceiling	join	witness-1	witness	4	-	false	0	admitted	4	4
+package_cli	client_above_ceiling	join	client-2	client	5	-	false	0	admitted	5	5
+package_cli	witness_above_ceiling	join	witness-2	witness	5	-	false	0	admitted	5	5
+package_cli	fenced_rejoin_at_ceiling	rejoin	storage-3	storage	4	-	true	0	admitted	4	4
+package_cli	fenced_rejoin_above_ceiling	rejoin	storage-3	storage	5	-	true	0	admitted	5	5
+package_cli	fenced_replacement_at_ceiling	replace	storage-new	storage	4	storage-2	true	0	admitted	4	4
+package_cli	fenced_replacement_above_ceiling	replace	storage-new	storage	5	storage-2	true	0	admitted	5	5
+package_cli	unfenced_replacement_rejected	replace	storage-new	storage	4	storage-2	false	2	invalid_request	0	0
+package_cli	impostor_rejoin_rejected	rejoin	different-identity	storage	4	-	true	2	invalid_request	0	0
+package_cli	role_change_to_four	convert	client-4	storage	3	-	false	0	admitted	3	4
+package_cli	role_change_to_five	convert	client-5	storage	4	-	false	0	enterprise_required	4	5
+package_cli	node_five	join	storage-5	storage	4	-	false	0	enterprise_required	4	5
+package_cli	later_node_six	join	storage-6	storage	5	-	false	0	enterprise_required	5	6
+direct_rpc	rpc_node_five	join	storage-5	storage	4	-	false	0	enterprise_required	4	5
+direct_rpc	rpc_later_node_six	join	storage-6	storage	5	-	false	0	enterprise_required	5	6
+direct_rpc	rpc_role_change_five	convert	client-5	storage	4	-	false	0	enterprise_required	4	5

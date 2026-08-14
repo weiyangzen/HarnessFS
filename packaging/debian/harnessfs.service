@@ -1,0 +1,22 @@
+[Unit]
+Description=HarnessFS Community server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=HFS_STATE_DIRECTORY=/var/lib/harnessfs
+Environment=HFS_BOOTSTRAP_LISTEN=0.0.0.0:7420
+ExecStart=/usr/bin/hfsd
+Restart=on-failure
+RestartSec=2s
+StateDirectory=harnessfs
+RuntimeDirectory=harnessfs
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/harnessfs /run/harnessfs
+
+[Install]
+WantedBy=multi-user.target

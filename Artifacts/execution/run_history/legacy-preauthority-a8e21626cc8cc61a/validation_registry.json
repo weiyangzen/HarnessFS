@@ -1,0 +1,146 @@
+{
+  "authority_epoch": "hfs-community-cd1f36aa-5db3-4959-bb00-c131eafa6530",
+  "blueprint_digest": "95c1e37f4ffc2194d5071f276adc6e51bf1e1cc09e531c73703b30a506c32317",
+  "declared_producers": {
+    "CLI-integration": "HFS-C-0018",
+    "Raft-fault": "HFS-C-0077",
+    "benchmark": "HFS-C-0090",
+    "benchmark-audit": "HFS-C-0062",
+    "cleaner-fault": "HFS-C-0017",
+    "codec-property": "HFS-C-0004",
+    "coldifier-fault": "HFS-C-0030",
+    "community-production": "HFS-C-0040",
+    "cpp-build": "HFS-C-0001",
+    "cpp-unit": "HFS-C-0001",
+    "disaster-recovery": "HFS-C-0087",
+    "distributed-layout": "HFS-C-0080",
+    "distributed-repair": "HFS-C-0082",
+    "edition-membership": "HFS-C-0036",
+    "extension-control-spi": "HFS-C-0094",
+    "extension-io-spi": "HFS-C-0095",
+    "extension-repair-spi": "HFS-C-0096",
+    "fault": "HFS-C-0020",
+    "fencing-fault": "HFS-C-0079",
+    "linearizability": "HFS-C-0026",
+    "locator-replay": "HFS-C-0015",
+    "manifest-fault": "HFS-C-0014",
+    "metrics-integration": "HFS-C-0038",
+    "model-replay": "HFS-C-0065",
+    "mount-smoke": "HFS-C-0071",
+    "open-source-release": "HFS-C-0093",
+    "package": "HFS-C-0039",
+    "placement-property": "HFS-C-0006",
+    "posix": "HFS-C-0019",
+    "publication-model": "HFS-C-0073",
+    "rebalance-GC-fault": "HFS-C-0085",
+    "repair-flow-property": "HFS-C-0007",
+    "rust-build": "HFS-C-0001",
+    "rust-unit": "HFS-C-0001",
+    "session-model": "HFS-C-0023",
+    "snapshot-fault": "HFS-C-0033",
+    "storage-restart": "HFS-C-0068",
+    "upgrade": "HFS-C-0037"
+  },
+  "generation": 1,
+  "phase": "community",
+  "profiles": {
+    "item-loc-budget": {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "{claim_card}",
+        "--result",
+        "{result}",
+        "--patch",
+        "{patch}"
+      ],
+      "artifact_policy": "generated checksum-bound JSON report only; no source mutation",
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "immutable claim origin",
+        "complete lineage manifests",
+        "current structural digest"
+      ],
+      "oracle": "exit 0; executor/auditor totals match, total <= planned_max and total < 5000",
+      "owner": "repository execution baseline",
+      "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06"
+    },
+    "planner-clean": {
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "artifact_policy": "no generated artifacts",
+      "environment": {},
+      "fixtures": [
+        "tools/**",
+        "tests/**"
+      ],
+      "oracle": "exit 0 and empty stdout",
+      "owner": "repository baseline"
+    },
+    "planner-smoke": {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "artifact_policy": "stdout evidence only",
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "fixtures": [
+        "tools/hfs_plan.py"
+      ],
+      "oracle": "exit 0; Enterprise raid6 4+2 six-node 18.00-TB sizing calculation only",
+      "owner": "repository baseline"
+    },
+    "planner-unit": {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "artifact_policy": "no generated artifacts",
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "fixtures": [
+        "tools/hfs_plan.py",
+        "tests/test_hfs_plan.py"
+      ],
+      "oracle": "exit 0; every discovered planner case passes",
+      "owner": "repository baseline"
+    }
+  },
+  "registry_digest": "947a0fbdafc9ab50fd2fb36178cdd660c003e57bd1c4e07edb900f7ba380c407",
+  "schema_version": 1,
+  "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06"
+}

@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "edition": "Community",
+  "current_minor": "1.1",
+  "supported_prior_minors": ["1.0"],
+  "rolling_upgrade": {
+    "node_order": "canary_then_one_at_a_time",
+    "negotiated_wire_minor": "1.0",
+    "persistent_format": "1.0",
+    "automatic_format_activation": false,
+    "rollback_window": "open_until_explicit_incompatible_feature_gate"
+  },
+  "format_features": {
+    "1.0": "0x0000000000000000",
+    "1.1": "0x0000000000000001"
+  },
+  "required_preflight_proofs": [
+    "signed_package",
+    "stable_topology_epoch",
+    "surviving_metadata_quorum",
+    "every_layout_readable",
+    "snapshot_read_probe",
+    "retained_generation_read_probe",
+    "proof_gated_gc"
+  ]
+}

@@ -1,0 +1,227 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0067",
+  "claim_id": "hfs-c-0067-1786320204-aaa7284b1c",
+  "integration_id": "master-hfs-c-0067-1786320878-ec5e4721",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "0ed4a4104a883817d5fd7c900b870a3fd5f0a8ae3ef9d456289a8cfec3b5bd57",
+  "handoff_digest": "8760bbf43804728bdfb74c82546f608ca302e1de2d23381fec461dfa9aa4efc5",
+  "worker_claim_sha256": "43e85b5dac9b5b9fbfde2aac4a8d5c0c33a2c47ebfc182cd5729c55d784c81f6",
+  "worker_result_sha256": "c97b60972aea1e6554dac38e292e247f80cb1181956d2683214a1d52ce9f64c5",
+  "worker_patch_sha256": "677650eeeb24452ad3f580e8d9dadb1e4b8b1ae58cc1618a2308c7e380ca9260",
+  "worker_loc_auditor_sha256": "8da47533dc017cb9139b42469eddad52bdeca0cb3fefc9f0d952e6b79e5c274d",
+  "deliverable": "persistent reconnecting transport with separate bounded control/data queues, deadlines, request retry, credits, and overload rejection",
+  "acceptance": "reconnect, lost reply, deadline, retry, queue saturation, credit exhaustion, oversized length, and slow-peer tests preserve request identity, reject overload before allocation growth, and make bounded forward progress after pressure clears",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/rpc/transport/transport.hpp",
+    "src/daemon/queues/bounded_budget.cc",
+    "src/daemon/queues/bounded_budget.hpp",
+    "src/daemon/queues/hfs-module.cmake",
+    "src/rpc/transport/hfs-module.cmake",
+    "src/rpc/transport/transport.cc",
+    "tests/cpp/rpc/transport/hfs-module.cmake",
+    "tests/cpp/rpc/transport/transport_contract_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/rpc/transport/transport.hpp",
+    "src/daemon/queues/bounded_budget.cc",
+    "src/daemon/queues/bounded_budget.hpp",
+    "src/daemon/queues/hfs-module.cmake",
+    "src/rpc/transport/hfs-module.cmake",
+    "src/rpc/transport/transport.cc",
+    "tests/cpp/rpc/transport/hfs-module.cmake",
+    "tests/cpp/rpc/transport/transport_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, source-snapshot, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable card matched sha256 0ed4a4104a883817d5fd7c900b870a3fd5f0a8ae3ef9d456289a8cfec3b5bd57 and mode 0444. Handoff, claim, worker result, patch, and worker auditor hashes matched every recursive binding. The eight patch paths were absent as declared, were the only patch entries, and were all covered by the four owned globs. Accepted dependencies HFS-C-0010 and HFS-C-0066 matched their exact final-evidence digests. The frozen 143-file source snapshot self-validated at 55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70, matched every current member, excluded all eight new paths, and pinned the live spec and registry lineage. HFS-C-0067 remained [_], and its final evidence and candidate were absent before integration."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0067-master-cpp-build.nxk0p4",
+      "exit_code": 0,
+      "result": "A fresh offline C++20 configure and aggregate hfs_cpp_build passed, including the new hfs_daemon_queues and hfs_rpc_transport static libraries and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0067-master-cpp-unit.ZbM3a7",
+      "exit_code": 0,
+      "result": "All 15 freshly configured and built C++ unit, property, lifecycle, transport, TLS, and build-contract tests passed; cpp.rpc_transport_contract passed."
+    },
+    {
+      "profile": "semantic-rpc-transport",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "rpc-transport"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0067-master-cpp-unit.ZbM3a7",
+      "exit_code": 0,
+      "result": "Exactly cpp.rpc_transport_contract passed. Its nine named cases prove persistent reconnect, byte-identical lost-reply retry, deadline expiry without credit, bounded disconnect/reply-loss retry, request-count and byte saturation rejection before transport allocation or I/O, lane-local credit exhaustion, oversized declared-length rejection before copy, control progress beside a slow data peer, bounded progress after pressure clears, and reply/request identity matching."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0067/hfs-c-0067-1786320204-aaa7284b1c/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0067/hfs-c-0067-1786320204-aaa7284b1c/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0067/hfs-c-0067-1786320204-aaa7284b1c/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 8da47533dc017cb9139b42469eddad52bdeca0cb3fefc9f0d952e6b79e5c274d: additions=1357, deletions=0, total=1357, total<=4200, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": [
+        "/usr/bin/git",
+        "apply",
+        "--binary",
+        "<immutable-worker-patch-into-fresh-empty-root>; cmp and mode-check every output; reverse-check canonical tree"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "A fresh empty root plus the immutable patch reconstructed all eight canonical transport/queue files byte-for-byte and mode-for-mode, and git apply --reverse --check --binary passed in the canonical tree."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, single root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline granted-path, protected-tree, Blueprint/registry, pending-item, evidence, and concurrent-controller audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Only the eight immutable-patch product paths were written by this integration. All 397 protected repository entries retained exact path, mode, symlink target, or content hashes: pre/post tree sha256 9794720c494dee30e71ae2ea500292424befb02ceccd978e24c120f705cc7be4. Blueprint sha256 e0e72e0c91b2eb1b049b297642ca76284a266be12aa9eabb802254e580466a61 and validation-registry file sha256 9d8ddece6547b7824a89744ccbf604d2d6f7a074105dd3741ce181b3e1b5e12a remained unchanged; registry_digest remained 380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54; HFS-C-0067 remained [_]; final evidence remained absent. Controller-owned mutable status/state and the derived Gantt were excluded from the protected fingerprint and preserved."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1357,
+    "deletions": 0,
+    "total": 1357,
+    "planned_max": 4200,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0067/1786320878-ec5e4721/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T00:19:38Z"
+}

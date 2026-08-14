@@ -1,0 +1,1707 @@
+diff --git a/packaging/CMakeLists.txt b/packaging/CMakeLists.txt
+new file mode 100644
+index 0000000..841a1d0
+--- /dev/null
++++ b/packaging/CMakeLists.txt
+@@ -0,0 +1,52 @@
++cmake_minimum_required(VERSION 3.20)
++project(HarnessFSCommunityPackage VERSION 0.1.0 LANGUAGES NONE)
++
++# The package layout is absolute and intentionally independent of a developer's
++# normal /usr/local install prefix.
++set(CMAKE_INSTALL_PREFIX "/" CACHE PATH "HarnessFS package root" FORCE)
++
++if(DEFINED HFS_PACKAGE_VERSION)
++  if(NOT HFS_PACKAGE_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([~+-][0-9A-Za-z.]+)?$")
++    message(FATAL_ERROR "HFS_PACKAGE_VERSION is not a bounded Debian version")
++  endif()
++  set(CPACK_PACKAGE_VERSION "${HFS_PACKAGE_VERSION}")
++else()
++  set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
++endif()
++
++foreach(input HFS_CLI HFS_DAEMON)
++  if(NOT DEFINED ${input} OR NOT IS_ABSOLUTE "${${input}}" OR
++     NOT EXISTS "${${input}}")
++    message(FATAL_ERROR "${input} must name an existing absolute product binary")
++  endif()
++endforeach()
++get_filename_component(cli_name "${HFS_CLI}" NAME)
++get_filename_component(daemon_name "${HFS_DAEMON}" NAME)
++if(NOT cli_name STREQUAL "hfs" OR NOT daemon_name STREQUAL "hfsd")
++  message(FATAL_ERROR "Community package accepts exactly hfs and hfsd")
++endif()
++
++install(PROGRAMS "${HFS_CLI}" "${HFS_DAEMON}" DESTINATION usr/bin)
++install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/debian/harnessfs.service"
++        DESTINATION lib/systemd/system)
++install(FILES
++        "${CMAKE_CURRENT_SOURCE_DIR}/community-package-inventory.v1.json"
++        "${CMAKE_CURRENT_SOURCE_DIR}/sbom.spdx.json"
++        DESTINATION usr/share/doc/harnessfs)
++
++set(CPACK_GENERATOR DEB)
++set(CPACK_PACKAGE_NAME harnessfs)
++set(CPACK_PACKAGE_VENDOR HarnessFS)
++set(CPACK_PACKAGE_CONTACT "HarnessFS Community <community@harnessfs.invalid>")
++set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
++    "HarnessFS Community distributed filesystem")
++set(CPACK_DEBIAN_PACKAGE_SECTION admin)
++set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
++set(CPACK_DEBIAN_PACKAGE_DEPENDS "libc6, libstdc++6")
++set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://harnessfs.invalid/community")
++set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
++set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
++set(CPACK_PACKAGE_CHECKSUM SHA256)
++set(CPACK_SET_DESTDIR TRUE)
++set(CPACK_PACKAGING_INSTALL_PREFIX "/")
++include(CPack)
+diff --git a/packaging/README.md b/packaging/README.md
+new file mode 100644
+index 0000000..e4d5176
+--- /dev/null
++++ b/packaging/README.md
+@@ -0,0 +1,16 @@
++# HarnessFS Community DEB
++
++Configure this directory with absolute `HFS_CLI` and `HFS_DAEMON` paths, then
++build its `package` target under `LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0`. The DEB
++contains exactly two product executables: `hfs` and `hfsd`. Server and mount
++processes, and any optional supervisor process, use modes of `hfsd`; separate
++product binaries and `hfs.ko` are rejected by the package contract.
++
++`sign.cmake` creates a deterministic RSA/SHA-256 detached signature and its
++public key. `verify.cmake` is the offline verification gate. Signing keys are
++release inputs and are never stored in the source tree or package.
++
++Upgrades preserve `/var/lib/harnessfs` because the package owns no file below
++that state directory. A supported prior DEB may therefore be reinstalled with
++`dpkg --force-downgrade`; the compatibility coordinator remains responsible for
++the cluster-wide rolling upgrade and rollback window.
+diff --git a/packaging/community-package-inventory.v1.json b/packaging/community-package-inventory.v1.json
+new file mode 100644
+index 0000000..2800b80
+--- /dev/null
++++ b/packaging/community-package-inventory.v1.json
+@@ -0,0 +1,24 @@
++{
++  "schema_version": 1,
++  "edition": "Community",
++  "product_executables": [
++    "/usr/bin/hfs",
++    "/usr/bin/hfsd"
++  ],
++  "hfsd_modes": [
++    "server",
++    "mount"
++  ],
++  "optional_supervisor": {
++    "shipped": false,
++    "only_permitted_executable": "/usr/bin/hfsd"
++  },
++  "forbidden_product_artifacts": [
++    "hfs.ko",
++    "extra-daemon",
++    "sidecar",
++    "web-server",
++    "mount-binary",
++    "supervisor-binary"
++  ]
++}
+diff --git a/packaging/debian/harnessfs.service b/packaging/debian/harnessfs.service
+new file mode 100644
+index 0000000..5e21bbf
+--- /dev/null
++++ b/packaging/debian/harnessfs.service
+@@ -0,0 +1,20 @@
++[Unit]
++Description=HarnessFS Community server
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++ExecStart=/usr/bin/hfsd
++Restart=on-failure
++RestartSec=2s
++StateDirectory=harnessfs
++RuntimeDirectory=harnessfs
++NoNewPrivileges=true
++PrivateTmp=true
++ProtectSystem=strict
++ProtectHome=true
++ReadWritePaths=/var/lib/harnessfs /run/harnessfs
++
++[Install]
++WantedBy=multi-user.target
+diff --git a/packaging/sbom.spdx.json b/packaging/sbom.spdx.json
+new file mode 100644
+index 0000000..1d4ca0b
+--- /dev/null
++++ b/packaging/sbom.spdx.json
+@@ -0,0 +1,22 @@
++{
++  "spdxVersion": "SPDX-2.3",
++  "dataLicense": "CC0-1.0",
++  "SPDXID": "SPDXRef-DOCUMENT",
++  "name": "HarnessFS-Community-package",
++  "documentNamespace": "https://harnessfs.invalid/spdx/community-package-v1",
++  "creationInfo": {
++    "created": "1970-01-01T00:00:00Z",
++    "creators": ["Tool: HarnessFS deterministic package metadata v1"]
++  },
++  "packages": [
++    {
++      "name": "harnessfs",
++      "SPDXID": "SPDXRef-Package-harnessfs",
++      "downloadLocation": "NOASSERTION",
++      "filesAnalyzed": false,
++      "licenseConcluded": "NOASSERTION",
++      "licenseDeclared": "NOASSERTION",
++      "copyrightText": "NOASSERTION"
++    }
++  ]
++}
+diff --git a/packaging/sign.cmake b/packaging/sign.cmake
+new file mode 100644
+index 0000000..7cb12ff
+--- /dev/null
++++ b/packaging/sign.cmake
+@@ -0,0 +1,33 @@
++foreach(required INPUT PRIVATE_KEY SIGNATURE PUBLIC_KEY)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++if(NOT EXISTS "${INPUT}" OR NOT EXISTS "${PRIVATE_KEY}")
++  message(FATAL_ERROR "package and private key must exist")
++endif()
++find_program(OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
++execute_process(
++  COMMAND "${OPENSSL_EXECUTABLE}" pkey -in "${PRIVATE_KEY}" -pubout
++          -out "${PUBLIC_KEY}"
++  RESULT_VARIABLE public_status ERROR_VARIABLE public_error
++)
++if(NOT public_status EQUAL 0)
++  message(FATAL_ERROR "public-key derivation failed: ${public_error}")
++endif()
++execute_process(
++  COMMAND "${OPENSSL_EXECUTABLE}" dgst -sha256 -sign "${PRIVATE_KEY}"
++          -out "${SIGNATURE}" "${INPUT}"
++  RESULT_VARIABLE sign_status ERROR_VARIABLE sign_error
++)
++if(NOT sign_status EQUAL 0)
++  message(FATAL_ERROR "package signing failed: ${sign_error}")
++endif()
++execute_process(
++  COMMAND "${OPENSSL_EXECUTABLE}" dgst -sha256 -verify "${PUBLIC_KEY}"
++          -signature "${SIGNATURE}" "${INPUT}"
++  RESULT_VARIABLE verify_status OUTPUT_QUIET ERROR_VARIABLE verify_error
++)
++if(NOT verify_status EQUAL 0)
++  message(FATAL_ERROR "new signature did not verify: ${verify_error}")
++endif()
+diff --git a/packaging/verify.cmake b/packaging/verify.cmake
+new file mode 100644
+index 0000000..4aae354
+--- /dev/null
++++ b/packaging/verify.cmake
+@@ -0,0 +1,15 @@
++foreach(required INPUT SIGNATURE PUBLIC_KEY)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "" OR
++     NOT EXISTS "${${required}}")
++    message(FATAL_ERROR "${required} must name an existing file")
++  endif()
++endforeach()
++find_program(OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
++execute_process(
++  COMMAND "${OPENSSL_EXECUTABLE}" dgst -sha256 -verify "${PUBLIC_KEY}"
++          -signature "${SIGNATURE}" "${INPUT}"
++  RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
++)
++if(NOT status EQUAL 0 OR NOT output MATCHES "Verified OK")
++  message(FATAL_ERROR "Community package signature rejected: ${output}${error}")
++endif()
+diff --git a/src/cli/extensions/HFS-C-0039/hfs-module.cmake b/src/cli/extensions/HFS-C-0039/hfs-module.cmake
+new file mode 100644
+index 0000000..bbef2be
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0039/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0039_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0039/join_command.cc"
++    )
++    target_link_libraries(hfs_hfs PRIVATE hfs_community_bootstrap)
++    target_include_directories(hfs_hfs PRIVATE "${HFS_REPOSITORY_ROOT}")
++  endfunction()
++  cmake_language(DEFER CALL hfs_c0039_install_cli_extension)
++endif()
+diff --git a/src/cli/extensions/HFS-C-0039/join_command.cc b/src/cli/extensions/HFS-C-0039/join_command.cc
+new file mode 100644
+index 0000000..01d4720
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0039/join_command.cc
+@@ -0,0 +1,139 @@
++#include "src/control/extensions/HFS-C-0039/bootstrap.hpp"
++
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <charconv>
++#include <map>
++#include <optional>
++#include <ostream>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::community::bootstrap {
++namespace {
++
++using control::Arguments;
++
++int usage(std::ostream& error, std::string_view detail = {}) {
++  if (!detail.empty()) error << "hfs: invalid_argument: " << detail << '\n';
++  error << "usage: hfs join ADDRESS --token TOKEN --disk DEVICE --identity ID "
++           "--role storage|client|witness --current-storage N "
++           "[--topology-epoch E] [--plan | --apply PLAN_ID]\n";
++  return 2;
++}
++
++template <class T>
++bool number(std::string_view text, T& result) {
++  const auto parsed =
++      std::from_chars(text.data(), text.data() + text.size(), result);
++  return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size();
++}
++
++bool bounded_text(std::string_view text, std::size_t maximum) {
++  return !text.empty() && text.size() <= maximum &&
++         std::all_of(text.begin(), text.end(), [](unsigned char byte) {
++           return byte >= 0x21U && byte <= 0x7eU;
++         });
++}
++
++std::optional<edition::NodeRole> role(std::string_view text) {
++  if (text == "storage") return edition::NodeRole::storage;
++  if (text == "client") return edition::NodeRole::client;
++  if (text == "witness") return edition::NodeRole::metadata_witness;
++  return std::nullopt;
++}
++
++int join_command(Arguments arguments, std::ostream& output,
++                 std::ostream& error) {
++  if (arguments.empty() || arguments.front().starts_with("--")) {
++    return usage(error, "ADDRESS is required");
++  }
++  const std::string address(arguments.front());
++  std::map<std::string, std::string> values;
++  bool plan_only = false;
++  for (std::size_t index = 1; index != arguments.size(); ++index) {
++    const std::string key(arguments[index]);
++    if (key == "--plan") {
++      if (plan_only) return usage(error, "duplicate --plan");
++      plan_only = true;
++      continue;
++    }
++    if (key != "--token" && key != "--disk" && key != "--identity" &&
++        key != "--role" && key != "--current-storage" &&
++        key != "--topology-epoch" && key != "--apply") {
++      return usage(error, "unknown option " + key);
++    }
++    if (index + 1 == arguments.size() ||
++        arguments[index + 1].starts_with("--") || values.contains(key)) {
++      return usage(error, "missing or duplicate value for " + key);
++    }
++    values.emplace(key, arguments[++index]);
++  }
++  for (const auto required : {"--token", "--disk", "--identity", "--role",
++                              "--current-storage"}) {
++    if (!values.contains(required)) {
++      return usage(error, std::string("missing ") + required);
++    }
++  }
++  if (plan_only && values.contains("--apply")) {
++    return usage(error, "--plan and --apply are mutually exclusive");
++  }
++  std::uint32_t current_storage = 0;
++  std::uint64_t topology_epoch = 1;
++  const auto parsed_role = role(values.at("--role"));
++  if (!parsed_role ||
++      !number(values.at("--current-storage"), current_storage) ||
++      current_storage > edition::kMaximumNodes ||
++      (values.contains("--topology-epoch") &&
++       !number(values.at("--topology-epoch"), topology_epoch)) ||
++      topology_epoch == 0 || !bounded_text(address, 512) ||
++      !bounded_text(values.at("--disk"), 512)) {
++    return usage(error, "invalid role, node count, epoch, or address");
++  }
++
++  edition::Proposal proposal;
++  proposal.operation = edition::Operation::join;
++  proposal.target_identity = values.at("--identity");
++  proposal.target_role = *parsed_role;
++  proposal.topology_epoch = topology_epoch;
++  for (std::uint32_t index = 1; index <= current_storage; ++index) {
++    proposal.current_nodes.push_back(
++        {"storage-" + std::to_string(index), edition::NodeRole::storage});
++  }
++  const edition::DecisionEngine decisions;
++  const edition::AdmissionCoordinator admissions(decisions);
++  const auto admission = admissions.plan(proposal);
++
++  output << "JOIN_PLAN " << admission.id << '\n'
++         << "EDITION_DECISION " << admission.decision.stable_code() << '\n'
++         << "STORAGE current=" << admission.decision.current_storage_nodes
++         << " proposed=" << admission.decision.proposed_storage_nodes << '\n'
++         << "ROLE " << edition::to_string(proposal.target_role) << '\n'
++         << "TOKEN single-use-redacted\n"
++         << "ENDPOINT " << address << '\n'
++         << "DEVICE " << values.at("--disk") << '\n'
++         << "PLAN_ONLY yes\nNO_CHANGES_APPLIED\n";
++
++  if (!admission.decision.admitted()) return 0;
++  if (values.contains("--apply")) {
++    error << "hfs: mutation_failed: apply requires the authenticated cluster "
++             "RPC endpoint; no local mutation attempted\n";
++    return 2;
++  }
++  return 0;
++}
++
++void install(control::CommandRegistry& registry, control::ControlPlane&) {
++  (void)registry.add(
++      "join", "plan an expiring-token, edition-safe cluster join",
++      [](Arguments arguments, std::ostream& output, std::ostream& error) {
++        return join_command(arguments, output, error);
++      });
++}
++
++const control::ExtensionRegistration registration{
++    "community.bootstrap-join-cli.v1", install};
++
++}  // namespace
++}  // namespace harnessfs::community::bootstrap
+diff --git a/src/control/extensions/HFS-C-0039/bootstrap.cc b/src/control/extensions/HFS-C-0039/bootstrap.cc
+new file mode 100644
+index 0000000..6077117
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0039/bootstrap.cc
+@@ -0,0 +1,588 @@
++#include "src/control/extensions/HFS-C-0039/bootstrap.hpp"
++
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <charconv>
++#include <fcntl.h>
++#include <fstream>
++#include <iomanip>
++#include <sstream>
++#include <sys/file.h>
++#include <unistd.h>
++
++namespace harnessfs::community::bootstrap {
++namespace {
++
++template <class T>
++Result<T> fail(Errc code, std::string detail) {
++  return {std::nullopt, {code, std::move(detail)}};
++}
++
++bool token_text(std::string_view value, std::size_t minimum,
++                std::size_t maximum) {
++  return value.size() >= minimum && value.size() <= maximum &&
++         std::all_of(value.begin(), value.end(), [](unsigned char byte) {
++           return (byte >= 'a' && byte <= 'z') ||
++                  (byte >= 'A' && byte <= 'Z') ||
++                  (byte >= '0' && byte <= '9') || byte == '-' || byte == '_';
++         });
++}
++
++bool constant_time_equal(std::string_view left, std::string_view right) {
++  const auto length = std::max(left.size(), right.size());
++  std::size_t difference = left.size() ^ right.size();
++  for (std::size_t index = 0; index != length; ++index) {
++    const auto left_byte = index < left.size()
++                               ? static_cast<unsigned char>(left[index])
++                               : 0U;
++    const auto right_byte = index < right.size()
++                                ? static_cast<unsigned char>(right[index])
++                                : 0U;
++    difference |= left_byte ^ right_byte;
++  }
++  return difference == 0;
++}
++
++std::string digest(std::string_view secret) {
++  control::Plan material;
++  material.intent = "HarnessFS bootstrap join token digest v1";
++  material.parameters.emplace("secret", secret);
++  return control::hash_plan(material);
++}
++
++std::optional<std::pair<std::string, std::string>> split_token(
++    std::string_view encoded) {
++  constexpr std::string_view prefix = "hfsj_v1_";
++  if (!encoded.starts_with(prefix) || encoded.size() > 256) return std::nullopt;
++  encoded.remove_prefix(prefix.size());
++  const auto separator = encoded.find('.');
++  if (separator == std::string_view::npos) return std::nullopt;
++  const auto id = encoded.substr(0, separator);
++  const auto secret = encoded.substr(separator + 1);
++  if (!token_text(id, 1, 64) || !token_text(secret, 32, 128)) {
++    return std::nullopt;
++  }
++  return std::pair{std::string(id), std::string(secret)};
++}
++
++std::string plan_id(std::string_view kind, std::uint64_t revision,
++                    std::string_view admission, std::string_view token) {
++  control::Plan material;
++  material.intent = "HarnessFS Community " + std::string(kind) + " plan v1";
++  material.topology_epoch = revision;
++  material.parameters = {{"admission", std::string(admission)},
++                         {"token", std::string(token)}};
++  return control::hash_plan(material);
++}
++
++bool valid_state(const State& state) {
++  if (state.schema_version != 1 || state.revision == 0 ||
++      state.topology_epoch == 0 || state.cluster_id.empty() ||
++      state.cluster_id.size() > 128 || state.nodes.empty() ||
++      state.nodes.size() > edition::kMaximumNodes ||
++      state.tokens.size() > 4096) {
++    return false;
++  }
++  std::vector<std::string_view> identities;
++  for (const auto& node : state.nodes) {
++    const bool valid_role = node.role == edition::NodeRole::client ||
++                            node.role == edition::NodeRole::metadata_witness ||
++                            node.role == edition::NodeRole::storage;
++    if (node.identity.empty() || node.identity.size() > 128 ||
++        !valid_role ||
++        std::find(identities.begin(), identities.end(), node.identity) !=
++            identities.end()) {
++      return false;
++    }
++    identities.emplace_back(node.identity);
++  }
++  std::vector<std::string_view> token_ids;
++  for (const auto& token : state.tokens) {
++    if (!token_text(token.id, 1, 64) ||
++        !control::valid_plan_hash(token.digest) ||
++        token.expires_at_unix_seconds == 0 ||
++        std::find(token_ids.begin(), token_ids.end(), token.id) !=
++            token_ids.end()) {
++      return false;
++    }
++    token_ids.emplace_back(token.id);
++  }
++  return true;
++}
++
++std::string serialize(const State& state) {
++  std::ostringstream output;
++  output << "HFS_BOOTSTRAP_STATE_V1\n" << state.revision << ' '
++         << state.topology_epoch << ' ' << static_cast<unsigned>(state.phase)
++         << ' ' << std::quoted(state.cluster_id) << '\n'
++         << state.nodes.size() << '\n';
++  for (const auto& node : state.nodes) {
++    output << static_cast<unsigned>(node.role) << ' '
++           << std::quoted(node.identity) << '\n';
++  }
++  output << state.tokens.size() << '\n';
++  for (const auto& token : state.tokens) {
++    output << std::quoted(token.id) << ' ' << std::quoted(token.digest) << ' '
++           << token.expires_at_unix_seconds << ' ' << token.consumed << '\n';
++  }
++  return output.str();
++}
++
++std::optional<State> deserialize(std::string_view bytes) {
++  std::istringstream input{std::string(bytes)};
++  std::string magic;
++  State state;
++  unsigned phase = 0;
++  std::size_t node_count = 0;
++  std::size_t token_count = 0;
++  if (!(input >> magic) || magic != "HFS_BOOTSTRAP_STATE_V1" ||
++      !(input >> state.revision >> state.topology_epoch >> phase >>
++        std::quoted(state.cluster_id)) ||
++      (phase != 1 && phase != 2) || !(input >> node_count) ||
++      node_count > edition::kMaximumNodes) {
++    return std::nullopt;
++  }
++  state.phase = static_cast<Phase>(phase);
++  for (std::size_t index = 0; index != node_count; ++index) {
++    unsigned role = 0;
++    edition::Node node;
++    if (!(input >> role >> std::quoted(node.identity)) || role < 1 || role > 3) {
++      return std::nullopt;
++    }
++    node.role = static_cast<edition::NodeRole>(role);
++    state.nodes.push_back(std::move(node));
++  }
++  if (!(input >> token_count) || token_count > 4096) return std::nullopt;
++  for (std::size_t index = 0; index != token_count; ++index) {
++    TokenRecord token;
++    if (!(input >> std::quoted(token.id) >> std::quoted(token.digest) >>
++          token.expires_at_unix_seconds >> token.consumed)) {
++      return std::nullopt;
++    }
++    state.tokens.push_back(std::move(token));
++  }
++  input >> std::ws;
++  return input.eof() && valid_state(state) ? std::optional{std::move(state)}
++                                          : std::nullopt;
++}
++
++class Lock final {
++ public:
++  explicit Lock(const std::filesystem::path& path) {
++    descriptor_ = ::open(path.c_str(), O_CREAT | O_CLOEXEC | O_RDWR, 0600);
++    if (descriptor_ >= 0 && ::flock(descriptor_, LOCK_EX) != 0) {
++      ::close(descriptor_);
++      descriptor_ = -1;
++    }
++  }
++  ~Lock() {
++    if (descriptor_ >= 0) ::close(descriptor_);
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return descriptor_ >= 0;
++  }
++
++ private:
++  int descriptor_{-1};
++};
++
++std::optional<State> load_path(const std::filesystem::path& path) {
++  std::ifstream input(path, std::ios::binary);
++  if (!input) return std::nullopt;
++  std::ostringstream bytes;
++  bytes << input.rdbuf();
++  if (!input.good() && !input.eof()) return std::nullopt;
++  return deserialize(bytes.str());
++}
++
++bool durable_write(const std::filesystem::path& directory,
++                   const std::filesystem::path& path, const State& state) {
++  const auto temporary =
++      directory / ("bootstrap.state.tmp." + std::to_string(::getpid()));
++  const auto bytes = serialize(state);
++  const int descriptor =
++      ::open(temporary.c_str(), O_CREAT | O_EXCL | O_CLOEXEC | O_WRONLY, 0600);
++  if (descriptor < 0) return false;
++  std::size_t written = 0;
++  while (written != bytes.size()) {
++    const auto count = ::write(descriptor, bytes.data() + written,
++                               bytes.size() - written);
++    if (count <= 0) {
++      ::close(descriptor);
++      ::unlink(temporary.c_str());
++      return false;
++    }
++    written += static_cast<std::size_t>(count);
++  }
++  const bool synced = ::fsync(descriptor) == 0;
++  const bool closed = ::close(descriptor) == 0;
++  if (!synced || !closed || ::rename(temporary.c_str(), path.c_str()) != 0) {
++    ::unlink(temporary.c_str());
++    return false;
++  }
++  const int parent = ::open(directory.c_str(), O_RDONLY | O_CLOEXEC);
++  const bool parent_synced = parent >= 0 && ::fsync(parent) == 0;
++  if (parent >= 0) ::close(parent);
++  return parent_synced;
++}
++
++std::uint32_t storage_count(const std::vector<edition::Node>& nodes) {
++  return static_cast<std::uint32_t>(std::count_if(
++      nodes.begin(), nodes.end(), [](const auto& node) {
++        return node.role == edition::NodeRole::storage;
++      }));
++}
++
++void apply_roster(std::vector<edition::Node>& nodes,
++                  const edition::Proposal& proposal) {
++  const auto found = std::find_if(nodes.begin(), nodes.end(), [&](const auto& n) {
++    return n.identity == proposal.target_identity;
++  });
++  switch (proposal.operation) {
++    case edition::Operation::join:
++      nodes.push_back({proposal.target_identity, proposal.target_role});
++      break;
++    case edition::Operation::rejoin: break;
++    case edition::Operation::replace: {
++      const auto old =
++          std::find_if(nodes.begin(), nodes.end(), [&](const auto& node) {
++            return node.identity == proposal.replaced_identity;
++          });
++      if (old != nodes.end()) *old = {proposal.target_identity, proposal.target_role};
++      break;
++    }
++    case edition::Operation::role_conversion:
++      if (found != nodes.end()) found->role = proposal.target_role;
++      break;
++    case edition::Operation::remove:
++      if (found != nodes.end()) nodes.erase(found);
++      break;
++  }
++}
++
++}  // namespace
++
++FileStateStore::FileStateStore(std::filesystem::path directory)
++    : directory_(std::move(directory)) {}
++
++std::optional<State> FileStateStore::load() const {
++  std::error_code error;
++  std::filesystem::create_directories(directory_, error);
++  if (error) return std::nullopt;
++  Lock lock(directory_ / "bootstrap.lock");
++  return lock ? load_path(directory_ / "bootstrap.state") : std::nullopt;
++}
++
++bool FileStateStore::create(const State& initial) {
++  if (!valid_state(initial)) return false;
++  std::error_code error;
++  std::filesystem::create_directories(directory_, error);
++  if (error) return false;
++  Lock lock(directory_ / "bootstrap.lock");
++  const auto path = directory_ / "bootstrap.state";
++  return lock && !std::filesystem::exists(path) &&
++         durable_write(directory_, path, initial);
++}
++
++bool FileStateStore::compare_exchange(std::uint64_t expected_revision,
++                                      const State& replacement) {
++  if (!valid_state(replacement) ||
++      replacement.revision != expected_revision + 1) {
++    return false;
++  }
++  Lock lock(directory_ / "bootstrap.lock");
++  const auto path = directory_ / "bootstrap.state";
++  const auto current = lock ? load_path(path) : std::nullopt;
++  return current && current->revision == expected_revision &&
++         current->cluster_id == replacement.cluster_id &&
++         durable_write(directory_, path, replacement);
++}
++
++bool FileStateStore::erase_pending(std::uint64_t expected_revision,
++                                   std::string_view cluster_id) {
++  Lock lock(directory_ / "bootstrap.lock");
++  const auto path = directory_ / "bootstrap.state";
++  const auto current = lock ? load_path(path) : std::nullopt;
++  if (!current || current->revision != expected_revision ||
++      current->cluster_id != cluster_id || current->phase != Phase::pending ||
++      ::unlink(path.c_str()) != 0) {
++    return false;
++  }
++  const int parent = ::open(directory_.c_str(), O_RDONLY | O_CLOEXEC);
++  const bool synced = parent >= 0 && ::fsync(parent) == 0;
++  if (parent >= 0) ::close(parent);
++  return synced;
++}
++
++Service::Service(StateStore& store,
++                 const edition::AdmissionCoordinator& admissions,
++                 edition::MutationPort& mutations) noexcept
++    : store_(store), admissions_(admissions), mutations_(mutations) {}
++
++Error Service::initialize_pending(std::string cluster_id,
++                                  std::string first_storage_identity) {
++  if (!token_text(cluster_id, 1, 128) ||
++      !token_text(first_storage_identity, 1, 128)) {
++    return {Errc::invalid_request, "bounded cluster and node identities required"};
++  }
++  State state;
++  state.cluster_id = std::move(cluster_id);
++  state.nodes.push_back(
++      {std::move(first_storage_identity), edition::NodeRole::storage});
++  return store_.create(state)
++             ? Error{}
++             : Error{Errc::already_initialized,
++                     "bootstrap state already exists or cannot be persisted"};
++}
++
++Result<IssuedToken> Service::issue_token(const TokenIssueRequest& request) {
++  if (!token_text(request.id, 1, 64) || !token_text(request.secret, 32, 128) ||
++      request.now_unix_seconds == 0 ||
++      request.expires_at_unix_seconds <= request.now_unix_seconds ||
++      request.expires_at_unix_seconds - request.now_unix_seconds >
++          kMaximumTokenLifetimeSeconds) {
++    return fail<IssuedToken>(Errc::invalid_request,
++                             "token entropy or bounded lifetime is invalid");
++  }
++  const auto current = store_.load();
++  if (!current) {
++    return fail<IssuedToken>(Errc::state_unavailable,
++                             "bootstrap state is unavailable");
++  }
++  if (std::any_of(current->tokens.begin(), current->tokens.end(),
++                  [&](const auto& token) { return token.id == request.id; })) {
++    return fail<IssuedToken>(Errc::invalid_request, "token id already exists");
++  }
++  State replacement = *current;
++  ++replacement.revision;
++  replacement.tokens.push_back(
++      {request.id, digest(request.secret), request.expires_at_unix_seconds,
++       false});
++  if (!store_.compare_exchange(current->revision, replacement)) {
++    return fail<IssuedToken>(Errc::stale_plan,
++                             "bootstrap state changed while issuing token");
++  }
++  return {IssuedToken{"hfsj_v1_" + request.id + "." + request.secret,
++                      request.expires_at_unix_seconds},
++          {}};
++}
++
++Result<JoinPlan> Service::plan_join(const JoinRequest& request) const {
++  if (request.operation == edition::Operation::remove) {
++    return fail<JoinPlan>(Errc::invalid_request,
++                          "the join service cannot remove members");
++  }
++  const auto current = store_.load();
++  if (!current) {
++    return fail<JoinPlan>(Errc::state_unavailable,
++                          "bootstrap state is unavailable");
++  }
++  edition::Proposal proposal;
++  proposal.operation = request.operation;
++  proposal.current_nodes = current->nodes;
++  proposal.target_identity = request.target_identity;
++  proposal.target_role = request.target_role;
++  proposal.replaced_identity = request.replaced_identity;
++  proposal.replaced_identity_fenced = request.replaced_identity_fenced;
++  proposal.topology_epoch = current->topology_epoch;
++  JoinPlan plan;
++  plan.expected_revision = current->revision;
++  plan.request = request;
++  plan.admission = admissions_.plan(proposal);
++  plan.phase_before = current->phase;
++  plan.phase_after = current->phase;
++
++  // The public edition boundary is evaluated before any token lookup. This
++  // guarantees one stable fifth-node result and zero token or mutation side
++  // effects through every transport.
++  if (!plan.admission.decision.admitted()) {
++    plan.id = plan_id("join", current->revision, plan.admission.id, "edition-deny");
++    return {std::move(plan), {}};
++  }
++  const auto decoded = split_token(request.token);
++  if (!decoded) {
++    return fail<JoinPlan>(Errc::token_unknown, "malformed bootstrap token");
++  }
++  const auto token = std::find_if(
++      current->tokens.begin(), current->tokens.end(), [&](const auto& record) {
++        return record.id == decoded->first;
++      });
++  if (token == current->tokens.end() ||
++      !constant_time_equal(token->digest, digest(decoded->second))) {
++    return fail<JoinPlan>(Errc::token_unknown, "unknown bootstrap token");
++  }
++  if (token->consumed) {
++    return fail<JoinPlan>(Errc::token_consumed, "bootstrap token was consumed");
++  }
++  if (request.now_unix_seconds == 0 ||
++      request.now_unix_seconds >= token->expires_at_unix_seconds) {
++    return fail<JoinPlan>(Errc::token_expired, "bootstrap token expired");
++  }
++  plan.token_id = token->id;
++  auto projected = current->nodes;
++  apply_roster(projected, proposal);
++  if (storage_count(projected) >= edition::kCommunityMinimumStorageNodes) {
++    plan.phase_after = Phase::serving;
++  }
++  plan.id = plan_id("join", current->revision, plan.admission.id, token->digest);
++  return {std::move(plan), {}};
++}
++
++JoinResponse Service::apply_join(const JoinPlan& requested,
++                                 std::string_view confirmation,
++                                 const edition::SafetyProof& safety) {
++  JoinResponse response;
++  auto current_plan = plan_join(requested.request);
++  if (!current_plan) {
++    response.error = current_plan.error;
++    return response;
++  }
++  response.plan = current_plan.value;
++  if (requested.schema_version != 1 || requested.id != current_plan.value->id ||
++      confirmation != current_plan.value->id ||
++      requested.expected_revision != current_plan.value->expected_revision) {
++    response.error = {Errc::stale_plan, "confirmation does not bind current state"};
++    return response;
++  }
++  if (!current_plan.value->admission.decision.admitted()) {
++    response.apply.decision = current_plan.value->admission.decision;
++    return response;
++  }
++  if (!safety.complete()) {
++    response.error = {Errc::mutation_failed,
++                      "host safety proof is incomplete"};
++    return response;
++  }
++  auto state = store_.load();
++  if (!state || state->revision != requested.expected_revision) {
++    response.error = {Errc::stale_plan, "bootstrap state changed before apply"};
++    return response;
++  }
++  const auto token = std::find_if(state->tokens.begin(), state->tokens.end(),
++                                  [&](const auto& record) {
++                                    return record.id == requested.token_id;
++                                  });
++  if (token == state->tokens.end() || token->consumed) {
++    response.error = {Errc::token_consumed, "bootstrap token was consumed"};
++    return response;
++  }
++  token->consumed = true;
++  const auto reserved_revision = ++state->revision;
++  if (!store_.compare_exchange(requested.expected_revision, *state)) {
++    response.error = {Errc::stale_plan, "token reservation lost a race"};
++    return response;
++  }
++  response.token_consumed = true;
++  response.apply = admissions_.apply(
++      requested.admission, requested.admission.id, safety, mutations_);
++  if (response.apply.decision.plan_only) {
++    response.error = {Errc::mutation_failed,
++                      std::string(response.apply.decision.stable_code())};
++    return response;
++  }
++  const auto reserved = store_.load();
++  if (!reserved || reserved->revision < reserved_revision) {
++    response.error = {Errc::stale_plan,
++                      "admission committed but state finalization requires recovery"};
++    return response;
++  }
++  State completed = *reserved;
++  const auto consumed = std::find_if(
++      completed.tokens.begin(), completed.tokens.end(), [&](const auto& record) {
++        return record.id == requested.token_id && record.consumed;
++      });
++  if (consumed == completed.tokens.end()) {
++    response.error = {Errc::stale_plan,
++                      "reserved token disappeared before finalization"};
++    return response;
++  }
++  apply_roster(completed.nodes, requested.admission.proposal);
++  completed.phase = requested.phase_after;
++  ++completed.topology_epoch;
++  ++completed.revision;
++  if (!store_.compare_exchange(reserved->revision, completed)) {
++    response.error = {Errc::stale_plan,
++                      "admission committed but state finalization requires recovery"};
++    return response;
++  }
++  response.changed = true;
++  return response;
++}
++
++Result<WipePlan> Service::plan_abandon() const {
++  const auto state = store_.load();
++  if (!state) {
++    return fail<WipePlan>(Errc::state_unavailable,
++                          "bootstrap state is unavailable");
++  }
++  if (state->phase != Phase::pending) {
++    return fail<WipePlan>(Errc::not_pending,
++                          "a SERVING cluster cannot use bootstrap cleanup");
++  }
++  WipePlan plan;
++  plan.expected_revision = state->revision;
++  plan.cluster_id = state->cluster_id;
++  plan.id = plan_id("abandoned-bootstrap-wipe", state->revision,
++                    state->cluster_id, "all-pending-state");
++  return {std::move(plan), {}};
++}
++
++Error Service::apply_abandon(const WipePlan& requested,
++                             std::string_view confirmation) {
++  const auto current = plan_abandon();
++  if (!current || requested.schema_version != 1 ||
++      requested.id != current.value->id || confirmation != current.value->id ||
++      requested.expected_revision != current.value->expected_revision ||
++      requested.cluster_id != current.value->cluster_id) {
++    return {Errc::stale_plan, "wipe confirmation does not bind pending state"};
++  }
++  return store_.erase_pending(requested.expected_revision,
++                              requested.cluster_id)
++             ? Error{}
++             : Error{Errc::stale_plan,
++                     "pending bootstrap changed before cleanup"};
++}
++
++DirectRpc::DirectRpc(Service& service) noexcept : service_(service) {}
++
++JoinResponse DirectRpc::handle(const RpcRequest& request,
++                               const edition::SafetyProof& host_safety) {
++  const auto plan = service_.plan_join(request.join);
++  if (!plan) {
++    JoinResponse response;
++    response.error = plan.error;
++    return response;
++  }
++  if (request.mode == RpcMode::plan_only ||
++      !plan.value->admission.decision.admitted()) {
++    JoinResponse response;
++    response.plan = plan.value;
++    response.apply.decision = plan.value->admission.decision;
++    return response;
++  }
++  return service_.apply_join(*plan.value, request.confirmation, host_safety);
++}
++
++std::string_view to_string(Phase phase) noexcept {
++  return phase == Phase::serving ? "SERVING" : "PENDING";
++}
++
++std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_request: return "invalid_request";
++    case Errc::state_unavailable: return "state_unavailable";
++    case Errc::already_initialized: return "already_initialized";
++    case Errc::token_unknown: return "token_unknown";
++    case Errc::token_expired: return "token_expired";
++    case Errc::token_consumed: return "token_consumed";
++    case Errc::stale_plan: return "stale_plan";
++    case Errc::not_pending: return "not_pending";
++    case Errc::mutation_failed: return "mutation_failed";
++  }
++  return "invalid_request";
++}
++
++}  // namespace harnessfs::community::bootstrap
+diff --git a/src/control/extensions/HFS-C-0039/bootstrap.hpp b/src/control/extensions/HFS-C-0039/bootstrap.hpp
+new file mode 100644
+index 0000000..7ff04f8
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0039/bootstrap.hpp
+@@ -0,0 +1,187 @@
++#pragma once
++
++#include <cstdint>
++#include <filesystem>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/edition/rpc.hpp>
++
++namespace harnessfs::community::bootstrap {
++
++inline constexpr std::uint64_t kMaximumTokenLifetimeSeconds = 3600;
++
++enum class Phase : std::uint8_t { pending = 1, serving = 2 };
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_request,
++  state_unavailable,
++  already_initialized,
++  token_unknown,
++  token_expired,
++  token_consumed,
++  stale_plan,
++  not_pending,
++  mutation_failed,
++};
++
++struct Error {
++  Errc code{Errc::none};
++  std::string detail;
++  friend bool operator==(const Error&, const Error&) = default;
++};
++
++template <class T>
++struct Result {
++  std::optional<T> value;
++  Error error;
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value.has_value();
++  }
++};
++
++struct TokenRecord {
++  std::string id;
++  std::string digest;
++  std::uint64_t expires_at_unix_seconds{};
++  bool consumed{};
++  friend bool operator==(const TokenRecord&, const TokenRecord&) = default;
++};
++
++struct State {
++  std::uint32_t schema_version{1};
++  std::uint64_t revision{1};
++  std::string cluster_id;
++  Phase phase{Phase::pending};
++  std::uint64_t topology_epoch{1};
++  std::vector<edition::Node> nodes;
++  std::vector<TokenRecord> tokens;
++  friend bool operator==(const State&, const State&) = default;
++};
++
++// Implementations must make compare_exchange and erase_pending durable and
++// mutually exclusive across processes. A token reservation is therefore an
++// at-most-once boundary even if the caller crashes during admission.
++class StateStore {
++ public:
++  virtual ~StateStore() = default;
++  [[nodiscard]] virtual std::optional<State> load() const = 0;
++  [[nodiscard]] virtual bool create(const State& initial) = 0;
++  [[nodiscard]] virtual bool compare_exchange(std::uint64_t expected_revision,
++                                              const State& replacement) = 0;
++  [[nodiscard]] virtual bool erase_pending(std::uint64_t expected_revision,
++                                           std::string_view cluster_id) = 0;
++};
++
++class FileStateStore final : public StateStore {
++ public:
++  explicit FileStateStore(std::filesystem::path directory);
++  [[nodiscard]] std::optional<State> load() const override;
++  [[nodiscard]] bool create(const State& initial) override;
++  [[nodiscard]] bool compare_exchange(std::uint64_t expected_revision,
++                                      const State& replacement) override;
++  [[nodiscard]] bool erase_pending(std::uint64_t expected_revision,
++                                   std::string_view cluster_id) override;
++
++ private:
++  std::filesystem::path directory_;
++};
++
++struct TokenIssueRequest {
++  std::string id;
++  // Caller-supplied CSPRNG output. Only its digest is persisted.
++  std::string secret;
++  std::uint64_t now_unix_seconds{};
++  std::uint64_t expires_at_unix_seconds{};
++};
++
++struct IssuedToken {
++  std::string encoded;
++  std::uint64_t expires_at_unix_seconds{};
++};
++
++struct JoinRequest {
++  edition::Operation operation{edition::Operation::join};
++  std::string target_identity;
++  edition::NodeRole target_role{edition::NodeRole::storage};
++  std::string replaced_identity;
++  bool replaced_identity_fenced{};
++  std::string token;
++  std::uint64_t now_unix_seconds{};
++};
++
++struct JoinPlan {
++  std::uint32_t schema_version{1};
++  std::uint64_t expected_revision{};
++  JoinRequest request;
++  edition::AdmissionPlan admission;
++  Phase phase_before{Phase::pending};
++  Phase phase_after{Phase::pending};
++  std::string token_id;
++  std::string id;
++};
++
++struct JoinResponse {
++  std::optional<JoinPlan> plan;
++  edition::ApplyResult apply;
++  Error error;
++  bool changed{};
++  bool token_consumed{};
++};
++
++struct WipePlan {
++  std::uint32_t schema_version{1};
++  std::uint64_t expected_revision{};
++  std::string cluster_id;
++  std::string id;
++};
++
++class Service final {
++ public:
++  Service(StateStore& store, const edition::AdmissionCoordinator& admissions,
++          edition::MutationPort& mutations) noexcept;
++
++  [[nodiscard]] Error initialize_pending(std::string cluster_id,
++                                         std::string first_storage_identity);
++  [[nodiscard]] Result<IssuedToken> issue_token(
++      const TokenIssueRequest& request);
++  [[nodiscard]] Result<JoinPlan> plan_join(const JoinRequest& request) const;
++  [[nodiscard]] JoinResponse apply_join(
++      const JoinPlan& plan, std::string_view confirmation,
++      const edition::SafetyProof& safety);
++  [[nodiscard]] Result<WipePlan> plan_abandon() const;
++  [[nodiscard]] Error apply_abandon(const WipePlan& plan,
++                                    std::string_view confirmation);
++
++ private:
++  StateStore& store_;
++  const edition::AdmissionCoordinator& admissions_;
++  edition::MutationPort& mutations_;
++};
++
++enum class RpcMode : std::uint8_t { plan_only = 1, apply = 2 };
++struct RpcRequest {
++  RpcMode mode{RpcMode::plan_only};
++  JoinRequest join;
++  std::string confirmation;
++};
++
++// CLI and network transports call this exact handler. Edition denials are
++// successful plan-only responses and never reach token reservation or ports.
++class DirectRpc final {
++ public:
++  explicit DirectRpc(Service& service) noexcept;
++  [[nodiscard]] JoinResponse handle(
++      const RpcRequest& request,
++      const edition::SafetyProof& host_safety = {});
++
++ private:
++  Service& service_;
++};
++
++[[nodiscard]] std::string_view to_string(Phase phase) noexcept;
++[[nodiscard]] std::string_view to_string(Errc error) noexcept;
++
++}  // namespace harnessfs::community::bootstrap
+diff --git a/src/control/extensions/HFS-C-0039/hfs-module.cmake b/src/control/extensions/HFS-C-0039/hfs-module.cmake
+new file mode 100644
+index 0000000..ffb788b
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0039/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME community_bootstrap
++    TYPE STATIC_LIBRARY
++    SOURCES bootstrap.cc
++    MODULE_DEPENDENCIES control edition_admission_rpc edition_membership
++  )
++  target_include_directories(
++    hfs_community_bootstrap
++    PUBLIC "${HFS_REPOSITORY_ROOT}"
++  )
++endif()
+diff --git a/tests/package/bootstrap_contract_test.cc b/tests/package/bootstrap_contract_test.cc
+new file mode 100644
+index 0000000..9790e5e
+--- /dev/null
++++ b/tests/package/bootstrap_contract_test.cc
+@@ -0,0 +1,241 @@
++#include "src/control/extensions/HFS-C-0039/bootstrap.hpp"
++
++#include <filesystem>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++#include <unistd.h>
++
++namespace {
++
++using namespace harnessfs;
++using namespace harnessfs::community::bootstrap;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                    \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++class MemoryStore final : public StateStore {
++ public:
++  std::optional<State> load() const override { return state; }
++  bool create(const State& value) override {
++    if (state) return false;
++    state = value;
++    return true;
++  }
++  bool compare_exchange(std::uint64_t revision,
++                        const State& replacement) override {
++    if (!state || state->revision != revision ||
++        replacement.revision != revision + 1) {
++      return false;
++    }
++    state = replacement;
++    return true;
++  }
++  bool erase_pending(std::uint64_t revision,
++                     std::string_view cluster) override {
++    if (!state || state->revision != revision ||
++        state->cluster_id != cluster || state->phase != Phase::pending) {
++      return false;
++    }
++    state.reset();
++    return true;
++  }
++  std::optional<State> state;
++};
++
++class Mutations final : public edition::MutationPort {
++ public:
++  bool raft_quorum_available(std::uint64_t) const noexcept override {
++    ++quorum_checks;
++    return true;
++  }
++  bool commit_raft_membership(const edition::Proposal&) override {
++    stages.emplace_back("raft");
++    return true;
++  }
++  bool format_storage_devices(const edition::Proposal&) override {
++    stages.emplace_back("format");
++    return true;
++  }
++  bool enable_shard_placement(const edition::Proposal&) override {
++    stages.emplace_back("shards");
++    return true;
++  }
++  mutable unsigned quorum_checks{};
++  std::vector<std::string> stages;
++};
++
++edition::SafetyProof safe() { return {true, true, true, true, true, true}; }
++
++std::string secret(unsigned value) {
++  return std::string(48, static_cast<char>('a' + value));
++}
++
++IssuedToken issue(Service& service, unsigned value, std::uint64_t now = 100) {
++  auto issued = service.issue_token(
++      {"token-" + std::to_string(value), secret(value), now, now + 300});
++  REQUIRE(issued);
++  return *issued.value;
++}
++
++JoinResponse join(Service& service, const IssuedToken& token,
++                  std::string identity, edition::NodeRole role,
++                  std::uint64_t now = 101) {
++  JoinRequest request;
++  request.target_identity = std::move(identity);
++  request.target_role = role;
++  request.token = token.encoded;
++  request.now_unix_seconds = now;
++  auto plan = service.plan_join(request);
++  REQUIRE(plan);
++  REQUIRE(plan.value->admission.decision.admitted());
++  REQUIRE(plan.value->admission.decision.plan_only);
++  auto applied = service.apply_join(*plan.value, plan.value->id, safe());
++  REQUIRE(applied.error.code == Errc::none);
++  REQUIRE(applied.changed);
++  REQUIRE(applied.token_consumed);
++  REQUIRE(!applied.apply.decision.plan_only);
++  return applied;
++}
++
++void pending_to_serving_and_two_through_four_join() {
++  MemoryStore store;
++  Mutations mutations;
++  const edition::DecisionEngine decisions;
++  const edition::AdmissionCoordinator admissions(decisions);
++  Service service(store, admissions, mutations);
++  REQUIRE(service.initialize_pending("cluster-1", "storage-1").code ==
++          Errc::none);
++  REQUIRE(store.state->phase == Phase::pending);
++
++  const auto second = issue(service, 1);
++  JoinRequest second_request{edition::Operation::join, "storage-2",
++                             edition::NodeRole::storage, {}, false,
++                             second.encoded, 101};
++  auto planned = service.plan_join(second_request);
++  REQUIRE(planned && planned.value->phase_before == Phase::pending);
++  REQUIRE(planned.value->phase_after == Phase::serving);
++  REQUIRE(mutations.stages.empty());
++  DirectRpc rpc(service);
++  auto rpc_plan = rpc.handle({RpcMode::plan_only, second_request, {}});
++  REQUIRE(rpc_plan.plan && !rpc_plan.changed && mutations.stages.empty());
++  auto unsafe = service.apply_join(*planned.value, planned.value->id, {});
++  REQUIRE(unsafe.error.code == Errc::mutation_failed);
++  REQUIRE(!unsafe.token_consumed && mutations.stages.empty());
++  auto applied = rpc.handle(
++      {RpcMode::apply, second_request, planned.value->id}, safe());
++  REQUIRE(applied.changed && store.state->phase == Phase::serving);
++  REQUIRE(store.state->nodes.size() == 2);
++
++  second_request.target_identity = "storage-replay";
++  auto replay = service.plan_join(second_request);
++  REQUIRE(!replay && replay.error.code == Errc::token_consumed);
++  join(service, issue(service, 2), "storage-3", edition::NodeRole::storage);
++  join(service, issue(service, 3), "storage-4", edition::NodeRole::storage);
++  REQUIRE(store.state->nodes.size() == 4);
++}
++
++void edition_boundary_precedes_tokens_and_mutation() {
++  MemoryStore store;
++  Mutations mutations;
++  const edition::DecisionEngine decisions;
++  const edition::AdmissionCoordinator admissions(decisions);
++  Service service(store, admissions, mutations);
++  REQUIRE(service.initialize_pending("cluster-2", "storage-1").code ==
++          Errc::none);
++  join(service, issue(service, 1), "storage-2", edition::NodeRole::storage);
++  join(service, issue(service, 2), "storage-3", edition::NodeRole::storage);
++  join(service, issue(service, 3), "storage-4", edition::NodeRole::storage);
++
++  const auto client_token = issue(service, 4);
++  join(service, client_token, "client-1", edition::NodeRole::client);
++  join(service, issue(service, 5), "witness-1",
++       edition::NodeRole::metadata_witness);
++  REQUIRE(store.state->nodes.size() == 6);
++
++  JoinRequest fifth{edition::Operation::join, "storage-5",
++                    edition::NodeRole::storage, {}, false,
++                    "deliberately-invalid-token", 101};
++  auto plan = service.plan_join(fifth);
++  REQUIRE(plan);
++  REQUIRE(plan.value->admission.decision.outcome ==
++          edition::Outcome::enterprise_required);
++  REQUIRE(plan.value->admission.decision.stable_code() ==
++          "enterprise_required");
++  DirectRpc rpc(service);
++  const auto before = store.state;
++  const auto stage_count = mutations.stages.size();
++  auto response = rpc.handle({RpcMode::apply, fifth, "stale-or-absent"}, safe());
++  REQUIRE(response.plan);
++  REQUIRE(response.apply.decision.outcome ==
++          edition::Outcome::enterprise_required);
++  REQUIRE(response.plan->id == plan.value->id);
++  REQUIRE(!response.changed && !response.token_consumed);
++  REQUIRE(store.state == before && mutations.stages.size() == stage_count);
++
++  JoinRequest conversion{edition::Operation::role_conversion, "client-1",
++                         edition::NodeRole::storage, {}, false,
++                         "also-invalid", 101};
++  auto conversion_plan = service.plan_join(conversion);
++  REQUIRE(conversion_plan);
++  REQUIRE(conversion_plan.value->admission.decision.outcome ==
++          edition::Outcome::enterprise_required);
++  REQUIRE(store.state == before);
++}
++
++void expiry_restart_and_abandoned_cleanup() {
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-bootstrap-contract-" + std::to_string(::getpid()));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  Mutations mutations;
++  const edition::DecisionEngine decisions;
++  const edition::AdmissionCoordinator admissions(decisions);
++  FileStateStore first(root);
++  Service service(first, admissions, mutations);
++  REQUIRE(service.initialize_pending("cluster-3", "storage-1").code ==
++          Errc::none);
++  const auto expiring = issue(service, 1, 500);
++
++  FileStateStore restarted_store(root);
++  Service restarted(restarted_store, admissions, mutations);
++  JoinRequest late{edition::Operation::join, "storage-2",
++                   edition::NodeRole::storage, {}, false, expiring.encoded,
++                   801};
++  const auto expired = restarted.plan_join(late);
++  REQUIRE(!expired && expired.error.code == Errc::token_expired);
++
++  auto wipe = restarted.plan_abandon();
++  REQUIRE(wipe);
++  REQUIRE(restarted.apply_abandon(*wipe.value, "wrong").code ==
++          Errc::stale_plan);
++  REQUIRE(restarted_store.load());
++  REQUIRE(restarted.apply_abandon(*wipe.value, wipe.value->id).code ==
++          Errc::none);
++  REQUIRE(!restarted_store.load());
++  REQUIRE(!std::filesystem::exists(root / "bootstrap.state"));
++  std::filesystem::remove_all(root, ignored);
++}
++
++}  // namespace
++
++int main() {
++  try {
++    pending_to_serving_and_two_through_four_join();
++    edition_boundary_precedes_tokens_and_mutation();
++    expiry_restart_and_abandoned_cleanup();
++    return 0;
++  } catch (const std::exception& error) {
++    std::cerr << error.what() << '\n';
++    return 1;
++  }
++}
+diff --git a/tests/package/hfs-module.cmake b/tests/package/hfs-module.cmake
+new file mode 100644
+index 0000000..043376d
+--- /dev/null
++++ b/tests/package/hfs-module.cmake
+@@ -0,0 +1,42 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  hfs_add_cpp_module(
++    NAME community_bootstrap_contract
++    TYPE TEST
++    SOURCES bootstrap_contract_test.cc
++    MODULE_DEPENDENCIES community_bootstrap edition_membership
++  )
++  target_include_directories(
++    hfs_community_bootstrap_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}"
++  )
++  set_tests_properties(
++    cpp.community_bootstrap_contract
++    PROPERTIES LABELS "cpp;unit;package;Raft-fault" TIMEOUT 30
++  )
++
++  add_test(
++    NAME cli.community_join_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/join_cli_contract_test.cmake"
++  )
++  set_tests_properties(
++    cli.community_join_contract
++    PROPERTIES LABELS "cpp;cli;package" TIMEOUT 30
++  )
++
++  add_test(
++    NAME package.community_deb_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            "-DHFS_DAEMON=$<TARGET_FILE:hfs_hfsd>"
++            "-DHFS_PACKAGING=${HFS_REPOSITORY_ROOT}/packaging"
++            "-DHFS_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/package-contract"
++            "-DHFS_CMAKE_COMMAND=${CMAKE_COMMAND}"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/package_contract_test.cmake"
++  )
++  set_tests_properties(
++    package.community_deb_contract
++    PROPERTIES LABELS "cpp;package;upgrade" TIMEOUT 120
++  )
++endif()
+diff --git a/tests/package/join_cli_contract_test.cmake b/tests/package/join_cli_contract_test.cmake
+new file mode 100644
+index 0000000..5532c20
+--- /dev/null
++++ b/tests/package/join_cli_contract_test.cmake
+@@ -0,0 +1,42 @@
++foreach(required HFS_CLI)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++function(run_join role count expected)
++  execute_process(
++    COMMAND "${HFS_CLI}" join 10.42.0.12 --token redacted-token
++            --disk /dev/nvme1n1 --identity test-${role}-${count}
++            --role ${role} --current-storage ${count} --plan
++    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
++  )
++  if(NOT status EQUAL 0 OR
++     NOT output MATCHES "EDITION_DECISION ${expected}" OR
++     NOT output MATCHES "PLAN_ONLY yes" OR
++     NOT output MATCHES "NO_CHANGES_APPLIED" OR
++     output MATCHES "redacted-token")
++    message(FATAL_ERROR
++      "join CLI contract failed: status=${status} stdout=${output} stderr=${error}")
++  endif()
++endfunction()
++
++run_join(storage 1 admitted)
++run_join(storage 2 admitted)
++run_join(storage 3 admitted)
++run_join(storage 4 enterprise_required)
++run_join(client 4 admitted)
++run_join(witness 4 admitted)
++
++execute_process(
++  COMMAND "${HFS_CLI}" join 10.42.0.15 --token ignored --disk /dev/nvme4n1
++          --identity storage-5 --role storage --current-storage 4
++          --apply edition-plan-v1:stale
++  RESULT_VARIABLE denied_apply OUTPUT_VARIABLE denied_output
++  ERROR_VARIABLE denied_error
++)
++if(NOT denied_apply EQUAL 0 OR
++   NOT denied_output MATCHES "EDITION_DECISION enterprise_required" OR
++   NOT denied_output MATCHES "NO_CHANGES_APPLIED")
++  message(FATAL_ERROR "fifth-node apply did not remain plan-only")
++endif()
+diff --git a/tests/package/package_contract_test.cmake b/tests/package/package_contract_test.cmake
+new file mode 100644
+index 0000000..3541882
+--- /dev/null
++++ b/tests/package/package_contract_test.cmake
+@@ -0,0 +1,166 @@
++foreach(required HFS_CLI HFS_DAEMON HFS_PACKAGING HFS_TEST_ROOT HFS_CMAKE_COMMAND)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++find_program(OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
++find_program(DPKG_DEB_EXECUTABLE NAMES dpkg-deb REQUIRED)
++find_program(DPKG_EXECUTABLE NAMES dpkg REQUIRED)
++find_program(DPKG_QUERY_EXECUTABLE NAMES dpkg-query REQUIRED)
++file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
++file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
++
++function(build_deb name version output)
++  set(tree "${HFS_TEST_ROOT}/${name}")
++  execute_process(
++    COMMAND "${HFS_CMAKE_COMMAND}" -E env LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
++            "${HFS_CMAKE_COMMAND}" -S "${HFS_PACKAGING}" -B "${tree}"
++            "-DHFS_CLI=${HFS_CLI}" "-DHFS_DAEMON=${HFS_DAEMON}"
++            "-DHFS_PACKAGE_VERSION=${version}"
++    RESULT_VARIABLE configure_status OUTPUT_VARIABLE configure_output
++    ERROR_VARIABLE configure_error
++  )
++  if(NOT configure_status EQUAL 0)
++    message(FATAL_ERROR "package configure failed: ${configure_output}${configure_error}")
++  endif()
++  execute_process(
++    COMMAND "${HFS_CMAKE_COMMAND}" -E env LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=0
++            "${HFS_CMAKE_COMMAND}" --build "${tree}" --target package
++    RESULT_VARIABLE package_status OUTPUT_VARIABLE package_output
++    ERROR_VARIABLE package_error
++  )
++  if(NOT package_status EQUAL 0)
++    message(FATAL_ERROR "package build failed: ${package_output}${package_error}")
++  endif()
++  file(GLOB packages "${tree}/harnessfs_${version}_*.deb")
++  list(LENGTH packages package_count)
++  if(NOT package_count EQUAL 1)
++    message(FATAL_ERROR "expected one DEB, found ${package_count}: ${packages}")
++  endif()
++  list(GET packages 0 package)
++  set(${output} "${package}" PARENT_SCOPE)
++endfunction()
++
++build_deb(first 0.1.0 first_deb)
++build_deb(second 0.1.0 second_deb)
++file(SHA256 "${first_deb}" first_digest)
++file(SHA256 "${second_deb}" second_digest)
++if(NOT first_digest STREQUAL second_digest)
++  message(FATAL_ERROR "clean Community package builds are not reproducible")
++endif()
++
++execute_process(
++  COMMAND "${OPENSSL_EXECUTABLE}" genpkey -algorithm RSA
++          -pkeyopt rsa_keygen_bits:2048 -out "${HFS_TEST_ROOT}/release.key"
++  RESULT_VARIABLE key_status OUTPUT_QUIET ERROR_QUIET
++)
++if(NOT key_status EQUAL 0)
++  message(FATAL_ERROR "unable to create isolated release test key")
++endif()
++foreach(signature first.sig second.sig)
++  execute_process(
++    COMMAND "${HFS_CMAKE_COMMAND}" "-DINPUT=${first_deb}"
++            "-DPRIVATE_KEY=${HFS_TEST_ROOT}/release.key"
++            "-DSIGNATURE=${HFS_TEST_ROOT}/${signature}"
++            "-DPUBLIC_KEY=${HFS_TEST_ROOT}/release.pub"
++            -P "${HFS_PACKAGING}/sign.cmake"
++    RESULT_VARIABLE sign_status OUTPUT_VARIABLE sign_output ERROR_VARIABLE sign_error
++  )
++  if(NOT sign_status EQUAL 0)
++    message(FATAL_ERROR "signing failed: ${sign_output}${sign_error}")
++  endif()
++endforeach()
++file(SHA256 "${HFS_TEST_ROOT}/first.sig" first_signature)
++file(SHA256 "${HFS_TEST_ROOT}/second.sig" second_signature)
++if(NOT first_signature STREQUAL second_signature)
++  message(FATAL_ERROR "signatures over identical packages are not reproducible")
++endif()
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" "-DINPUT=${first_deb}"
++          "-DSIGNATURE=${HFS_TEST_ROOT}/first.sig"
++          "-DPUBLIC_KEY=${HFS_TEST_ROOT}/release.pub"
++          -P "${HFS_PACKAGING}/verify.cmake"
++  RESULT_VARIABLE verify_status
++)
++if(NOT verify_status EQUAL 0)
++  message(FATAL_ERROR "offline package signature verification failed")
++endif()
++file(COPY_FILE "${first_deb}" "${HFS_TEST_ROOT}/tampered.deb")
++file(APPEND "${HFS_TEST_ROOT}/tampered.deb" "tamper")
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" "-DINPUT=${HFS_TEST_ROOT}/tampered.deb"
++          "-DSIGNATURE=${HFS_TEST_ROOT}/first.sig"
++          "-DPUBLIC_KEY=${HFS_TEST_ROOT}/release.pub"
++          -P "${HFS_PACKAGING}/verify.cmake"
++  RESULT_VARIABLE tampered_status OUTPUT_QUIET ERROR_QUIET
++)
++if(tampered_status EQUAL 0)
++  message(FATAL_ERROR "tampered package signature was accepted")
++endif()
++
++execute_process(COMMAND "${DPKG_DEB_EXECUTABLE}" -c "${first_deb}"
++                RESULT_VARIABLE list_status OUTPUT_VARIABLE inventory)
++if(NOT list_status EQUAL 0)
++  message(FATAL_ERROR "dpkg-deb rejected the package")
++endif()
++set(executables)
++string(REPLACE "\n" ";" inventory_lines "${inventory}")
++foreach(line IN LISTS inventory_lines)
++  if(line MATCHES "^-[^ ]+ .*\\./")
++    string(SUBSTRING "${line}" 0 10 mode)
++    if(mode MATCHES "[xstST]")
++      list(APPEND executables "${line}")
++    endif()
++  endif()
++endforeach()
++list(LENGTH executables executable_count)
++if(NOT executable_count EQUAL 2 OR
++   NOT inventory MATCHES "\\./usr/bin/hfs([^d]|$)" OR
++   NOT inventory MATCHES "\\./usr/bin/hfsd")
++  message(FATAL_ERROR "package must contain exactly the hfs and hfsd executables:\n${inventory}")
++endif()
++string(TOLOWER "${inventory}" lower_inventory)
++foreach(forbidden "hfs.ko" "sidecar" "/hfs-mount" "/hfs-supervisor" "/hfs-web")
++  if(lower_inventory MATCHES "${forbidden}")
++    message(FATAL_ERROR "forbidden product artifact shipped: ${forbidden}")
++  endif()
++endforeach()
++
++# Use dpkg's alternate root and database to exercise real installation,
++# upgrade, and explicit downgrade without mutating the host package database.
++build_deb(upgrade 0.2.0 upgrade_deb)
++set(root "${HFS_TEST_ROOT}/root")
++file(MAKE_DIRECTORY "${root}/var/lib/dpkg/updates")
++file(WRITE "${root}/var/lib/dpkg/status" "")
++set(package_path "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
++foreach(operation
++    "${first_deb}|0.1.0|none"
++    "${upgrade_deb}|0.2.0|none"
++    "${first_deb}|0.1.0|--force-downgrade")
++  string(REPLACE "|" ";" fields "${operation}")
++  list(GET fields 0 package)
++  list(GET fields 1 expected_version)
++  list(GET fields 2 downgrade)
++  if(downgrade STREQUAL "none")
++    set(downgrade)
++  endif()
++  execute_process(
++    COMMAND "${HFS_CMAKE_COMMAND}" -E env "PATH=${package_path}"
++            "${DPKG_EXECUTABLE}" "--root=${root}"
++            "--admindir=${root}/var/lib/dpkg" --force-not-root
++            --force-script-chrootless --force-depends ${downgrade}
++            --install "${package}"
++    RESULT_VARIABLE install_status OUTPUT_QUIET ERROR_QUIET
++  )
++  execute_process(
++    COMMAND "${DPKG_QUERY_EXECUTABLE}" "--admindir=${root}/var/lib/dpkg"
++            -W "-f=\${Status} \${Version}" harnessfs
++    RESULT_VARIABLE query_status OUTPUT_VARIABLE package_status
++  )
++  if(NOT install_status EQUAL 0 OR NOT query_status EQUAL 0 OR
++     NOT package_status STREQUAL "install ok installed ${expected_version}" OR
++     NOT EXISTS "${root}/usr/bin/hfs" OR NOT EXISTS "${root}/usr/bin/hfsd")
++    message(FATAL_ERROR
++      "install/upgrade/rollback failed for ${package}: ${package_status}")
++  endif()
++endforeach()

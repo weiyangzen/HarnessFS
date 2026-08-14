@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/repair/repair-flow-certificate.v1.schema.json",
+  "title": "HarnessFS signed Community repair-flow certificate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "gate", "signer_id", "report", "signed_payload",
+    "signature"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "gate": {
+      "enum": [
+        "community_self_healing", "community_runtime", "community_release"
+      ]
+    },
+    "signer_id": {"type": "string", "minLength": 1, "maxLength": 255},
+    "report": {
+      "$ref": "repair-flow-report.v1.schema.json"
+    },
+    "signed_payload": {"type": "string", "minLength": 1},
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+  },
+  "x-harnessfs-rules": [
+    "signed_payload_is_canonical_gate_signer_and_report_encoding",
+    "signature_verifies_over_exact_signed_payload",
+    "report_is_recomputed_before_authority_is_trusted",
+    "self_healing_gate_requires_every_scenario_self_heals_in_place",
+    "runtime_and_release_gates_require_complete_community_matrix",
+    "planning_only_reports_are_never_accepted_by_any_community_gate"
+  ]
+}

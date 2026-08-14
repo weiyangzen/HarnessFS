@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/community-evidence-v1.schema.json",
+  "title": "HarnessFS Community checksum-bound evidence bundle v1",
+  "description": "The canonical UTF-8 line encoding is normative; this schema describes its logical records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "manifest", "samples", "manifest_sha256", "bundle_sha256"],
+  "properties": {
+    "schema_version": {"const": "harnessfs-community-evidence-v1"},
+    "manifest": {"$ref": "#/$defs/manifest"},
+    "samples": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/sample"}},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "bundle_sha256": {"$ref": "#/$defs/digest"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "positive": {"type": "integer", "minimum": 1},
+    "manifest": {
+      "type": "object", "additionalProperties": false,
+      "required": ["protocol_sha256", "preregistration_sha256", "sealed_at", "scored_results_not_before", "observed_at", "repetitions", "bootstrap_resamples", "bootstrap_seed", "practical_margin", "systems", "cells", "blocks", "thresholds", "claims"],
+      "properties": {
+        "protocol_sha256": {"$ref": "#/$defs/digest"}, "preregistration_sha256": {"$ref": "#/$defs/digest"},
+        "sealed_at": {"$ref": "#/$defs/positive"}, "scored_results_not_before": {"$ref": "#/$defs/positive"}, "observed_at": {"$ref": "#/$defs/positive"},
+        "repetitions": {"$ref": "#/$defs/positive"}, "bootstrap_resamples": {"const": 10000}, "bootstrap_seed": {"type": "integer", "minimum": 0},
+        "practical_margin": {"type": "number", "const": 0.05}, "systems": {"type": "array", "minItems": 5},
+        "cells": {"type": "array", "minItems": 1}, "blocks": {"type": "array", "minItems": 1}, "thresholds": {"type": "array"},
+        "claims": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "sample": {
+      "type": "object", "additionalProperties": false,
+      "required": ["run_id", "cell_id", "system", "block_id", "status", "correctness", "durability_profile", "observed_at", "raw_outcome", "raw_sha256", "parser_input", "parser_input_sha256", "metrics"],
+      "properties": {
+        "run_id": {"$ref": "#/$defs/digest"}, "cell_id": {"$ref": "#/$defs/digest"},
+        "system": {"type": "string", "minLength": 1}, "block_id": {"type": "string", "minLength": 1},
+        "status": {"enum": ["completed", "failed", "timed_out", "excluded"]}, "correctness": {"type": "boolean"},
+        "durability_profile": {"type": "string", "minLength": 1}, "observed_at": {"$ref": "#/$defs/positive"},
+        "raw_outcome": {"type": "string"}, "raw_sha256": {"$ref": "#/$defs/digest"},
+        "parser_input": {"type": "string"}, "parser_input_sha256": {"$ref": "#/$defs/digest"},
+        "metrics": {"type": "object", "additionalProperties": {"type": "number", "finite": true}}
+      }
+    }
+  }
+}

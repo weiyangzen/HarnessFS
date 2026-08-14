@@ -1,0 +1,296 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0007",
+  "claim_id": "hfs-c-0007-1786309732-b7fb78b36d",
+  "integration_id": "master-hfs-c-0007-1786310639-e2be2da2",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 6,
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "validation_registry_digest": "cf538a9d62783a413d2e75f0c5515985ef5cd788dc4d6ad7d154599972a8af5c",
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "integration_card_sha256": "9ef14b3bd01e71a1e770268abba86f6a93aa3f1076349aa3712a94ab3e4e6ce8",
+  "handoff_digest": "7119fb12a0dcdfbbcddbffdf114f7857e4d17ac0a95ce84cf50eee67fc9c412b",
+  "worker_claim_sha256": "3556292ee4c343dc9c95aba8e6a09dd9fd32924f393f1328f800e3460fbe3e0c",
+  "worker_result_sha256": "885afd7fbdc74ec5d88a822911ae9151624aee9a29b2950f34748ec12f30371a",
+  "worker_patch_sha256": "5b1687099cb80fbbad3de4ac2c97502dc71bee5de47239cb5af8c2dcac97c428",
+  "worker_loc_auditor_sha256": "3803cc8c7690343ef4d7e561874f0ff0c59b138c5f2665710b4d61c22fb75fe2",
+  "acceptance_amendment": {
+    "reason": "The downstream HFS-C-0009 M0 gate exposed cross-profile CMake test registration in the Rust-only profile.",
+    "same_claim_thread_goal": {
+      "claim_id": "hfs-c-0007-1786309732-b7fb78b36d",
+      "thread_id": "019fe85b-6b49-7862-8454-fbdffaf6cfa8",
+      "goal_id": "f41d6a1f-30d5-4669-9bf3-752c3737544b",
+      "repair_attempt": 1
+    },
+    "changed_path": "tests/property/repair/hfs-module.cmake",
+    "delta": {
+      "additions": 1,
+      "deletions": 1,
+      "total": 2,
+      "prior_accepted_total": 2118,
+      "amended_total": 2120,
+      "planned_max": 4600,
+      "max_exclusive": 5000
+    },
+    "worker_result_sha256": "67278eec2201ec918f56fec3bef0eec3c2f917b092aeaac8d632d5a7fba3add6",
+    "worker_patch_sha256": "8c1f0cddd7edc9992a9ca29e0d6f0f5a1c2b6fb544ac8c5a06e6eefd112e6a65",
+    "worker_loc_auditor_sha256": "e6dc409617875600ea7176d6aebf36bc9e1db6cd6a07ceb183aa1f79ab9f8d78",
+    "master_validation": [
+      {"profile": "cpp-unit", "exit_code": 0, "selected_tests": 11, "passed_tests": 11, "build_root": "/tmp/hfs-c0007-cpp.8jZtTb", "last_test_log_sha256": "fdf7909687d9827a122ae69da210bfb66ce87accece041d331e0d7cad1ba1afb"},
+      {"profile": "rust-unit", "exit_code": 0, "selected_tests": 7, "passed_tests": 7, "build_root": "/tmp/hfs-c0007-rust.biOKWi", "last_test_log_sha256": "1aeb2f4f20da5c50f8d400ea20f534f096e8d041bcf85e573c9fa5d4b40e6f2c"},
+      {"profile": "model-replay", "exit_code": 0, "selected_tests": 1, "passed_tests": 1, "build_root": "/tmp/hfs-c0007-rust.biOKWi"},
+      {"profile": "planner-clean", "exit_code": 0, "stdout": ""},
+      {"profile": "validate-authority", "exit_code": 0},
+      {"profile": "validate-only", "exit_code": 0}
+    ],
+    "accepted_at": "2026-08-09T22:09:30+00:00"
+  },
+  "deliverable": "grouped bipartite repair-flow analyzer for arbitrary plans and runtime certificates for every advertised Community failure class",
+  "acceptance": "the analyzer may report feasibility or precise non-certification for arbitrary `N`, but signed runtime/release certificates exhaust only the two-to-four-node Community topology, layout, host-loss, and device-loss matrix and prove survivor placement plus byte limits; every `N >= 5` result is explicitly planning-only and cannot satisfy a Community self-healing, runtime, or release gate",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/repair/analyzer.hpp",
+    "schemas/repair/repair-flow-certificate.v1.schema.json",
+    "schemas/repair/repair-flow-report.v1.schema.json",
+    "src/repair/analyzer.cc",
+    "src/repair/hfs-module.cmake",
+    "tests/property/repair/hfs-module.cmake",
+    "tests/property/repair/repair_flow_property_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/repair/analyzer.hpp",
+    "schemas/repair/repair-flow-certificate.v1.schema.json",
+    "schemas/repair/repair-flow-report.v1.schema.json",
+    "src/repair/analyzer.cc",
+    "src/repair/hfs-module.cmake",
+    "tests/property/repair/hfs-module.cmake",
+    "tests/property/repair/repair_flow_property_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/bash",
+        "<immutable-card, handoff, ownership, preimage, dependency, authority, and patch verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The mode-0444 integration card matched sha256 9ef14b3bd01e71a1e770268abba86f6a93aa3f1076349aa3712a94ab3e4e6ce8. Handoff, claim, worker result, patch, and LOC-auditor digests matched every binding; all seven changed paths matched the declared ownership globs and absent canonical preimages; the Blueprint and registry matched their stored preimages; HFS-C-0006 dependency evidence was checksum-valid; the source-snapshot lineage digest and git head matched; final HFS-C-0007 evidence was absent; and the patch applied cleanly."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/fresh-cpp-unit.sM8eSw",
+      "exit_code": 0,
+      "result": "Fresh Debug configure and build completed with GCC 13.3.0; all 11 CTest cases passed, including cpp.repair_flow_property, build.registry_contract, and build.module_self_registration."
+    },
+    {
+      "profile": "repair-flow-property",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.repair_flow_property$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/fresh-cpp-unit.sM8eSw",
+      "exit_code": 0,
+      "result": "The exact proposed profile selected exactly cpp.repair_flow_property and passed. It covers deterministic grouped flow, precise non-certification, survivor/device byte accounting, every N=2..4 RAID5/RAID6 Community matrix, runtime/release signing and tamper rejection, N>=5 planning-only rejection at every Community gate, fail-closed inputs, and 400 seeded arbitrary-N capacity cases."
+    },
+    {
+      "profile": "repair-flow-sanitized",
+      "argv": [
+        "c++",
+        "-std=c++20",
+        "-fsanitize=address,undefined",
+        "src/repair/analyzer.cc",
+        "tests/property/repair/repair_flow_property_test.cc"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "result": "The complete repair-flow property suite passed under AddressSanitizer and UndefinedBehaviorSanitizer with leak detection and fail-fast enabled."
+    },
+    {
+      "profile": "repair-flow-schema-semantic",
+      "argv": [
+        "c++/jsonschema",
+        "<independent emitted-certificate and planning-report contract oracle>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONWARNINGS": "ignore",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Fresh emitted JSON passed both draft-2020-12 schemas. The N=4 RAID6 runtime certificate was recomputed, signed, verified, runtime-eligible, and contained exactly 46 exhaustive one/two host/device scenarios; the N=5 RAID6 report contained exactly 70 scenarios, was planning_only=true, and had runtime_eligible=false and release_eligible=false."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0007/hfs-c-0007-1786309732-b7fb78b36d/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0007/hfs-c-0007-1786309732-b7fb78b36d/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0007/hfs-c-0007-1786309732-b7fb78b36d/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 3803cc8c7690343ef4d7e561874f0ff0c59b138c5f2665710b4d61c22fb75fe2: additions=1801, deletions=0, total=1801, total<=4600, total<5000, valid=true, errors=[]."
+    },
+    {
+      "profile": "exact-patch-verification",
+      "argv": [
+        "git",
+        "apply",
+        "--reverse",
+        "--check",
+        "--binary",
+        "Artifacts/handoffs/HFS-C-0007/hfs-c-0007-1786309732-b7fb78b36d/changes.patch"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "result": "Reverse-check passed, and an independent clean reconstruction of patch sha256 5b1687099cb80fbbad3de4ac2c97502dc71bee5de47239cb5af8c2dcac97c428 matched all seven canonical product files byte-for-byte and executable-mode-for-executable-mode."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 6 remained 99 nodes and 280 edges, and the Enterprise successor remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 99 items, 280 edges, 99-node topological closure, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "canonical-surface-preservation",
+      "argv": [
+        "/usr/bin/bash",
+        "<protected-preimage, exact-product-path, and final-evidence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Only the seven declared HFS-C-0007 product paths were integrated. The Blueprint remained at its exact preimage sha256 1bd2bca6b6c3d606d7f44188100a8d26c8edd0ccffc3b78818c5ea06393f2205, registry bytes remained at preimage sha256 1b1e85be1accefd5f08622ec48ce9a6f0b6d919c70905cdb11fe6ad3186524d8, final HFS-C-0007 evidence remained absent, and no Master command wrote the derived Gantt."
+    }
+  ],
+  "profile_entries": {
+    "repair-flow-property": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.repair_flow_property$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/repair/analyzer.hpp",
+        "src/repair/analyzer.cc",
+        "tests/property/repair/repair_flow_property_test.cc",
+        "schemas/repair/repair-flow-report.v1.schema.json",
+        "schemas/repair/repair-flow-certificate.v1.schema.json"
+      ],
+      "oracle": "exit 0; exactly cpp.repair_flow_property passes deterministic grouped bipartite placement, survivor and aggregate device-byte proofs, precise infeasibility reasons, exhaustive one/two host/device failure matrices for every supported Community N=2..4 RAID5/RAID6 topology with HOT and COLD layouts, runtime/release signing and tamper rejection, and explicit planning-only rejection of every N>=5 report at all Community gates",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0007"
+    }
+  },
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1801,
+    "deletions": 0,
+    "total": 1801,
+    "planned_max": 4600,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0007/1786310639-e2be2da2/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T22:09:30.000Z"
+}

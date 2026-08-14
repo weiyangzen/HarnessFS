@@ -1,0 +1,232 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "changed_paths": [
+    "include/harnessfs/placement/planner.hpp",
+    "src/placement/hfs-module.cmake",
+    "src/placement/planner.cc",
+    "tests/cpp/placement/hfs-module.cmake",
+    "tests/cpp/placement/pg_compile_cli_test.cmake",
+    "tests/cpp/placement/planner_contract_test.cc",
+    "tools/pg_compile/README.md",
+    "tools/pg_compile/hfs-module.cmake",
+    "tools/pg_compile/main.cc"
+  ],
+  "claim_id": "hfs-c-0006-1786307050-18befeaef4",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0006-cpp-build.Jh0iZK",
+      "result": "Fresh Release configure and hfs_cpp_build completed successfully, including the placement library and hfs_pg_compile product tool."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0006-cpp-unit.GvOobk",
+      "result": "Fresh Debug configure, product and unit builds, and all 9 CTest cases passed; this includes exhaustive Community placement tables, arbitrary-N plan-only behavior, heterogeneous per-device capacity, load-skew, tamper rejection, deterministic CLI output, and build self-registration."
+    }
+  ],
+  "completed_at_epoch": 1786309030,
+  "item_id": "HFS-C-0006",
+  "loc_report": {
+    "additions": 1816,
+    "current_patch": {
+      "additions": 1816,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 157,
+          "deletions": 0,
+          "path": "include/harnessfs/placement/planner.hpp"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/placement/hfs-module.cmake"
+        },
+        {
+          "additions": 836,
+          "deletions": 0,
+          "path": "src/placement/planner.cc"
+        },
+        {
+          "additions": 6,
+          "deletions": 0,
+          "path": "tests/cpp/placement/hfs-module.cmake"
+        },
+        {
+          "additions": 87,
+          "deletions": 0,
+          "path": "tests/cpp/placement/pg_compile_cli_test.cmake"
+        },
+        {
+          "additions": 426,
+          "deletions": 0,
+          "path": "tests/cpp/placement/planner_contract_test.cc"
+        },
+        {
+          "additions": 30,
+          "deletions": 0,
+          "path": "tools/pg_compile/README.md"
+        },
+        {
+          "additions": 16,
+          "deletions": 0,
+          "path": "tools/pg_compile/hfs-module.cmake"
+        },
+        {
+          "additions": 247,
+          "deletions": 0,
+          "path": "tools/pg_compile/main.cc"
+        }
+      ],
+      "patch_sha256": "8e07eed289b4b3e89ec9053585e19485ee13efede7199ad544c77a7d4e471302"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1816,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 157,
+            "deletions": 0,
+            "path": "include/harnessfs/placement/planner.hpp"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/placement/hfs-module.cmake"
+          },
+          {
+            "additions": 836,
+            "deletions": 0,
+            "path": "src/placement/planner.cc"
+          },
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "tests/cpp/placement/hfs-module.cmake"
+          },
+          {
+            "additions": 87,
+            "deletions": 0,
+            "path": "tests/cpp/placement/pg_compile_cli_test.cmake"
+          },
+          {
+            "additions": 426,
+            "deletions": 0,
+            "path": "tests/cpp/placement/planner_contract_test.cc"
+          },
+          {
+            "additions": 30,
+            "deletions": 0,
+            "path": "tools/pg_compile/README.md"
+          },
+          {
+            "additions": 16,
+            "deletions": 0,
+            "path": "tools/pg_compile/hfs-module.cmake"
+          },
+          {
+            "additions": 247,
+            "deletions": 0,
+            "path": "tools/pg_compile/main.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "8e07eed289b4b3e89ec9053585e19485ee13efede7199ad544c77a7d4e471302",
+        "total": 1816
+      }
+    ],
+    "files": [
+      {
+        "additions": 157,
+        "deletions": 0,
+        "path": "include/harnessfs/placement/planner.hpp"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/placement/hfs-module.cmake"
+      },
+      {
+        "additions": 836,
+        "deletions": 0,
+        "path": "src/placement/planner.cc"
+      },
+      {
+        "additions": 6,
+        "deletions": 0,
+        "path": "tests/cpp/placement/hfs-module.cmake"
+      },
+      {
+        "additions": 87,
+        "deletions": 0,
+        "path": "tests/cpp/placement/pg_compile_cli_test.cmake"
+      },
+      {
+        "additions": 426,
+        "deletions": 0,
+        "path": "tests/cpp/placement/planner_contract_test.cc"
+      },
+      {
+        "additions": 30,
+        "deletions": 0,
+        "path": "tools/pg_compile/README.md"
+      },
+      {
+        "additions": 16,
+        "deletions": 0,
+        "path": "tools/pg_compile/hfs-module.cmake"
+      },
+      {
+        "additions": 247,
+        "deletions": 0,
+        "path": "tools/pg_compile/main.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+    "planned_max": 4650,
+    "total": 1816
+  },
+  "patch_sha256": "8e07eed289b4b3e89ec9053585e19485ee13efede7199ad544c77a7d4e471302",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786307050-18befeaef4",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "self_tested",
+  "validation_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb"
+}

@@ -1,0 +1,356 @@
+{
+  "acceptance": "every accepted item is layer 0, active claims form the second projection segment, every remaining unfinished layer equals one plus its deepest direct dependency, item blocks and Gantt rows physically follow the common priority, same-layer downstream leverage precedes stable ID, conflict filtering happens only after the full dependency-clear frontier is known, only the canonical Master/controller may reorder the SSOT, the control-plane validation item does not block product admission, repeated refresh is byte-stable, all old WAL bytes remain unchanged, and the full controller plus authority suites pass without canonical product changes",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "blueprint_structural_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "5647980332be2a2003c6b63b838fb833bad454ffd3ad724956a5d8b1b836f189",
+  "claim_id": "hfs-c-0102-1786316612-a379f2d454",
+  "codex_home": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/codex-home",
+  "created_at": "2026-08-09T23:03:32+00:00",
+  "deadline_epoch": 1786338212,
+  "deliverable": "append-only generation-7 authority and regression proof that Blueprint, Gantt, Master integration, and worker claim admission share one dynamic BFS projection over the complete dependency-clear frontier",
+  "dependencies": [
+    "HFS-C-0009"
+  ],
+  "dependency_evidence": {
+    "HFS-C-0009": "sha256:6080ebb665391dd21f565085c2d15436b750cb8ec866cb8b5b284afa334a4e9d@Artifacts/evidence/HFS-C-0009/acceptance.yaml"
+  },
+  "design_input": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0102",
+  "loc_auditor_report_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/loc_auditor.json",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4400
+  },
+  "loc_lineage_origin": "5647980332be2a2003c6b63b838fb833bad454ffd3ad724956a5d8b1b836f189",
+  "materialized_read_only_files": [
+    "Artifacts/evidence/HFS-C-0005/acceptance.yaml",
+    "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json",
+    "Artifacts/evidence/HFS-C-0009/acceptance.yaml",
+    "Docs/decisions/build_system.md",
+    "include/harnessfs/codec/codec.hpp",
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "include/harnessfs/placement/planner.hpp",
+    "include/harnessfs/repair/analyzer.hpp",
+    "model/core/Cargo.lock",
+    "model/core/Cargo.toml",
+    "model/core/README.md",
+    "model/core/src/codec.rs",
+    "model/core/src/identity.rs",
+    "model/core/src/kernel.rs",
+    "model/core/src/lib.rs",
+    "model/core/src/value.rs",
+    "model/core/tests/kernel_contract.rs",
+    "model/namespace/Cargo.lock",
+    "model/namespace/Cargo.toml",
+    "model/namespace/README.md",
+    "model/namespace/src/lib.rs",
+    "model/namespace/tests/namespace_contract.rs",
+    "model/publication/Cargo.lock",
+    "model/publication/Cargo.toml",
+    "model/publication/README.md",
+    "model/publication/src/lib.rs",
+    "model/replay/Cargo.lock",
+    "model/replay/Cargo.toml",
+    "model/replay/README.md",
+    "model/replay/src/lib.rs",
+    "model/replay/tests/publication_contract.rs",
+    "model/replay/tests/replay_contract.rs",
+    "model/session/Cargo.lock",
+    "model/session/Cargo.toml",
+    "model/session/README.md",
+    "model/session/src/canonical.rs",
+    "model/session/src/lib.rs",
+    "model/session/tests/session_contract.rs",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/repair/repair-flow-certificate.v1.schema.json",
+    "schemas/repair/repair-flow-report.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "src/build_smoke.cc",
+    "src/codec/codec.cc",
+    "src/codec/hfs-module.cmake",
+    "src/codec/internal.hpp",
+    "src/codec/isa_l.cc",
+    "src/codec/portable.cc",
+    "src/placement/hfs-module.cmake",
+    "src/placement/planner.cc",
+    "src/repair/analyzer.cc",
+    "src/repair/hfs-module.cmake",
+    "tests/cpp/build_smoke.cc",
+    "tests/cpp/codec/HFS-C-0098/codec_profile_isolation_test.cmake",
+    "tests/cpp/codec/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/codec/codec_contract_test.cc",
+    "tests/cpp/codec/hfs-module.cmake",
+    "tests/cpp/codec/mock_isa_l.cc",
+    "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/cpp/placement/hfs-module.cmake",
+    "tests/cpp/placement/pg_compile_cli_test.cmake",
+    "tests/cpp/placement/planner_contract_test.cc",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc",
+    "tests/fixtures/model/core/empty_state_v1.hex",
+    "tests/fixtures/model/core/put_command_v1.hex",
+    "tests/fixtures/model/namespace/operation_coverage_v1.txt",
+    "tests/fixtures/model/session/history_v1.hex",
+    "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json",
+    "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json",
+    "tests/model/core/hfs-module.cmake",
+    "tests/model/namespace/hfs-module.cmake",
+    "tests/model/replay/hfs-module.cmake",
+    "tests/model/session/hfs-module.cmake",
+    "tests/property/codec/codec_property_test.cc",
+    "tests/property/codec/hfs-module.cmake",
+    "tests/property/repair/hfs-module.cmake",
+    "tests/property/repair/repair_flow_property_test.cc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json",
+    "tools/harnessfs_loc_auditor.py",
+    "tools/pg_compile/README.md",
+    "tools/pg_compile/hfs-module.cmake",
+    "tools/pg_compile/main.cc",
+    "tools/placement_reference/HFS-C-0097/Cargo.lock",
+    "tools/placement_reference/HFS-C-0097/Cargo.toml",
+    "tools/placement_reference/HFS-C-0097/README.md",
+    "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+    "tools/placement_reference/HFS-C-0097/src/lib.rs",
+    "tools/placement_reference/HFS-C-0097/src/main.rs",
+    "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+  ],
+  "materialized_writable_files": [
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "migration_seed": null,
+  "mode": "validation_only",
+  "owned_paths": [
+    "tools/harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tests/test_harnessfs_execution_controller.py"
+  ],
+  "patch_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/changes.patch",
+  "pre_origin_loc_events": [
+    {
+      "additions": 556,
+      "attempt": -1,
+      "deletions": 542,
+      "files": [
+        {
+          "additions": 556,
+          "deletions": 542,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "48013a9657e2fa1c5bd8a06431cd73e5d2c1415c52b663af295c3964933b223c",
+      "structural_generation": 7,
+      "total": 1098
+    },
+    {
+      "additions": 249,
+      "attempt": -1,
+      "deletions": 11,
+      "files": [
+        {
+          "additions": 212,
+          "deletions": 6,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 37,
+          "deletions": 5,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "c634a2b3dd4df0af55c8893522e33d15c168debbf525c9c200b31cf615380af2",
+      "structural_generation": 7,
+      "total": 260
+    },
+    {
+      "additions": 182,
+      "attempt": -1,
+      "deletions": 1,
+      "files": [
+        {
+          "additions": 174,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 8,
+          "deletions": 0,
+          "path": "tools/harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "73febd10d4a2e8bf66a73f690db7d7916862466d9ee6296a8750c405929d6ad9",
+      "structural_generation": 7,
+      "total": 183
+    },
+    {
+      "additions": 344,
+      "attempt": -1,
+      "deletions": 58,
+      "files": [
+        {
+          "additions": 177,
+          "deletions": 13,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 57,
+          "deletions": 17,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 85,
+          "deletions": 3,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 25,
+          "deletions": 25,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "b4d490e8055c76b193ba49fff59527ecdcf471768e8088d1914601931d7e3e31",
+      "structural_generation": 7,
+      "total": 402
+    },
+    {
+      "additions": 342,
+      "attempt": -1,
+      "deletions": 2,
+      "files": [
+        {
+          "additions": 315,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 22,
+          "deletions": 0,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 1,
+          "deletions": 1,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "b34763933ac9d836462adeb260a41e4b8e7d523d366e5ab08b40b85177651663",
+      "structural_generation": 7,
+      "total": 344
+    },
+    {
+      "additions": 346,
+      "attempt": -1,
+      "deletions": 13,
+      "files": [
+        {
+          "additions": 292,
+          "deletions": 1,
+          "path": "tools/harnessfs_execution_authority.py"
+        },
+        {
+          "additions": 16,
+          "deletions": 6,
+          "path": "tools/harnessfs_execution_controller.py"
+        },
+        {
+          "additions": 38,
+          "deletions": 6,
+          "path": "tests/test_harnessfs_execution_controller.py"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "1cc2b3cf80c936f5a6df01798ca73d5384a1cd07e56b1a301f9e0e64a3d0d25c",
+      "structural_generation": 7,
+      "total": 359
+    }
+  ],
+  "pre_origin_loc_paths": [
+    "Docs/HarnessFS_Community_Blueprint.md",
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py"
+  ],
+  "registers_profiles": [],
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "repair_turns": 0,
+  "result_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786316612-a379f2d454",
+  "schema_version": 2,
+  "spec_digest": "f9beae3c070fcbf89c569f52ca45bf9a6a139afb08b8bbec6e667f70d5b76b37",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454",
+  "technology": {
+    "allowed": [
+      "python"
+    ],
+    "artifact_role": "Repository-local execution-control validation only; never linked into or shipped with the HarnessFS product",
+    "ffi": "none",
+    "primary": "python"
+  },
+  "title": "Validate the dynamic BFS Master execution projection.",
+  "validation_commands": [],
+  "validation_profiles": [
+    "item-loc-budget"
+  ],
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "work_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/work",
+  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0102/1786316612-a379f2d454/worker_commands.json"
+}

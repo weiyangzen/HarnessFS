@@ -1,0 +1,1982 @@
+diff --git a/include/harnessfs/file/mutation/mutation.hpp b/include/harnessfs/file/mutation/mutation.hpp
+new file mode 100644
+index 0000000..3673e00
+--- /dev/null
++++ b/include/harnessfs/file/mutation/mutation.hpp
+@@ -0,0 +1,293 @@
++#pragma once
++
++#include <harnessfs/file/core/core.hpp>
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::file::mutation {
++
++using OperationId = std::array<core::Byte, 16>;
++
++enum class MutationErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_inode,
++  invalid_operation_id,
++  invalid_argument,
++  range_overflow,
++  unsupported_fallocate_mode,
++  no_visible_generation,
++  no_space,
++  operation_conflict,
++  operation_aborted,
++  unknown_operation,
++  wrong_operation_kind,
++  integrity_failure,
++  immutable_conflict,
++  publication_failure,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    MutationErrc error) noexcept {
++  switch (error) {
++    case MutationErrc::none: return "none";
++    case MutationErrc::invalid_config: return "invalid_config";
++    case MutationErrc::invalid_inode: return "invalid_inode";
++    case MutationErrc::invalid_operation_id: return "invalid_operation_id";
++    case MutationErrc::invalid_argument: return "invalid_argument";
++    case MutationErrc::range_overflow: return "range_overflow";
++    case MutationErrc::unsupported_fallocate_mode:
++      return "unsupported_fallocate_mode";
++    case MutationErrc::no_visible_generation:
++      return "no_visible_generation";
++    case MutationErrc::no_space: return "no_space";
++    case MutationErrc::operation_conflict: return "operation_conflict";
++    case MutationErrc::operation_aborted: return "operation_aborted";
++    case MutationErrc::unknown_operation: return "unknown_operation";
++    case MutationErrc::wrong_operation_kind: return "wrong_operation_kind";
++    case MutationErrc::integrity_failure: return "integrity_failure";
++    case MutationErrc::immutable_conflict: return "immutable_conflict";
++    case MutationErrc::publication_failure: return "publication_failure";
++  }
++  return "unknown";
++}
++
++struct MutationError {
++  MutationErrc code{MutationErrc::none};
++  std::uint64_t subject{};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  core::PublicationError publication{};
++
++  friend bool operator==(const MutationError&, const MutationError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(MutationErrc code, std::uint64_t subject = 0,
++                        std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        core::PublicationError publication = {}) {
++    Result result;
++    result.error_ = {code, subject, expected, actual, std::move(publication)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const MutationError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  MutationError error_{};
++};
++
++struct AllocationRange {
++  std::uint64_t offset{};
++  std::uint64_t length{};
++
++  friend constexpr bool operator==(const AllocationRange&,
++                                   const AllocationRange&) = default;
++};
++
++struct AdmissionUsage {
++  std::uint64_t logical_bytes{};
++  std::uint64_t raw_bytes{};
++
++  friend constexpr bool operator==(const AdmissionUsage&,
++                                   const AdmissionUsage&) = default;
++};
++
++enum class FallocateMode : std::uint32_t {
++  allocate = 0,
++  keep_size = 1U << 0U,
++  punch_hole = 1U << 1U,
++  collapse_range = 1U << 2U,
++  zero_range = 1U << 3U,
++  insert_range = 1U << 4U,
++};
++
++[[nodiscard]] constexpr FallocateMode operator|(FallocateMode left,
++                                                FallocateMode right) noexcept {
++  return static_cast<FallocateMode>(static_cast<std::uint32_t>(left) |
++                                   static_cast<std::uint32_t>(right));
++}
++
++[[nodiscard]] constexpr bool has_flag(FallocateMode value,
++                                      FallocateMode flag) noexcept {
++  const auto bits = static_cast<std::uint32_t>(flag);
++  return (static_cast<std::uint32_t>(value) & bits) == bits;
++}
++
++enum class MutationKind : std::uint8_t {
++  open_truncate,
++  truncate,
++  append,
++  sparse_write,
++  fallocate,
++};
++
++struct MutationRequest {
++  MutationKind kind{MutationKind::truncate};
++  std::uint64_t inode{};
++  std::uint64_t offset{};
++  std::uint64_t length{};
++  core::Bytes data;
++  FallocateMode mode{FallocateMode::allocate};
++
++  [[nodiscard]] static MutationRequest open_truncate(std::uint64_t inode);
++  [[nodiscard]] static MutationRequest truncate(std::uint64_t inode,
++                                                std::uint64_t size);
++  [[nodiscard]] static MutationRequest append(std::uint64_t inode,
++                                              core::Bytes data);
++  [[nodiscard]] static MutationRequest sparse_write(std::uint64_t inode,
++                                                    std::uint64_t offset,
++                                                    core::Bytes data);
++  [[nodiscard]] static MutationRequest fallocate(std::uint64_t inode,
++                                                std::uint64_t offset,
++                                                std::uint64_t length,
++                                                FallocateMode mode);
++
++  friend bool operator==(const MutationRequest&,
++                         const MutationRequest&) = default;
++};
++
++struct MutationManifest {
++  core::Manifest data;
++  std::vector<AllocationRange> allocations;
++
++  friend bool operator==(const MutationManifest&,
++                         const MutationManifest&) = default;
++};
++
++// The integrity layer owns object and manifest identity. identify_manifest()
++// must bind the logical size, ordered leaves, and allocation map; equal input
++// must return equal identity and unequal input must not reuse an identity.
++class IntegrityProvider {
++ public:
++  virtual ~IntegrityProvider() = default;
++  [[nodiscard]] virtual core::Result<core::ExtentObject> seal_extent(
++      core::Bytes payload) = 0;
++  [[nodiscard]] virtual core::Result<core::ObjectId> identify_manifest(
++      const MutationManifest& manifest) = 0;
++};
++
++struct MutationConfig {
++  core::PublicationConfig publication{};
++  std::uint64_t maximum_file_size{UINT64_MAX};
++  std::uint64_t maximum_logical_allocation{UINT64_MAX};
++  std::uint64_t maximum_raw_allocation{UINT64_MAX};
++  std::uint64_t raw_bytes_per_logical_byte{1};
++};
++
++struct MutationView {
++  core::FileGeneration generation;
++  std::vector<AllocationRange> allocations;
++  AdmissionUsage admission;
++
++  friend bool operator==(const MutationView&, const MutationView&) = default;
++};
++
++struct PreparedMutation {
++  OperationId operation{};
++  std::uint64_t stage{};
++  std::uint64_t expected_generation{};
++  MutationManifest candidate;
++  AdmissionUsage admission;
++  bool replayed{};
++  bool committed{};
++
++  friend bool operator==(const PreparedMutation&,
++                         const PreparedMutation&) = default;
++};
++
++struct CommitResult {
++  MutationView visible;
++  bool replayed{};
++
++  friend bool operator==(const CommitResult&, const CommitResult&) = default;
++};
++
++// MutationCoordinator serializes preparation and publication for its inodes.
++// Candidate allocation maps are immutable catalog objects selected by the same
++// manifest root as file data, so observers receive one complete generation.
++class MutationCoordinator {
++ public:
++  MutationCoordinator() noexcept;
++  ~MutationCoordinator();
++  MutationCoordinator(MutationCoordinator&&) noexcept;
++  MutationCoordinator& operator=(MutationCoordinator&&) noexcept;
++  MutationCoordinator(const MutationCoordinator&) = delete;
++  MutationCoordinator& operator=(const MutationCoordinator&) = delete;
++
++  [[nodiscard]] static Result<MutationCoordinator> create(
++      IntegrityProvider& integrity, MutationConfig config = {});
++
++  [[nodiscard]] core::Result<core::WriteAuthority> acquire_write(
++      std::uint64_t inode);
++  [[nodiscard]] core::Status elect(std::uint64_t proposed_term);
++  [[nodiscard]] core::Status recover(std::uint64_t proposed_cluster_epoch);
++
++  [[nodiscard]] Result<PreparedMutation> prepare(
++      OperationId operation, MutationRequest request,
++      core::WriteAuthority authority,
++      std::span<const std::uint64_t> required_domains);
++  [[nodiscard]] Result<bool> record_receipt(OperationId operation,
++                                            std::uint64_t domain);
++  [[nodiscard]] Result<CommitResult> commit(OperationId operation);
++  [[nodiscard]] Result<bool> abort(OperationId operation);
++
++  // Used by fsync/close and by O_SYNC/O_DSYNC write handling. Every presented
++  // receipt is recorded before one fenced publication attempt.
++  [[nodiscard]] Result<CommitResult> synchronize(
++      OperationId operation, MutationRequest request,
++      core::WriteAuthority authority,
++      std::span<const std::uint64_t> required_domains,
++      std::span<const std::uint64_t> durable_receipts);
++  // The O_TRUNC wrapper never reports success until the empty generation is
++  // fully protected and selected as the visible root.
++  [[nodiscard]] Result<CommitResult> synchronized_open_truncate(
++      OperationId operation, std::uint64_t inode,
++      core::WriteAuthority authority,
++      std::span<const std::uint64_t> required_domains,
++      std::span<const std::uint64_t> durable_receipts);
++  [[nodiscard]] Result<CommitResult> synchronized_write(
++      OperationId operation, MutationRequest request,
++      core::WriteAuthority authority,
++      std::span<const std::uint64_t> required_domains,
++      std::span<const std::uint64_t> durable_receipts);
++
++  [[nodiscard]] Result<MutationView> visible(std::uint64_t inode) const;
++  [[nodiscard]] core::Result<core::Bytes> read(
++      std::uint64_t inode, std::uint64_t logical_offset,
++      std::size_t length) const;
++  [[nodiscard]] core::Bytes canonical_publication_bytes() const;
++  [[nodiscard]] std::uint64_t namespace_sequence() const noexcept;
++
++ private:
++  struct Impl;
++  explicit MutationCoordinator(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::file::mutation
+diff --git a/src/file/mutation/hfs-module.cmake b/src/file/mutation/hfs-module.cmake
+new file mode 100644
+index 0000000..cc298a5
+--- /dev/null
++++ b/src/file/mutation/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME file_mutation
++    TYPE STATIC_LIBRARY
++    SOURCES mutation.cc
++    MODULE_DEPENDENCIES file_core
++  )
++  target_include_directories(
++    hfs_file_mutation
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/file/mutation/mutation.cc b/src/file/mutation/mutation.cc
+new file mode 100644
+index 0000000..acf5edc
+--- /dev/null
++++ b/src/file/mutation/mutation.cc
+@@ -0,0 +1,941 @@
++#include <harnessfs/file/mutation/mutation.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++
++namespace harnessfs::file::mutation {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<core::Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](core::Byte byte) { return byte == 0; });
++}
++
++bool checked_end(std::uint64_t offset, std::uint64_t length,
++                 std::uint64_t& end) noexcept {
++  if (offset > std::numeric_limits<std::uint64_t>::max() - length) {
++    return false;
++  }
++  end = offset + length;
++  return true;
++}
++
++std::vector<AllocationRange> normalize(
++    std::vector<AllocationRange> ranges) {
++  std::sort(ranges.begin(), ranges.end(), [](const auto& left,
++                                             const auto& right) {
++    return left.offset < right.offset;
++  });
++  std::vector<AllocationRange> result;
++  for (const auto& range : ranges) {
++    if (range.length == 0) {
++      continue;
++    }
++    const auto end = range.offset + range.length;
++    if (result.empty()) {
++      result.push_back(range);
++      continue;
++    }
++    auto& previous = result.back();
++    const auto previous_end = previous.offset + previous.length;
++    if (range.offset > previous_end) {
++      result.push_back(range);
++    } else if (end > previous_end) {
++      previous.length = end - previous.offset;
++    }
++  }
++  return result;
++}
++
++std::vector<AllocationRange> add_range(
++    std::vector<AllocationRange> ranges, std::uint64_t offset,
++    std::uint64_t length) {
++  if (length != 0) {
++    ranges.push_back({offset, length});
++  }
++  return normalize(std::move(ranges));
++}
++
++std::vector<AllocationRange> remove_range(
++    const std::vector<AllocationRange>& ranges, std::uint64_t offset,
++    std::uint64_t length) {
++  const auto end = offset + length;
++  std::vector<AllocationRange> result;
++  for (const auto& range : ranges) {
++    const auto range_end = range.offset + range.length;
++    if (range_end <= offset || range.offset >= end) {
++      result.push_back(range);
++      continue;
++    }
++    if (range.offset < offset) {
++      result.push_back({range.offset, offset - range.offset});
++    }
++    if (range_end > end) {
++      result.push_back({end, range_end - end});
++    }
++  }
++  return normalize(std::move(result));
++}
++
++std::vector<AllocationRange> trim_to(
++    const std::vector<AllocationRange>& ranges, std::uint64_t size) {
++  std::vector<AllocationRange> result;
++  for (const auto& range : ranges) {
++    if (range.offset >= size) {
++      continue;
++    }
++    const auto end = range.offset + range.length;
++    result.push_back({range.offset, std::min(end, size) - range.offset});
++  }
++  return result;
++}
++
++std::vector<AllocationRange> insert_gap(
++    const std::vector<AllocationRange>& ranges, std::uint64_t offset,
++    std::uint64_t length) {
++  std::vector<AllocationRange> result;
++  for (const auto& range : ranges) {
++    const auto end = range.offset + range.length;
++    if (end <= offset) {
++      result.push_back(range);
++    } else if (range.offset >= offset) {
++      result.push_back({range.offset + length, range.length});
++    } else {
++      result.push_back({range.offset, offset - range.offset});
++      result.push_back({offset + length, end - offset});
++    }
++  }
++  return normalize(std::move(result));
++}
++
++std::vector<AllocationRange> collapse_gap(
++    const std::vector<AllocationRange>& ranges, std::uint64_t offset,
++    std::uint64_t length) {
++  const auto end = offset + length;
++  auto without = remove_range(ranges, offset, length);
++  for (auto& range : without) {
++    if (range.offset >= end) {
++      range.offset -= length;
++    }
++  }
++  return normalize(std::move(without));
++}
++
++std::uint64_t allocated_bytes(
++    const std::vector<AllocationRange>& ranges) noexcept {
++  std::uint64_t total = 0;
++  for (const auto& range : ranges) {
++    total += range.length;
++  }
++  return total;
++}
++
++template <class T>
++Result<T> publication_failure(const core::PublicationError& error) {
++  return Result<T>::failure(MutationErrc::publication_failure, error.subject,
++                            error.expected, error.actual, error);
++}
++
++template <class T>
++Result<T> integrity_failure(const core::PublicationError& error) {
++  return Result<T>::failure(MutationErrc::integrity_failure, error.subject,
++                            error.expected, error.actual, error);
++}
++
++bool supported_fallocate_mode(FallocateMode mode) noexcept {
++  const auto bits = static_cast<std::uint32_t>(mode);
++  constexpr auto keep = static_cast<std::uint32_t>(FallocateMode::keep_size);
++  constexpr auto punch = static_cast<std::uint32_t>(FallocateMode::punch_hole);
++  constexpr auto collapse =
++      static_cast<std::uint32_t>(FallocateMode::collapse_range);
++  constexpr auto zero = static_cast<std::uint32_t>(FallocateMode::zero_range);
++  constexpr auto insert =
++      static_cast<std::uint32_t>(FallocateMode::insert_range);
++  return bits == 0 || bits == keep || bits == (punch | keep) ||
++         bits == collapse || bits == zero || bits == (zero | keep) ||
++         bits == insert;
++}
++
++}  // namespace
++
++MutationRequest MutationRequest::open_truncate(std::uint64_t inode) {
++  return {MutationKind::open_truncate, inode, 0, 0, {},
++          FallocateMode::allocate};
++}
++
++MutationRequest MutationRequest::truncate(std::uint64_t inode,
++                                          std::uint64_t size) {
++  return {MutationKind::truncate, inode, 0, size, {},
++          FallocateMode::allocate};
++}
++
++MutationRequest MutationRequest::append(std::uint64_t inode,
++                                        core::Bytes data) {
++  return {MutationKind::append, inode, 0, 0, std::move(data),
++          FallocateMode::allocate};
++}
++
++MutationRequest MutationRequest::sparse_write(std::uint64_t inode,
++                                              std::uint64_t offset,
++                                              core::Bytes data) {
++  return {MutationKind::sparse_write, inode, offset, 0, std::move(data),
++          FallocateMode::allocate};
++}
++
++MutationRequest MutationRequest::fallocate(std::uint64_t inode,
++                                           std::uint64_t offset,
++                                           std::uint64_t length,
++                                           FallocateMode mode) {
++  return {MutationKind::fallocate, inode, offset, length, {}, mode};
++}
++
++struct MutationCoordinator::Impl {
++  enum class OperationState : std::uint8_t { pending, committed, aborted };
++
++  struct OperationRecord {
++    MutationRequest request;
++    core::WriteAuthority authority;
++    std::set<std::uint64_t> required_domains;
++    PreparedMutation prepared;
++    OperationState state{OperationState::pending};
++    CommitResult result;
++  };
++
++  Impl(IntegrityProvider& provider, MutationConfig initial_config,
++       core::PublicationCore publication_core)
++      : integrity(provider), config(initial_config),
++        publication(std::move(publication_core)) {}
++
++  IntegrityProvider& integrity;
++  MutationConfig config;
++  mutable std::mutex mutex;
++  core::PublicationCore publication;
++  std::map<core::ObjectId, MutationManifest> catalog;
++  std::map<OperationId, OperationRecord> operations;
++
++  [[nodiscard]] Result<AdmissionUsage> admit(
++      const MutationManifest& manifest) const {
++    if (manifest.data.logical_size > config.maximum_file_size) {
++      return Result<AdmissionUsage>::failure(
++          MutationErrc::no_space, manifest.data.logical_size,
++          config.maximum_file_size, manifest.data.logical_size);
++    }
++    for (const auto& range : manifest.allocations) {
++      const auto end = range.offset + range.length;
++      if (end > config.maximum_file_size) {
++        return Result<AdmissionUsage>::failure(
++            MutationErrc::no_space, end, config.maximum_file_size, end);
++      }
++    }
++    const auto logical = allocated_bytes(manifest.allocations);
++    if (logical > config.maximum_logical_allocation) {
++      return Result<AdmissionUsage>::failure(
++          MutationErrc::no_space, logical,
++          config.maximum_logical_allocation, logical);
++    }
++    if (logical != 0 &&
++        config.raw_bytes_per_logical_byte >
++            std::numeric_limits<std::uint64_t>::max() / logical) {
++      return Result<AdmissionUsage>::failure(MutationErrc::no_space, logical,
++                                             config.maximum_raw_allocation,
++                                             UINT64_MAX);
++    }
++    const auto raw = logical * config.raw_bytes_per_logical_byte;
++    if (raw > config.maximum_raw_allocation) {
++      return Result<AdmissionUsage>::failure(
++          MutationErrc::no_space, raw, config.maximum_raw_allocation, raw);
++    }
++    return Result<AdmissionUsage>::success({logical, raw});
++  }
++
++  [[nodiscard]] Result<MutationView> visible_locked(
++      std::uint64_t inode) const {
++    const auto generation = publication.visible(inode);
++    if (!generation) {
++      return Result<MutationView>::failure(
++          MutationErrc::no_visible_generation, inode);
++    }
++    const auto manifest = catalog.find(generation->manifest.root);
++    if (manifest == catalog.end() ||
++        manifest->second.data != generation->manifest) {
++      return Result<MutationView>::failure(
++          MutationErrc::immutable_conflict, inode);
++    }
++    const auto usage = admit(manifest->second);
++    if (!usage) {
++      return Result<MutationView>::failure(
++          usage.error().code, usage.error().subject, usage.error().expected,
++          usage.error().actual, usage.error().publication);
++    }
++    return Result<MutationView>::success(
++        {*generation, manifest->second.allocations, usage.value()});
++  }
++
++  [[nodiscard]] Result<core::ManifestLeaf> seal(
++      core::Bytes payload, std::uint64_t logical_offset) {
++    const auto expected = payload;
++    auto sealed = integrity.seal_extent(std::move(payload));
++    if (!sealed) {
++      return integrity_failure<core::ManifestLeaf>(sealed.error());
++    }
++    if (sealed.value().payload != expected || expected.empty() ||
++        expected.size() > core::kMaximumExtentSize ||
++        all_zero(sealed.value().key.content_id) ||
++        sealed.value().key.object_generation == 0 ||
++        all_zero(sealed.value().content_root)) {
++      return Result<core::ManifestLeaf>::failure(
++          MutationErrc::integrity_failure, logical_offset,
++          expected.size(), sealed.value().payload.size());
++    }
++    auto registered = publication.register_extent(sealed.value());
++    if (!registered) {
++      return publication_failure<core::ManifestLeaf>(registered.error());
++    }
++    return Result<core::ManifestLeaf>::success(
++        {sealed.value().key, logical_offset, expected.size(),
++         sealed.value().content_root});
++  }
++
++  [[nodiscard]] Result<std::vector<core::ManifestLeaf>> seal_bytes(
++      std::span<const core::Byte> payload, std::uint64_t logical_offset) {
++    std::vector<core::ManifestLeaf> leaves;
++    std::size_t consumed = 0;
++    while (consumed != payload.size()) {
++      const auto remaining = payload.size() - consumed;
++      const auto count = std::min<std::size_t>(remaining,
++                                               core::kMaximumExtentSize);
++      core::Bytes chunk(payload.begin() + static_cast<std::ptrdiff_t>(consumed),
++                        payload.begin() +
++                            static_cast<std::ptrdiff_t>(consumed + count));
++      auto leaf = seal(std::move(chunk), logical_offset + consumed);
++      if (!leaf) {
++        return Result<std::vector<core::ManifestLeaf>>::failure(
++            leaf.error().code, leaf.error().subject, leaf.error().expected,
++            leaf.error().actual, leaf.error().publication);
++      }
++      leaves.push_back(std::move(leaf).value());
++      consumed += count;
++    }
++    return Result<std::vector<core::ManifestLeaf>>::success(std::move(leaves));
++  }
++
++  [[nodiscard]] Result<core::ManifestLeaf> copy_slice(
++      std::uint64_t inode, std::uint64_t offset, std::uint64_t length,
++      std::uint64_t destination) {
++    auto bytes = publication.read(inode, offset, static_cast<std::size_t>(length));
++    if (!bytes) {
++      return publication_failure<core::ManifestLeaf>(bytes.error());
++    }
++    return seal(std::move(bytes).value(), destination);
++  }
++
++  [[nodiscard]] Result<std::vector<core::ManifestLeaf>> remove_data(
++      std::uint64_t inode, const std::vector<core::ManifestLeaf>& leaves,
++      std::uint64_t offset, std::uint64_t length) {
++    const auto end = offset + length;
++    std::vector<core::ManifestLeaf> result;
++    for (const auto& leaf : leaves) {
++      const auto leaf_end = leaf.logical_offset + leaf.logical_length;
++      if (leaf_end <= offset || leaf.logical_offset >= end) {
++        result.push_back(leaf);
++        continue;
++      }
++      if (leaf.logical_offset < offset) {
++        auto prefix = copy_slice(inode, leaf.logical_offset,
++                                 offset - leaf.logical_offset,
++                                 leaf.logical_offset);
++        if (!prefix) {
++          return Result<std::vector<core::ManifestLeaf>>::failure(
++              prefix.error().code, prefix.error().subject,
++              prefix.error().expected, prefix.error().actual,
++              prefix.error().publication);
++        }
++        result.push_back(std::move(prefix).value());
++      }
++      if (leaf_end > end) {
++        auto suffix = copy_slice(inode, end, leaf_end - end, end);
++        if (!suffix) {
++          return Result<std::vector<core::ManifestLeaf>>::failure(
++              suffix.error().code, suffix.error().subject,
++              suffix.error().expected, suffix.error().actual,
++              suffix.error().publication);
++        }
++        result.push_back(std::move(suffix).value());
++      }
++    }
++    return Result<std::vector<core::ManifestLeaf>>::success(std::move(result));
++  }
++
++  [[nodiscard]] Result<std::vector<core::ManifestLeaf>> split_at(
++      std::uint64_t inode, const std::vector<core::ManifestLeaf>& leaves,
++      std::uint64_t point) {
++    std::vector<core::ManifestLeaf> result;
++    for (const auto& leaf : leaves) {
++      const auto end = leaf.logical_offset + leaf.logical_length;
++      if (leaf.logical_offset >= point || end <= point) {
++        result.push_back(leaf);
++        continue;
++      }
++      auto left = copy_slice(inode, leaf.logical_offset,
++                             point - leaf.logical_offset,
++                             leaf.logical_offset);
++      auto right = copy_slice(inode, point, end - point, point);
++      if (!left || !right) {
++        const auto& error = !left ? left.error() : right.error();
++        return Result<std::vector<core::ManifestLeaf>>::failure(
++            error.code, error.subject, error.expected, error.actual,
++            error.publication);
++      }
++      result.push_back(std::move(left).value());
++      result.push_back(std::move(right).value());
++    }
++    return Result<std::vector<core::ManifestLeaf>>::success(std::move(result));
++  }
++
++  [[nodiscard]] Result<MutationManifest> shape(
++      const MutationManifest& base, const MutationRequest& request) const {
++    MutationManifest candidate = base;
++    candidate.data.root = {};
++    std::uint64_t end = 0;
++    switch (request.kind) {
++      case MutationKind::open_truncate:
++        candidate.data.logical_size = 0;
++        candidate.allocations.clear();
++        break;
++      case MutationKind::truncate:
++        if (request.length < candidate.data.logical_size) {
++          candidate.allocations =
++              trim_to(candidate.allocations, request.length);
++        }
++        candidate.data.logical_size = request.length;
++        break;
++      case MutationKind::append:
++        if (!checked_end(candidate.data.logical_size, request.data.size(), end)) {
++          return Result<MutationManifest>::failure(
++              MutationErrc::range_overflow, request.inode);
++        }
++        candidate.allocations = add_range(candidate.allocations,
++                                          candidate.data.logical_size,
++                                          request.data.size());
++        candidate.data.logical_size = end;
++        break;
++      case MutationKind::sparse_write:
++        if (request.data.empty()) {
++          break;
++        }
++        if (!checked_end(request.offset, request.data.size(), end)) {
++          return Result<MutationManifest>::failure(
++              MutationErrc::range_overflow, request.inode);
++        }
++        candidate.allocations = add_range(candidate.allocations, request.offset,
++                                          request.data.size());
++        candidate.data.logical_size =
++            std::max(candidate.data.logical_size, end);
++        break;
++      case MutationKind::fallocate: {
++        if (request.length == 0 ||
++            !checked_end(request.offset, request.length, end)) {
++          return Result<MutationManifest>::failure(
++              request.length == 0 ? MutationErrc::invalid_argument
++                                  : MutationErrc::range_overflow,
++              request.inode);
++        }
++        if (!supported_fallocate_mode(request.mode)) {
++          return Result<MutationManifest>::failure(
++              MutationErrc::unsupported_fallocate_mode, request.inode,
++              0, static_cast<std::uint32_t>(request.mode));
++        }
++        if (has_flag(request.mode, FallocateMode::punch_hole)) {
++          candidate.allocations = remove_range(candidate.allocations,
++                                               request.offset, request.length);
++        } else if (has_flag(request.mode, FallocateMode::collapse_range)) {
++          if (end >= candidate.data.logical_size) {
++            return Result<MutationManifest>::failure(
++                MutationErrc::invalid_argument, request.inode,
++                candidate.data.logical_size, end);
++          }
++          candidate.allocations = collapse_gap(candidate.allocations,
++                                               request.offset, request.length);
++          candidate.data.logical_size -= request.length;
++        } else if (has_flag(request.mode, FallocateMode::insert_range)) {
++          if (request.offset >= candidate.data.logical_size ||
++              candidate.data.logical_size >
++                  std::numeric_limits<std::uint64_t>::max() - request.length) {
++            return Result<MutationManifest>::failure(
++                request.offset >= candidate.data.logical_size
++                    ? MutationErrc::invalid_argument
++                    : MutationErrc::range_overflow,
++                request.inode);
++          }
++          for (const auto& range : candidate.allocations) {
++            if (range.offset + range.length >
++                std::numeric_limits<std::uint64_t>::max() - request.length) {
++              return Result<MutationManifest>::failure(
++                  MutationErrc::range_overflow, request.inode);
++            }
++          }
++          candidate.allocations = insert_gap(candidate.allocations,
++                                             request.offset, request.length);
++          candidate.data.logical_size += request.length;
++        } else {
++          candidate.allocations = add_range(candidate.allocations,
++                                            request.offset, request.length);
++          if (!has_flag(request.mode, FallocateMode::keep_size)) {
++            candidate.data.logical_size =
++                std::max(candidate.data.logical_size, end);
++          }
++        }
++        break;
++      }
++    }
++    return Result<MutationManifest>::success(std::move(candidate));
++  }
++
++  [[nodiscard]] Result<std::vector<core::ManifestLeaf>> transform_data(
++      std::uint64_t inode, const core::Manifest& base,
++      const MutationRequest& request) {
++    std::vector<core::ManifestLeaf> leaves = base.leaves;
++    switch (request.kind) {
++      case MutationKind::open_truncate:
++        leaves.clear();
++        break;
++      case MutationKind::truncate:
++        if (request.length < base.logical_size) {
++          auto transformed = remove_data(inode, leaves, request.length,
++                                         base.logical_size - request.length);
++          if (!transformed) {
++            return transformed;
++          }
++          leaves = std::move(transformed).value();
++        }
++        break;
++      case MutationKind::append: {
++        if (request.data.empty()) {
++          break;
++        }
++        auto appended = seal_bytes(request.data, base.logical_size);
++        if (!appended) {
++          return appended;
++        }
++        auto values = std::move(appended).value();
++        leaves.insert(leaves.end(), values.begin(), values.end());
++        break;
++      }
++      case MutationKind::sparse_write: {
++        if (request.data.empty()) {
++          break;
++        }
++        auto transformed = remove_data(inode, leaves, request.offset,
++                                       request.data.size());
++        if (!transformed) {
++          return transformed;
++        }
++        leaves = std::move(transformed).value();
++        auto written = seal_bytes(request.data, request.offset);
++        if (!written) {
++          return written;
++        }
++        auto values = std::move(written).value();
++        leaves.insert(leaves.end(), values.begin(), values.end());
++        break;
++      }
++      case MutationKind::fallocate:
++        if (has_flag(request.mode, FallocateMode::punch_hole) ||
++            has_flag(request.mode, FallocateMode::zero_range)) {
++          auto transformed = remove_data(inode, leaves, request.offset,
++                                         request.length);
++          if (!transformed) {
++            return transformed;
++          }
++          leaves = std::move(transformed).value();
++        } else if (has_flag(request.mode, FallocateMode::collapse_range)) {
++          const auto end = request.offset + request.length;
++          auto transformed = remove_data(inode, leaves, request.offset,
++                                         request.length);
++          if (!transformed) {
++            return transformed;
++          }
++          leaves = std::move(transformed).value();
++          for (auto& leaf : leaves) {
++            if (leaf.logical_offset >= end) {
++              leaf.logical_offset -= request.length;
++            }
++          }
++        } else if (has_flag(request.mode, FallocateMode::insert_range)) {
++          auto transformed = split_at(inode, leaves, request.offset);
++          if (!transformed) {
++            return transformed;
++          }
++          leaves = std::move(transformed).value();
++          for (auto& leaf : leaves) {
++            if (leaf.logical_offset >= request.offset) {
++              leaf.logical_offset += request.length;
++            }
++          }
++        }
++        break;
++    }
++    std::sort(leaves.begin(), leaves.end(), [](const auto& left,
++                                               const auto& right) {
++      return left.logical_offset < right.logical_offset;
++    });
++    return Result<std::vector<core::ManifestLeaf>>::success(std::move(leaves));
++  }
++};
++
++MutationCoordinator::MutationCoordinator() noexcept = default;
++MutationCoordinator::~MutationCoordinator() = default;
++MutationCoordinator::MutationCoordinator(MutationCoordinator&&) noexcept =
++    default;
++MutationCoordinator& MutationCoordinator::operator=(
++    MutationCoordinator&&) noexcept = default;
++
++MutationCoordinator::MutationCoordinator(
++    std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<MutationCoordinator> MutationCoordinator::create(
++    IntegrityProvider& integrity, MutationConfig config) {
++  if (config.maximum_file_size == 0 ||
++      config.raw_bytes_per_logical_byte == 0) {
++    return Result<MutationCoordinator>::failure(
++        MutationErrc::invalid_config);
++  }
++  auto publication = core::PublicationCore::create(config.publication);
++  if (!publication) {
++    return Result<MutationCoordinator>::failure(
++        MutationErrc::invalid_config, 0, 0, 0, publication.error());
++  }
++  return Result<MutationCoordinator>::success(MutationCoordinator(
++      std::make_unique<Impl>(integrity, config,
++                             std::move(publication).value())));
++}
++
++core::Result<core::WriteAuthority> MutationCoordinator::acquire_write(
++    std::uint64_t inode) {
++  if (!impl_) {
++    return core::Result<core::WriteAuthority>::failure(
++        core::PublicationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->publication.acquire_write(inode);
++}
++
++core::Status MutationCoordinator::elect(std::uint64_t proposed_term) {
++  if (!impl_) {
++    return {{core::PublicationErrc::invalid_config, 0, 0, 0, {}}};
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->publication.elect(proposed_term);
++}
++
++core::Status MutationCoordinator::recover(
++    std::uint64_t proposed_cluster_epoch) {
++  if (!impl_) {
++    return {{core::PublicationErrc::invalid_config, 0, 0, 0, {}}};
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->publication.recover(proposed_cluster_epoch);
++}
++
++Result<PreparedMutation> MutationCoordinator::prepare(
++    OperationId operation, MutationRequest request,
++    core::WriteAuthority authority,
++    std::span<const std::uint64_t> required_domains) {
++  if (!impl_) {
++    return Result<PreparedMutation>::failure(MutationErrc::invalid_config);
++  }
++  if (all_zero(operation)) {
++    return Result<PreparedMutation>::failure(
++        MutationErrc::invalid_operation_id);
++  }
++  if (request.inode == 0) {
++    return Result<PreparedMutation>::failure(MutationErrc::invalid_inode);
++  }
++  std::set<std::uint64_t> domains(required_domains.begin(),
++                                  required_domains.end());
++  if (domains.empty() || domains.contains(0)) {
++    const auto code = domains.empty()
++                          ? core::PublicationErrc::empty_protection_set
++                          : core::PublicationErrc::invalid_protection_domain;
++    return Result<PreparedMutation>::failure(
++        MutationErrc::publication_failure, request.inode, 0, 0,
++        {code, request.inode, 0, 0, {}});
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto repeated = impl_->operations.find(operation);
++  if (repeated != impl_->operations.end()) {
++    if (repeated->second.request != request ||
++        repeated->second.authority != authority ||
++        repeated->second.required_domains != domains) {
++      return Result<PreparedMutation>::failure(
++          MutationErrc::operation_conflict, request.inode);
++    }
++    if (repeated->second.state == Impl::OperationState::aborted) {
++      return Result<PreparedMutation>::failure(
++          MutationErrc::operation_aborted, request.inode);
++    }
++    auto prepared = repeated->second.prepared;
++    prepared.replayed = true;
++    prepared.committed =
++        repeated->second.state == Impl::OperationState::committed;
++    return Result<PreparedMutation>::success(std::move(prepared));
++  }
++
++  if ((request.kind == MutationKind::open_truncate &&
++       (request.offset != 0 || request.length != 0 || !request.data.empty() ||
++        request.mode != FallocateMode::allocate)) ||
++      (request.kind == MutationKind::truncate &&
++       (request.offset != 0 || !request.data.empty() ||
++        request.mode != FallocateMode::allocate)) ||
++      ((request.kind == MutationKind::append ||
++        request.kind == MutationKind::sparse_write) &&
++       (request.length != 0 || request.mode != FallocateMode::allocate)) ||
++      (request.kind == MutationKind::fallocate && !request.data.empty())) {
++    return Result<PreparedMutation>::failure(MutationErrc::invalid_argument,
++                                             request.inode);
++  }
++
++  MutationManifest base;
++  std::uint64_t expected_generation = 0;
++  const auto visible = impl_->publication.visible(request.inode);
++  if (!visible) {
++    if (request.kind != MutationKind::open_truncate) {
++      return Result<PreparedMutation>::failure(
++          MutationErrc::no_visible_generation, request.inode);
++    }
++  } else {
++    expected_generation = visible->data_generation;
++    const auto catalog = impl_->catalog.find(visible->manifest.root);
++    if (catalog == impl_->catalog.end() ||
++        catalog->second.data != visible->manifest) {
++      return Result<PreparedMutation>::failure(
++          MutationErrc::immutable_conflict, request.inode);
++    }
++    base = catalog->second;
++  }
++
++  auto candidate = impl_->shape(base, request);
++  if (!candidate) {
++    return Result<PreparedMutation>::failure(
++        candidate.error().code, candidate.error().subject,
++        candidate.error().expected, candidate.error().actual,
++        candidate.error().publication);
++  }
++  auto admission = impl_->admit(candidate.value());
++  if (!admission) {
++    return Result<PreparedMutation>::failure(
++        admission.error().code, admission.error().subject,
++        admission.error().expected, admission.error().actual,
++        admission.error().publication);
++  }
++  auto leaves = impl_->transform_data(request.inode, base.data, request);
++  if (!leaves) {
++    return Result<PreparedMutation>::failure(
++        leaves.error().code, leaves.error().subject, leaves.error().expected,
++        leaves.error().actual, leaves.error().publication);
++  }
++  candidate.value().data.leaves = std::move(leaves).value();
++  auto root = impl_->integrity.identify_manifest(candidate.value());
++  if (!root) {
++    return integrity_failure<PreparedMutation>(root.error());
++  }
++  if (all_zero(root.value())) {
++    return Result<PreparedMutation>::failure(
++        MutationErrc::integrity_failure, request.inode);
++  }
++  candidate.value().data.root = root.value();
++  const auto existing = impl_->catalog.find(root.value());
++  if (existing != impl_->catalog.end() &&
++      existing->second != candidate.value()) {
++    return Result<PreparedMutation>::failure(
++        MutationErrc::immutable_conflict, request.inode);
++  }
++  if (existing == impl_->catalog.end()) {
++    impl_->catalog.emplace(root.value(), candidate.value());
++  }
++  auto staged = impl_->publication.stage(request.inode, candidate.value().data,
++                                         required_domains);
++  if (!staged) {
++    return publication_failure<PreparedMutation>(staged.error());
++  }
++  PreparedMutation prepared{operation,
++                            staged.value().id,
++                            expected_generation,
++                            candidate.value(),
++                            admission.value(),
++                            false,
++                            false};
++  impl_->operations.emplace(
++      operation, Impl::OperationRecord{std::move(request), authority,
++                                       std::move(domains), prepared,
++                                       Impl::OperationState::pending, {}});
++  return Result<PreparedMutation>::success(std::move(prepared));
++}
++
++Result<bool> MutationCoordinator::record_receipt(OperationId operation,
++                                                 std::uint64_t domain) {
++  if (!impl_) {
++    return Result<bool>::failure(MutationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->operations.find(operation);
++  if (found == impl_->operations.end()) {
++    return Result<bool>::failure(MutationErrc::unknown_operation);
++  }
++  if (found->second.state == Impl::OperationState::aborted) {
++    return Result<bool>::failure(MutationErrc::operation_aborted,
++                                 found->second.request.inode);
++  }
++  if (found->second.state == Impl::OperationState::committed) {
++    return Result<bool>::success(false);
++  }
++  auto recorded =
++      impl_->publication.record_receipt(found->second.prepared.stage, domain);
++  if (!recorded) {
++    return publication_failure<bool>(recorded.error());
++  }
++  return Result<bool>::success(recorded.value());
++}
++
++Result<CommitResult> MutationCoordinator::commit(OperationId operation) {
++  if (!impl_) {
++    return Result<CommitResult>::failure(MutationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->operations.find(operation);
++  if (found == impl_->operations.end()) {
++    return Result<CommitResult>::failure(MutationErrc::unknown_operation);
++  }
++  if (found->second.state == Impl::OperationState::aborted) {
++    return Result<CommitResult>::failure(
++        MutationErrc::operation_aborted, found->second.request.inode);
++  }
++  if (found->second.state == Impl::OperationState::committed) {
++    auto replay = found->second.result;
++    replay.replayed = true;
++    return Result<CommitResult>::success(std::move(replay));
++  }
++  auto published = impl_->publication.publish(
++      found->second.prepared.stage,
++      found->second.prepared.expected_generation, found->second.authority);
++  if (!published) {
++    return publication_failure<CommitResult>(published.error());
++  }
++  auto visible = impl_->visible_locked(found->second.request.inode);
++  if (!visible) {
++    return Result<CommitResult>::failure(
++        visible.error().code, visible.error().subject, visible.error().expected,
++        visible.error().actual, visible.error().publication);
++  }
++  found->second.state = Impl::OperationState::committed;
++  found->second.prepared.committed = true;
++  found->second.result = {std::move(visible).value(), false};
++  return Result<CommitResult>::success(found->second.result);
++}
++
++Result<bool> MutationCoordinator::abort(OperationId operation) {
++  if (!impl_) {
++    return Result<bool>::failure(MutationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->operations.find(operation);
++  if (found == impl_->operations.end()) {
++    return Result<bool>::failure(MutationErrc::unknown_operation);
++  }
++  if (found->second.state != Impl::OperationState::pending) {
++    return Result<bool>::success(false);
++  }
++  auto discarded =
++      impl_->publication.discard_stage(found->second.prepared.stage);
++  if (!discarded) {
++    return publication_failure<bool>(discarded.error());
++  }
++  found->second.state = Impl::OperationState::aborted;
++  return Result<bool>::success(true);
++}
++
++Result<CommitResult> MutationCoordinator::synchronize(
++    OperationId operation, MutationRequest request,
++    core::WriteAuthority authority,
++    std::span<const std::uint64_t> required_domains,
++    std::span<const std::uint64_t> durable_receipts) {
++  auto prepared = prepare(operation, std::move(request), authority,
++                          required_domains);
++  if (!prepared) {
++    return Result<CommitResult>::failure(
++        prepared.error().code, prepared.error().subject,
++        prepared.error().expected, prepared.error().actual,
++        prepared.error().publication);
++  }
++  for (const auto domain : durable_receipts) {
++    auto recorded = record_receipt(operation, domain);
++    if (!recorded) {
++      return Result<CommitResult>::failure(
++          recorded.error().code, recorded.error().subject,
++          recorded.error().expected, recorded.error().actual,
++          recorded.error().publication);
++    }
++  }
++  return commit(operation);
++}
++
++Result<CommitResult> MutationCoordinator::synchronized_open_truncate(
++    OperationId operation, std::uint64_t inode,
++    core::WriteAuthority authority,
++    std::span<const std::uint64_t> required_domains,
++    std::span<const std::uint64_t> durable_receipts) {
++  return synchronize(operation, MutationRequest::open_truncate(inode),
++                     authority, required_domains, durable_receipts);
++}
++
++Result<CommitResult> MutationCoordinator::synchronized_write(
++    OperationId operation, MutationRequest request,
++    core::WriteAuthority authority,
++    std::span<const std::uint64_t> required_domains,
++    std::span<const std::uint64_t> durable_receipts) {
++  if (request.kind != MutationKind::append &&
++      request.kind != MutationKind::sparse_write) {
++    return Result<CommitResult>::failure(
++        MutationErrc::wrong_operation_kind, request.inode);
++  }
++  return synchronize(operation, std::move(request), authority,
++                     required_domains, durable_receipts);
++}
++
++Result<MutationView> MutationCoordinator::visible(std::uint64_t inode) const {
++  if (!impl_) {
++    return Result<MutationView>::failure(MutationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->visible_locked(inode);
++}
++
++core::Result<core::Bytes> MutationCoordinator::read(
++    std::uint64_t inode, std::uint64_t logical_offset,
++    std::size_t length) const {
++  if (!impl_) {
++    return core::Result<core::Bytes>::failure(
++        core::PublicationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->publication.read(inode, logical_offset, length);
++}
++
++core::Bytes MutationCoordinator::canonical_publication_bytes() const {
++  if (!impl_) {
++    return {};
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->publication.canonical_bytes();
++}
++
++std::uint64_t MutationCoordinator::namespace_sequence() const noexcept {
++  return impl_ ? impl_->publication.namespace_sequence() : 0;
++}
++
++}  // namespace harnessfs::file::mutation
+diff --git a/tests/cpp/publication/mutation/hfs-module.cmake b/tests/cpp/publication/mutation/hfs-module.cmake
+new file mode 100644
+index 0000000..d489f70
+--- /dev/null
++++ b/tests/cpp/publication/mutation/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME publication_mutation_contract
++  TYPE TEST
++  SOURCES mutation_contract_test.cc
++  MODULE_DEPENDENCIES file_mutation
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.publication_mutation_contract
++    PROPERTIES LABELS "cpp;unit;publication;mutation" TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/publication/mutation/mutation_contract_test.cc b/tests/cpp/publication/mutation/mutation_contract_test.cc
+new file mode 100644
+index 0000000..1790270
+--- /dev/null
++++ b/tests/cpp/publication/mutation/mutation_contract_test.cc
+@@ -0,0 +1,693 @@
++#include <harnessfs/file/mutation/mutation.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cstdint>
++#include <iostream>
++#include <map>
++#include <span>
++#include <string>
++#include <thread>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace core = harnessfs::file::core;
++namespace mutation = harnessfs::file::mutation;
++
++int failures = 0;
++
++void expect(bool condition, const std::string& description) {
++  if (!condition) {
++    std::cerr << "FAIL: " << description << '\n';
++    ++failures;
++  }
++}
++
++core::Bytes bytes(std::string value) {
++  return core::Bytes(value.begin(), value.end());
++}
++
++core::Bytes zeros(std::size_t count) { return core::Bytes(count, 0); }
++
++mutation::OperationId operation(std::uint64_t value) {
++  mutation::OperationId result{};
++  for (std::size_t index = 0; index != 8; ++index) {
++    result[index] = static_cast<core::Byte>(value >> (index * 8U));
++  }
++  return result;
++}
++
++class Hasher {
++ public:
++  explicit Hasher(std::uint64_t tag)
++      : lanes_{0xcbf29ce484222325ULL ^ tag,
++               0x9e3779b97f4a7c15ULL + tag,
++               0x94d049bb133111ebULL ^ (tag << 1U),
++               0x2545f4914f6cdd1dULL + (tag << 2U)} {}
++
++  void byte(core::Byte value) {
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      lanes_[lane] ^= static_cast<std::uint64_t>(value + lane * 37U);
++      lanes_[lane] *= 0x100000001b3ULL + lane * 2U;
++      lanes_[lane] ^= lanes_[lane] >> 29U;
++    }
++  }
++
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      byte(static_cast<core::Byte>(value >> shift));
++    }
++  }
++
++  void object(const core::ObjectId& value) {
++    for (const auto element : value) {
++      byte(element);
++    }
++  }
++
++  void data(std::span<const core::Byte> value) {
++    u64(value.size());
++    for (const auto element : value) {
++      byte(element);
++    }
++  }
++
++  core::ObjectId finish() const {
++    core::ObjectId result{};
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      for (std::size_t index = 0; index != 8; ++index) {
++        result[lane * 8 + index] =
++            static_cast<core::Byte>(lanes_[lane] >> (index * 8U));
++      }
++    }
++    return result;
++  }
++
++ private:
++  std::array<std::uint64_t, 4> lanes_;
++};
++
++class TestIntegrity final : public mutation::IntegrityProvider {
++ public:
++  core::Result<core::ExtentObject> seal_extent(
++      core::Bytes payload) override {
++    Hasher content(1);
++    content.data(payload);
++    Hasher root(2);
++    root.data(payload);
++    core::ExtentObject object{{content.finish(), 1}, root.finish(),
++                              std::move(payload)};
++    objects_[object.key] = object;
++    return core::Result<core::ExtentObject>::success(std::move(object));
++  }
++
++  core::Result<core::ObjectId> identify_manifest(
++      const mutation::MutationManifest& manifest) override {
++    Hasher hash(3);
++    hash.u64(manifest.data.logical_size);
++    hash.u64(manifest.data.leaves.size());
++    for (const auto& leaf : manifest.data.leaves) {
++      hash.object(leaf.extent.content_id);
++      hash.u64(leaf.extent.object_generation);
++      hash.u64(leaf.logical_offset);
++      hash.u64(leaf.logical_length);
++      hash.object(leaf.content_root);
++    }
++    hash.u64(manifest.allocations.size());
++    for (const auto& range : manifest.allocations) {
++      hash.u64(range.offset);
++      hash.u64(range.length);
++    }
++    return core::Result<core::ObjectId>::success(hash.finish());
++  }
++
++  void register_objects(core::PublicationCore& publication) const {
++    for (const auto& [key, object] : objects_) {
++      (void)key;
++      const auto registered = publication.register_extent(object);
++      expect(static_cast<bool>(registered),
++             "reference publication accepts mutation extent");
++    }
++  }
++
++ private:
++  std::map<core::ObjectKey, core::ExtentObject> objects_;
++};
++
++mutation::MutationCoordinator new_coordinator(
++    TestIntegrity& integrity, mutation::MutationConfig config = {}) {
++  auto created = mutation::MutationCoordinator::create(integrity, config);
++  expect(static_cast<bool>(created), "valid mutation coordinator creates");
++  return created ? std::move(created).value()
++                 : mutation::MutationCoordinator{};
++}
++
++struct Fixture {
++  TestIntegrity integrity;
++  mutation::MutationCoordinator coordinator;
++  core::WriteAuthority writer;
++  std::uint64_t next_operation{1};
++  std::uint64_t inode{17};
++  std::array<std::uint64_t, 2> domains{11, 12};
++
++  explicit Fixture(core::Bytes initial = {})
++      : coordinator(new_coordinator(integrity)) {
++    auto authority = coordinator.acquire_write(inode);
++    expect(static_cast<bool>(authority), "fixture writer acquires");
++    if (!authority) {
++      return;
++    }
++    writer = authority.value();
++    auto opened = coordinator.synchronized_open_truncate(
++        operation(next_operation++), inode, writer, domains, domains);
++    expect(static_cast<bool>(opened), "fixture empty generation publishes");
++    if (!initial.empty()) {
++      auto written = coordinator.synchronized_write(
++          operation(next_operation++),
++          mutation::MutationRequest::sparse_write(inode, 0,
++                                                  std::move(initial)),
++          writer, domains, domains);
++      expect(static_cast<bool>(written), "fixture initial bytes publish");
++    }
++  }
++
++  mutation::Result<mutation::CommitResult> sync(
++      mutation::MutationRequest request) {
++    return coordinator.synchronize(operation(next_operation++),
++                                   std::move(request), writer, domains,
++                                   domains);
++  }
++};
++
++void synchronized_open_append_sparse_and_truncate() {
++  TestIntegrity integrity;
++  auto coordinator = new_coordinator(integrity);
++  constexpr std::uint64_t inode = 41;
++  const std::array<std::uint64_t, 2> domains{1, 2};
++  const std::array<std::uint64_t, 1> first_receipt{1};
++  auto writer = coordinator.acquire_write(inode);
++  expect(static_cast<bool>(writer), "O_TRUNC writer acquires");
++  if (!writer) {
++    return;
++  }
++
++  const auto open_id = operation(1);
++  auto incomplete = coordinator.synchronized_open_truncate(
++      open_id, inode, writer.value(), domains, first_receipt);
++  expect(!incomplete &&
++             incomplete.error().publication.code ==
++                 core::PublicationErrc::incomplete_protection &&
++             !coordinator.visible(inode),
++         "O_TRUNC cannot return before the zero generation is protected");
++  const std::array<std::uint64_t, 1> final_receipt{2};
++  auto opened = coordinator.synchronized_open_truncate(
++      open_id, inode, writer.value(), domains, final_receipt);
++  expect(opened && opened.value().visible.generation.data_generation == 1 &&
++             opened.value().visible.generation.manifest.logical_size == 0,
++         "O_TRUNC retry publishes exactly one zero-length generation");
++  auto open_retry = coordinator.synchronized_open_truncate(
++      open_id, inode, writer.value(), domains, domains);
++  expect(open_retry && open_retry.value().replayed &&
++             open_retry.value().visible.generation.data_generation == 1,
++         "lost successful O_TRUNC reply replays without another generation");
++
++  auto sparse = coordinator.synchronized_write(
++      operation(2),
++      mutation::MutationRequest::sparse_write(inode, 4, bytes("AB")),
++      writer.value(), domains, domains);
++  auto sparse_read = coordinator.read(inode, 0, 6);
++  auto sparse_expected = zeros(4);
++  sparse_expected.insert(sparse_expected.end(), {'A', 'B'});
++  expect(sparse && sparse_read && sparse_read.value() == sparse_expected &&
++             sparse.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{4, 2}},
++         "sparse write leaves a zero, unallocated gap and one atomic map");
++  const auto preserved =
++      sparse.value().visible.generation.manifest.leaves.front().extent;
++
++  auto appended = coordinator.synchronized_write(
++      operation(3), mutation::MutationRequest::append(inode, bytes("CD")),
++      writer.value(), domains, domains);
++  auto append_read = coordinator.read(inode, 0, 8);
++  sparse_expected.insert(sparse_expected.end(), {'C', 'D'});
++  expect(appended && append_read && append_read.value() == sparse_expected &&
++             appended.value().visible.generation.manifest.leaves.front()
++                     .extent == preserved,
++         "append uses the committed EOF and preserves untouched extent identity");
++
++  auto shrunk = coordinator.synchronize(
++      operation(4), mutation::MutationRequest::truncate(inode, 5),
++      writer.value(), domains, domains);
++  auto shrink_read = coordinator.read(inode, 0, 8);
++  expect(shrunk && shrink_read &&
++             shrink_read.value() == core::Bytes({0, 0, 0, 0, 'A'}) &&
++             shrunk.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{4, 1}},
++         "truncate shrink cuts bytes and allocation in one generation");
++  auto expanded = coordinator.synchronize(
++      operation(5), mutation::MutationRequest::truncate(inode, 9),
++      writer.value(), domains, domains);
++  auto expand_read = coordinator.read(inode, 0, 9);
++  auto expanded_expected = core::Bytes({0, 0, 0, 0, 'A'});
++  expanded_expected.insert(expanded_expected.end(), 4, 0);
++  expect(expanded && expand_read && expand_read.value() == expanded_expected &&
++             expanded.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{4, 1}},
++         "truncate expansion exposes zeros without claiming allocation");
++  auto empty_write = coordinator.synchronized_write(
++      operation(6),
++      mutation::MutationRequest::sparse_write(inode, UINT64_MAX, {}),
++      writer.value(), domains, domains);
++  expect(empty_write &&
++             empty_write.value().visible.generation.manifest.logical_size == 9 &&
++             empty_write.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{4, 1}},
++         "zero-length sparse write does not extend EOF or allocation");
++}
++
++void all_supported_fallocate_modes_and_boundaries() {
++  Fixture fixture(bytes("abcdef"));
++  auto allocated = fixture.sync(mutation::MutationRequest::fallocate(
++      fixture.inode, 8, 3, mutation::FallocateMode::allocate));
++  auto allocation_read = fixture.coordinator.read(fixture.inode, 0, 11);
++  auto expected = bytes("abcdef");
++  expected.insert(expected.end(), 5, 0);
++  expect(allocated && allocation_read && allocation_read.value() == expected &&
++             allocated.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{0, 6}, {8, 3}},
++         "default fallocate extends size and reserves a zero-safe range");
++
++  auto kept = fixture.sync(mutation::MutationRequest::fallocate(
++      fixture.inode, 20, 2, mutation::FallocateMode::keep_size));
++  expect(kept && kept.value().visible.generation.manifest.logical_size == 11 &&
++             kept.value().visible.allocations.back() ==
++                 mutation::AllocationRange{20, 2},
++         "KEEP_SIZE preserves EOF while reserving logical and raw admission");
++
++  auto punched = fixture.sync(mutation::MutationRequest::fallocate(
++      fixture.inode, 1, 3,
++      mutation::FallocateMode::punch_hole |
++          mutation::FallocateMode::keep_size));
++  auto punch_read = fixture.coordinator.read(fixture.inode, 0, 6);
++  expect(punched && punch_read &&
++             punch_read.value() == core::Bytes({'a', 0, 0, 0, 'e', 'f'}) &&
++             punched.value().visible.generation.manifest.logical_size == 11,
++         "PUNCH_HOLE|KEEP_SIZE removes data and allocation without changing EOF");
++
++  auto zeroed = fixture.sync(mutation::MutationRequest::fallocate(
++      fixture.inode, 4, 2, mutation::FallocateMode::zero_range));
++  auto zero_read = fixture.coordinator.read(fixture.inode, 0, 6);
++  expect(zeroed && zero_read &&
++             zero_read.value() == core::Bytes({'a', 0, 0, 0, 0, 0}) &&
++             zeroed.value().visible.allocations.front() ==
++                 mutation::AllocationRange{0, 1},
++         "ZERO_RANGE replaces covered data with allocated zeros");
++  auto zero_kept = fixture.sync(mutation::MutationRequest::fallocate(
++      fixture.inode, 30, 2,
++      mutation::FallocateMode::zero_range |
++          mutation::FallocateMode::keep_size));
++  expect(zero_kept &&
++             zero_kept.value().visible.generation.manifest.logical_size == 11 &&
++             zero_kept.value().visible.allocations.back() ==
++                 mutation::AllocationRange{30, 2},
++         "ZERO_RANGE|KEEP_SIZE reserves zeros beyond unchanged EOF");
++
++  Fixture shifting(bytes("abcdef"));
++  auto collapsed = shifting.sync(mutation::MutationRequest::fallocate(
++      shifting.inode, 2, 2, mutation::FallocateMode::collapse_range));
++  auto collapse_read = shifting.coordinator.read(shifting.inode, 0, 4);
++  expect(collapsed && collapse_read && collapse_read.value() == bytes("abef") &&
++             collapsed.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{0, 4}},
++         "COLLAPSE_RANGE shifts data and allocation left together");
++  auto inserted = shifting.sync(mutation::MutationRequest::fallocate(
++      shifting.inode, 2, 2, mutation::FallocateMode::insert_range));
++  auto insert_read = shifting.coordinator.read(shifting.inode, 0, 6);
++  expect(inserted && insert_read &&
++             insert_read.value() ==
++                 core::Bytes({'a', 'b', 0, 0, 'e', 'f'}) &&
++             inserted.value().visible.allocations ==
++                 std::vector<mutation::AllocationRange>{{0, 2}, {4, 2}},
++         "INSERT_RANGE shifts old bytes and inserts an unallocated hole");
++
++  const auto before_invalid =
++      shifting.coordinator.canonical_publication_bytes();
++  const std::array invalid_requests{
++      mutation::MutationRequest::fallocate(
++          shifting.inode, 0, 1, mutation::FallocateMode::punch_hole),
++      mutation::MutationRequest::fallocate(
++          shifting.inode, 0, 1,
++          mutation::FallocateMode::collapse_range |
++              mutation::FallocateMode::keep_size),
++      mutation::MutationRequest::fallocate(
++          shifting.inode, 0, 0, mutation::FallocateMode::allocate),
++      mutation::MutationRequest::fallocate(
++          shifting.inode, 5, 1, mutation::FallocateMode::collapse_range),
++      mutation::MutationRequest::fallocate(
++          shifting.inode, 6, 1, mutation::FallocateMode::insert_range)};
++  for (std::size_t index = 0; index != invalid_requests.size(); ++index) {
++    const auto rejected = shifting.coordinator.prepare(
++        operation(100 + index), invalid_requests[index], shifting.writer,
++        shifting.domains);
++    expect(!rejected, "invalid fallocate boundary or flag set is rejected");
++  }
++  expect(shifting.coordinator.canonical_publication_bytes() == before_invalid,
++         "rejected fallocate requests stage no intermediate state");
++
++  const auto overflowing_write = shifting.coordinator.prepare(
++      operation(200),
++      mutation::MutationRequest::sparse_write(shifting.inode, UINT64_MAX,
++                                              bytes("xx")),
++      shifting.writer, shifting.domains);
++  const auto overflowing_fallocate = shifting.coordinator.prepare(
++      operation(201),
++      mutation::MutationRequest::fallocate(
++          shifting.inode, UINT64_MAX, 2,
++          mutation::FallocateMode::allocate),
++      shifting.writer, shifting.domains);
++  expect(!overflowing_write && !overflowing_fallocate &&
++             overflowing_write.error().code ==
++                 mutation::MutationErrc::range_overflow &&
++             overflowing_fallocate.error().code ==
++                 mutation::MutationErrc::range_overflow &&
++             shifting.coordinator.canonical_publication_bytes() == before_invalid,
++         "offset-plus-length overflow fails before staging");
++}
++
++void retry_fencing_abort_and_admission() {
++  Fixture fixture(bytes("old"));
++  const auto id = operation(50);
++  const auto request =
++      mutation::MutationRequest::sparse_write(fixture.inode, 0, bytes("new"));
++  auto prepared = fixture.coordinator.prepare(id, request, fixture.writer,
++                                              fixture.domains);
++  auto repeated = fixture.coordinator.prepare(id, request, fixture.writer,
++                                              fixture.domains);
++  expect(prepared && repeated && repeated.value().replayed &&
++             prepared.value().stage == repeated.value().stage,
++         "same operation retry reuses one immutable staged generation");
++  auto conflict = fixture.coordinator.prepare(
++      id,
++      mutation::MutationRequest::sparse_write(fixture.inode, 0, bytes("bad")),
++      fixture.writer, fixture.domains);
++  expect(!conflict &&
++             conflict.error().code == mutation::MutationErrc::operation_conflict,
++         "one operation ID cannot be rebound to different bytes");
++  auto first = fixture.coordinator.record_receipt(id, 11);
++  auto duplicate = fixture.coordinator.record_receipt(id, 11);
++  const auto before_incomplete = fixture.coordinator.visible(fixture.inode);
++  auto incomplete = fixture.coordinator.commit(id);
++  const auto after_incomplete = fixture.coordinator.visible(fixture.inode);
++  expect(first && first.value() && duplicate && !duplicate.value() &&
++             !incomplete && before_incomplete && after_incomplete &&
++             before_incomplete.value() == after_incomplete.value(),
++         "receipt and premature publish retries leave the old view intact");
++  expect(static_cast<bool>(fixture.coordinator.record_receipt(id, 12)),
++         "final receipt records");
++  auto committed = fixture.coordinator.commit(id);
++  auto commit_retry = fixture.coordinator.commit(id);
++  expect(committed && commit_retry && commit_retry.value().replayed &&
++             committed.value().visible.generation.data_generation ==
++                 commit_retry.value().visible.generation.data_generation,
++         "lost commit reply deduplicates to the original generation");
++
++  const auto stale_id = operation(51);
++  auto stale = fixture.coordinator.prepare(
++      stale_id, mutation::MutationRequest::append(fixture.inode, bytes("!")),
++      fixture.writer, fixture.domains);
++  auto replacement = fixture.coordinator.acquire_write(fixture.inode);
++  expect(stale && replacement &&
++             static_cast<bool>(fixture.coordinator.record_receipt(stale_id, 11)) &&
++             static_cast<bool>(fixture.coordinator.record_receipt(stale_id, 12)),
++         "stale-authority candidate reaches fully protected state");
++  const auto before_stale = fixture.coordinator.visible(fixture.inode);
++  auto fenced = fixture.coordinator.commit(stale_id);
++  const auto after_stale = fixture.coordinator.visible(fixture.inode);
++  expect(!fenced &&
++             fenced.error().publication.code ==
++                 core::PublicationErrc::stale_write_epoch &&
++             before_stale && after_stale &&
++             before_stale.value() == after_stale.value(),
++         "new writer epoch fences a fully durable old candidate atomically");
++  auto aborted = fixture.coordinator.abort(stale_id);
++  auto abort_retry = fixture.coordinator.abort(stale_id);
++  expect(aborted && aborted.value() && abort_retry && !abort_retry.value(),
++         "aborting a staged mutation is idempotent");
++
++  TestIntegrity limited_integrity;
++  mutation::MutationConfig limited_config;
++  limited_config.maximum_file_size = 16;
++  limited_config.maximum_logical_allocation = 5;
++  limited_config.maximum_raw_allocation = 8;
++  limited_config.raw_bytes_per_logical_byte = 2;
++  auto limited = new_coordinator(limited_integrity, limited_config);
++  auto limited_writer = limited.acquire_write(5);
++  const std::array<std::uint64_t, 1> domain{1};
++  expect(limited_writer &&
++             static_cast<bool>(limited.synchronized_open_truncate(
++                 operation(60), 5, limited_writer.value(), domain, domain)),
++         "admission fixture creates empty file");
++  const auto before_space = limited.canonical_publication_bytes();
++  auto no_space = limited.prepare(
++      operation(61),
++      mutation::MutationRequest::sparse_write(5, 0, bytes("12345")),
++      limited_writer.value(), domain);
++  expect(!no_space && no_space.error().code == mutation::MutationErrc::no_space &&
++             limited.canonical_publication_bytes() == before_space,
++         "raw ENOSPC is decided before extent staging or root publication");
++}
++
++struct CrashScenario {
++  std::string name;
++  mutation::MutationRequest request;
++  core::Bytes expected_bytes;
++  std::vector<mutation::AllocationRange> expected_allocations;
++};
++
++void every_mutation_crash_cut_has_one_complete_view() {
++  constexpr std::uint64_t inode = 17;
++  auto old_bytes = bytes("ABCDEFGH");
++  auto append_expected = old_bytes;
++  append_expected.insert(append_expected.end(), {'x', 'y'});
++  auto sparse_expected = old_bytes;
++  sparse_expected.insert(sparse_expected.end(), {0, 0, 'z'});
++  auto default_expected = old_bytes;
++  default_expected.insert(default_expected.end(), 4, 0);
++  const std::vector scenarios{
++      CrashScenario{"O_TRUNC", mutation::MutationRequest::open_truncate(inode),
++                    {}, {}},
++      CrashScenario{"truncate", mutation::MutationRequest::truncate(inode, 3),
++                    bytes("ABC"), {{0, 3}}},
++      CrashScenario{"append", mutation::MutationRequest::append(inode, bytes("xy")),
++                    append_expected, {{0, 10}}},
++      CrashScenario{"sparse-write",
++                    mutation::MutationRequest::sparse_write(inode, 10,
++                                                            bytes("z")),
++                    sparse_expected, {{0, 8}, {10, 1}}},
++      CrashScenario{"allocate",
++                    mutation::MutationRequest::fallocate(
++                        inode, 10, 2, mutation::FallocateMode::allocate),
++                    default_expected, {{0, 8}, {10, 2}}},
++      CrashScenario{"keep-size",
++                    mutation::MutationRequest::fallocate(
++                        inode, 10, 2, mutation::FallocateMode::keep_size),
++                    old_bytes, {{0, 8}, {10, 2}}},
++      CrashScenario{"punch-hole",
++                    mutation::MutationRequest::fallocate(
++                        inode, 2, 3,
++                        mutation::FallocateMode::punch_hole |
++                            mutation::FallocateMode::keep_size),
++                    core::Bytes({'A', 'B', 0, 0, 0, 'F', 'G', 'H'}),
++                    {{0, 2}, {5, 3}}},
++      CrashScenario{"zero-range",
++                    mutation::MutationRequest::fallocate(
++                        inode, 2, 3, mutation::FallocateMode::zero_range),
++                    core::Bytes({'A', 'B', 0, 0, 0, 'F', 'G', 'H'}),
++                    {{0, 8}}},
++      CrashScenario{"zero-range-keep-size",
++                    mutation::MutationRequest::fallocate(
++                        inode, 10, 2,
++                        mutation::FallocateMode::zero_range |
++                            mutation::FallocateMode::keep_size),
++                    old_bytes, {{0, 8}, {10, 2}}},
++      CrashScenario{"collapse-range",
++                    mutation::MutationRequest::fallocate(
++                        inode, 2, 2, mutation::FallocateMode::collapse_range),
++                    bytes("ABEFGH"), {{0, 6}}},
++      CrashScenario{"insert-range",
++                    mutation::MutationRequest::fallocate(
++                        inode, 2, 2, mutation::FallocateMode::insert_range),
++                    core::Bytes({'A', 'B', 0, 0, 'C', 'D', 'E', 'F', 'G', 'H'}),
++                    {{0, 2}, {4, 6}}},
++  };
++
++  for (const auto& scenario : scenarios) {
++    for (int cut = 0; cut <= 4; ++cut) {
++      Fixture fixture(old_bytes);
++      const auto id = operation(900);
++      if (cut >= 1) {
++        expect(static_cast<bool>(fixture.coordinator.prepare(
++                   id, scenario.request, fixture.writer, fixture.domains)),
++               scenario.name + " prepare prefix replays");
++      }
++      if (cut >= 2) {
++        expect(static_cast<bool>(fixture.coordinator.record_receipt(id, 11)),
++               scenario.name + " first receipt prefix replays");
++      }
++      if (cut >= 3) {
++        expect(static_cast<bool>(fixture.coordinator.record_receipt(id, 12)),
++               scenario.name + " final receipt prefix replays");
++      }
++      if (cut >= 4) {
++        expect(static_cast<bool>(fixture.coordinator.commit(id)),
++               scenario.name + " root commit prefix replays");
++      }
++      const auto view = fixture.coordinator.visible(inode);
++      const auto read = fixture.coordinator.read(inode, 0, 64);
++      if (cut < 4) {
++        expect(view && read && read.value() == old_bytes &&
++                   view.value().allocations ==
++                       std::vector<mutation::AllocationRange>{{0, 8}},
++               scenario.name +
++                   " crash before root commit exposes the whole old map");
++      } else {
++        expect(view && read && read.value() == scenario.expected_bytes &&
++                   view.value().allocations == scenario.expected_allocations,
++               scenario.name +
++                   " crash after root commit exposes the whole new map");
++      }
++    }
++  }
++}
++
++void publication_trace_agrees_byte_for_byte_with_core_model() {
++  TestIntegrity integrity;
++  auto coordinator = new_coordinator(integrity);
++  auto reference_result = core::PublicationCore::create();
++  expect(static_cast<bool>(reference_result), "reference core creates");
++  if (!reference_result) {
++    return;
++  }
++  auto reference = std::move(reference_result).value();
++  constexpr std::uint64_t inode = 88;
++  const std::array<std::uint64_t, 2> domains{3, 4};
++  auto writer = coordinator.acquire_write(inode);
++  auto reference_writer = reference.acquire_write(inode);
++  expect(writer && reference_writer &&
++             coordinator.canonical_publication_bytes() ==
++                 reference.canonical_bytes(),
++         "write authority acquisition agrees with publication model");
++
++  const auto open_id = operation(1000);
++  auto open = coordinator.prepare(open_id,
++                                  mutation::MutationRequest::open_truncate(inode),
++                                  writer.value(), domains);
++  auto reference_open =
++      reference.stage(inode, open.value().candidate.data, domains);
++  expect(open && reference_open &&
++             coordinator.canonical_publication_bytes() ==
++                 reference.canonical_bytes(),
++         "mutation preparation is exactly one publication-model stage");
++  for (const auto domain : domains) {
++    expect(static_cast<bool>(coordinator.record_receipt(open_id, domain)) &&
++               static_cast<bool>(
++                   reference.record_receipt(reference_open.value().id, domain)),
++           "open receipts record in both models");
++  }
++  expect(static_cast<bool>(coordinator.commit(open_id)) &&
++             static_cast<bool>(reference.publish(reference_open.value().id, 0,
++                                                 reference_writer.value())) &&
++             coordinator.canonical_publication_bytes() ==
++                 reference.canonical_bytes(),
++         "O_TRUNC root commit agrees byte-for-byte with publication model");
++
++  const auto append_id = operation(1001);
++  auto append = coordinator.prepare(
++      append_id, mutation::MutationRequest::append(inode, bytes("model")),
++      writer.value(), domains);
++  integrity.register_objects(reference);
++  auto reference_append =
++      reference.stage(inode, append.value().candidate.data, domains);
++  for (const auto domain : domains) {
++    (void)coordinator.record_receipt(append_id, domain);
++    (void)reference.record_receipt(reference_append.value().id, domain);
++  }
++  expect(append && reference_append &&
++             static_cast<bool>(coordinator.commit(append_id)) &&
++             static_cast<bool>(reference.publish(reference_append.value().id, 1,
++                                                 reference_writer.value())) &&
++             coordinator.canonical_publication_bytes() ==
++                 reference.canonical_bytes(),
++         "data mutation history is byte-identical to publication model");
++
++  const auto allocation_id = operation(1002);
++  auto allocation = coordinator.prepare(
++      allocation_id,
++      mutation::MutationRequest::fallocate(
++          inode, 20, 4, mutation::FallocateMode::keep_size),
++      writer.value(), domains);
++  auto reference_allocation =
++      reference.stage(inode, allocation.value().candidate.data, domains);
++  for (const auto domain : domains) {
++    (void)coordinator.record_receipt(allocation_id, domain);
++    (void)reference.record_receipt(reference_allocation.value().id, domain);
++  }
++  expect(allocation && reference_allocation &&
++             static_cast<bool>(coordinator.commit(allocation_id)) &&
++             static_cast<bool>(reference.publish(
++                 reference_allocation.value().id, 2,
++                 reference_writer.value())) &&
++             coordinator.canonical_publication_bytes() ==
++                 reference.canonical_bytes(),
++         "allocation-only generation agrees byte-for-byte with publication model");
++}
++
++void concurrent_observers_never_see_a_torn_generation() {
++  Fixture fixture(core::Bytes(128, 'A'));
++  const auto all_a = core::Bytes(128, 'A');
++  const auto all_b = core::Bytes(128, 'B');
++  std::atomic<bool> stop{false};
++  std::atomic<bool> torn{false};
++  std::thread reader([&] {
++    while (!stop.load()) {
++      const auto value = fixture.coordinator.read(fixture.inode, 0, 128);
++      if (!value || (value.value() != all_a && value.value() != all_b)) {
++        torn.store(true);
++        return;
++      }
++    }
++  });
++  for (std::uint64_t index = 0; index != 100; ++index) {
++    const auto& value = index % 2 == 0 ? all_b : all_a;
++    auto committed = fixture.coordinator.synchronized_write(
++        operation(2000 + index),
++        mutation::MutationRequest::sparse_write(fixture.inode, 0, value),
++        fixture.writer, fixture.domains, fixture.domains);
++    expect(static_cast<bool>(committed),
++           "concurrent full-range generation publishes");
++  }
++  stop.store(true);
++  reader.join();
++  expect(!torn.load(),
++         "concurrent readers observe only complete old or new extent maps");
++}
++
++}  // namespace
++
++int main() {
++  synchronized_open_append_sparse_and_truncate();
++  all_supported_fallocate_modes_and_boundaries();
++  retry_fencing_abort_and_admission();
++  every_mutation_crash_cut_has_one_complete_view();
++  publication_trace_agrees_byte_for_byte_with_core_model();
++  concurrent_observers_never_see_a_torn_generation();
++  if (failures != 0) {
++    std::cerr << failures << " mutation contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "mutation contract passed\n";
++  return 0;
++}

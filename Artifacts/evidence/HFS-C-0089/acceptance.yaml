@@ -1,0 +1,164 @@
+{
+  "acceptance": "deterministic fixtures enumerate every preregistered topology/system/cache/fault/workload/repetition cell, exercise the required storage identities, verify every output before admitting its timing, retain timeout/failure/exclusion records, enforce reset/randomization/repair progress, and resume without losing or duplicating a case",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "cf17fcb01ce44021173b6446d758a11413f7daafd986df659016999449432a6d",
+  "changed_canonical_product_paths": [
+    "benchmarks/cache/Cargo.toml",
+    "benchmarks/cache/src/lib.rs",
+    "benchmarks/scheduler/Cargo.lock",
+    "benchmarks/scheduler/Cargo.toml",
+    "benchmarks/scheduler/src/fault.rs",
+    "benchmarks/scheduler/src/ledger.rs",
+    "benchmarks/scheduler/src/lib.rs",
+    "benchmarks/scheduler/src/plan.rs",
+    "benchmarks/workloads/Cargo.toml",
+    "benchmarks/workloads/src/lib.rs",
+    "tests/benchmark/scheduler/hfs-module.cmake",
+    "tests/benchmark/scheduler/scheduler_contract.rs",
+    "tests/benchmark/workloads/inventory.rs"
+  ],
+  "changed_paths": [
+    "benchmarks/cache/Cargo.toml",
+    "benchmarks/cache/src/lib.rs",
+    "benchmarks/scheduler/Cargo.lock",
+    "benchmarks/scheduler/Cargo.toml",
+    "benchmarks/scheduler/src/fault.rs",
+    "benchmarks/scheduler/src/ledger.rs",
+    "benchmarks/scheduler/src/lib.rs",
+    "benchmarks/scheduler/src/plan.rs",
+    "benchmarks/workloads/Cargo.toml",
+    "benchmarks/workloads/src/lib.rs",
+    "tests/benchmark/scheduler/hfs-module.cmake",
+    "tests/benchmark/scheduler/scheduler_contract.rs",
+    "tests/benchmark/workloads/inventory.rs"
+  ],
+  "claim_id": "hfs-c-0089-1786529932-be9dcf351d",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c-0089-rust.Pk4p5P",
+      "result": "The exact fault selector completed successfully on a fresh offline Rust tree; rust.publication_crash_matrix passed its bounded crash/restart oracle (CTest also ran its registered prerequisite)."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c-0089-cpp.cvRo2T",
+      "result": "The exact community-production label passed all four selected tests, including acceptance.community_production and both benchmark-adapter contracts, on a fresh C++20 tree."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0089/hfs-c-0089-1786529932-be9dcf351d/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0089/hfs-c-0089-1786529932-be9dcf351d/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0089/hfs-c-0089-1786529932-be9dcf351d/changes.patch"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "Independent LOC audit returned valid=true and errors=[]: 1,958 additions, 0 deletions, total 1,958, within planned_max 4,600 and max_exclusive 5,000, with the pinned worker patch digest."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/scheduler/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "/tmp/hfs-c-0089-semantic.7jkf87",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "HFS-C-0089-semantic-acceptance",
+      "result": "Fresh semantic acceptance passed all 8 integration tests: exact 1,920-cell preregistered matrix and 26,040 deterministic runs, all 27 topology/storage identities through failure/repair/scrub, verified cold/warm cache reset and priming, content-before-timing admission, durable timeout/failure/exclusion records, and crash-safe resume without duplication."
+    }
+  ],
+  "deliverable": "content-verifying real/macro/micro workload inventory, cold/warm cache controller, identity-complete failure/repair/scrub scheduler, randomized repetitions, and durable raw-sample ledger",
+  "handoff_digest": "9f14326e32c5d9589fff178813c059905b6d5e3893bca56073c9deec5518f4cb",
+  "integration_card_sha256": "c4580a09261829eb957c3e49e0e6b25685cc7185f2131d5d9416ae0ab2cd53b9",
+  "integration_id": "master-hfs-c-0089-1786531866-fab5ee3c",
+  "item_id": "HFS-C-0089",
+  "loc_report": {
+    "additions": 1958,
+    "deletions": 0,
+    "effective_planned_max": 4600,
+    "errors": [],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "cf17fcb01ce44021173b6446d758a11413f7daafd986df659016999449432a6d",
+    "planned_max": 4600,
+    "total": 1958,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0089/1786531866-fab5ee3c/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0089/1786531866-fab5ee3c/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0089/1786531866-fab5ee3c/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0089/1786531866-fab5ee3c/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0089/1786531866-fab5ee3c/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "944195473c6c4ce06be4146147d4c61bc865c720523a0e66426684558a90afda",
+  "validated_at": "2026-08-12T11:05:14Z",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed",
+  "worker_claim_sha256": "8934972a1456bc3eefbaade80c63360291b48897cb2f98e449d025148673b1dd",
+  "worker_loc_auditor_sha256": "0c216866ffcad91560333d06e413006295682d6959ae41678ceb8ca38fe5c179",
+  "worker_patch_sha256": "6be408ea360dc45ae8a9219c0b6c9632e76f0df96a450d7511d6a9808fd5b187",
+  "worker_result_sha256": "5f619a795a7dd10cb2266af782e5436221f88f8beb5f7f943195bed2f5df7c08"
+}

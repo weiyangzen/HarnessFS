@@ -1,0 +1,368 @@
+{
+  "acceptance": "two independent clean environments build only from the same public source tag and pinned public dependencies without Enterprise source, credentials, network callbacks, or proprietary blobs; normalized binaries and DEBs are bit-for-bit identical, package files trace to public source or proven generated inputs, and perturbation fixtures for hidden input, missing source, nondeterminism, or package substitution fail",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+  "changed_canonical_product_paths": [
+    "Docs/releases/community/reproduction/README.md",
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tests/release/correspondence/README.md",
+    "tests/release/reproducibility/hfs-module.cmake",
+    "tests/release/reproducibility/normalizer_test.cc",
+    "tools/release/correspondence/Cargo.lock",
+    "tools/release/correspondence/Cargo.toml",
+    "tools/release/correspondence/hfs-module.cmake",
+    "tools/release/correspondence/src/hash.rs",
+    "tools/release/correspondence/src/lib.rs",
+    "tools/release/correspondence/src/main.rs",
+    "tools/release/reproduce/Cargo.lock",
+    "tools/release/reproduce/Cargo.toml",
+    "tools/release/reproduce/hfs-module.cmake",
+    "tools/release/reproduce/main.cc",
+    "tools/release/reproduce/normalizer.cc",
+    "tools/release/reproduce/normalizer.hpp",
+    "tools/release/reproduce/src/lib.rs",
+    "tools/release/reproduce/src/main.rs"
+  ],
+  "changed_paths": [
+    "Docs/releases/community/reproduction/README.md",
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tests/release/correspondence/README.md",
+    "tests/release/reproducibility/hfs-module.cmake",
+    "tests/release/reproducibility/normalizer_test.cc",
+    "tools/release/correspondence/Cargo.lock",
+    "tools/release/correspondence/Cargo.toml",
+    "tools/release/correspondence/hfs-module.cmake",
+    "tools/release/correspondence/src/hash.rs",
+    "tools/release/correspondence/src/lib.rs",
+    "tools/release/correspondence/src/main.rs",
+    "tools/release/reproduce/Cargo.lock",
+    "tools/release/reproduce/Cargo.toml",
+    "tools/release/reproduce/hfs-module.cmake",
+    "tools/release/reproduce/main.cc",
+    "tools/release/reproduce/normalizer.cc",
+    "tools/release/reproduce/normalizer.hpp",
+    "tools/release/reproduce/src/lib.rs",
+    "tools/release/reproduce/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0092-1786629628-a348ab7367",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, dependency, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "Immutable card mode 0444 and sha256 18eaef668699ebf884df3aae9ec56e9ea0b6279865e066919bbc9ba905d7ff1d matched. Handoff, claim, worker result, patch, and LOC-auditor hashes matched all bindings; all 20 changed paths were unique and owned; all 22 canonical/preimage entries matched; the three dependencies were accepted with digest-bound evidence; and git apply --check --binary passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-cpp-build.c4zcU0",
+      "resolved_source_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0092/1786629628-a348ab7367/work",
+      "result": "Fresh clean-source Release configure and all registered C++20 product targets passed, including hfs, hfsd, and hfs-normalize."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-cpp-unit.e932v9",
+      "resolved_source_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0092/1786629628-a348ab7367/work",
+      "result": "Fresh clean-source Debug configure/build and all 110/110 registered C++ tests passed, including the package metadata and reproduction normalizer contracts."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-rust-build.HtE38x",
+      "resolved_source_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0092/1786629628-a348ab7367/work",
+      "result": "Fresh clean-source offline locked build passed for all 19 registered Rust tools, including hfs-correspondence and hfs-reproduce."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-rust-unit.I6j3PL",
+      "resolved_source_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0092/1786629628-a348ab7367/work",
+      "result": "Fresh clean-source offline locked suite passed 21/21 registered Rust, package, release, reproducibility, and build-contract tests."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-cpp-unit.e932v9",
+      "result": "The package label selector passed 6/6 tests, covering deterministic DEB construction, source correspondence prerequisites, release metadata, and normalization."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c0092-master-worker-cpp-unit.e932v9",
+      "result": "The upgrade label selector passed 4/4 tests."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "<handoff>/claim.json",
+        "--result",
+        "<handoff>/result.json",
+        "--patch",
+        "<handoff>/changes.patch",
+        "--output",
+        "<fresh-auditor-report>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "resolved_output": "/tmp/hfs-c0092-master-loc.qHJZKQ.json",
+      "result": "Fresh independent auditing reproduced the immutable worker auditor byte-for-byte at sha256 bbb698786f38c60d5a309b5e4cd12cd1ad63b121413ea884a2b0edbf60f8f6cf: additions=1954, deletions=12, total=1966, total<=4400, total<5000, valid=true, errors=[]."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "tools/release/reproduce/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "/tmp/hfs-c0092-master-semantic-reproduce.eYWbOz",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-reproduction-acceptance",
+      "result": "2/2 direct reproduction tests passed: two disjoint clean builds produced equal normalized products, raw DEBs, normalizers, and correspondence reports; the canonical manifest was signed and verified; hidden input and nondeterminism perturbations failed; and build children could not create network sockets under the seccomp boundary."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "tools/release/correspondence/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "/tmp/hfs-c0092-master-semantic-correspondence.z1zgoP",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-correspondence-acceptance",
+      "result": "2/2 direct correspondence tests passed: the canonical package/source report was generated, while missing public source and a substituted packaged executable with regenerated checksums were both rejected."
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_reproduction_normalizer_contract"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-normalizer-acceptance",
+      "result": "The normalizer proved only the allowed ELF section bytes are cleared, ordinary bytes are unchanged, payload changes remain visible, and malformed ELF metadata fails closed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 10 remained 103 nodes/295 edges and Enterprise remained sealed at 67 nodes/242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 103 items, 295 dependency edges, the single root, route, caps, cadence, and embedded authority checks passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch plus git apply --reverse --check --binary and protected-surface verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all 20 product paths byte-for-byte and executable-bit-for-executable-bit; git apply --reverse --check --binary passed. The SSOT remained sha256 e7496f81ddf42372ccd8b57384269d49e2fb21ef611f4565dc8f3cd070cf5e5b, the registry semantic digest remained 603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07, final HFS-C-0092 evidence and the acceptance candidate remained absent, and no forbidden control surface was written by Master."
+    }
+  ],
+  "deliverable": "clean public-source build orchestrator, normalization verifier, binary/package-to-source correspondence checker, and signed reproduction manifest",
+  "handoff_digest": "659ceba4296366a4c493098129ad1773fe177ccd95eccc30ccf7d1b851c31c23",
+  "integration_card_sha256": "18eaef668699ebf884df3aae9ec56e9ea0b6279865e066919bbc9ba905d7ff1d",
+  "integration_id": "master-hfs-c-0092-1786631112-034634fa",
+  "item_id": "HFS-C-0092",
+  "loc_report": {
+    "additions": 1954,
+    "amendment_path": null,
+    "amendment_sha256": null,
+    "deletions": 12,
+    "effective_planned_max": 4400,
+    "errors": [],
+    "fresh_auditor_path": "/tmp/hfs-c0092-master-loc.qHJZKQ.json",
+    "fresh_auditor_sha256": "bbb698786f38c60d5a309b5e4cd12cd1ad63b121413ea884a2b0edbf60f8f6cf",
+    "generated_output_exclusions": {
+      "additions": 3564,
+      "deletions": 0,
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ]
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "patch_sha256": "01805bca9e005c2e78b4a4c5ca274d3c88e13d09d5a203de9d2a793a705728f7",
+    "planned_max": 4400,
+    "total": 1966,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0092/1786631112-034634fa/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0092/1786631112-034634fa/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0092/1786631112-034634fa/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0092/1786631112-034634fa/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0092/1786631112-034634fa/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "validated_at": "2026-08-13T14:49:08Z",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "worker_claim_sha256": "b30d840a53572b281950ec2771e2d17f646aa0dcd0a17b0e81b3e64aa922b144",
+  "worker_loc_auditor_sha256": "bbb698786f38c60d5a309b5e4cd12cd1ad63b121413ea884a2b0edbf60f8f6cf",
+  "worker_patch_sha256": "01805bca9e005c2e78b4a4c5ca274d3c88e13d09d5a203de9d2a793a705728f7",
+  "worker_result_sha256": "2fe35a2da73fef8e629aab76d904bba1e0047c30509804244ee1296a4955fbdc"
+}

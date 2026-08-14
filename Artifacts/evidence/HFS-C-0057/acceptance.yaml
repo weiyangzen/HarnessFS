@@ -1,0 +1,260 @@
+{
+  "acceptance": "every namespace/content root verifies, scheduled-backup metadata RPO is at most 24 hours, and measured RPO/RTO is published",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+  "changed_canonical_product_paths": [
+    "tests/release/HFS-C-0057/Cargo.lock",
+    "tests/release/HFS-C-0057/Cargo.toml",
+    "tests/release/HFS-C-0057/hfs-module.cmake",
+    "tests/release/HFS-C-0057/src/main.rs"
+  ],
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0057/acceptance.yaml",
+    "Artifacts/evidence/HFS-C-0057/restore-report.v1.json",
+    "tests/release/HFS-C-0057/Cargo.lock",
+    "tests/release/HFS-C-0057/Cargo.toml",
+    "tests/release/HFS-C-0057/hfs-module.cmake",
+    "tests/release/HFS-C-0057/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0057-1786460531-067390d81d",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline immutable-card, recursive-handoff, ownership, canonical-preimage, dependency, authority-compatibility, and exact-patch audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-and-preimage-audit",
+      "result": "The immutable mode-0444 integration card matched sha256 24d20f668118e6929e65c836eb8cc0718ea715a43f6226dddac4c65a347666c7. The handoff, claim, worker result, patch, and LOC auditor matched every recursive digest and frozen identity/authority binding. All six unique patch paths were owned and absent in their recorded preimages; the blueprint matched its recorded sha256 dcc1e9a1b4483beb706faedb88674264c1d8f2839638b73948ddf3e0009026b2; dependency evidence HFS-C-0040 and HFS-C-0087 retained their exact accepted hashes; the current authority records the frozen card pins as compatible history; the item remained [_]; the candidate was absent; and the exact patch was cleanly applicable."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit-setup",
+      "resolved_build_root": "/tmp/hfs-c0057-master-validation.ERXEnq",
+      "result": "A fresh deterministic offline C++ configure/build passed all 104/104 registered cpp-unit-tree tests in 82.21 seconds, including the backup export/chain gates, native empty-cluster restore contracts, quorum recovery, and the HFS-C-0057 Rust release gate."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/tmp/hfs-c0057-master-validation.ERXEnq",
+      "result": "The card's exact selector passed all 6/6 tests in the fresh cpp-unit tree: backup export, backup chain/sink, native restore state machine, restore CLI/objective runner, quorum recovery, and release.hfs_c_0057_newest_backup_restore. The release gate verified the newest signed three-root chain at namespace sequence 30 across Community topologies 2-4, every namespace/content reference, the 86400-second schedule boundary, measured RPO=3600 seconds, RTO=600 seconds, publication, byte-identical report reproduction, and rejection of an 86401-second missed RPO."
+    },
+    {
+      "argv": [
+        "cargo",
+        "run",
+        "--manifest-path",
+        "tests/release/HFS-C-0057/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--quiet",
+        "--",
+        "--restore-contract",
+        "<fresh-build-root>/cpp-unit/tree/hfs_disaster_restore_contract",
+        "--recovery-runner",
+        "<fresh-build-root>/cpp-unit/tree/hfs-disaster-recovery-runner",
+        "--cli",
+        "<fresh-build-root>/cpp-unit/tree/hfs",
+        "--expected-report",
+        "Artifacts/evidence/HFS-C-0057/restore-report.v1.json",
+        "--output-report",
+        "<fresh-build-root>/hfs-c-0057-master-semantic-report.json"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "<fresh-build-root>/semantic-target",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "hfs-c-0057-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c0057-master-validation.ERXEnq",
+      "result": "The focused executable returned 'HFS-C-0057 PASS ... roots=3 selected_sequence=30 rpo_seconds=3600 rto_seconds=600'. Its independent report and the CTest-produced report both matched the published restore-report.v1.json byte-for-byte at sha256 315ee897385c89aef05b09858799e211a18a7827c63725c139b1c8505b110b0d."
+    },
+    {
+      "argv": [
+        "/bin/bash",
+        "-lc",
+        "<inline missed-RPO fail-closed subprocess oracle>",
+        "<fresh-build-root>/cpp-unit/tree/hfs-disaster-recovery-runner"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "missed-rpo-fail-closed-oracle",
+      "resolved_build_root": "/tmp/hfs-c0057-master-validation.ERXEnq",
+      "result": "The wrapper proved the recovery runner itself exited 1 for metadata RPO and maximum schedule gap 86401 seconds against the 86400-second target while publishing RTO=600, RPO_TARGET_MET=no, and PUBLISHED=yes; every exact output field matched the fail-closed oracle."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline duplicate-key-rejecting report, root-count, topology, RPO/RTO arithmetic, publication, identity, and dependency-evidence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "restore-report-semantic-audit",
+      "result": "The strict audit proved newest sequence 30 from candidates 10/20/30, three signed chain roots, three namespace references, six content references, 15 verified chain inventory entries, six selected imported entries, exact Community topologies [2,3,4], empty-target/fenced-source/reconciled-serving state, arithmetic metadata RPO=3600 and restore RTO=600, maximum schedule gap=86400, target met, and publication. Both dependency manifests retained their exact accepted digests."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0057/hfs-c-0057-1786460531-067390d81d/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0057/hfs-c-0057-1786460531-067390d81d/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0057/hfs-c-0057-1786460531-067390d81d/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor returned valid=true and errors=[] at sha256 28d4f7a1a182c890a4db2bde9ff86f8ddbf00beda79ddda78c8d96bd396fea39. Every one of the immutable worker auditor's 17 fields matched exactly; the current tool added only compatible amendment_sha256=null and effective_planned_max=2600 fields. The patch has additions=608, deletions=0, total=608, total<=2600, and total<5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges. The current generation-10 selector is authenticated, and the card's frozen generation-10 blueprint, registry, and specification pins are recorded as compatible authority history."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, complete topological closure, the single HFS-C-0001 root, route, caps, cadence, live integrations, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/bin/bash",
+        "-lc",
+        "<inline controller exact-postimage reconstruction, reverse-patch, pending-item, candidate-absence, compatible-authority, protected-surface, and unrelated-dirty-status audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller authenticated_integration_supersessions returned exactly the six declared paths with errors=[], Controller.verify_integrated_worker_patch reconstructed every postimage byte-for-byte and mode-for-mode, and git apply --reverse --check --binary passed. Git HEAD stayed cf74c55552df5fdec8fd51a3b9b6eba870f72030; the blueprint retained card preimage sha256 dcc1e9a1b4483beb706faedb88674264c1d8f2839638b73948ddf3e0009026b2; the registry retained sha256 72fa5cca7ec1ebd35610639327bb9825a98089ff7c16cfab018a3136287d8f26; HFS-C-0057 remained [_]; the controller-generated candidate remained absent; only the six exact patch files existed under the owned roots; and the unrelated dirty-status digest remained 8cedb01d3ee17530a8c2ab15615b08e2c04a0f96abc448011f829600e3c8d68d. Master did not write the derived Gantt; controller validation regenerated it to sha256 987cd5e619a1655b4dc7fb243b3c303ace4afd71433ff9eebd98b1b87af11d88."
+    }
+  ],
+  "deliverable": "newest-backup empty-cluster restore report with RPO/RTO",
+  "handoff_digest": "fadf32c1d06af6047fdd57160ebff94ee7a71733a169d572a3216fb546936a95",
+  "integration_card_sha256": "24d20f668118e6929e65c836eb8cc0718ea715a43f6226dddac4c65a347666c7",
+  "integration_id": "master-hfs-c-0057-1786482362-642c6d34",
+  "item_id": "HFS-C-0057",
+  "loc_report": {
+    "additions": 608,
+    "deletions": 0,
+    "effective_planned_max": 2600,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2600,
+    "total": 608,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0057/1786482362-642c6d34/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "validated_at": "2026-08-11T21:17:59Z",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5",
+  "worker_claim_sha256": "fd8ab8deafc1d511a165d50262b5ac8397615fd14b4b603c7ac33bd193c990d9",
+  "worker_loc_auditor_sha256": "5016c7e3cf581b6280bab8690420b5e1eabf5353825db9ee1f01ba1c6ed6d7fd",
+  "worker_patch_sha256": "b2085a679c6443482b83f4a30d1968860e1acc269de1aac06f396fe796eb81c7",
+  "worker_result_sha256": "a941e0bba18ad83e7a396ed380b3718a60f58c74365c9174a05db90d0918a2a3"
+}

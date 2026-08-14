@@ -1,0 +1,110 @@
+# HarnessFS one-host POSIX profile. Tabs separate fields; blank/comment lines are ignored.
+meta	upstream_revision	acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509
+meta	upstream_fsx_source_sha256	871575069de4dd749c69779e850c66fa9dfcaa56d3c8f1a1b49ff8de13aa735f
+meta	upstream_generic_count	797
+meta	xfstests_iterations	2
+meta	fsx_operations_per_repetition	20000
+meta	fsx_max_file_bytes	8388608
+meta	fsx_max_operation_bytes	131072
+meta	required_fstype	fuse.harnessfs
+meta	default_exclusion_reason	non_goal_generic_breadth
+
+# Every exclusion reason is either a documented product non-goal or a FUSE/kernel limitation.
+reason	non_goal_generic_breadth	non_goal	Outside the reviewed one-host product-visible Design 11 surface: filesystem-internal, duplicate regression, optional-feature, or soak breadth is delegated to the full upstream suite and is not a HarnessFS V1 claim.
+reason	non_goal_direct_aio	non_goal	O_DIRECT, Linux AIO, and io_uring file-I/O modes are not part of the V1 POSIX contract; ordinary buffered and mapped one-host I/O remains covered.
+reason	non_goal_advanced_ranges	non_goal	Reflink, dedupe, collapse/insert/exchange range, swap-file, and O_TMPFILE semantics are not V1 filesystem claims.
+reason	non_goal_encryption	non_goal	Integrated fscrypt/data-at-rest encryption is explicitly not a Community V1 claim; deployment-layer encrypted block devices do not change HarnessFS semantics.
+reason	non_goal_rename_whiteout	non_goal	Design 11 requires RENAME_NOREPLACE and RENAME_EXCHANGE only; unsupported renameat2 flags, including RENAME_WHITEOUT, return EOPNOTSUPP.
+reason	non_goal_project_quota	non_goal	Linux block-filesystem project-quota ioctls are not the HarnessFS per-directory logical/raw quota interface.
+reason	kernel_block_device	kernel_limitation	The test requires local block-device mkfs geometry, raw-device access, journal replay, dm fault injection, freeze, shutdown, or destructive remount machinery unavailable to a remote FUSE filesystem.
+reason	kernel_export_handle	kernel_limitation	The test requires exportfs/open_by_handle_at or idmapped-mount kernel support that a FUSE mount cannot safely provide as a product contract.
+
+# fsx operations that must occur (not merely be attempted or reported skipped) in every seed.
+fsx_operation	read	regular and sparse reads return model bytes
+fsx_operation	write	buffered writes and extending writes preserve data
+fsx_operation	mapread	one-host mapped reads preserve data
+fsx_operation	mapwrite	one-host mapped writes preserve data
+fsx_operation	truncate	grow and shrink preserve zero-fill and size
+fsx_operation	fallocate	preallocation exposes no stale bytes
+fsx_operation	punch_hole	hole punching returns zeroes
+
+# Deterministic, nonzero repetition inventory. Seed zero (time based) is forbidden.
+fsx_seed	11
+fsx_seed	29
+fsx_seed	47
+fsx_seed	71
+fsx_seed	101
+fsx_seed	131
+fsx_seed	173
+fsx_seed	211
+
+# Reviewed generic subset. The runner requires every case to pass in both iterations; skips fail.
+include	001	create write unlink directory scaling and data integrity
+include	002	hard-link counts and stable inode identity
+include	005	symlink traversal and ELOOP
+include	007	open create unlink stat errno and namespace stress
+include	013	mixed fsstress namespace and resource operations
+include	020	user extended attributes
+include	023	renameat2 baseline rename
+include	024	renameat2 RENAME_NOREPLACE
+include	025	renameat2 RENAME_EXCHANGE
+include	105	POSIX ACL permission semantics
+include	035	overwriting file and directory rename
+include	069	O_APPEND concurrent writers
+include	070	user-xattr set/remove stress
+include	075	upstream non-AIO fsx integration
+include	126	mode uid gid permission matrix
+include	131	fcntl byte-range advisory locks
+include	539	punched-hole SEEK_DATA and SEEK_HOLE visibility
+include	448	SEEK_DATA and SEEK_HOLE negative offsets
+include	637	readdir observes mutation on open directories
+include	706	SEEK_DATA on a one-byte file
+include	728	xattr mutation updates ctime
+include	736	readdir remains live under concurrent rename
+
+# Reviewed exclusions that need a more precise reason than the default classification.
+exclude	003	kernel_block_device	mount-option remount matrix
+exclude	004	non_goal_advanced_ranges	O_TMPFILE namespace linking
+exclude	017	non_goal_advanced_ranges	collapse-range allocation geometry
+exclude	039	kernel_block_device	dm-flakey journal replay
+exclude	065	kernel_block_device	directory-fsync journal replay through dm-flakey
+exclude	078	non_goal_rename_whiteout	RENAME_WHITEOUT
+exclude	079	non_goal_advanced_ranges	immutable and append-only inode ioctls
+exclude	090	kernel_block_device	power-failure fsync replay
+exclude	091	non_goal_direct_aio	O_DIRECT fsx
+exclude	098	kernel_block_device	truncate persistence through remount
+exclude	113	non_goal_direct_aio	Linux AIO stress
+exclude	198	non_goal_direct_aio	AIO plus direct-I/O holes
+exclude	207	non_goal_direct_aio	AIO direct-I/O completion race
+exclude	223	kernel_block_device	mkfs stripe geometry
+exclude	240	non_goal_direct_aio	unaligned AIO plus direct-I/O holes
+exclude	258	kernel_block_device	pre-epoch timestamp remount
+exclude	263	non_goal_direct_aio	direct-I/O versus buffered fsx
+exclude	280	kernel_block_device	block-filesystem quota freeze
+exclude	398	non_goal_encryption	fscrypt rename policy
+exclude	417	kernel_block_device	orphan recovery through shutdown and remount
+exclude	419	non_goal_encryption	fscrypt no-key rename
+exclude	435	non_goal_encryption	fscrypt long-name presentation
+exclude	467	kernel_export_handle	open by file handle
+exclude	477	kernel_export_handle	file handles across remount
+exclude	484	kernel_block_device	dm write-error syncfs propagation
+exclude	510	kernel_block_device	power-failure directory rename replay
+exclude	530	kernel_block_device	O_TMPFILE crash recovery
+exclude	531	non_goal_advanced_ranges	O_TMPFILE resource stress
+exclude	585	non_goal_rename_whiteout	RENAME_WHITEOUT stress
+exclude	598	non_goal_generic_breadth	host protected_regular sysctls
+exclude	621	non_goal_encryption	fscrypt dentry race
+exclude	626	non_goal_rename_whiteout	RENAME_WHITEOUT at ENOSPC
+exclude	633	kernel_export_handle	idmapped mounts
+exclude	670	non_goal_advanced_ranges	reflink versus mmap
+exclude	689	kernel_export_handle	ACLs through idmapped mounts
+exclude	700	non_goal_rename_whiteout	RENAME_WHITEOUT SELinux label
+exclude	738	kernel_block_device	unmount and reclaim freeze race
+exclude	745	kernel_block_device	xattr power-failure replay
+exclude	748	non_goal_direct_aio	direct write into preallocation
+exclude	752	non_goal_advanced_ranges	exchange-range swap file
+exclude	753	kernel_block_device	repeated dm-error recovery
+exclude	762	non_goal_project_quota	project-quota statfs
+exclude	764	kernel_block_device	unlinked-file power-failure replay
+exclude	771	kernel_block_device	unlinked-file fsync journal replay
+exclude	794	kernel_block_device	raw-device stale-data injection and remount

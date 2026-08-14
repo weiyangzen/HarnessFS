@@ -1,0 +1,22 @@
+HFS_NAMESPACE_HISTORY_V1
+meta id=rename-complete-matrix operation=rename
+initial path=/source inode=20
+initial path=/concurrent inode=21
+initial path=/lost-source inode=22
+initial path=/stable inode=23
+op call=rename-success request=rename-1 kind=rename path=/source target=/renamed inode=- invoke=1 respond=2 result=ok phase=steady retry=false
+op call=rename-failed request=rename-2 kind=rename path=/missing target=/never inode=- invoke=3 respond=4 result=noent phase=steady retry=false
+op call=rename-concurrent-a request=rename-3 kind=rename path=/concurrent target=/race-a inode=- invoke=5 respond=9 result=ok phase=steady retry=false
+op call=rename-concurrent-b request=rename-4 kind=rename path=/concurrent target=/race-b inode=- invoke=6 respond=8 result=noent phase=steady retry=false
+op call=rename-lost request=rename-5 kind=rename path=/lost-source target=/lost-dest inode=- invoke=10 respond=12 result=lost phase=steady retry=false
+op call=rename-retry request=rename-5 kind=rename path=/lost-source target=/lost-dest inode=- invoke=13 respond=14 result=ok phase=steady retry=true
+event kind=election-start at=15
+op call=rename-election request=rename-6 kind=rename path=/stable target=/during-election inode=- invoke=16 respond=17 result=unavailable phase=election retry=false
+event kind=election-commit at=18
+event kind=partition-start at=19
+op call=rename-minority request=rename-7 kind=rename path=/stable target=/minority inode=- invoke=20 respond=21 result=unavailable phase=minority retry=false
+event kind=partition-heal at=22
+final path=/renamed inode=20
+final path=/race-a inode=21
+final path=/lost-dest inode=22
+final path=/stable inode=23

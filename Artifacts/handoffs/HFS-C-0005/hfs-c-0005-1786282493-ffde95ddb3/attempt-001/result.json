@@ -1,0 +1,110 @@
+{
+  "artifacts": [],
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0005/acceptance.json"
+  ],
+  "claim_id": "hfs-c-0005-1786282493-ffde95ddb3",
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-unit",
+      "stderr": {
+        "bytes": 3092,
+        "lines": 28,
+        "sha256": "91943a3ca68ae1fdd880201ff9d672d7cbaa5ac3bb0e77b2024569d3081c4b9a",
+        "summary": "23 unittest cases ran and passed; final status OK"
+      },
+      "stdout": {
+        "bytes": 0,
+        "lines": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "summary": "empty"
+      }
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-smoke",
+      "stderr": {
+        "bytes": 0,
+        "lines": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "summary": "empty"
+      },
+      "stdout": {
+        "bytes": 1557,
+        "lines": 18,
+        "sha256": "f20e8d3f7c3d45c054bb00928e33cb1568944ad6628f1967ea1700d52e251935",
+        "summary": "18-line Enterprise RAID6 sizing report for six nodes and 18 TB raw; COLD 4+2 nominal 12.00 TB and planned 9.60 TB; placement and repair flow remain uncertified"
+      }
+    },
+    {
+      "argv": [
+        "python3",
+        "-c",
+        "import pathlib,sys; p=[x for x in pathlib.Path('.').rglob('*') if x.name=='__pycache__' or x.suffix=='.pyc']; print(p); sys.exit(bool(p))"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-clean",
+      "stderr": {
+        "bytes": 0,
+        "lines": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "summary": "empty"
+      },
+      "stdout": {
+        "bytes": 3,
+        "lines": 1,
+        "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+        "summary": "empty cache-path list: []"
+      }
+    }
+  ],
+  "completed_at_epoch": 1786283311,
+  "item_id": "HFS-C-0005",
+  "loc_report": {
+    "additions": 113,
+    "deletions": 0,
+    "files": [
+      {
+        "additions": 113,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0005/acceptance.json"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+    "planned_max": 1200,
+    "total": 113
+  },
+  "patch_sha256": "f2f36e779957b4d4a5113cb6625efc5cf35b375ba78fab3cb95e58236ec4c95c",
+  "run_id": "1786282493-ffde95ddb3",
+  "schema_version": 1,
+  "status": "self_tested"
+}

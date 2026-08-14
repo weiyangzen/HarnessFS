@@ -1,0 +1,100 @@
+diff --git a/Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json b/Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json
+new file mode 100644
+index 0000000..7d48752
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json
+@@ -0,0 +1,94 @@
++{
++  "schema_version": 1,
++  "item_id": "HFS-C-0005",
++  "decision": "accepted_as_frozen_read_only_reference_assets",
++  "authority": {
++    "active_phase": "community",
++    "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
++    "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
++    "blueprint_generation": 6,
++    "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
++    "claim_card_sha256": "d0e27c454b87a6ff5f12729db8266ad71f865c185ddcf22e399bae9196d8515b",
++    "release_run_id": "community-20260809T143156Z-74099410a6",
++    "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
++    "validation_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb"
++  },
++  "frozen_fixtures": [
++    {
++      "path": "tools/hfs_plan.py",
++      "git_blob_sha1": "a7f3137fb2553676483cfb639e615766c0a71d91",
++      "sha256": "d18b3d9da5d149d2e2e28a7b5322190d275c4fcff87aecae3a4b2cb331510d3e",
++      "materialized_mode": "0444",
++      "justification": "Existing bootstrap capacity calculator retained only as read-only differential input for an independent bounded reference tool; it is not shipped product implementation or runtime authority."
++    },
++    {
++      "path": "tests/test_hfs_plan.py",
++      "git_blob_sha1": "44827376aed12fa52b0b2b97d208dde0f30f5551",
++      "sha256": "481a09d9832bf1ba170815b8420daf1fe91bef08f6ef856ea4562941f055ead9",
++      "materialized_mode": "0444",
++      "justification": "Existing regression corpus retained read-only to characterize the frozen calculator and serve differential validation; it does not authorize Python product expansion."
++    }
++  ],
++  "independent_reference": {
++    "item_id": "HFS-C-0097",
++    "acceptance_evidence": "sha256:caf1944f7942bab542bef976ab4921d037689ea23a100001d091352f6398193e@Artifacts/evidence/HFS-C-0097/acceptance.yaml",
++    "role": "bounded Rust validator and reference tool",
++    "python_input_role": "read_only_differential_oracle"
++  },
++  "validated_baseline": {
++    "planner_unit": {
++      "exit_code": 0,
++      "tests_passed": 23
++    },
++    "six_node_raid6_smoke": {
++      "exit_code": 0,
++      "nodes": 6,
++      "policy": "raid6",
++      "edition": "Enterprise",
++      "calculation_only": true,
++      "runtime_validated": false
++    },
++    "planner_reference": {
++      "exit_code": 0,
++      "ctest_name": "rust.planner_reference",
++      "frozen_python_blobs_verified": true,
++      "differential_validation_passed": true
++    },
++    "generated_cache_scan": {
++      "exit_code": 0,
++      "roots": [
++        "tools",
++        "tests"
++      ],
++      "matches": []
++    }
++  },
++  "scope": {
++    "node_counts_at_least_5": {
++      "calculation_only": true,
++      "runtime_validated": false,
++      "label_source": "HFS-C-0097 canonical reference output"
++    },
++    "capacity_result_role": "read_only_sizing_calculation",
++    "future_product_implementation_language": "C++20",
++    "python_product_implementation": false
++  },
++  "authorizations": {
++    "device_formatting": false,
++    "ha": false,
++    "membership": false,
++    "placement": false,
++    "repair": false,
++    "repair_certification": false,
++    "runtime_support": false,
++    "service": false
++  },
++  "change_route": {
++    "frozen_python_mutation_permitted": false,
++    "required_planner_change_routes": [
++      "a new bounded Rust validator/reference-tool item",
++      "an existing C++20 product-planning item"
++    ],
++    "python_blobs_remain": "read_only_differential_oracle"
++  }
++}

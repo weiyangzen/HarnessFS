@@ -1,0 +1,1812 @@
+diff --git a/include/harnessfs/locator/journal.hpp b/include/harnessfs/locator/journal.hpp
+new file mode 100644
+index 0000000..cbf39fc
+--- /dev/null
++++ b/include/harnessfs/locator/journal.hpp
+@@ -0,0 +1,314 @@
++#pragma once
++
++#include <array>
++#include <compare>
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <harnessfs/format/formats.hpp>
++
++namespace harnessfs::locator {
++
++using Byte = format::Byte;
++using ObjectId = format::Digest256;
++using Uuid = format::Uuid;
++using Digest256 = format::Digest256;
++using DurableReceipt = format::DurableReceipt;
++using LocatorEpoch = std::uint64_t;
++
++enum class LocatorErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_argument,
++  wrong_pg,
++  not_found,
++  stale_epoch,
++  unsealed_encoding,
++  invalid_receipt,
++  receipt_mismatch,
++  encoding_generation_conflict,
++  placement_epoch_conflict,
++  epoch_exhausted,
++  io_error,
++  busy,
++  corrupt_checkpoint,
++  corrupt_journal,
++  unsupported_version,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    LocatorErrc error) noexcept {
++  switch (error) {
++    case LocatorErrc::none: return "none";
++    case LocatorErrc::invalid_config: return "invalid_config";
++    case LocatorErrc::invalid_argument: return "invalid_argument";
++    case LocatorErrc::wrong_pg: return "wrong_pg";
++    case LocatorErrc::not_found: return "not_found";
++    case LocatorErrc::stale_epoch: return "stale_epoch";
++    case LocatorErrc::unsealed_encoding: return "unsealed_encoding";
++    case LocatorErrc::invalid_receipt: return "invalid_receipt";
++    case LocatorErrc::receipt_mismatch: return "receipt_mismatch";
++    case LocatorErrc::encoding_generation_conflict:
++      return "encoding_generation_conflict";
++    case LocatorErrc::placement_epoch_conflict:
++      return "placement_epoch_conflict";
++    case LocatorErrc::epoch_exhausted: return "epoch_exhausted";
++    case LocatorErrc::io_error: return "io_error";
++    case LocatorErrc::busy: return "busy";
++    case LocatorErrc::corrupt_checkpoint: return "corrupt_checkpoint";
++    case LocatorErrc::corrupt_journal: return "corrupt_journal";
++    case LocatorErrc::unsupported_version: return "unsupported_version";
++    case LocatorErrc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct LocatorError {
++  LocatorErrc code{LocatorErrc::none};
++  int system_error{};
++  std::uint64_t offset{};
++
++  friend constexpr bool operator==(const LocatorError&,
++                                   const LocatorError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(LocatorErrc code, int system_error = 0,
++                        std::uint64_t offset = 0) {
++    Result result;
++    result.error_ = {code, system_error, offset};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const LocatorError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  LocatorError error_{};
++};
++
++struct Status {
++  LocatorError error{};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == LocatorErrc::none;
++  }
++};
++
++// ObjectKey is the logical identity stored by a file manifest. It deliberately
++// contains no codec, node, device, segment, or byte-offset information.
++struct ObjectKey {
++  ObjectId content_id{};
++  std::uint64_t object_generation{};
++
++  friend constexpr bool operator==(const ObjectKey&, const ObjectKey&) =
++      default;
++  friend constexpr auto operator<=>(const ObjectKey&, const ObjectKey&) =
++      default;
++};
++
++struct PhysicalShard {
++  Uuid storage_node{};
++  Uuid device{};
++  std::uint64_t segment_id{};
++  std::uint64_t byte_offset{};
++  std::uint32_t byte_length{};
++  std::uint32_t shard_index{};
++  Digest256 payload_digest{};
++  std::uint64_t seal_sequence{};
++
++  friend constexpr bool operator==(const PhysicalShard&,
++                                   const PhysicalShard&) = default;
++};
++
++// A seal attests that the immutable segment bytes and their checksum have
++// reached the target's durability boundary. All k+m seals are required.
++struct ShardSeal {
++  PhysicalShard location{};
++  DurableReceipt receipt{};
++
++  friend constexpr bool operator==(const ShardSeal&, const ShardSeal&) =
++      default;
++};
++
++struct EncodingCandidate {
++  ObjectKey object{};
++  Uuid cluster_uuid{};
++  std::uint64_t layout_epoch{};
++  std::uint64_t extent_index{};
++  std::uint64_t encoding_generation{};
++  std::uint32_t data_shards{};
++  std::uint32_t parity_shards{};
++  std::vector<ShardSeal> shards;
++};
++
++// SealedEncoding has no public unchecked constructor. A journal CAS therefore
++// cannot publish staging bytes or an under-protected physical generation.
++class SealedEncoding {
++ public:
++  [[nodiscard]] static Result<SealedEncoding> seal(
++      const EncodingCandidate& candidate);
++
++  [[nodiscard]] const ObjectKey& object() const noexcept { return object_; }
++  [[nodiscard]] const Uuid& cluster_uuid() const noexcept {
++    return cluster_uuid_;
++  }
++  [[nodiscard]] std::uint64_t layout_epoch() const noexcept {
++    return layout_epoch_;
++  }
++  [[nodiscard]] std::uint64_t extent_index() const noexcept {
++    return extent_index_;
++  }
++  [[nodiscard]] std::uint64_t generation() const noexcept {
++    return generation_;
++  }
++  [[nodiscard]] std::uint32_t data_shards() const noexcept {
++    return data_shards_;
++  }
++  [[nodiscard]] std::uint32_t parity_shards() const noexcept {
++    return parity_shards_;
++  }
++  [[nodiscard]] std::span<const PhysicalShard> shards() const noexcept {
++    return shards_;
++  }
++
++  friend bool operator==(const SealedEncoding&, const SealedEncoding&) =
++      default;
++
++ private:
++  SealedEncoding(ObjectKey object, Uuid cluster_uuid,
++                 std::uint64_t layout_epoch, std::uint64_t extent_index,
++                 std::uint64_t generation, std::uint32_t data_shards,
++                 std::uint32_t parity_shards,
++                 std::vector<PhysicalShard> shards);
++
++  ObjectKey object_{};
++  Uuid cluster_uuid_{};
++  std::uint64_t layout_epoch_{};
++  std::uint64_t extent_index_{};
++  std::uint64_t generation_{};
++  std::uint32_t data_shards_{};
++  std::uint32_t parity_shards_{};
++  std::vector<PhysicalShard> shards_;
++};
++
++struct LocatorVersion {
++  ObjectKey key;
++  LocatorEpoch epoch{};
++  SealedEncoding encoding;
++};
++
++// A pin keeps its exact physical version alive even after a successful CAS.
++// It is cheap to copy and is independent of later journal checkpoints.
++class PinnedLocator {
++ public:
++  PinnedLocator(const PinnedLocator&) noexcept = default;
++  PinnedLocator& operator=(const PinnedLocator&) noexcept = default;
++  PinnedLocator(PinnedLocator&&) noexcept = default;
++  PinnedLocator& operator=(PinnedLocator&&) noexcept = default;
++
++  [[nodiscard]] const ObjectKey& key() const noexcept;
++  [[nodiscard]] LocatorEpoch epoch() const noexcept;
++  [[nodiscard]] const SealedEncoding& encoding() const noexcept;
++
++ private:
++  explicit PinnedLocator(std::shared_ptr<const LocatorVersion> version) noexcept;
++  std::shared_ptr<const LocatorVersion> version_;
++  friend class PgLocatorJournal;
++};
++
++struct RetiredLocator {
++  ObjectKey key;
++  LocatorEpoch epoch{};
++  SealedEncoding encoding;
++};
++
++struct JournalLimits {
++  std::size_t maximum_objects{4'000'000};
++  std::size_t maximum_shards_per_encoding{6};
++  std::size_t maximum_transaction_bytes{4U * 1024U * 1024U};
++  std::size_t maximum_checkpoint_bytes{512U * 1024U * 1024U};
++};
++
++struct OpenInfo {
++  bool checkpoint_loaded{};
++  bool torn_journal_tail_discarded{};
++  std::uint64_t journal_records_replayed{};
++};
++
++// One instance owns one PG's single-writer journal. Publication reaches
++// fdatasync before the in-memory pointer changes. Checkpoint publication uses
++// temp-file fdatasync, atomic rename, directory fsync, and only then WAL reset.
++class PgLocatorJournal {
++ public:
++  PgLocatorJournal() noexcept;
++  ~PgLocatorJournal();
++  PgLocatorJournal(PgLocatorJournal&&) noexcept;
++  PgLocatorJournal& operator=(PgLocatorJournal&&) noexcept;
++  PgLocatorJournal(const PgLocatorJournal&) = delete;
++  PgLocatorJournal& operator=(const PgLocatorJournal&) = delete;
++
++  [[nodiscard]] static Result<PgLocatorJournal> open(
++      const std::filesystem::path& state_directory, std::uint32_t pg_id,
++      std::uint32_t pg_count, JournalLimits limits = {});
++
++  // pg_for is stable across hosts. A zero pg_count returns zero and is invalid
++  // for open; callers can calculate routing before opening a local PG.
++  [[nodiscard]] static std::uint32_t pg_for(
++      const ObjectKey& key, std::uint32_t pg_count) noexcept;
++
++  // expected_epoch=0 creates an absent locator at epoch 1. Otherwise the exact
++  // current epoch must match. The new physical encoding generation must also
++  // increase, preventing ABA even if a stale writer retained old locations.
++  [[nodiscard]] Result<LocatorEpoch> compare_exchange(
++      const ObjectKey& key, LocatorEpoch expected_epoch,
++      const SealedEncoding& replacement);
++
++  // Convenience operation: validate/seal every shard, then execute the same
++  // durable CAS. A failed seal cannot append to the journal.
++  [[nodiscard]] Result<LocatorEpoch> relocate(
++      const ObjectKey& key, LocatorEpoch expected_epoch,
++      const EncodingCandidate& replacement);
++
++  [[nodiscard]] Result<PinnedLocator> pin(const ObjectKey& key) const;
++
++  // Returns only versions for which every PinnedLocator has been released.
++  // The caller may then delete their immutable physical shards.
++  [[nodiscard]] std::vector<RetiredLocator> collect_retired();
++
++  [[nodiscard]] Status checkpoint();
++  [[nodiscard]] std::size_t size() const noexcept;
++  [[nodiscard]] std::uint64_t journal_sequence() const noexcept;
++  [[nodiscard]] std::uint32_t pg_id() const noexcept;
++  [[nodiscard]] std::uint32_t pg_count() const noexcept;
++  [[nodiscard]] const OpenInfo& open_info() const noexcept;
++  [[nodiscard]] const std::filesystem::path& state_directory() const noexcept;
++
++ private:
++  struct Impl;
++  explicit PgLocatorJournal(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::locator
+diff --git a/src/locator/hfs-module.cmake b/src/locator/hfs-module.cmake
+new file mode 100644
+index 0000000..dbccb34
+--- /dev/null
++++ b/src/locator/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME locator_journal
++    TYPE STATIC_LIBRARY
++    SOURCES journal.cc
++    MODULE_DEPENDENCIES format
++  )
++  target_include_directories(
++    hfs_locator_journal
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/locator/journal.cc b/src/locator/journal.cc
+new file mode 100644
+index 0000000..6806cb8
+--- /dev/null
++++ b/src/locator/journal.cc
+@@ -0,0 +1,1000 @@
++#include <harnessfs/locator/journal.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <filesystem>
++#include <limits>
++#include <mutex>
++#include <span>
++#include <unordered_map>
++#include <unordered_set>
++#include <utility>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace harnessfs::locator {
++namespace {
++
++constexpr std::array<Byte, 4> kWalMagic{'H', 'F', 'L', 'W'};
++constexpr std::array<Byte, 4> kCheckpointMagic{'H', 'F', 'L', 'C'};
++constexpr std::uint16_t kFormatVersion = 1;
++constexpr std::size_t kHeaderSize = 64;
++constexpr std::size_t kHeaderChecksumOffset = 44;
++constexpr std::size_t kEncodingHeaderSize = 56;
++constexpr std::size_t kPhysicalShardSize = 96;
++constexpr std::size_t kKeySize = 40;
++constexpr std::size_t kWalFixedPayloadSize = kKeySize + 16;
++constexpr std::size_t kCheckpointFixedEntrySize = kKeySize + 8;
++
++template <std::size_t Size>
++bool all_zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++class FileDescriptor {
++ public:
++  FileDescriptor() noexcept = default;
++  explicit FileDescriptor(int value) noexcept : value_(value) {}
++  ~FileDescriptor() {
++    if (value_ >= 0) ::close(value_);
++  }
++  FileDescriptor(FileDescriptor&& other) noexcept
++      : value_(std::exchange(other.value_, -1)) {}
++  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
++    if (this != &other) {
++      if (value_ >= 0) ::close(value_);
++      value_ = std::exchange(other.value_, -1);
++    }
++    return *this;
++  }
++  FileDescriptor(const FileDescriptor&) = delete;
++  FileDescriptor& operator=(const FileDescriptor&) = delete;
++  [[nodiscard]] int get() const noexcept { return value_; }
++  [[nodiscard]] explicit operator bool() const noexcept { return value_ >= 0; }
++
++ private:
++  int value_{-1};
++};
++
++struct KeyHash {
++  static std::uint64_t stable(const ObjectKey& key) noexcept {
++    std::uint64_t hash = 1469598103934665603ULL;
++    for (Byte byte : key.content_id) {
++      hash ^= byte;
++      hash *= 1099511628211ULL;
++    }
++    std::uint64_t generation = key.object_generation;
++    for (unsigned index = 0; index != 8; ++index) {
++      hash ^= static_cast<Byte>(generation);
++      hash *= 1099511628211ULL;
++      generation >>= 8U;
++    }
++    return hash;
++  }
++  std::size_t operator()(const ObjectKey& key) const noexcept {
++    return static_cast<std::size_t>(stable(key));
++  }
++};
++
++template <std::size_t Size>
++struct ArrayHash {
++  std::size_t operator()(const std::array<Byte, Size>& value) const noexcept {
++    std::size_t hash = 1469598103934665603ULL;
++    for (Byte byte : value) {
++      hash ^= byte;
++      hash *= 1099511628211ULL;
++    }
++    return hash;
++  }
++};
++
++void put_u16(std::span<Byte> output, std::size_t offset,
++             std::uint16_t value) noexcept {
++  output[offset] = static_cast<Byte>(value);
++  output[offset + 1] = static_cast<Byte>(value >> 8U);
++}
++void put_u32(std::span<Byte> output, std::size_t offset,
++             std::uint32_t value) noexcept {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++void put_u64(std::span<Byte> output, std::size_t offset,
++             std::uint64_t value) noexcept {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++std::uint16_t get_u16(std::span<const Byte> input,
++                      std::size_t offset) noexcept {
++  return static_cast<std::uint16_t>(input[offset]) |
++         static_cast<std::uint16_t>(input[offset + 1]) << 8U;
++}
++std::uint32_t get_u32(std::span<const Byte> input,
++                      std::size_t offset) noexcept {
++  std::uint32_t value = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++std::uint64_t get_u64(std::span<const Byte> input,
++                      std::size_t offset) noexcept {
++  std::uint64_t value = 0;
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    value |= static_cast<std::uint64_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++
++std::uint32_t crc32c(std::span<const Byte> input) noexcept {
++  std::uint32_t crc = 0xffff'ffffU;
++  for (Byte byte : input) {
++    crc ^= byte;
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++bool read_exact(int descriptor, std::span<Byte> output,
++                std::uint64_t offset) noexcept {
++  std::size_t done = 0;
++  while (done != output.size()) {
++    const auto result = ::pread(descriptor, output.data() + done,
++                                output.size() - done,
++                                static_cast<off_t>(offset + done));
++    if (result < 0 && errno == EINTR) continue;
++    if (result <= 0) return false;
++    done += static_cast<std::size_t>(result);
++  }
++  return true;
++}
++
++bool write_exact(int descriptor, std::span<const Byte> input,
++                 std::uint64_t offset) noexcept {
++  std::size_t done = 0;
++  while (done != input.size()) {
++    const auto result = ::pwrite(descriptor, input.data() + done,
++                                 input.size() - done,
++                                 static_cast<off_t>(offset + done));
++    if (result < 0 && errno == EINTR) continue;
++    if (result <= 0) return false;
++    done += static_cast<std::size_t>(result);
++  }
++  return true;
++}
++
++void append_u32(std::vector<Byte>& output, std::uint32_t value) {
++  const auto offset = output.size();
++  output.resize(offset + 4);
++  put_u32(output, offset, value);
++}
++void append_u64(std::vector<Byte>& output, std::uint64_t value) {
++  const auto offset = output.size();
++  output.resize(offset + 8);
++  put_u64(output, offset, value);
++}
++template <std::size_t Size>
++void append_fixed(std::vector<Byte>& output,
++                  const std::array<Byte, Size>& value) {
++  output.insert(output.end(), value.begin(), value.end());
++}
++
++void append_key(std::vector<Byte>& output, const ObjectKey& key) {
++  append_fixed(output, key.content_id);
++  append_u64(output, key.object_generation);
++}
++
++void append_encoding(std::vector<Byte>& output,
++                     const SealedEncoding& encoding) {
++  append_fixed(output, encoding.cluster_uuid());
++  append_u64(output, encoding.layout_epoch());
++  append_u64(output, encoding.extent_index());
++  append_u64(output, encoding.generation());
++  append_u32(output, encoding.data_shards());
++  append_u32(output, encoding.parity_shards());
++  append_u32(output, static_cast<std::uint32_t>(encoding.shards().size()));
++  append_u32(output, 0);
++  for (const auto& shard : encoding.shards()) {
++    append_fixed(output, shard.storage_node);
++    append_fixed(output, shard.device);
++    append_u64(output, shard.segment_id);
++    append_u64(output, shard.byte_offset);
++    append_u32(output, shard.byte_length);
++    append_u32(output, shard.shard_index);
++    append_fixed(output, shard.payload_digest);
++    append_u64(output, shard.seal_sequence);
++  }
++}
++
++Result<ObjectKey> decode_key(std::span<const Byte> bytes,
++                             std::size_t& offset) {
++  if (bytes.size() - offset < kKeySize) {
++    return Result<ObjectKey>::failure(LocatorErrc::corrupt_journal);
++  }
++  ObjectKey key;
++  std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
++              key.content_id.size(), key.content_id.begin());
++  offset += key.content_id.size();
++  key.object_generation = get_u64(bytes, offset);
++  offset += 8;
++  if (all_zero(key.content_id) || key.object_generation == 0) {
++    return Result<ObjectKey>::failure(LocatorErrc::corrupt_journal);
++  }
++  return Result<ObjectKey>::success(key);
++}
++
++Result<SealedEncoding> decode_encoding(std::span<const Byte> bytes,
++                                       std::size_t& offset,
++                                       const JournalLimits& limits,
++                                       const ObjectKey& object) {
++  if (bytes.size() - offset < kEncodingHeaderSize) {
++    return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
++  }
++  EncodingCandidate candidate;
++  candidate.object = object;
++  std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
++              candidate.cluster_uuid.size(), candidate.cluster_uuid.begin());
++  candidate.layout_epoch = get_u64(bytes, offset + 16);
++  candidate.extent_index = get_u64(bytes, offset + 24);
++  candidate.encoding_generation = get_u64(bytes, offset + 32);
++  candidate.data_shards = get_u32(bytes, offset + 40);
++  candidate.parity_shards = get_u32(bytes, offset + 44);
++  const auto count = get_u32(bytes, offset + 48);
++  if (get_u32(bytes, offset + 52) != 0 ||
++      count > limits.maximum_shards_per_encoding ||
++      count > (bytes.size() - offset - kEncodingHeaderSize) /
++                  kPhysicalShardSize) {
++    return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
++  }
++  offset += kEncodingHeaderSize;
++  candidate.shards.reserve(count);
++  for (std::uint32_t index = 0; index != count; ++index) {
++    PhysicalShard shard;
++    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
++                shard.storage_node.size(), shard.storage_node.begin());
++    offset += shard.storage_node.size();
++    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
++                shard.device.size(), shard.device.begin());
++    offset += shard.device.size();
++    shard.segment_id = get_u64(bytes, offset);
++    shard.byte_offset = get_u64(bytes, offset + 8);
++    shard.byte_length = get_u32(bytes, offset + 16);
++    shard.shard_index = get_u32(bytes, offset + 20);
++    offset += 24;
++    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
++                shard.payload_digest.size(), shard.payload_digest.begin());
++    offset += shard.payload_digest.size();
++    shard.seal_sequence = get_u64(bytes, offset);
++    offset += 8;
++    DurableReceipt receipt;
++    receipt.cluster_uuid = candidate.cluster_uuid;
++    receipt.object_id = object.content_id;
++    receipt.data_generation = object.object_generation;
++    receipt.extent_index = candidate.extent_index;
++    receipt.layout_epoch = candidate.layout_epoch;
++    receipt.storage_node_uuid = shard.storage_node;
++    receipt.device_uuid = shard.device;
++    receipt.shard_index = static_cast<std::uint8_t>(shard.shard_index);
++    receipt.k = static_cast<std::uint8_t>(candidate.data_shards);
++    receipt.m = static_cast<std::uint8_t>(candidate.parity_shards);
++    receipt.payload_length = shard.byte_length;
++    receipt.payload_blake3 = shard.payload_digest;
++    receipt.seal_sequence = shard.seal_sequence;
++    candidate.shards.push_back({shard, receipt});
++  }
++  auto sealed = SealedEncoding::seal(candidate);
++  if (!sealed) {
++    return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
++  }
++  return sealed;
++}
++
++std::array<Byte, kHeaderSize> make_header(
++    const std::array<Byte, 4>& magic, std::uint64_t sequence,
++    std::uint32_t pg_id, std::uint32_t pg_count, std::uint64_t record_count,
++    std::span<const Byte> payload) {
++  std::array<Byte, kHeaderSize> header{};
++  std::copy(magic.begin(), magic.end(), header.begin());
++  put_u16(header, 4, kFormatVersion);
++  put_u16(header, 6, kHeaderSize);
++  put_u64(header, 8, sequence);
++  put_u32(header, 16, pg_id);
++  put_u32(header, 20, pg_count);
++  put_u64(header, 24, record_count);
++  put_u64(header, 32, payload.size());
++  put_u32(header, 40, crc32c(payload));
++  put_u32(header, kHeaderChecksumOffset,
++          crc32c(std::span<const Byte>(header).first(kHeaderChecksumOffset)));
++  return header;
++}
++
++LocatorErrc validate_header(std::span<const Byte> header,
++                            const std::array<Byte, 4>& magic,
++                            std::uint32_t pg_id,
++                            std::uint32_t pg_count) noexcept {
++  if (!std::equal(magic.begin(), magic.end(), header.begin()) ||
++      get_u32(header, kHeaderChecksumOffset) !=
++          crc32c(header.first(kHeaderChecksumOffset))) {
++    return LocatorErrc::corrupt_journal;
++  }
++  if (get_u16(header, 4) != kFormatVersion) {
++    return LocatorErrc::unsupported_version;
++  }
++  if (get_u16(header, 6) != kHeaderSize || get_u32(header, 16) != pg_id ||
++      get_u32(header, 20) != pg_count) {
++    return LocatorErrc::corrupt_journal;
++  }
++  return LocatorErrc::none;
++}
++
++struct DecodedUpdate {
++  ObjectKey key;
++  LocatorEpoch expected_epoch{};
++  LocatorEpoch new_epoch{};
++  SealedEncoding encoding;
++};
++
++Result<DecodedUpdate> decode_update(std::span<const Byte> payload,
++                                    const JournalLimits& limits) {
++  std::size_t offset = 0;
++  auto key = decode_key(payload, offset);
++  if (!key || payload.size() - offset < 16) {
++    return Result<DecodedUpdate>::failure(LocatorErrc::corrupt_journal);
++  }
++  const auto expected = get_u64(payload, offset);
++  const auto next = get_u64(payload, offset + 8);
++  offset += 16;
++  auto encoding = decode_encoding(payload, offset, limits, key.value());
++  if (!encoding || offset != payload.size()) {
++    return Result<DecodedUpdate>::failure(LocatorErrc::corrupt_journal);
++  }
++  return Result<DecodedUpdate>::success(
++      {key.value(), expected, next, std::move(encoding).value()});
++}
++
++bool valid_limits(const JournalLimits& limits) noexcept {
++  return limits.maximum_objects != 0 &&
++         limits.maximum_shards_per_encoding != 0 &&
++         limits.maximum_transaction_bytes >=
++             kWalFixedPayloadSize + kEncodingHeaderSize + kPhysicalShardSize &&
++         limits.maximum_checkpoint_bytes >= kHeaderSize;
++}
++
++}  // namespace
++
++SealedEncoding::SealedEncoding(ObjectKey object, Uuid cluster_uuid,
++                               std::uint64_t layout_epoch,
++                               std::uint64_t extent_index,
++                               std::uint64_t generation,
++                               std::uint32_t data_shards,
++                               std::uint32_t parity_shards,
++                               std::vector<PhysicalShard> shards)
++    : object_(object),
++      cluster_uuid_(cluster_uuid),
++      layout_epoch_(layout_epoch),
++      extent_index_(extent_index),
++      generation_(generation),
++      data_shards_(data_shards),
++      parity_shards_(parity_shards),
++      shards_(std::move(shards)) {}
++
++Result<SealedEncoding> SealedEncoding::seal(
++    const EncodingCandidate& candidate) {
++  if (all_zero(candidate.object.content_id) ||
++      candidate.object.object_generation == 0 ||
++      all_zero(candidate.cluster_uuid) || candidate.layout_epoch == 0 ||
++      candidate.encoding_generation == 0 || candidate.data_shards == 0 ||
++      candidate.parity_shards == 0 ||
++      candidate.data_shards > std::numeric_limits<std::uint8_t>::max() ||
++      candidate.parity_shards > std::numeric_limits<std::uint8_t>::max() ||
++      candidate.data_shards >
++          std::numeric_limits<std::uint32_t>::max() -
++              candidate.parity_shards ||
++      candidate.shards.size() !=
++          static_cast<std::size_t>(candidate.data_shards) +
++              candidate.parity_shards) {
++    return Result<SealedEncoding>::failure(LocatorErrc::invalid_argument);
++  }
++
++  std::unordered_set<Uuid, ArrayHash<16>> nodes;
++  std::unordered_set<Uuid, ArrayHash<16>> devices;
++  std::vector<PhysicalShard> shards;
++  shards.reserve(candidate.shards.size());
++  for (const auto& seal : candidate.shards) {
++    auto shard = seal.location;
++    if (seal.receipt.seal_sequence == 0) {
++      return Result<SealedEncoding>::failure(
++          LocatorErrc::unsealed_encoding);
++    }
++    const auto canonical_receipt = format::encode_receipt(seal.receipt);
++    if (!canonical_receipt) {
++      return Result<SealedEncoding>::failure(LocatorErrc::invalid_receipt);
++    }
++    if (all_zero(shard.storage_node) || all_zero(shard.device) ||
++        all_zero(shard.payload_digest) || shard.segment_id == 0 ||
++        shard.byte_length == 0 ||
++        shard.byte_offset > std::numeric_limits<std::uint64_t>::max() -
++                                shard.byte_length ||
++        shard.shard_index >= candidate.shards.size() ||
++        !nodes.insert(shard.storage_node).second ||
++        !devices.insert(shard.device).second) {
++      return Result<SealedEncoding>::failure(LocatorErrc::invalid_argument);
++    }
++    const auto& receipt = seal.receipt;
++    if (receipt.cluster_uuid != candidate.cluster_uuid ||
++        receipt.object_id != candidate.object.content_id ||
++        receipt.data_generation != candidate.object.object_generation ||
++        receipt.extent_index != candidate.extent_index ||
++        receipt.layout_epoch != candidate.layout_epoch ||
++        receipt.storage_node_uuid != shard.storage_node ||
++        receipt.device_uuid != shard.device ||
++        receipt.shard_index != shard.shard_index ||
++        receipt.k != candidate.data_shards ||
++        receipt.m != candidate.parity_shards ||
++        receipt.payload_length != shard.byte_length ||
++        receipt.payload_blake3 != shard.payload_digest ||
++        (shard.seal_sequence != 0 &&
++         shard.seal_sequence != receipt.seal_sequence)) {
++      return Result<SealedEncoding>::failure(LocatorErrc::receipt_mismatch);
++    }
++    shard.seal_sequence = receipt.seal_sequence;
++    shards.push_back(shard);
++  }
++  std::sort(shards.begin(), shards.end(),
++            [](const PhysicalShard& left, const PhysicalShard& right) {
++              return left.shard_index < right.shard_index;
++            });
++  for (std::size_t index = 0; index != shards.size(); ++index) {
++    if (shards[index].shard_index != index) {
++      return Result<SealedEncoding>::failure(LocatorErrc::invalid_argument);
++    }
++  }
++  return Result<SealedEncoding>::success(
++      SealedEncoding(candidate.object, candidate.cluster_uuid,
++                     candidate.layout_epoch, candidate.extent_index,
++                     candidate.encoding_generation, candidate.data_shards,
++                     candidate.parity_shards, std::move(shards)));
++}
++
++PinnedLocator::PinnedLocator(
++    std::shared_ptr<const LocatorVersion> version) noexcept
++    : version_(std::move(version)) {}
++const ObjectKey& PinnedLocator::key() const noexcept { return version_->key; }
++LocatorEpoch PinnedLocator::epoch() const noexcept { return version_->epoch; }
++const SealedEncoding& PinnedLocator::encoding() const noexcept {
++  return version_->encoding;
++}
++
++struct PgLocatorJournal::Impl {
++  struct Retired {
++    std::weak_ptr<const LocatorVersion> pin;
++    ObjectKey key;
++    LocatorEpoch epoch;
++    SealedEncoding encoding;
++  };
++
++  std::filesystem::path directory;
++  std::uint32_t pg_id{};
++  std::uint32_t pg_count{};
++  JournalLimits limits;
++  FileDescriptor directory_descriptor;
++  FileDescriptor wal;
++  mutable std::mutex mutex;
++  std::unordered_map<ObjectKey, std::shared_ptr<const LocatorVersion>, KeyHash>
++      current;
++  std::vector<Retired> retired;
++  std::uint64_t sequence{};
++  OpenInfo info;
++  bool wal_healthy{true};
++
++  Impl(std::filesystem::path path, std::uint32_t id, std::uint32_t count,
++       JournalLimits journal_limits, FileDescriptor directory_fd,
++       FileDescriptor wal_fd)
++      : directory(std::move(path)),
++        pg_id(id),
++        pg_count(count),
++        limits(journal_limits),
++        directory_descriptor(std::move(directory_fd)),
++        wal(std::move(wal_fd)) {}
++
++  [[nodiscard]] LocatorErrc validate_transition(
++      const ObjectKey& key, LocatorEpoch expected, LocatorEpoch next,
++      const SealedEncoding& replacement) const noexcept {
++    if (all_zero(key.content_id) || key.object_generation == 0) {
++      return LocatorErrc::invalid_argument;
++    }
++    if (PgLocatorJournal::pg_for(key, pg_count) != pg_id) {
++      return LocatorErrc::wrong_pg;
++    }
++    if (replacement.object() != key) return LocatorErrc::receipt_mismatch;
++    const auto found = current.find(key);
++    if (found == current.end()) {
++      if (expected != 0) return LocatorErrc::stale_epoch;
++      if (current.size() >= limits.maximum_objects) {
++        return LocatorErrc::resource_limit;
++      }
++    } else {
++      if (found->second->epoch != expected) return LocatorErrc::stale_epoch;
++      if (replacement.generation() <= found->second->encoding.generation()) {
++        return LocatorErrc::encoding_generation_conflict;
++      }
++      if (replacement.cluster_uuid() !=
++              found->second->encoding.cluster_uuid() ||
++          replacement.layout_epoch() <
++              found->second->encoding.layout_epoch()) {
++        return LocatorErrc::placement_epoch_conflict;
++      }
++    }
++    if (expected == std::numeric_limits<LocatorEpoch>::max()) {
++      return LocatorErrc::epoch_exhausted;
++    }
++    if (next != expected + 1) return LocatorErrc::corrupt_journal;
++    if (replacement.shards().size() > limits.maximum_shards_per_encoding) {
++      return LocatorErrc::resource_limit;
++    }
++    return LocatorErrc::none;
++  }
++
++  void apply_transition(const ObjectKey& key, LocatorEpoch next,
++                        const SealedEncoding& replacement,
++                        bool retain_old) {
++    auto version = std::make_shared<const LocatorVersion>(
++        LocatorVersion{key, next, replacement});
++    auto found = current.find(key);
++    if (found == current.end()) {
++      current.emplace(key, std::move(version));
++      return;
++    }
++    if (retain_old) {
++      retired.push_back(
++          {found->second, key, found->second->epoch, found->second->encoding});
++    }
++    found->second = std::move(version);
++  }
++
++  [[nodiscard]] Status append_update(const ObjectKey& key,
++                                     LocatorEpoch expected,
++                                     LocatorEpoch next,
++                                     const SealedEncoding& replacement) {
++    if (!wal_healthy) return {{LocatorErrc::io_error, EIO, 0}};
++    if (sequence == std::numeric_limits<std::uint64_t>::max()) {
++      return {{LocatorErrc::epoch_exhausted, 0, 0}};
++    }
++    std::vector<Byte> payload;
++    payload.reserve(kWalFixedPayloadSize + kEncodingHeaderSize +
++                    replacement.shards().size() * kPhysicalShardSize);
++    append_key(payload, key);
++    append_u64(payload, expected);
++    append_u64(payload, next);
++    append_encoding(payload, replacement);
++    if (payload.size() > limits.maximum_transaction_bytes) {
++      return {{LocatorErrc::resource_limit, 0, 0}};
++    }
++    const auto header = make_header(kWalMagic, sequence + 1, pg_id, pg_count,
++                                    1, payload);
++    struct stat metadata {};
++    if (::fstat(wal.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
++        metadata.st_size < 0) {
++      return {{LocatorErrc::io_error, errno, 0}};
++    }
++    const auto offset = static_cast<std::uint64_t>(metadata.st_size);
++    if (!write_exact(wal.get(), header, offset) ||
++        !write_exact(wal.get(), payload, offset + header.size()) ||
++        ::fdatasync(wal.get()) != 0) {
++      const int error = errno == 0 ? EIO : errno;
++      wal_healthy = false;
++      return {{LocatorErrc::io_error, error, offset}};
++    }
++    ++sequence;
++    return {};
++  }
++};
++
++namespace {
++
++template <class Implementation>
++LocatorError load_checkpoint(Implementation& implementation) {
++  const auto path = implementation.directory / "locator.checkpoint";
++  const int raw = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (raw < 0) {
++    return errno == ENOENT
++               ? LocatorError{}
++               : LocatorError{LocatorErrc::io_error, errno, 0};
++  }
++  FileDescriptor descriptor(raw);
++  struct stat metadata {};
++  if (::fstat(raw, &metadata) != 0) {
++    return {LocatorErrc::io_error, errno, 0};
++  }
++  if (!S_ISREG(metadata.st_mode) ||
++      metadata.st_size < static_cast<off_t>(kHeaderSize)) {
++    return {LocatorErrc::corrupt_checkpoint, 0, 0};
++  }
++  std::array<Byte, kHeaderSize> header{};
++  if (!read_exact(raw, header, 0)) {
++    return {LocatorErrc::io_error, errno, 0};
++  }
++  auto header_error = validate_header(header, kCheckpointMagic,
++                                      implementation.pg_id,
++                                      implementation.pg_count);
++  if (header_error != LocatorErrc::none) {
++    return {header_error == LocatorErrc::corrupt_journal
++                ? LocatorErrc::corrupt_checkpoint
++                : header_error,
++            0, 0};
++  }
++  const auto count = get_u64(header, 24);
++  const auto payload_size = get_u64(header, 32);
++  if (count > implementation.limits.maximum_objects ||
++      payload_size > implementation.limits.maximum_checkpoint_bytes -
++                         kHeaderSize ||
++      payload_size != static_cast<std::uint64_t>(metadata.st_size) -
++                          kHeaderSize ||
++      payload_size > std::numeric_limits<std::size_t>::max()) {
++    return {LocatorErrc::corrupt_checkpoint, 0, 0};
++  }
++  std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
++  if (!payload.empty() && !read_exact(raw, payload, kHeaderSize)) {
++    return {LocatorErrc::io_error, errno, kHeaderSize};
++  }
++  if (get_u32(header, 40) != crc32c(payload)) {
++    return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize};
++  }
++  std::size_t offset = 0;
++  for (std::uint64_t index = 0; index != count; ++index) {
++    auto key = decode_key(payload, offset);
++    if (!key || payload.size() - offset < 8) {
++      return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
++    }
++    const auto epoch = get_u64(payload, offset);
++    offset += 8;
++    auto encoding = decode_encoding(payload, offset, implementation.limits,
++                                    key.value());
++    if (!encoding || epoch == 0 ||
++        PgLocatorJournal::pg_for(key.value(), implementation.pg_count) !=
++            implementation.pg_id ||
++        implementation.current.contains(key.value())) {
++      return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
++    }
++    auto version = std::make_shared<const LocatorVersion>(LocatorVersion{
++        key.value(), epoch, std::move(encoding).value()});
++    implementation.current.emplace(key.value(), std::move(version));
++  }
++  if (offset != payload.size()) {
++    return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
++  }
++  implementation.sequence = get_u64(header, 8);
++  implementation.info.checkpoint_loaded = true;
++  return {};
++}
++
++template <class Implementation>
++LocatorError replay_wal(Implementation& implementation) {
++  struct stat metadata {};
++  if (::fstat(implementation.wal.get(), &metadata) != 0) {
++    return {LocatorErrc::io_error, errno, 0};
++  }
++  if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0) {
++    return {LocatorErrc::io_error, 0, 0};
++  }
++  const auto file_size = static_cast<std::uint64_t>(metadata.st_size);
++  std::uint64_t offset = 0;
++  std::uint64_t previous_file_sequence = 0;
++  bool have_previous = false;
++  while (offset != file_size) {
++    if (file_size - offset < kHeaderSize) {
++      implementation.info.torn_journal_tail_discarded = true;
++      break;
++    }
++    std::array<Byte, kHeaderSize> header{};
++    if (!read_exact(implementation.wal.get(), header, offset)) {
++      return {LocatorErrc::io_error, errno, offset};
++    }
++    const auto header_error = validate_header(
++        header, kWalMagic, implementation.pg_id, implementation.pg_count);
++    if (header_error != LocatorErrc::none) {
++      return {header_error, 0, offset};
++    }
++    const auto record_sequence = get_u64(header, 8);
++    const auto record_count = get_u64(header, 24);
++    const auto payload_size = get_u64(header, 32);
++    if (record_sequence == 0 || record_count != 1 ||
++        payload_size > implementation.limits.maximum_transaction_bytes) {
++      return {LocatorErrc::corrupt_journal, 0, offset};
++    }
++    if (payload_size > file_size - offset - kHeaderSize) {
++      implementation.info.torn_journal_tail_discarded = true;
++      break;
++    }
++    if ((have_previous && record_sequence != previous_file_sequence + 1) ||
++        (!have_previous && record_sequence > implementation.sequence + 1)) {
++      return {LocatorErrc::corrupt_journal, 0, offset};
++    }
++    std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
++    if (!payload.empty() &&
++        !read_exact(implementation.wal.get(), payload, offset + kHeaderSize)) {
++      return {LocatorErrc::io_error, errno, offset + kHeaderSize};
++    }
++    if (get_u32(header, 40) != crc32c(payload)) {
++      return {LocatorErrc::corrupt_journal, 0, offset + kHeaderSize};
++    }
++    auto update = decode_update(payload, implementation.limits);
++    if (!update) {
++      return {LocatorErrc::corrupt_journal, 0, offset + kHeaderSize};
++    }
++    if (record_sequence > implementation.sequence) {
++      if (record_sequence != implementation.sequence + 1) {
++        return {LocatorErrc::corrupt_journal, 0, offset};
++      }
++      const auto transition = implementation.validate_transition(
++          update.value().key, update.value().expected_epoch,
++          update.value().new_epoch, update.value().encoding);
++      if (transition != LocatorErrc::none) {
++        return {LocatorErrc::corrupt_journal, 0, offset};
++      }
++      implementation.apply_transition(update.value().key,
++                                      update.value().new_epoch,
++                                      update.value().encoding, false);
++      implementation.sequence = record_sequence;
++      ++implementation.info.journal_records_replayed;
++    }
++    previous_file_sequence = record_sequence;
++    have_previous = true;
++    offset += kHeaderSize + payload_size;
++  }
++  if (offset != file_size) {
++    if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
++        ::fdatasync(implementation.wal.get()) != 0) {
++      return {LocatorErrc::io_error, errno, offset};
++    }
++  }
++  return {};
++}
++
++}  // namespace
++
++PgLocatorJournal::PgLocatorJournal() noexcept = default;
++PgLocatorJournal::~PgLocatorJournal() = default;
++PgLocatorJournal::PgLocatorJournal(PgLocatorJournal&&) noexcept = default;
++PgLocatorJournal& PgLocatorJournal::operator=(PgLocatorJournal&&) noexcept =
++    default;
++PgLocatorJournal::PgLocatorJournal(
++    std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<PgLocatorJournal> PgLocatorJournal::open(
++    const std::filesystem::path& state_directory, std::uint32_t pg_id,
++    std::uint32_t pg_count, JournalLimits limits) {
++  if (state_directory.empty() || pg_count == 0 || pg_id >= pg_count ||
++      !valid_limits(limits)) {
++    return Result<PgLocatorJournal>::failure(LocatorErrc::invalid_config);
++  }
++  std::error_code filesystem_error;
++  std::filesystem::create_directories(state_directory, filesystem_error);
++  if (filesystem_error) {
++    return Result<PgLocatorJournal>::failure(
++        LocatorErrc::io_error, filesystem_error.value());
++  }
++  const int raw_directory = ::open(state_directory.c_str(),
++                                   O_RDONLY | O_CLOEXEC | O_DIRECTORY |
++                                       O_NOFOLLOW);
++  if (raw_directory < 0) {
++    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
++  }
++  FileDescriptor directory_descriptor(raw_directory);
++  const auto wal_path = state_directory / "locator.wal";
++  const int raw_wal = ::open(wal_path.c_str(),
++                             O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
++  if (raw_wal < 0) {
++    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
++  }
++  FileDescriptor wal(raw_wal);
++  if (::flock(raw_wal, LOCK_EX | LOCK_NB) != 0) {
++    return Result<PgLocatorJournal>::failure(
++        errno == EWOULDBLOCK ? LocatorErrc::busy : LocatorErrc::io_error,
++        errno);
++  }
++  struct stat wal_metadata {};
++  if (::fstat(raw_wal, &wal_metadata) != 0 ||
++      !S_ISREG(wal_metadata.st_mode)) {
++    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
++  }
++
++  auto implementation = std::make_unique<Impl>(
++      std::filesystem::absolute(state_directory), pg_id, pg_count, limits,
++      std::move(directory_descriptor), std::move(wal));
++  const auto checkpoint_error = load_checkpoint(*implementation);
++  if (checkpoint_error.code != LocatorErrc::none) {
++    return Result<PgLocatorJournal>::failure(
++        checkpoint_error.code, checkpoint_error.system_error,
++        checkpoint_error.offset);
++  }
++  const auto wal_error = replay_wal(*implementation);
++  if (wal_error.code != LocatorErrc::none) {
++    return Result<PgLocatorJournal>::failure(
++        wal_error.code, wal_error.system_error, wal_error.offset);
++  }
++  return Result<PgLocatorJournal>::success(
++      PgLocatorJournal(std::move(implementation)));
++}
++
++std::uint32_t PgLocatorJournal::pg_for(const ObjectKey& key,
++                                      std::uint32_t pg_count) noexcept {
++  if (pg_count == 0) return 0;
++  return static_cast<std::uint32_t>(KeyHash::stable(key) % pg_count);
++}
++
++Result<LocatorEpoch> PgLocatorJournal::compare_exchange(
++    const ObjectKey& key, LocatorEpoch expected_epoch,
++    const SealedEncoding& replacement) {
++  if (!impl_) {
++    return Result<LocatorEpoch>::failure(LocatorErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto next = expected_epoch == std::numeric_limits<LocatorEpoch>::max()
++                        ? expected_epoch
++                        : expected_epoch + 1;
++  const auto validation =
++      impl_->validate_transition(key, expected_epoch, next, replacement);
++  if (validation != LocatorErrc::none) {
++    return Result<LocatorEpoch>::failure(validation);
++  }
++  const auto appended =
++      impl_->append_update(key, expected_epoch, next, replacement);
++  if (!appended) {
++    return Result<LocatorEpoch>::failure(
++        appended.error.code, appended.error.system_error,
++        appended.error.offset);
++  }
++  impl_->apply_transition(key, next, replacement, true);
++  return Result<LocatorEpoch>::success(next);
++}
++
++Result<LocatorEpoch> PgLocatorJournal::relocate(
++    const ObjectKey& key, LocatorEpoch expected_epoch,
++    const EncodingCandidate& replacement) {
++  auto sealed = SealedEncoding::seal(replacement);
++  if (!sealed) {
++    return Result<LocatorEpoch>::failure(
++        sealed.error().code, sealed.error().system_error,
++        sealed.error().offset);
++  }
++  return compare_exchange(key, expected_epoch, sealed.value());
++}
++
++Result<PinnedLocator> PgLocatorJournal::pin(const ObjectKey& key) const {
++  if (!impl_) {
++    return Result<PinnedLocator>::failure(LocatorErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  if (pg_for(key, impl_->pg_count) != impl_->pg_id) {
++    return Result<PinnedLocator>::failure(LocatorErrc::wrong_pg);
++  }
++  const auto found = impl_->current.find(key);
++  if (found == impl_->current.end()) {
++    return Result<PinnedLocator>::failure(LocatorErrc::not_found);
++  }
++  return Result<PinnedLocator>::success(PinnedLocator(found->second));
++}
++
++std::vector<RetiredLocator> PgLocatorJournal::collect_retired() {
++  std::vector<RetiredLocator> result;
++  if (!impl_) return result;
++  std::lock_guard lock(impl_->mutex);
++  for (auto iterator = impl_->retired.begin();
++       iterator != impl_->retired.end();) {
++    if (iterator->pin.expired()) {
++      result.push_back(
++          {iterator->key, iterator->epoch, iterator->encoding});
++      iterator = impl_->retired.erase(iterator);
++    } else {
++      ++iterator;
++    }
++  }
++  return result;
++}
++
++Status PgLocatorJournal::checkpoint() {
++  if (!impl_) return {{LocatorErrc::invalid_config, 0, 0}};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->wal_healthy) return {{LocatorErrc::io_error, EIO, 0}};
++
++  std::vector<std::shared_ptr<const LocatorVersion>> ordered;
++  ordered.reserve(impl_->current.size());
++  for (const auto& [key, version] : impl_->current) {
++    static_cast<void>(key);
++    ordered.push_back(version);
++  }
++  std::sort(ordered.begin(), ordered.end(),
++            [](const auto& left, const auto& right) {
++              return left->key < right->key;
++            });
++  std::vector<Byte> payload;
++  for (const auto& version : ordered) {
++    const auto required = kCheckpointFixedEntrySize + kEncodingHeaderSize +
++                          version->encoding.shards().size() *
++                              kPhysicalShardSize;
++    if (required > impl_->limits.maximum_checkpoint_bytes - kHeaderSize ||
++        payload.size() > impl_->limits.maximum_checkpoint_bytes - kHeaderSize -
++                             required) {
++      return {{LocatorErrc::resource_limit, 0, 0}};
++    }
++    append_key(payload, version->key);
++    append_u64(payload, version->epoch);
++    append_encoding(payload, version->encoding);
++  }
++  const auto header = make_header(kCheckpointMagic, impl_->sequence,
++                                  impl_->pg_id, impl_->pg_count, ordered.size(),
++                                  payload);
++  const auto temporary_path = impl_->directory / "locator.checkpoint.tmp";
++  const auto checkpoint_path = impl_->directory / "locator.checkpoint";
++  if (::unlink(temporary_path.c_str()) != 0 && errno != ENOENT) {
++    return {{LocatorErrc::io_error, errno, 0}};
++  }
++  const int raw = ::open(temporary_path.c_str(),
++                         O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
++                         0600);
++  if (raw < 0) return {{LocatorErrc::io_error, errno, 0}};
++  FileDescriptor temporary(raw);
++  if (!write_exact(raw, header, 0) ||
++      (!payload.empty() && !write_exact(raw, payload, header.size())) ||
++      ::fchmod(raw, 0400) != 0 || ::fdatasync(raw) != 0) {
++    const int error = errno == 0 ? EIO : errno;
++    static_cast<void>(::unlink(temporary_path.c_str()));
++    return {{LocatorErrc::io_error, error, 0}};
++  }
++  if (::rename(temporary_path.c_str(), checkpoint_path.c_str()) != 0 ||
++      ::fsync(impl_->directory_descriptor.get()) != 0) {
++    const int error = errno;
++    static_cast<void>(::unlink(temporary_path.c_str()));
++    return {{LocatorErrc::io_error, error, 0}};
++  }
++  if (::ftruncate(impl_->wal.get(), 0) != 0 ||
++      ::fdatasync(impl_->wal.get()) != 0) {
++    const int error = errno;
++    impl_->wal_healthy = false;
++    return {{LocatorErrc::io_error, error, 0}};
++  }
++  return {};
++}
++
++std::size_t PgLocatorJournal::size() const noexcept {
++  if (!impl_) return 0;
++  std::lock_guard lock(impl_->mutex);
++  return impl_->current.size();
++}
++std::uint64_t PgLocatorJournal::journal_sequence() const noexcept {
++  if (!impl_) return 0;
++  std::lock_guard lock(impl_->mutex);
++  return impl_->sequence;
++}
++std::uint32_t PgLocatorJournal::pg_id() const noexcept {
++  return impl_ ? impl_->pg_id : 0;
++}
++std::uint32_t PgLocatorJournal::pg_count() const noexcept {
++  return impl_ ? impl_->pg_count : 0;
++}
++const OpenInfo& PgLocatorJournal::open_info() const noexcept {
++  static const OpenInfo empty;
++  return impl_ ? impl_->info : empty;
++}
++const std::filesystem::path& PgLocatorJournal::state_directory() const noexcept {
++  static const std::filesystem::path empty;
++  return impl_ ? impl_->directory : empty;
++}
++
++}  // namespace harnessfs::locator
+diff --git a/tests/cpp/locator/hfs-module.cmake b/tests/cpp/locator/hfs-module.cmake
+new file mode 100644
+index 0000000..6a248a7
+--- /dev/null
++++ b/tests/cpp/locator/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME locator_replay
++  TYPE TEST
++  SOURCES locator_replay_test.cc
++  MODULE_DEPENDENCIES locator_journal
++)
+diff --git a/tests/cpp/locator/locator_replay_test.cc b/tests/cpp/locator/locator_replay_test.cc
+new file mode 100644
+index 0000000..06019f4
+--- /dev/null
++++ b/tests/cpp/locator/locator_replay_test.cc
+@@ -0,0 +1,450 @@
++#include <harnessfs/locator/journal.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <system_error>
++#include <thread>
++#include <utility>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace locator = harnessfs::locator;
++
++namespace {
++
++int failures = 0;
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    std::array<char, 64> pattern{};
++    constexpr std::string_view value = "/tmp/hfs-locator-contract-XXXXXX";
++    std::copy(value.begin(), value.end(), pattern.begin());
++    const char* path = ::mkdtemp(pattern.data());
++    if (path == nullptr) std::exit(2);
++    path_ = path;
++  }
++  ~TemporaryDirectory() {
++    std::error_code error;
++    std::filesystem::remove_all(path_, error);
++  }
++  [[nodiscard]] const std::filesystem::path& path() const { return path_; }
++
++ private:
++  std::filesystem::path path_;
++};
++
++template <std::size_t Size>
++std::array<std::uint8_t, Size> bytes(std::uint8_t seed) {
++  std::array<std::uint8_t, Size> output{};
++  for (std::size_t index = 0; index != output.size(); ++index) {
++    output[index] = static_cast<std::uint8_t>(seed + index * 17U);
++  }
++  return output;
++}
++
++locator::ObjectKey key_for(std::uint8_t seed, std::uint64_t generation = 7) {
++  return {bytes<32>(seed), generation};
++}
++
++locator::EncodingCandidate candidate(const locator::ObjectKey& object,
++                                     std::uint64_t generation,
++                                     std::uint8_t placement_seed,
++                                     std::uint64_t layout_epoch = 9) {
++  locator::EncodingCandidate output;
++  output.object = object;
++  output.cluster_uuid = bytes<16>(201);
++  output.layout_epoch = layout_epoch;
++  output.extent_index = 4;
++  output.encoding_generation = generation;
++  output.data_shards = 2;
++  output.parity_shards = 1;
++  for (std::uint32_t index = 0; index != 3; ++index) {
++    locator::PhysicalShard location;
++    location.storage_node =
++        bytes<16>(static_cast<std::uint8_t>(placement_seed + index * 23U));
++    location.device =
++        bytes<16>(static_cast<std::uint8_t>(placement_seed + 7U + index * 29U));
++    location.segment_id = generation * 100 + index + 1;
++    location.byte_offset = 4096 + index * 8192;
++    location.byte_length = 4096;
++    location.shard_index = index;
++    location.payload_digest =
++        bytes<32>(static_cast<std::uint8_t>(placement_seed + 11U + index));
++    locator::DurableReceipt receipt;
++    receipt.cluster_uuid = output.cluster_uuid;
++    receipt.object_id = object.content_id;
++    receipt.data_generation = object.object_generation;
++    receipt.extent_index = output.extent_index;
++    receipt.layout_epoch = output.layout_epoch;
++    receipt.storage_node_uuid = location.storage_node;
++    receipt.device_uuid = location.device;
++    receipt.shard_index = static_cast<std::uint8_t>(index);
++    receipt.k = static_cast<std::uint8_t>(output.data_shards);
++    receipt.m = static_cast<std::uint8_t>(output.parity_shards);
++    receipt.payload_length = location.byte_length;
++    receipt.payload_blake3 = location.payload_digest;
++    receipt.seal_sequence = generation * 10 + index + 1;
++    output.shards.push_back({location, receipt});
++  }
++  return output;
++}
++
++locator::ObjectKey routed_key(std::uint32_t pg_id, std::uint32_t pg_count,
++                              std::uint8_t start = 1) {
++  for (unsigned seed = start; seed != 256; ++seed) {
++    auto key = key_for(static_cast<std::uint8_t>(seed));
++    if (locator::PgLocatorJournal::pg_for(key, pg_count) == pg_id) return key;
++  }
++  std::exit(3);
++}
++
++bool append_bytes(const std::filesystem::path& path,
++                  std::span<const std::uint8_t> bytes_to_append) {
++  const int descriptor =
++      ::open(path.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  const bool result =
++      ::write(descriptor, bytes_to_append.data(), bytes_to_append.size()) ==
++          static_cast<ssize_t>(bytes_to_append.size()) &&
++      ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result;
++}
++
++std::optional<std::vector<std::uint8_t>> read_bytes(
++    const std::filesystem::path& path) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
++  if (descriptor < 0) return std::nullopt;
++  struct stat metadata {};
++  if (::fstat(descriptor, &metadata) != 0 || metadata.st_size < 0) {
++    ::close(descriptor);
++    return std::nullopt;
++  }
++  std::vector<std::uint8_t> result(static_cast<std::size_t>(metadata.st_size));
++  std::size_t done = 0;
++  while (done != result.size()) {
++    const auto count = ::read(descriptor, result.data() + done,
++                              result.size() - done);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      ::close(descriptor);
++      return std::nullopt;
++    }
++    done += static_cast<std::size_t>(count);
++  }
++  ::close(descriptor);
++  return result;
++}
++
++bool overwrite_bytes(const std::filesystem::path& path,
++                     std::span<const std::uint8_t> replacement) {
++  const int descriptor =
++      ::open(path.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  std::size_t done = 0;
++  while (done != replacement.size()) {
++    const auto count = ::write(descriptor, replacement.data() + done,
++                               replacement.size() - done);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      ::close(descriptor);
++      return false;
++    }
++    done += static_cast<std::size_t>(count);
++  }
++  const bool result = ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result;
++}
++
++bool flip_byte(const std::filesystem::path& path, std::uint64_t offset) {
++  const int descriptor = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  std::uint8_t byte{};
++  const bool result =
++      ::pread(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++      (byte ^= 0x40U, true) &&
++      ::pwrite(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++      ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result;
++}
++
++struct LogicalManifestEntry {
++  locator::ObjectKey object;
++  std::uint64_t logical_offset{};
++  std::uint64_t logical_length{};
++  locator::Digest256 content_root{};
++
++  friend bool operator==(const LogicalManifestEntry&,
++                         const LogicalManifestEntry&) = default;
++};
++
++void sealing_fails_closed() {
++  const auto key = key_for(3);
++  auto incomplete = candidate(key, 1, 5);
++  incomplete.shards[1].receipt.seal_sequence = 0;
++  auto result = locator::SealedEncoding::seal(incomplete);
++  expect(!result && result.error().code == locator::LocatorErrc::unsealed_encoding,
++         "an encoding missing one durable shard cannot be sealed");
++
++  auto duplicate_domain = candidate(key, 1, 5);
++  duplicate_domain.shards[2].location.storage_node =
++      duplicate_domain.shards[0].location.storage_node;
++  duplicate_domain.shards[2].receipt.storage_node_uuid =
++      duplicate_domain.shards[0].location.storage_node;
++  result = locator::SealedEncoding::seal(duplicate_domain);
++  expect(!result && result.error().code == locator::LocatorErrc::invalid_argument,
++         "a k+m encoding cannot reuse a storage failure domain");
++
++  auto bad_index = candidate(key, 1, 5);
++  bad_index.shards[2].location.shard_index = 1;
++  bad_index.shards[2].receipt.shard_index = 1;
++  result = locator::SealedEncoding::seal(bad_index);
++  expect(!result && result.error().code == locator::LocatorErrc::invalid_argument,
++         "a sealed encoding contains every shard index exactly once");
++}
++
++void relocation_cas_pins_and_manifest_boundary() {
++  TemporaryDirectory temporary;
++  constexpr std::uint32_t pg_count = 17;
++  constexpr std::uint32_t pg_id = 6;
++  const auto key = routed_key(pg_id, pg_count);
++  const LogicalManifestEntry manifest{key, 65'536, 4'194'304, bytes<32>(91)};
++  const auto manifest_before = manifest;
++
++  auto opened = locator::PgLocatorJournal::open(
++      temporary.path() / "pg-6", pg_id, pg_count);
++  expect(static_cast<bool>(opened), "a fresh PG locator journal opens");
++  if (!opened) return;
++  auto& journal = opened.value();
++
++  auto unhealthy = candidate(key, 10, 20);
++  unhealthy.shards[0].receipt.payload_blake3[0] ^= 0x80U;
++  auto rejected = journal.relocate(key, 0, unhealthy);
++  expect(!rejected &&
++             rejected.error().code == locator::LocatorErrc::receipt_mismatch &&
++             journal.journal_sequence() == 0,
++         "an unhealthy relocation is rejected before journal publication");
++
++  auto created = journal.relocate(key, 0, candidate(key, 10, 20));
++  expect(created && created.value() == 1 && journal.journal_sequence() == 1,
++         "the first sealed physical encoding publishes at locator epoch one");
++
++  std::optional<locator::PinnedLocator> old_reader;
++  {
++    auto pinned = journal.pin(key);
++    expect(pinned && pinned.value().epoch() == 1 &&
++               pinned.value().encoding().generation() == 10,
++           "a reader pins the current physical locator version");
++    if (pinned) old_reader.emplace(std::move(pinned).value());
++  }
++
++  auto advanced = journal.relocate(key, 1, candidate(key, 11, 70));
++  expect(advanced && advanced.value() == 2 && journal.journal_sequence() == 2,
++         "a healthy relocation durably advances the exact locator epoch");
++  auto latest = journal.pin(key);
++  expect(latest && latest.value().epoch() == 2 &&
++             latest.value().encoding().generation() == 11,
++         "new readers atomically observe only the replacement encoding");
++  expect(old_reader && old_reader->epoch() == 1 &&
++             old_reader->encoding().generation() == 10 &&
++             old_reader->encoding().shards()[0].storage_node ==
++                 candidate(key, 10, 20).shards[0].location.storage_node,
++         "an old pinned reader remains able to address the old sealed bytes");
++  expect(journal.collect_retired().empty(),
++         "old physical bytes are not reclaimable while a reader is pinned");
++
++  auto stale = journal.relocate(key, 1, candidate(key, 12, 120));
++  expect(!stale && stale.error().code == locator::LocatorErrc::stale_epoch &&
++             journal.journal_sequence() == 2,
++         "a stale locator epoch cannot append or publish");
++  auto after_stale = journal.pin(key);
++  expect(after_stale && after_stale.value().epoch() == 2 &&
++             after_stale.value().encoding().generation() == 11,
++         "a rejected stale CAS leaves the visible locator unchanged");
++  auto old_placement = journal.relocate(
++      key, 2, candidate(key, 12, 120, 8));
++  expect(!old_placement &&
++             old_placement.error().code ==
++                 locator::LocatorErrc::placement_epoch_conflict &&
++             journal.journal_sequence() == 2,
++         "a replacement cannot regress its receipt-bound placement epoch");
++  expect(manifest == manifest_before,
++         "physical relocation does not rewrite the logical file manifest");
++
++  old_reader.reset();
++  auto retired = journal.collect_retired();
++  expect(retired.size() == 1 && retired[0].epoch == 1 &&
++             retired[0].encoding.generation() == 10,
++         "the old physical encoding becomes reclaimable after its last pin");
++
++  auto wrong = key_for(250);
++  while (locator::PgLocatorJournal::pg_for(wrong, pg_count) == pg_id) {
++    ++wrong.object_generation;
++  }
++  auto wrong_result =
++      journal.relocate(wrong, 0, candidate(wrong, 1, 10));
++  expect(!wrong_result &&
++             wrong_result.error().code == locator::LocatorErrc::wrong_pg,
++         "a PG journal rejects objects routed to another shard");
++}
++
++void checkpoint_replay_torn_tail_and_single_writer() {
++  TemporaryDirectory temporary;
++  const auto state = temporary.path() / "pg";
++  constexpr std::uint32_t pg_count = 11;
++  constexpr std::uint32_t pg_id = 3;
++  const auto key = routed_key(pg_id, pg_count);
++  {
++    auto opened = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(static_cast<bool>(opened), "checkpoint fixture journal opens");
++    if (!opened) return;
++    expect(opened.value().relocate(key, 0, candidate(key, 1, 10)) &&
++               opened.value().relocate(key, 1, candidate(key, 2, 60)),
++           "pre-checkpoint locator generations commit");
++    const auto pre_checkpoint_wal = read_bytes(state / "locator.wal");
++    expect(pre_checkpoint_wal && !pre_checkpoint_wal->empty(),
++           "pre-checkpoint WAL bytes are captured for crash-window replay");
++    auto competing = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(!competing && competing.error().code == locator::LocatorErrc::busy,
++           "the PG journal enforces one process-level writer");
++    expect(static_cast<bool>(opened.value().checkpoint()),
++           "the current PG root is durably checkpointed");
++    expect(pre_checkpoint_wal &&
++               overwrite_bytes(state / "locator.wal", *pre_checkpoint_wal),
++           "the checkpoint-before-WAL-reset crash window is reconstructed");
++  }
++  {
++    auto restored = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(restored && restored.value().open_info().checkpoint_loaded &&
++               restored.value().open_info().journal_records_replayed == 0,
++           "restart loads the durable checkpoint after WAL reset");
++    if (!restored) return;
++    auto pinned = restored.value().pin(key);
++    expect(pinned && pinned.value().epoch() == 2 &&
++               pinned.value().encoding().generation() == 2,
++           "checkpoint recovery preserves the exact locator epoch");
++    expect(static_cast<bool>(
++               restored.value().relocate(key, 2, candidate(key, 3, 110))),
++           "a post-checkpoint relocation appends to the new WAL");
++  }
++  const std::array<std::uint8_t, 13> crash_tail{
++      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
++  expect(append_bytes(state / "locator.wal", crash_tail),
++         "a crash fixture leaves an incomplete journal header");
++  {
++    auto replayed = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(replayed && replayed.value().open_info().checkpoint_loaded &&
++               replayed.value().open_info().journal_records_replayed == 1 &&
++               replayed.value().open_info().torn_journal_tail_discarded,
++           "recovery replays complete CAS records and discards only torn tail");
++    if (!replayed) return;
++    auto pinned = replayed.value().pin(key);
++    expect(pinned && pinned.value().epoch() == 3 &&
++               pinned.value().encoding().generation() == 3,
++           "the last fully durable relocation survives the crash tail");
++  }
++}
++
++void concurrent_cas_and_corruption() {
++  TemporaryDirectory temporary;
++  constexpr std::uint32_t pg_count = 7;
++  constexpr std::uint32_t pg_id = 2;
++  const auto key = routed_key(pg_id, pg_count);
++  const auto state = temporary.path() / "concurrent";
++  {
++    auto opened = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(opened && opened.value().relocate(key, 0, candidate(key, 1, 5)),
++           "concurrent CAS fixture publishes its initial locator");
++    if (!opened) return;
++    std::atomic<unsigned> successes{};
++    std::atomic<unsigned> stale{};
++    std::jthread first([&] {
++      auto result =
++          opened.value().relocate(key, 1, candidate(key, 2, 50));
++      if (result) ++successes;
++      if (!result && result.error().code == locator::LocatorErrc::stale_epoch) {
++        ++stale;
++      }
++    });
++    std::jthread second([&] {
++      auto result =
++          opened.value().relocate(key, 1, candidate(key, 3, 100));
++      if (result) ++successes;
++      if (!result && result.error().code == locator::LocatorErrc::stale_epoch) {
++        ++stale;
++      }
++    });
++    first.join();
++    second.join();
++    expect(successes == 1 && stale == 1 &&
++               opened.value().journal_sequence() == 2,
++           "two concurrent writers with one expected epoch publish exactly once");
++  }
++  expect(flip_byte(state / "locator.wal", 64),
++         "a complete WAL payload is fault-injected");
++  auto corrupt = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++  expect(!corrupt &&
++             corrupt.error().code == locator::LocatorErrc::corrupt_journal,
++         "checksum corruption in a complete CAS record fails closed");
++}
++
++void corrupt_checkpoint_fails_closed() {
++  TemporaryDirectory temporary;
++  constexpr std::uint32_t pg_count = 5;
++  constexpr std::uint32_t pg_id = 1;
++  const auto key = routed_key(pg_id, pg_count);
++  const auto state = temporary.path() / "checkpoint-corruption";
++  {
++    auto opened = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++    expect(opened &&
++               opened.value().relocate(key, 0, candidate(key, 1, 30)) &&
++               opened.value().checkpoint(),
++           "checkpoint corruption fixture is written durably");
++  }
++  const auto path = state / "locator.checkpoint";
++  expect(::chmod(path.c_str(), 0600) == 0 && flip_byte(path, 64),
++         "a checkpoint payload is fault-injected");
++  auto corrupt = locator::PgLocatorJournal::open(state, pg_id, pg_count);
++  expect(!corrupt &&
++             corrupt.error().code == locator::LocatorErrc::corrupt_checkpoint,
++         "a corrupt durable checkpoint is rejected rather than rebuilt");
++}
++
++}  // namespace
++
++int main() {
++  sealing_fails_closed();
++  relocation_cas_pins_and_manifest_boundary();
++  checkpoint_replay_torn_tail_and_single_writer();
++  concurrent_cas_and_corruption();
++  corrupt_checkpoint_fails_closed();
++  if (failures != 0) {
++    std::cerr << failures << " locator journal assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "PG locator CAS, pin, checkpoint, and replay contract passed\n";
++  return 0;
++}

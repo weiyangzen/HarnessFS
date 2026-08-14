@@ -1,0 +1,294 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/backup/export/export.hpp",
+    "include/harnessfs/backup/inventory/inventory.hpp",
+    "src/backup/export/export.cc",
+    "src/backup/export/hfs-module.cmake",
+    "src/backup/inventory/hfs-module.cmake",
+    "src/backup/inventory/inventory.cc",
+    "src/cli/extensions/HFS-C-0035/backup_command.cc",
+    "src/cli/extensions/HFS-C-0035/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0035/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0035/repository.cc",
+    "tests/cpp/backup/export/backup_cli_contract.cmake",
+    "tests/cpp/backup/export/backup_export_contract_test.cc",
+    "tests/cpp/backup/export/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0035-1786430813-eeb584c65f",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed",
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed",
+      "profile": "cpp-unit"
+    }
+  ],
+  "completed_at_epoch": 1786432928,
+  "item_id": "HFS-C-0035",
+  "loc_report": {
+    "additions": 2716,
+    "current_patch": {
+      "additions": 2716,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 309,
+          "deletions": 0,
+          "path": "include/harnessfs/backup/export/export.hpp"
+        },
+        {
+          "additions": 197,
+          "deletions": 0,
+          "path": "include/harnessfs/backup/inventory/inventory.hpp"
+        },
+        {
+          "additions": 572,
+          "deletions": 0,
+          "path": "src/backup/export/export.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/backup/export/hfs-module.cmake"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/backup/inventory/hfs-module.cmake"
+        },
+        {
+          "additions": 463,
+          "deletions": 0,
+          "path": "src/backup/inventory/inventory.cc"
+        },
+        {
+          "additions": 97,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0035/backup_command.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0035/hfs-module.cmake"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0035/hfs-module.cmake"
+        },
+        {
+          "additions": 513,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0035/repository.cc"
+        },
+        {
+          "additions": 25,
+          "deletions": 0,
+          "path": "tests/cpp/backup/export/backup_cli_contract.cmake"
+        },
+        {
+          "additions": 469,
+          "deletions": 0,
+          "path": "tests/cpp/backup/export/backup_export_contract_test.cc"
+        },
+        {
+          "additions": 24,
+          "deletions": 0,
+          "path": "tests/cpp/backup/export/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "15d21424e3c937cb6ec3c18e93c57f1dfc94cd9bf0844b67901db1f64664297d"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 2716,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 309,
+            "deletions": 0,
+            "path": "include/harnessfs/backup/export/export.hpp"
+          },
+          {
+            "additions": 197,
+            "deletions": 0,
+            "path": "include/harnessfs/backup/inventory/inventory.hpp"
+          },
+          {
+            "additions": 572,
+            "deletions": 0,
+            "path": "src/backup/export/export.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/backup/export/hfs-module.cmake"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/backup/inventory/hfs-module.cmake"
+          },
+          {
+            "additions": 463,
+            "deletions": 0,
+            "path": "src/backup/inventory/inventory.cc"
+          },
+          {
+            "additions": 97,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0035/backup_command.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0035/hfs-module.cmake"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0035/hfs-module.cmake"
+          },
+          {
+            "additions": 513,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0035/repository.cc"
+          },
+          {
+            "additions": 25,
+            "deletions": 0,
+            "path": "tests/cpp/backup/export/backup_cli_contract.cmake"
+          },
+          {
+            "additions": 469,
+            "deletions": 0,
+            "path": "tests/cpp/backup/export/backup_export_contract_test.cc"
+          },
+          {
+            "additions": 24,
+            "deletions": 0,
+            "path": "tests/cpp/backup/export/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "15d21424e3c937cb6ec3c18e93c57f1dfc94cd9bf0844b67901db1f64664297d",
+        "total": 2716
+      }
+    ],
+    "files": [
+      {
+        "additions": 309,
+        "deletions": 0,
+        "path": "include/harnessfs/backup/export/export.hpp"
+      },
+      {
+        "additions": 197,
+        "deletions": 0,
+        "path": "include/harnessfs/backup/inventory/inventory.hpp"
+      },
+      {
+        "additions": 572,
+        "deletions": 0,
+        "path": "src/backup/export/export.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/backup/export/hfs-module.cmake"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/backup/inventory/hfs-module.cmake"
+      },
+      {
+        "additions": 463,
+        "deletions": 0,
+        "path": "src/backup/inventory/inventory.cc"
+      },
+      {
+        "additions": 97,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0035/backup_command.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0035/hfs-module.cmake"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0035/hfs-module.cmake"
+      },
+      {
+        "additions": 513,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0035/repository.cc"
+      },
+      {
+        "additions": 25,
+        "deletions": 0,
+        "path": "tests/cpp/backup/export/backup_cli_contract.cmake"
+      },
+      {
+        "additions": 469,
+        "deletions": 0,
+        "path": "tests/cpp/backup/export/backup_export_contract_test.cc"
+      },
+      {
+        "additions": 24,
+        "deletions": 0,
+        "path": "tests/cpp/backup/export/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 4250,
+    "total": 2716
+  },
+  "patch_sha256": "15d21424e3c937cb6ec3c18e93c57f1dfc94cd9bf0844b67901db1f64664297d",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786430813-eeb584c65f",
+  "schema_version": 2,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "self_tested",
+  "validation_registry_digest": "de771006a4e69766832baab9a892a9990e6daa0cf164b2db6952b9e5e1ab6fe2"
+}

@@ -1,0 +1,23 @@
+[package]
+name = "harnessfs-benchmark-scheduler"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "Identity-complete durable scheduler for HarnessFS Community benchmarks"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+harnessfs-benchmark-cache = { path = "../cache" }
+harnessfs-benchmark-runner-core = { path = "../runner/core" }
+harnessfs-benchmark-workloads = { path = "../workloads" }
+
+[[test]]
+name = "workload_inventory"
+path = "../../tests/benchmark/workloads/inventory.rs"
+
+[[test]]
+name = "scheduler_contract"
+path = "../../tests/benchmark/scheduler/scheduler_contract.rs"

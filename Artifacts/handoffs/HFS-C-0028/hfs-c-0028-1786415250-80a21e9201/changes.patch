@@ -1,0 +1,1842 @@
+diff --git a/include/harnessfs/plan/operation_plan.hpp b/include/harnessfs/plan/operation_plan.hpp
+new file mode 100644
+index 0000000..8a2ba2a
+--- /dev/null
++++ b/include/harnessfs/plan/operation_plan.hpp
+@@ -0,0 +1,251 @@
++#pragma once
++
++#include <cstdint>
++#include <filesystem>
++#include <functional>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::plan {
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_plan,
++  unplanned,
++  stale,
++  cluster_mismatch,
++  device_mismatch,
++  baseline_mismatch,
++  movement_mismatch,
++  replayed,
++  ledger_error,
++  mutation_failed,
++};
++
++[[nodiscard]] std::string_view to_string(Errc error) noexcept;
++
++struct Error {
++  Errc code{Errc::none};
++  int system_error{};
++  std::string detail;
++  friend bool operator==(const Error&, const Error&) = default;
++};
++
++struct ClusterIdentity {
++  std::string cluster_id;
++  std::uint64_t config_epoch{};
++  friend bool operator==(const ClusterIdentity&, const ClusterIdentity&) =
++      default;
++};
++
++// Paths are deliberately absent. A device is bound by its stable hardware
++// identity, owning node, immutable capacity observation, and identity epoch.
++struct DeviceIdentity {
++  std::string node_id;
++  std::string stable_id;
++  std::uint64_t capacity_bytes{};
++  std::uint64_t identity_epoch{};
++  friend bool operator==(const DeviceIdentity&, const DeviceIdentity&) =
++      default;
++};
++
++struct Baseline {
++  std::uint64_t topology_epoch{};
++  std::string state_digest;
++  friend bool operator==(const Baseline&, const Baseline&) = default;
++};
++
++struct Movement {
++  std::string content_digest;
++  std::string source_device_id;
++  std::string destination_device_id;
++  std::uint64_t bytes{};
++  friend bool operator==(const Movement&, const Movement&) = default;
++};
++
++struct PlanSpec {
++  std::uint32_t schema_version{1};
++  std::string operation;
++  ClusterIdentity cluster;
++  std::vector<DeviceIdentity> devices;
++  Baseline baseline;
++  std::vector<Movement> expected_movement;
++  std::uint64_t issued_at_unix_seconds{};
++  std::uint64_t expires_at_unix_seconds{};
++};
++
++class OperationPlan;
++struct PlanResult;
++
++// OperationPlan is an immutable, copyable value. Creation validates and
++// canonicalizes the specification before calculating its content address.
++class OperationPlan {
++ public:
++  [[nodiscard]] static PlanResult create(PlanSpec specification);
++
++  OperationPlan(const OperationPlan&) noexcept = default;
++  OperationPlan(OperationPlan&&) noexcept = default;
++  OperationPlan& operator=(const OperationPlan&) noexcept = default;
++  OperationPlan& operator=(OperationPlan&&) noexcept = default;
++  ~OperationPlan() = default;
++
++  [[nodiscard]] std::uint32_t schema_version() const noexcept;
++  [[nodiscard]] std::string_view operation() const noexcept;
++  [[nodiscard]] const ClusterIdentity& cluster() const noexcept;
++  [[nodiscard]] const std::vector<DeviceIdentity>& devices() const noexcept;
++  [[nodiscard]] const Baseline& baseline() const noexcept;
++  [[nodiscard]] const std::vector<Movement>& expected_movement() const noexcept;
++  [[nodiscard]] std::uint64_t issued_at_unix_seconds() const noexcept;
++  [[nodiscard]] std::uint64_t expires_at_unix_seconds() const noexcept;
++  [[nodiscard]] std::string_view id() const noexcept;
++  [[nodiscard]] std::string_view canonical_json() const noexcept;
++
++  friend bool operator==(const OperationPlan& left,
++                         const OperationPlan& right) noexcept {
++    return left.id() == right.id() &&
++           left.canonical_json() == right.canonical_json();
++  }
++
++ private:
++  struct Data;
++  explicit OperationPlan(std::shared_ptr<const Data> data) noexcept;
++  std::shared_ptr<const Data> data_;
++};
++
++struct PlanResult {
++  std::optional<OperationPlan> plan;
++  Error error;
++  [[nodiscard]] explicit operator bool() const noexcept;
++};
++
++inline PlanResult::operator bool() const noexcept {
++  return plan.has_value();
++}
++
++// A confirmation is a fresh observation, not a second mutable plan. The
++// executor requires every field to equal the staged immutable plan.
++struct Confirmation {
++  std::string plan_id;
++  ClusterIdentity cluster;
++  std::vector<DeviceIdentity> devices;
++  Baseline baseline;
++  std::vector<Movement> expected_movement;
++};
++
++class PlanCatalog {
++ public:
++  [[nodiscard]] Error stage(const OperationPlan& plan);
++  [[nodiscard]] std::optional<OperationPlan> find(
++      std::string_view plan_id) const;
++  [[nodiscard]] std::size_t size() const;
++
++ private:
++  mutable std::mutex mutex_;
++  std::map<std::string, OperationPlan, std::less<>> plans_;
++};
++
++enum class ClaimDisposition : std::uint8_t {
++  claimed = 1,
++  replayed = 2,
++  failed = 3,
++};
++
++struct ClaimResult {
++  ClaimDisposition disposition{ClaimDisposition::failed};
++  int system_error{};
++  std::string detail;
++};
++
++class ReplayLedger {
++ public:
++  virtual ~ReplayLedger() = default;
++
++  // claim() must atomically and durably change an unseen plan ID to seen.
++  // It is called only after every identity/freshness comparison succeeds and
++  // always before the mutation callback.
++  [[nodiscard]] virtual ClaimResult claim(std::string_view plan_id) = 0;
++};
++
++class MemoryReplayLedger final : public ReplayLedger {
++ public:
++  [[nodiscard]] ClaimResult claim(std::string_view plan_id) override;
++  [[nodiscard]] std::size_t size() const;
++
++ private:
++  mutable std::mutex mutex_;
++  std::map<std::string, bool, std::less<>> claimed_;
++};
++
++// The file ledger uses an advisory exclusive lock plus fdatasync. Sharing the
++// same file between processes preserves replay rejection across restarts.
++class FileReplayLedger final : public ReplayLedger {
++ public:
++  explicit FileReplayLedger(std::filesystem::path path);
++  [[nodiscard]] ClaimResult claim(std::string_view plan_id) override;
++
++ private:
++  std::filesystem::path path_;
++  std::mutex process_mutex_;
++};
++
++// DurablePlanCatalog records the exact canonical bytes emitted to an operator.
++// check_staged() therefore distinguishes possession of a guessed/recomputed
++// digest from an operation that was actually planned before apply.
++class DurablePlanCatalog {
++ public:
++  explicit DurablePlanCatalog(std::filesystem::path path);
++  [[nodiscard]] Error stage(const OperationPlan& plan);
++  [[nodiscard]] Error check_staged(const OperationPlan& plan);
++
++ private:
++  std::filesystem::path path_;
++  std::mutex process_mutex_;
++};
++
++struct MutationResult {
++  bool committed{};
++  std::string detail;
++};
++
++struct Receipt {
++  std::string plan_id;
++  std::string operation;
++  std::string detail;
++};
++
++struct ApplyResult {
++  std::optional<Receipt> receipt;
++  Error error;
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return receipt.has_value();
++  }
++};
++
++using Mutation = std::function<MutationResult(const OperationPlan&)>;
++
++class ExecutionGate {
++ public:
++  ExecutionGate(const PlanCatalog& catalog, ReplayLedger& ledger)
++      : catalog_(catalog), ledger_(ledger) {}
++
++  // now is supplied by the caller so tests and replicated control paths can
++  // use one authoritative clock observation. The callback is unreachable for
++  // invalid, unplanned, stale, mismatched, or replayed confirmations.
++  [[nodiscard]] ApplyResult apply(const Confirmation& confirmation,
++                                  std::uint64_t now_unix_seconds,
++                                  Mutation mutation) const;
++
++ private:
++  const PlanCatalog& catalog_;
++  ReplayLedger& ledger_;
++};
++
++[[nodiscard]] bool valid_sha256(std::string_view value) noexcept;
++[[nodiscard]] Confirmation confirmation_for(const OperationPlan& plan);
++
++}  // namespace harnessfs::plan
+diff --git a/schemas/plan/operation-plan.v1.schema.json b/schemas/plan/operation-plan.v1.schema.json
+new file mode 100644
+index 0000000..66d47e3
+--- /dev/null
++++ b/schemas/plan/operation-plan.v1.schema.json
+@@ -0,0 +1,85 @@
++{
++  "$schema": "https://json-schema.org/draft/2020-12/schema",
++  "$id": "https://harnessfs.dev/schemas/plan/operation-plan.v1.schema.json",
++  "title": "HarnessFS immutable operation plan v1",
++  "type": "object",
++  "additionalProperties": false,
++  "required": [
++    "schema_version",
++    "operation",
++    "cluster",
++    "devices",
++    "baseline",
++    "expected_movement",
++    "issued_at_unix_seconds",
++    "expires_at_unix_seconds"
++  ],
++  "properties": {
++    "schema_version": { "const": 1 },
++    "operation": {
++      "type": "string",
++      "minLength": 1,
++      "maxLength": 128,
++      "pattern": "^[a-z0-9.-]+$"
++    },
++    "cluster": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["cluster_id", "config_epoch"],
++      "properties": {
++        "cluster_id": { "$ref": "#/$defs/identity" },
++        "config_epoch": { "$ref": "#/$defs/u64" }
++      }
++    },
++    "devices": {
++      "type": "array",
++      "minItems": 1,
++      "maxItems": 256,
++      "items": { "$ref": "#/$defs/device" }
++    },
++    "baseline": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["topology_epoch", "state_digest"],
++      "properties": {
++        "topology_epoch": { "$ref": "#/$defs/u64" },
++        "state_digest": { "$ref": "#/$defs/digest" }
++      }
++    },
++    "expected_movement": {
++      "type": "array",
++      "maxItems": 65536,
++      "items": { "$ref": "#/$defs/movement" }
++    },
++    "issued_at_unix_seconds": { "$ref": "#/$defs/u64" },
++    "expires_at_unix_seconds": { "$ref": "#/$defs/u64" }
++  },
++  "$defs": {
++    "u64": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
++    "positive_u64": { "type": "integer", "minimum": 1, "maximum": 18446744073709551615 },
++    "identity": { "type": "string", "minLength": 1, "maxLength": 512 },
++    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
++    "device": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["node_id", "stable_id", "capacity_bytes", "identity_epoch"],
++      "properties": {
++        "node_id": { "$ref": "#/$defs/identity" },
++        "stable_id": { "$ref": "#/$defs/identity" },
++        "capacity_bytes": { "$ref": "#/$defs/positive_u64" },
++        "identity_epoch": { "$ref": "#/$defs/u64" }
++      }
++    },
++    "movement": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["content_digest", "source_device_id", "destination_device_id", "bytes"],
++      "properties": {
++        "content_digest": { "$ref": "#/$defs/digest" },
++        "source_device_id": { "$ref": "#/$defs/identity" },
++        "destination_device_id": { "$ref": "#/$defs/identity" },
++        "bytes": { "$ref": "#/$defs/positive_u64" }
++      }
++    }
++  }
++}
+diff --git a/src/cli/extensions/HFS-C-0028/hfs-module.cmake b/src/cli/extensions/HFS-C-0028/hfs-module.cmake
+new file mode 100644
+index 0000000..513c450
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0028/hfs-module.cmake
+@@ -0,0 +1,13 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0028_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0028/planned_fsck.cc"
++    )
++    target_link_libraries(hfs_hfs PRIVATE hfs_operation_plan)
++  endfunction()
++  # Extension manifests sort before src/cli/hfs-module.cmake. Defer only the
++  # target attachment until discovery has created both required targets.
++  cmake_language(DEFER CALL hfs_c0028_install_cli_extension)
++endif()
+diff --git a/src/cli/extensions/HFS-C-0028/planned_fsck.cc b/src/cli/extensions/HFS-C-0028/planned_fsck.cc
+new file mode 100644
+index 0000000..170341e
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0028/planned_fsck.cc
+@@ -0,0 +1,247 @@
++#include <harnessfs/control/control.hpp>
++#include <harnessfs/plan/operation_plan.hpp>
++
++#include <array>
++#include <charconv>
++#include <chrono>
++#include <cstdlib>
++#include <filesystem>
++#include <optional>
++#include <ostream>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::control {
++namespace {
++
++using namespace std::string_view_literals;
++
++struct Options {
++  bool plan{};
++  std::optional<std::string> apply;
++  std::optional<std::uint64_t> issued_at;
++  std::optional<std::uint64_t> expires_at;
++};
++
++int error(std::string_view code, std::string_view detail,
++          std::ostream& output, int status = 2) {
++  output << "hfs: " << code;
++  if (!detail.empty()) output << ": " << detail;
++  output << '\n';
++  return status;
++}
++
++bool parse_u64(std::string_view text, std::uint64_t& value) {
++  if (text.empty()) return false;
++  const auto [end, error] =
++      std::from_chars(text.data(), text.data() + text.size(), value);
++  return error == std::errc{} && end == text.data() + text.size();
++}
++
++std::optional<Options> parse(Arguments arguments, std::ostream& errors) {
++  Options options;
++  for (std::size_t index = 0; index != arguments.size(); ++index) {
++    const auto argument = arguments[index];
++    if (argument == "--plan") {
++      if (options.plan) {
++        error("invalid_argument", "duplicate --plan", errors);
++        return std::nullopt;
++      }
++      options.plan = true;
++      continue;
++    }
++    const bool is_apply = argument == "--apply";
++    const bool is_issued = argument == "--issued-at";
++    const bool is_expires = argument == "--expires-at";
++    if (!is_apply && !is_issued && !is_expires) {
++      error("invalid_argument", "unknown option " + std::string(argument),
++            errors);
++      return std::nullopt;
++    }
++    if (index + 1 == arguments.size() ||
++        arguments[index + 1].starts_with("--")) {
++      error("invalid_argument", "missing value for " + std::string(argument),
++            errors);
++      return std::nullopt;
++    }
++    const auto value = arguments[++index];
++    if (is_apply) {
++      if (options.apply) {
++        error("invalid_argument", "duplicate --apply", errors);
++        return std::nullopt;
++      }
++      options.apply = std::string(value);
++    } else {
++      std::uint64_t parsed = 0;
++      if (!parse_u64(value, parsed)) {
++        error("invalid_argument", "invalid timestamp", errors);
++        return std::nullopt;
++      }
++      auto& field = is_issued ? options.issued_at : options.expires_at;
++      if (field) {
++        error("invalid_argument", "duplicate timestamp option", errors);
++        return std::nullopt;
++      }
++      field = parsed;
++    }
++  }
++  if ((options.apply && options.plan) ||
++      (options.apply && (!options.issued_at || !options.expires_at)) ||
++      (!options.apply && options.issued_at.has_value() !=
++                             options.expires_at.has_value())) {
++    error("invalid_argument",
++          "use --plan, or --apply ID --issued-at SEC --expires-at SEC",
++          errors);
++    return std::nullopt;
++  }
++  return options;
++}
++
++std::uint64_t unix_seconds() {
++  return static_cast<std::uint64_t>(
++      std::chrono::duration_cast<std::chrono::seconds>(
++          std::chrono::system_clock::now().time_since_epoch())
++          .count());
++}
++
++struct Prepared {
++  plan::OperationPlan operation;
++  Plan legacy;
++};
++
++std::optional<Prepared> prepare(ControlPlane& control, std::uint64_t issued_at,
++                                std::uint64_t expires_at,
++                                std::ostream& errors) {
++  auto status = control.status();
++  if (!status) {
++    error(to_string(status.error().code), status.error().detail, errors);
++    return std::nullopt;
++  }
++  auto legacy = control.plan_fsck_repair();
++  if (!legacy) {
++    error(to_string(legacy.error().code), legacy.error().detail, errors);
++    return std::nullopt;
++  }
++  plan::PlanSpec specification;
++  specification.operation = "fsck-repair";
++  specification.cluster = {status.value().cluster_id,
++                           status.value().topology_epoch};
++  specification.devices = {
++      {status.value().node_id, status.value().device.stable_id,
++       status.value().device.capacity_bytes, status.value().topology_epoch}};
++  specification.baseline = {status.value().topology_epoch,
++                            legacy.value().hash};
++  // Offline fsck repair moves no object unless the underlying verified repair
++  // plan names it. The current Community control plan promises no movement,
++  // so an empty manifest is the exact expected movement, not an omission.
++  specification.expected_movement = {};
++  specification.issued_at_unix_seconds = issued_at;
++  specification.expires_at_unix_seconds = expires_at;
++  auto operation = plan::OperationPlan::create(std::move(specification));
++  if (!operation) {
++    error(plan::to_string(operation.error.code), operation.error.detail,
++          errors);
++    return std::nullopt;
++  }
++  return Prepared{std::move(*operation.plan), std::move(legacy.value())};
++}
++
++std::filesystem::path replay_ledger_path() {
++  const char* configured = std::getenv("HFS_STATE_DIRECTORY");
++  const std::filesystem::path state =
++      configured == nullptr ? std::filesystem::path("/var/lib/harnessfs")
++                            : std::filesystem::path(configured);
++  return state / "operation-plans" / "consumed.v1";
++}
++
++std::filesystem::path staged_catalog_path() {
++  const char* configured = std::getenv("HFS_STATE_DIRECTORY");
++  const std::filesystem::path state =
++      configured == nullptr ? std::filesystem::path("/var/lib/harnessfs")
++                            : std::filesystem::path(configured);
++  return state / "operation-plans" / "staged.v1";
++}
++
++int planned_fsck(ControlPlane& control, Arguments arguments,
++                 std::ostream& output, std::ostream& errors) {
++  const auto options = parse(arguments, errors);
++  if (!options) {
++    errors << "usage: hfs plan-fsck [--plan] | --apply ID "
++              "--issued-at SEC --expires-at SEC\n";
++    return 2;
++  }
++  const auto now = unix_seconds();
++  const std::uint64_t issued_at = options->issued_at.value_or(now);
++  const std::uint64_t expires_at = options->expires_at.value_or(now + 300);
++  auto prepared = prepare(control, issued_at, expires_at, errors);
++  if (!prepared) return 2;
++  if (!options->apply) {
++    plan::DurablePlanCatalog durable_catalog(staged_catalog_path());
++    const auto staged = durable_catalog.stage(prepared->operation);
++    if (staged.code != plan::Errc::none) {
++      return error(plan::to_string(staged.code), staged.detail, errors);
++    }
++    output << "OPERATION_PLAN id=" << prepared->operation.id()
++           << " operation=" << prepared->operation.operation()
++           << " issued_at=" << prepared->operation.issued_at_unix_seconds()
++           << " expires_at=" << prepared->operation.expires_at_unix_seconds()
++           << '\n'
++           << prepared->operation.canonical_json() << '\n'
++           << "NO_CHANGES_APPLIED\n";
++    return 0;
++  }
++
++  plan::DurablePlanCatalog durable_catalog(staged_catalog_path());
++  const auto planned = durable_catalog.check_staged(prepared->operation);
++  if (planned.code != plan::Errc::none) {
++    const int status = planned.code == plan::Errc::unplanned ? 3 : 2;
++    return error(plan::to_string(planned.code), planned.detail, errors, status);
++  }
++  plan::PlanCatalog catalog;
++  const auto staged = catalog.stage(prepared->operation);
++  if (staged.code != plan::Errc::none) {
++    return error(plan::to_string(staged.code), staged.detail, errors);
++  }
++  plan::FileReplayLedger ledger(replay_ledger_path());
++  plan::ExecutionGate gate(catalog, ledger);
++  auto confirmation = plan::confirmation_for(prepared->operation);
++  confirmation.plan_id = *options->apply;
++  const auto applied = gate.apply(
++      confirmation, now, [&](const plan::OperationPlan&) {
++        auto receipt = control.apply(prepared->legacy);
++        if (!receipt) {
++          return plan::MutationResult{
++              false, std::string(to_string(receipt.error().code)) + ": " +
++                         receipt.error().detail};
++        }
++        return plan::MutationResult{true, receipt.value().detail};
++      });
++  if (!applied) {
++    const int status = applied.error.code == plan::Errc::stale ||
++                               applied.error.code == plan::Errc::unplanned ||
++                               applied.error.code == plan::Errc::replayed
++                           ? 3
++                           : 2;
++    return error(plan::to_string(applied.error.code), applied.error.detail,
++                 errors, status);
++  }
++  output << "APPLIED plan=" << applied.receipt->plan_id
++         << " operation=" << applied.receipt->operation << '\n'
++         << applied.receipt->detail << '\n';
++  return 0;
++}
++
++void install_planned_fsck(CommandRegistry& registry, ControlPlane& control) {
++  (void)registry.add(
++      "plan-fsck", "content-addressed, single-use destructive repair",
++      [&control](Arguments arguments, std::ostream& output,
++                 std::ostream& errors) {
++        return planned_fsck(control, arguments, output, errors);
++      });
++}
++
++const ExtensionRegistration registration{"community.HFS-C-0028.plan-cli.v1",
++                                         install_planned_fsck};
++
++}  // namespace
++}  // namespace harnessfs::control
+diff --git a/src/plan/hfs-module.cmake b/src/plan/hfs-module.cmake
+new file mode 100644
+index 0000000..4407220
+--- /dev/null
++++ b/src/plan/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME operation_plan
++    TYPE STATIC_LIBRARY
++    SOURCES operation_plan.cc
++  )
++
++  target_include_directories(
++    hfs_operation_plan
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/plan/operation_plan.cc b/src/plan/operation_plan.cc
+new file mode 100644
+index 0000000..27b02e2
+--- /dev/null
++++ b/src/plan/operation_plan.cc
+@@ -0,0 +1,702 @@
++#include <harnessfs/plan/operation_plan.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstring>
++#include <fcntl.h>
++#include <iomanip>
++#include <limits>
++#include <set>
++#include <sstream>
++#include <stdexcept>
++#include <system_error>
++#include <tuple>
++#include <unistd.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++
++namespace harnessfs::plan {
++namespace {
++
++constexpr std::uint32_t rotate_right(std::uint32_t value,
++                                     unsigned count) noexcept {
++  return (value >> count) | (value << (32U - count));
++}
++
++class Sha256 {
++ public:
++  void update(std::string_view input) {
++    for (const unsigned char byte : input) {
++      buffer_[buffer_size_++] = byte;
++      ++byte_count_;
++      if (buffer_size_ == buffer_.size()) {
++        transform(buffer_.data());
++        buffer_size_ = 0;
++      }
++    }
++  }
++
++  [[nodiscard]] std::string finish() {
++    const std::uint64_t bit_count = byte_count_ * 8U;
++    buffer_[buffer_size_++] = 0x80U;
++    if (buffer_size_ > 56U) {
++      std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
++                buffer_.end(), 0U);
++      transform(buffer_.data());
++      buffer_size_ = 0;
++    }
++    std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
++              buffer_.begin() + 56, 0U);
++    for (unsigned index = 0; index != 8U; ++index) {
++      buffer_[63U - index] =
++          static_cast<std::uint8_t>(bit_count >> (index * 8U));
++    }
++    transform(buffer_.data());
++    std::ostringstream output;
++    output << std::hex << std::setfill('0');
++    for (const auto word : state_) output << std::setw(8) << word;
++    return output.str();
++  }
++
++ private:
++  void transform(const std::uint8_t* block) {
++    static constexpr std::array<std::uint32_t, 64> constants{
++        0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
++        0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
++        0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
++        0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
++        0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU,
++        0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
++        0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
++        0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
++        0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
++        0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
++        0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U,
++        0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
++        0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U,
++        0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
++        0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
++        0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U};
++    std::array<std::uint32_t, 64> words{};
++    for (std::size_t index = 0; index != 16; ++index) {
++      const auto offset = index * 4;
++      words[index] = (static_cast<std::uint32_t>(block[offset]) << 24U) |
++                     (static_cast<std::uint32_t>(block[offset + 1]) << 16U) |
++                     (static_cast<std::uint32_t>(block[offset + 2]) << 8U) |
++                     static_cast<std::uint32_t>(block[offset + 3]);
++    }
++    for (std::size_t index = 16; index != words.size(); ++index) {
++      const auto x = words[index - 15];
++      const auto y = words[index - 2];
++      const auto s0 = rotate_right(x, 7) ^ rotate_right(x, 18) ^ (x >> 3U);
++      const auto s1 = rotate_right(y, 17) ^ rotate_right(y, 19) ^ (y >> 10U);
++      words[index] = words[index - 16] + s0 + words[index - 7] + s1;
++    }
++    auto [a, b, c, d, e, f, g, h] = state_;
++    for (std::size_t index = 0; index != words.size(); ++index) {
++      const auto s1 = rotate_right(e, 6) ^ rotate_right(e, 11) ^
++                      rotate_right(e, 25);
++      const auto choice = (e & f) ^ ((~e) & g);
++      const auto first = h + s1 + choice + constants[index] + words[index];
++      const auto s0 = rotate_right(a, 2) ^ rotate_right(a, 13) ^
++                      rotate_right(a, 22);
++      const auto majority = (a & b) ^ (a & c) ^ (b & c);
++      h = g;
++      g = f;
++      f = e;
++      e = d + first;
++      d = c;
++      c = b;
++      b = a;
++      a = first + s0 + majority;
++    }
++    state_[0] += a;
++    state_[1] += b;
++    state_[2] += c;
++    state_[3] += d;
++    state_[4] += e;
++    state_[5] += f;
++    state_[6] += g;
++    state_[7] += h;
++  }
++
++  std::array<std::uint32_t, 8> state_{
++      0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
++      0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
++  std::array<std::uint8_t, 64> buffer_{};
++  std::size_t buffer_size_{};
++  std::uint64_t byte_count_{};
++};
++
++std::string sha256(std::string_view input) {
++  Sha256 hash;
++  hash.update(input);
++  return "sha256:" + hash.finish();
++}
++
++std::string json_string(std::string_view value) {
++  std::ostringstream output;
++  output << '"' << std::hex << std::setfill('0');
++  for (const unsigned char byte : value) {
++    switch (byte) {
++      case '"': output << "\\\""; break;
++      case '\\': output << "\\\\"; break;
++      case '\b': output << "\\b"; break;
++      case '\f': output << "\\f"; break;
++      case '\n': output << "\\n"; break;
++      case '\r': output << "\\r"; break;
++      case '\t': output << "\\t"; break;
++      default:
++        if (byte < 0x20U) {
++          output << "\\u" << std::setw(4) << static_cast<unsigned>(byte);
++        } else {
++          output << static_cast<char>(byte);
++        }
++    }
++  }
++  output << '"';
++  return output.str();
++}
++
++bool valid_name(std::string_view value) {
++  return !value.empty() && value.size() <= 128 &&
++         std::all_of(value.begin(), value.end(), [](unsigned char byte) {
++           return (byte >= 'a' && byte <= 'z') ||
++                  (byte >= '0' && byte <= '9') || byte == '-' || byte == '.';
++         });
++}
++
++bool valid_identity(std::string_view value) {
++  return !value.empty() && value.size() <= 512 &&
++         std::none_of(value.begin(), value.end(), [](unsigned char byte) {
++           return byte < 0x20U || byte > 0x7eU;
++         });
++}
++
++bool device_less(const DeviceIdentity& left, const DeviceIdentity& right) {
++  return std::tie(left.stable_id, left.node_id, left.identity_epoch,
++                  left.capacity_bytes) <
++         std::tie(right.stable_id, right.node_id, right.identity_epoch,
++                  right.capacity_bytes);
++}
++
++bool movement_less(const Movement& left, const Movement& right) {
++  return std::tie(left.content_digest, left.source_device_id,
++                  left.destination_device_id, left.bytes) <
++         std::tie(right.content_digest, right.source_device_id,
++                  right.destination_device_id, right.bytes);
++}
++
++std::vector<DeviceIdentity> normalized_devices(
++    std::vector<DeviceIdentity> devices) {
++  std::sort(devices.begin(), devices.end(), device_less);
++  return devices;
++}
++
++std::vector<Movement> normalized_movement(std::vector<Movement> movement) {
++  std::sort(movement.begin(), movement.end(), movement_less);
++  return movement;
++}
++
++std::string encode_plan_json(const PlanSpec& plan) {
++  std::ostringstream output;
++  output << "{\"schema_version\":" << plan.schema_version
++         << ",\"operation\":" << json_string(plan.operation)
++         << ",\"cluster\":{\"cluster_id\":"
++         << json_string(plan.cluster.cluster_id)
++         << ",\"config_epoch\":" << plan.cluster.config_epoch << "}"
++         << ",\"devices\":[";
++  for (std::size_t index = 0; index != plan.devices.size(); ++index) {
++    if (index != 0) output << ',';
++    const auto& device = plan.devices[index];
++    output << "{\"node_id\":" << json_string(device.node_id)
++           << ",\"stable_id\":" << json_string(device.stable_id)
++           << ",\"capacity_bytes\":" << device.capacity_bytes
++           << ",\"identity_epoch\":" << device.identity_epoch << '}';
++  }
++  output << "],\"baseline\":{\"topology_epoch\":"
++         << plan.baseline.topology_epoch << ",\"state_digest\":"
++         << json_string(plan.baseline.state_digest)
++         << "},\"expected_movement\":[";
++  for (std::size_t index = 0; index != plan.expected_movement.size(); ++index) {
++    if (index != 0) output << ',';
++    const auto& movement = plan.expected_movement[index];
++    output << "{\"content_digest\":" << json_string(movement.content_digest)
++           << ",\"source_device_id\":"
++           << json_string(movement.source_device_id)
++           << ",\"destination_device_id\":"
++           << json_string(movement.destination_device_id)
++           << ",\"bytes\":" << movement.bytes << '}';
++  }
++  output << "],\"issued_at_unix_seconds\":"
++         << plan.issued_at_unix_seconds << ",\"expires_at_unix_seconds\":"
++         << plan.expires_at_unix_seconds << '}';
++  return output.str();
++}
++
++Error validate(PlanSpec& plan) {
++  if (plan.schema_version != 1) {
++    return {Errc::invalid_plan, 0, "schema_version must be 1"};
++  }
++  if (!valid_name(plan.operation)) {
++    return {Errc::invalid_plan, 0, "invalid operation name"};
++  }
++  if (!valid_identity(plan.cluster.cluster_id)) {
++    return {Errc::invalid_plan, 0, "cluster identity is required"};
++  }
++  if (!valid_sha256(plan.baseline.state_digest)) {
++    return {Errc::invalid_plan, 0, "baseline state digest is invalid"};
++  }
++  if (plan.issued_at_unix_seconds >= plan.expires_at_unix_seconds) {
++    return {Errc::invalid_plan, 0,
++            "plan expiry must be later than issue time"};
++  }
++  if (plan.devices.empty() || plan.devices.size() > 256) {
++    return {Errc::invalid_plan, 0,
++            "one to 256 stable device identities are required"};
++  }
++  plan.devices = normalized_devices(std::move(plan.devices));
++  std::set<std::string, std::less<>> stable_ids;
++  for (const auto& device : plan.devices) {
++    if (!valid_identity(device.node_id) ||
++        !valid_identity(device.stable_id) || device.capacity_bytes == 0) {
++      return {Errc::invalid_plan, 0, "invalid device identity"};
++    }
++    if (!stable_ids.insert(device.stable_id).second) {
++      return {Errc::invalid_plan, 0, "duplicate stable device identity"};
++    }
++  }
++  plan.expected_movement =
++      normalized_movement(std::move(plan.expected_movement));
++  if (plan.expected_movement.size() > 65'536) {
++    return {Errc::invalid_plan, 0, "expected movement is too large"};
++  }
++  std::optional<Movement> previous;
++  for (const auto& movement : plan.expected_movement) {
++    if (!valid_sha256(movement.content_digest) || movement.bytes == 0 ||
++        movement.source_device_id == movement.destination_device_id ||
++        !stable_ids.contains(movement.source_device_id) ||
++        !stable_ids.contains(movement.destination_device_id)) {
++      return {Errc::invalid_plan, 0,
++              "movement must bind content and two planned devices"};
++    }
++    if (previous && *previous == movement) {
++      return {Errc::invalid_plan, 0, "duplicate expected movement"};
++    }
++    previous = movement;
++  }
++  return {};
++}
++
++ApplyResult failure(Errc code, std::string detail = {}, int system_error = 0) {
++  return {{}, {code, system_error, std::move(detail)}};
++}
++
++bool write_all(int file, std::string_view value) {
++  std::size_t offset = 0;
++  while (offset != value.size()) {
++    const auto written =
++        ::write(file, value.data() + offset, value.size() - offset);
++    if (written < 0 && errno == EINTR) continue;
++    if (written <= 0) return false;
++    offset += static_cast<std::size_t>(written);
++  }
++  return true;
++}
++
++std::optional<std::string> read_all(int file, int& failure_errno) {
++  if (::lseek(file, 0, SEEK_SET) < 0) {
++    failure_errno = errno;
++    return std::nullopt;
++  }
++  std::string bytes;
++  std::array<char, 4096> buffer{};
++  for (;;) {
++    const auto count = ::read(file, buffer.data(), buffer.size());
++    if (count < 0 && errno == EINTR) continue;
++    if (count < 0) {
++      failure_errno = errno;
++      return std::nullopt;
++    }
++    if (count == 0) return bytes;
++    bytes.append(buffer.data(), static_cast<std::size_t>(count));
++  }
++}
++
++}  // namespace
++
++struct OperationPlan::Data {
++  PlanSpec specification;
++  std::string canonical;
++  std::string id;
++};
++
++std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_plan: return "invalid_plan";
++    case Errc::unplanned: return "unplanned";
++    case Errc::stale: return "stale";
++    case Errc::cluster_mismatch: return "cluster_mismatch";
++    case Errc::device_mismatch: return "device_mismatch";
++    case Errc::baseline_mismatch: return "baseline_mismatch";
++    case Errc::movement_mismatch: return "movement_mismatch";
++    case Errc::replayed: return "replayed";
++    case Errc::ledger_error: return "ledger_error";
++    case Errc::mutation_failed: return "mutation_failed";
++  }
++  return "unknown";
++}
++
++OperationPlan::OperationPlan(std::shared_ptr<const Data> data) noexcept
++    : data_(std::move(data)) {}
++
++PlanResult OperationPlan::create(PlanSpec specification) {
++  const auto error = validate(specification);
++  if (error.code != Errc::none) return {{}, error};
++  auto data = std::make_shared<Data>();
++  data->specification = std::move(specification);
++  data->canonical = encode_plan_json(data->specification);
++  data->id = sha256(data->canonical);
++  return {OperationPlan{std::move(data)}, {}};
++}
++
++std::uint32_t OperationPlan::schema_version() const noexcept {
++  return data_->specification.schema_version;
++}
++std::string_view OperationPlan::operation() const noexcept {
++  return data_->specification.operation;
++}
++const ClusterIdentity& OperationPlan::cluster() const noexcept {
++  return data_->specification.cluster;
++}
++const std::vector<DeviceIdentity>& OperationPlan::devices() const noexcept {
++  return data_->specification.devices;
++}
++const Baseline& OperationPlan::baseline() const noexcept {
++  return data_->specification.baseline;
++}
++const std::vector<Movement>& OperationPlan::expected_movement() const noexcept {
++  return data_->specification.expected_movement;
++}
++std::uint64_t OperationPlan::issued_at_unix_seconds() const noexcept {
++  return data_->specification.issued_at_unix_seconds;
++}
++std::uint64_t OperationPlan::expires_at_unix_seconds() const noexcept {
++  return data_->specification.expires_at_unix_seconds;
++}
++std::string_view OperationPlan::id() const noexcept { return data_->id; }
++std::string_view OperationPlan::canonical_json() const noexcept {
++  return data_->canonical;
++}
++
++Error PlanCatalog::stage(const OperationPlan& plan) {
++  if (!valid_sha256(plan.id()) || sha256(plan.canonical_json()) != plan.id()) {
++    return {Errc::invalid_plan, 0, "plan content address is invalid"};
++  }
++  std::lock_guard lock(mutex_);
++  const auto [found, inserted] =
++      plans_.emplace(std::string(plan.id()), plan);
++  if (!inserted && found->second != plan) {
++    return {Errc::invalid_plan, 0, "plan ID collision"};
++  }
++  return {};
++}
++
++std::optional<OperationPlan> PlanCatalog::find(std::string_view plan_id) const {
++  std::lock_guard lock(mutex_);
++  const auto found = plans_.find(plan_id);
++  if (found == plans_.end()) return std::nullopt;
++  return found->second;
++}
++
++std::size_t PlanCatalog::size() const {
++  std::lock_guard lock(mutex_);
++  return plans_.size();
++}
++
++ClaimResult MemoryReplayLedger::claim(std::string_view plan_id) {
++  std::lock_guard lock(mutex_);
++  if (claimed_.contains(plan_id)) {
++    return {ClaimDisposition::replayed, 0, "plan was already claimed"};
++  }
++  claimed_.emplace(std::string(plan_id), true);
++  return {ClaimDisposition::claimed, 0, {}};
++}
++
++std::size_t MemoryReplayLedger::size() const {
++  std::lock_guard lock(mutex_);
++  return claimed_.size();
++}
++
++FileReplayLedger::FileReplayLedger(std::filesystem::path path)
++    : path_(std::move(path)) {}
++
++ClaimResult FileReplayLedger::claim(std::string_view plan_id) {
++  if (!valid_sha256(plan_id)) {
++    return {ClaimDisposition::failed, EINVAL, "invalid plan ID"};
++  }
++  std::lock_guard process_lock(process_mutex_);
++  std::error_code directory_error;
++  const auto parent = path_.parent_path();
++  if (!parent.empty()) std::filesystem::create_directories(parent,
++                                                            directory_error);
++  if (directory_error) {
++    return {ClaimDisposition::failed, directory_error.value(),
++            "cannot create replay-ledger directory"};
++  }
++  const int file = ::open(path_.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++  if (file < 0) {
++    return {ClaimDisposition::failed, errno, "cannot open replay ledger"};
++  }
++  const auto close_file = [&]() { (void)::close(file); };
++  while (::flock(file, LOCK_EX) != 0) {
++    if (errno == EINTR) continue;
++    const int failure_errno = errno;
++    close_file();
++    return {ClaimDisposition::failed, failure_errno,
++            "cannot lock replay ledger"};
++  }
++  int failure_errno = 0;
++  const auto bytes = read_all(file, failure_errno);
++  if (!bytes) {
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {ClaimDisposition::failed, failure_errno,
++            "cannot read replay ledger"};
++  }
++  if (!bytes->empty() && bytes->back() != '\n') {
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {ClaimDisposition::failed, EINVAL,
++            "replay ledger has a torn final record"};
++  }
++  std::istringstream lines(*bytes);
++  std::string existing;
++  while (std::getline(lines, existing)) {
++    if (existing == plan_id) {
++      (void)::flock(file, LOCK_UN);
++      close_file();
++      return {ClaimDisposition::replayed, 0, "plan was already claimed"};
++    }
++    if (!existing.empty() && !valid_sha256(existing)) {
++      (void)::flock(file, LOCK_UN);
++      close_file();
++      return {ClaimDisposition::failed, EINVAL,
++              "replay ledger contains an invalid record"};
++    }
++  }
++  if (::lseek(file, 0, SEEK_END) < 0 ||
++      !write_all(file, std::string(plan_id) + "\n") ||
++      ::fdatasync(file) != 0) {
++    failure_errno = errno == 0 ? EIO : errno;
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {ClaimDisposition::failed, failure_errno,
++            "cannot durably claim plan"};
++  }
++  (void)::flock(file, LOCK_UN);
++  close_file();
++  return {ClaimDisposition::claimed, 0, {}};
++}
++
++DurablePlanCatalog::DurablePlanCatalog(std::filesystem::path path)
++    : path_(std::move(path)) {}
++
++Error DurablePlanCatalog::stage(const OperationPlan& plan) {
++  if (!valid_sha256(plan.id()) || sha256(plan.canonical_json()) != plan.id()) {
++    return {Errc::invalid_plan, 0, "plan content address is invalid"};
++  }
++  std::lock_guard process_lock(process_mutex_);
++  std::error_code directory_error;
++  const auto parent = path_.parent_path();
++  if (!parent.empty()) std::filesystem::create_directories(parent,
++                                                            directory_error);
++  if (directory_error) {
++    return {Errc::ledger_error, directory_error.value(),
++            "cannot create plan-catalog directory"};
++  }
++  const int file = ::open(path_.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
++  if (file < 0) {
++    return {Errc::ledger_error, errno, "cannot open plan catalog"};
++  }
++  const auto close_file = [&]() { (void)::close(file); };
++  while (::flock(file, LOCK_EX) != 0) {
++    if (errno == EINTR) continue;
++    const int failure_errno = errno;
++    close_file();
++    return {Errc::ledger_error, failure_errno, "cannot lock plan catalog"};
++  }
++  int failure_errno = 0;
++  const auto bytes = read_all(file, failure_errno);
++  if (!bytes) {
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {Errc::ledger_error, failure_errno, "cannot read plan catalog"};
++  }
++  if (!bytes->empty() && bytes->back() != '\n') {
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {Errc::ledger_error, EINVAL,
++            "plan catalog has a torn final record"};
++  }
++  const std::string wanted =
++      std::string(plan.id()) + '\t' + std::string(plan.canonical_json());
++  std::istringstream lines(*bytes);
++  std::string existing;
++  while (std::getline(lines, existing)) {
++    const auto separator = existing.find('\t');
++    if (separator == std::string::npos ||
++        !valid_sha256(std::string_view(existing).substr(0, separator))) {
++      (void)::flock(file, LOCK_UN);
++      close_file();
++      return {Errc::ledger_error, EINVAL,
++              "plan catalog contains an invalid record"};
++    }
++    if (existing == wanted) {
++      (void)::flock(file, LOCK_UN);
++      close_file();
++      return {};
++    }
++    if (std::string_view(existing).substr(0, separator) == plan.id()) {
++      (void)::flock(file, LOCK_UN);
++      close_file();
++      return {Errc::ledger_error, EINVAL,
++              "plan catalog contains a digest collision"};
++    }
++  }
++  if (::lseek(file, 0, SEEK_END) < 0 ||
++      !write_all(file, wanted + "\n") || ::fdatasync(file) != 0) {
++    failure_errno = errno == 0 ? EIO : errno;
++    (void)::flock(file, LOCK_UN);
++    close_file();
++    return {Errc::ledger_error, failure_errno,
++            "cannot durably stage plan"};
++  }
++  (void)::flock(file, LOCK_UN);
++  close_file();
++  return {};
++}
++
++Error DurablePlanCatalog::check_staged(const OperationPlan& plan) {
++  if (!valid_sha256(plan.id()) || sha256(plan.canonical_json()) != plan.id()) {
++    return {Errc::invalid_plan, 0, "plan content address is invalid"};
++  }
++  std::lock_guard process_lock(process_mutex_);
++  const int file = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);
++  if (file < 0) {
++    return errno == ENOENT
++               ? Error{Errc::unplanned, 0, "plan was never durably staged"}
++               : Error{Errc::ledger_error, errno, "cannot open plan catalog"};
++  }
++  const auto close_file = [&]() { (void)::close(file); };
++  while (::flock(file, LOCK_SH) != 0) {
++    if (errno == EINTR) continue;
++    const int failure_errno = errno;
++    close_file();
++    return {Errc::ledger_error, failure_errno, "cannot lock plan catalog"};
++  }
++  int failure_errno = 0;
++  const auto bytes = read_all(file, failure_errno);
++  (void)::flock(file, LOCK_UN);
++  close_file();
++  if (!bytes) {
++    return {Errc::ledger_error, failure_errno, "cannot read plan catalog"};
++  }
++  if (!bytes->empty() && bytes->back() != '\n') {
++    return {Errc::ledger_error, EINVAL,
++            "plan catalog has a torn final record"};
++  }
++  const std::string wanted =
++      std::string(plan.id()) + '\t' + std::string(plan.canonical_json());
++  std::istringstream lines(*bytes);
++  std::string existing;
++  while (std::getline(lines, existing)) {
++    const auto separator = existing.find('\t');
++    if (separator == std::string::npos ||
++        !valid_sha256(std::string_view(existing).substr(0, separator))) {
++      return {Errc::ledger_error, EINVAL,
++              "plan catalog contains an invalid record"};
++    }
++    if (existing == wanted) return {};
++    if (std::string_view(existing).substr(0, separator) == plan.id()) {
++      return {Errc::ledger_error, EINVAL,
++              "plan catalog contains a digest collision"};
++    }
++  }
++  return {Errc::unplanned, 0, "plan was never durably staged"};
++}
++
++ApplyResult ExecutionGate::apply(const Confirmation& confirmation,
++                                 std::uint64_t now_unix_seconds,
++                                 Mutation mutation) const {
++  if (!valid_sha256(confirmation.plan_id)) {
++    return failure(Errc::unplanned, "request does not name a plan digest");
++  }
++  const auto plan = catalog_.find(confirmation.plan_id);
++  if (!plan) {
++    return failure(Errc::unplanned, "plan digest was never staged");
++  }
++  if (now_unix_seconds < plan->issued_at_unix_seconds() ||
++      now_unix_seconds >= plan->expires_at_unix_seconds()) {
++    return failure(Errc::stale, "plan is outside its validity interval");
++  }
++  if (confirmation.cluster != plan->cluster()) {
++    return failure(Errc::cluster_mismatch,
++                   "cluster identity or config epoch changed");
++  }
++  if (normalized_devices(confirmation.devices) != plan->devices()) {
++    return failure(Errc::device_mismatch,
++                   "stable device identity, capacity, or epoch changed");
++  }
++  if (confirmation.baseline != plan->baseline()) {
++    return failure(Errc::baseline_mismatch,
++                   "topology epoch or baseline state changed");
++  }
++  if (normalized_movement(confirmation.expected_movement) !=
++      plan->expected_movement()) {
++    return failure(Errc::movement_mismatch,
++                   "confirmed movement differs from the plan");
++  }
++  if (!mutation) {
++    return failure(Errc::invalid_plan, "mutation callback is missing");
++  }
++  const auto claimed = ledger_.claim(plan->id());
++  if (claimed.disposition == ClaimDisposition::replayed) {
++    return failure(Errc::replayed, claimed.detail);
++  }
++  if (claimed.disposition != ClaimDisposition::claimed) {
++    return failure(Errc::ledger_error, claimed.detail,
++                   claimed.system_error);
++  }
++  try {
++    auto result = mutation(*plan);
++    if (!result.committed) {
++      return failure(Errc::mutation_failed,
++                     result.detail.empty() ? "mutation did not commit"
++                                           : std::move(result.detail));
++    }
++    return {Receipt{std::string(plan->id()), std::string(plan->operation()),
++                    std::move(result.detail)},
++            {}};
++  } catch (const std::exception& exception) {
++    return failure(Errc::mutation_failed, exception.what());
++  } catch (...) {
++    return failure(Errc::mutation_failed, "mutation threw an unknown error");
++  }
++}
++
++bool valid_sha256(std::string_view value) noexcept {
++  if (!value.starts_with("sha256:") || value.size() != 71) return false;
++  return std::all_of(value.begin() + 7, value.end(), [](char byte) {
++    return (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f');
++  });
++}
++
++Confirmation confirmation_for(const OperationPlan& plan) {
++  return {std::string(plan.id()), plan.cluster(), plan.devices(),
++          plan.baseline(), plan.expected_movement()};
++}
++
++}  // namespace harnessfs::plan
+diff --git a/tests/cpp/plan/hfs-module.cmake b/tests/cpp/plan/hfs-module.cmake
+new file mode 100644
+index 0000000..f6293ae
+--- /dev/null
++++ b/tests/cpp/plan/hfs-module.cmake
+@@ -0,0 +1,37 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME operation_plan_contract
++    TYPE TEST
++    SOURCES operation_plan_contract_test.cc
++    MODULE_DEPENDENCIES operation_plan
++  )
++
++  hfs_add_cpp_module(
++    NAME planned_fsck_cli_contract
++    TYPE TEST
++    ROOT_RELATIVE
++    SOURCES
++      tests/cpp/plan/planned_fsck_cli_contract_test.cc
++      src/cli/extensions/HFS-C-0028/planned_fsck.cc
++    MODULE_DEPENDENCIES control operation_plan
++  )
++
++  if(HFS_BUILD_TESTING)
++    target_include_directories(
++      hfs_operation_plan_contract
++      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++    )
++    set_tests_properties(
++      cpp.operation_plan_contract
++      PROPERTIES LABELS "cpp;unit;control;plan-first;identity;replay"
++    )
++    target_include_directories(
++      hfs_planned_fsck_cli_contract
++      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++    )
++    set_tests_properties(
++      cpp.planned_fsck_cli_contract
++      PROPERTIES LABELS "cpp;unit;cli;plan-first;identity;replay"
++    )
++  endif()
++endif()
+diff --git a/tests/cpp/plan/operation_plan_contract_test.cc b/tests/cpp/plan/operation_plan_contract_test.cc
+new file mode 100644
+index 0000000..0677cf9
+--- /dev/null
++++ b/tests/cpp/plan/operation_plan_contract_test.cc
+@@ -0,0 +1,278 @@
++#include <harnessfs/plan/operation_plan.hpp>
++
++#include <algorithm>
++#include <atomic>
++#include <filesystem>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <thread>
++#include <vector>
++#include <unistd.h>
++
++namespace {
++
++using namespace harnessfs::plan;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++constexpr std::string_view digest_a =
++    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
++constexpr std::string_view digest_b =
++    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
++
++PlanSpec specification() {
++  PlanSpec spec;
++  spec.operation = "disk.replace";
++  spec.cluster = {"cluster-3c6c", 71};
++  // Deliberately reversed: creation must canonicalize set-like bindings.
++  spec.devices = {{"node-b", "wwn-target", 4'000'000, 9},
++                  {"node-a", "wwn-source", 3'000'000, 4}};
++  spec.baseline = {55, std::string(digest_a)};
++  spec.expected_movement = {
++      {std::string(digest_b), "wwn-source", "wwn-target", 1'048'576}};
++  spec.issued_at_unix_seconds = 1'000;
++  spec.expires_at_unix_seconds = 1'100;
++  return spec;
++}
++
++OperationPlan make_plan() {
++  auto created = OperationPlan::create(specification());
++  CHECK(created);
++  return *created.plan;
++}
++
++void content_address_and_schema_bind_every_safety_input() {
++  const auto plan = make_plan();
++  CHECK(valid_sha256(plan.id()));
++  CHECK(plan.id() ==
++        "sha256:2a2d00c8489c53210b73e0e7d0e32543e56a9f693a542542fce5925d33d4561a");
++  CHECK(plan.devices().front().stable_id == "wwn-source");
++  CHECK(plan.canonical_json().find("\"cluster_id\":\"cluster-3c6c\"") !=
++        std::string_view::npos);
++  CHECK(plan.canonical_json().find("\"config_epoch\":71") !=
++        std::string_view::npos);
++  CHECK(plan.canonical_json().find("\"capacity_bytes\":3000000") !=
++        std::string_view::npos);
++  CHECK(plan.canonical_json().find("\"topology_epoch\":55") !=
++        std::string_view::npos);
++  CHECK(plan.canonical_json().find(std::string(digest_b)) !=
++        std::string_view::npos);
++  CHECK(plan.canonical_json().find("\"bytes\":1048576") !=
++        std::string_view::npos);
++
++  auto reordered = specification();
++  std::reverse(reordered.devices.begin(), reordered.devices.end());
++  auto same = OperationPlan::create(std::move(reordered));
++  CHECK(same && same.plan->id() == plan.id());
++
++  auto changed = specification();
++  ++changed.devices.front().capacity_bytes;
++  auto different = OperationPlan::create(std::move(changed));
++  CHECK(different && different.plan->id() != plan.id());
++
++  changed = specification();
++  ++changed.baseline.topology_epoch;
++  different = OperationPlan::create(std::move(changed));
++  CHECK(different && different.plan->id() != plan.id());
++
++  changed = specification();
++  ++changed.expected_movement.front().bytes;
++  different = OperationPlan::create(std::move(changed));
++  CHECK(different && different.plan->id() != plan.id());
++}
++
++void malformed_specs_fail_closed() {
++  auto invalid = specification();
++  invalid.schema_version = 2;
++  CHECK(!OperationPlan::create(std::move(invalid)));
++
++  invalid = specification();
++  invalid.devices.front().stable_id = invalid.devices.back().stable_id;
++  CHECK(!OperationPlan::create(std::move(invalid)));
++
++  invalid = specification();
++  invalid.expected_movement.front().destination_device_id = "not-planned";
++  CHECK(!OperationPlan::create(std::move(invalid)));
++
++  invalid = specification();
++  invalid.baseline.state_digest[7] = 'A';
++  CHECK(!OperationPlan::create(std::move(invalid)));
++
++  invalid = specification();
++  invalid.expires_at_unix_seconds = invalid.issued_at_unix_seconds;
++  CHECK(!OperationPlan::create(std::move(invalid)));
++}
++
++void every_rejection_precedes_mutation_and_ledger_claim() {
++  const auto plan = make_plan();
++  PlanCatalog catalog;
++  CHECK(catalog.stage(plan).code == Errc::none);
++  CHECK(catalog.stage(plan).code == Errc::none);
++  CHECK(catalog.size() == 1);
++  MemoryReplayLedger ledger;
++  ExecutionGate gate(catalog, ledger);
++  int mutations = 0;
++  const Mutation mutate = [&](const OperationPlan&) {
++    ++mutations;
++    return MutationResult{true, "should not run"};
++  };
++
++  auto confirmation = confirmation_for(plan);
++  confirmation.plan_id = std::string(digest_a);
++  auto result = gate.apply(confirmation, 1'050, mutate);
++  CHECK(!result && result.error.code == Errc::unplanned);
++
++  confirmation = confirmation_for(plan);
++  result = gate.apply(confirmation, 999, mutate);
++  CHECK(!result && result.error.code == Errc::stale);
++  result = gate.apply(confirmation, 1'100, mutate);
++  CHECK(!result && result.error.code == Errc::stale);
++
++  confirmation = confirmation_for(plan);
++  ++confirmation.cluster.config_epoch;
++  result = gate.apply(confirmation, 1'050, mutate);
++  CHECK(!result && result.error.code == Errc::cluster_mismatch);
++
++  confirmation = confirmation_for(plan);
++  ++confirmation.devices.front().capacity_bytes;
++  result = gate.apply(confirmation, 1'050, mutate);
++  CHECK(!result && result.error.code == Errc::device_mismatch);
++
++  confirmation = confirmation_for(plan);
++  ++confirmation.baseline.topology_epoch;
++  result = gate.apply(confirmation, 1'050, mutate);
++  CHECK(!result && result.error.code == Errc::baseline_mismatch);
++
++  confirmation = confirmation_for(plan);
++  ++confirmation.expected_movement.front().bytes;
++  result = gate.apply(confirmation, 1'050, mutate);
++  CHECK(!result && result.error.code == Errc::movement_mismatch);
++
++  CHECK(mutations == 0);
++  CHECK(ledger.size() == 0);
++}
++
++void a_fresh_matching_plan_executes_once() {
++  const auto plan = make_plan();
++  PlanCatalog catalog;
++  CHECK(catalog.stage(plan).code == Errc::none);
++  MemoryReplayLedger ledger;
++  ExecutionGate gate(catalog, ledger);
++  std::atomic<int> mutations{};
++  const auto confirmation = confirmation_for(plan);
++  std::vector<ApplyResult> results(12);
++  std::vector<std::thread> contenders;
++  for (std::size_t index = 0; index != results.size(); ++index) {
++    contenders.emplace_back([&, index] {
++      results[index] = gate.apply(
++          confirmation, 1'050, [&](const OperationPlan& applied) {
++            ++mutations;
++            CHECK(applied.id() == plan.id());
++            return MutationResult{true, "replacement committed"};
++          });
++    });
++  }
++  for (auto& contender : contenders) contender.join();
++  int committed = 0;
++  int replayed = 0;
++  for (const auto& result : results) {
++    if (result) {
++      ++committed;
++      CHECK(result.receipt->plan_id == plan.id());
++      CHECK(result.receipt->operation == "disk.replace");
++    } else if (result.error.code == Errc::replayed) {
++      ++replayed;
++    }
++  }
++  CHECK(committed == 1);
++  CHECK(replayed == 11);
++  CHECK(mutations == 1);
++  CHECK(ledger.size() == 1);
++}
++
++void a_started_mutation_cannot_be_replayed_after_failure() {
++  const auto plan = make_plan();
++  PlanCatalog catalog;
++  CHECK(catalog.stage(plan).code == Errc::none);
++  MemoryReplayLedger ledger;
++  ExecutionGate gate(catalog, ledger);
++  int mutations = 0;
++  auto result = gate.apply(
++      confirmation_for(plan), 1'050, [&](const OperationPlan&) {
++        ++mutations;
++        return MutationResult{false, "injected commit uncertainty"};
++      });
++  CHECK(!result && result.error.code == Errc::mutation_failed);
++  result = gate.apply(
++      confirmation_for(plan), 1'050, [&](const OperationPlan&) {
++        ++mutations;
++        return MutationResult{true, {}};
++      });
++  CHECK(!result && result.error.code == Errc::replayed);
++  CHECK(mutations == 1);
++}
++
++void file_ledger_rejects_replay_across_instances() {
++  const auto plan = make_plan();
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-operation-plan-" + std::to_string(::getpid()));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  const auto ledger_path = root / "execution" / "consumed.v1";
++  {
++    FileReplayLedger first(ledger_path);
++    const auto claimed = first.claim(plan.id());
++    CHECK(claimed.disposition == ClaimDisposition::claimed);
++  }
++  {
++    FileReplayLedger restarted(ledger_path);
++    const auto replayed = restarted.claim(plan.id());
++    CHECK(replayed.disposition == ClaimDisposition::replayed);
++  }
++  std::filesystem::remove_all(root, ignored);
++}
++
++void durable_catalog_requires_the_exact_staged_plan() {
++  const auto plan = make_plan();
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-operation-catalog-" + std::to_string(::getpid()));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  const auto catalog_path = root / "plans" / "staged.v1";
++  DurablePlanCatalog catalog(catalog_path);
++  CHECK(catalog.check_staged(plan).code == Errc::unplanned);
++  CHECK(catalog.stage(plan).code == Errc::none);
++  CHECK(catalog.stage(plan).code == Errc::none);
++  DurablePlanCatalog restarted(catalog_path);
++  CHECK(restarted.check_staged(plan).code == Errc::none);
++  auto changed = specification();
++  ++changed.devices.front().capacity_bytes;
++  auto other = OperationPlan::create(std::move(changed));
++  CHECK(other);
++  CHECK(restarted.check_staged(*other.plan).code == Errc::unplanned);
++  std::filesystem::remove_all(root, ignored);
++}
++
++}  // namespace
++
++int main() {
++  content_address_and_schema_bind_every_safety_input();
++  malformed_specs_fail_closed();
++  every_rejection_precedes_mutation_and_ledger_claim();
++  a_fresh_matching_plan_executes_once();
++  a_started_mutation_cannot_be_replayed_after_failure();
++  file_ledger_rejects_replay_across_instances();
++  durable_catalog_requires_the_exact_staged_plan();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/plan/planned_fsck_cli_contract_test.cc b/tests/cpp/plan/planned_fsck_cli_contract_test.cc
+new file mode 100644
+index 0000000..b1193d9
+--- /dev/null
++++ b/tests/cpp/plan/planned_fsck_cli_contract_test.cc
+@@ -0,0 +1,163 @@
++#include <harnessfs/control/control.hpp>
++
++#include <filesystem>
++#include <iostream>
++#include <sstream>
++#include <string>
++#include <string_view>
++#include <vector>
++#include <unistd.h>
++
++namespace {
++
++using namespace harnessfs::control;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++class FakeControl final : public ControlPlane {
++ public:
++  Result<ClusterStatus> status() override {
++    ClusterStatus status;
++    status.cluster_id = "cluster-cli";
++    status.node_id = "node-cli";
++    status.topology_epoch = 17;
++    status.device = {"/dev/not-authoritative", "wwn-cli", 9'000'000, {}};
++    return Result<ClusterStatus>::success(std::move(status));
++  }
++
++  Result<Plan> plan_fsck_repair() override {
++    Plan plan;
++    plan.action = PlanAction::fsck_repair;
++    plan.intent = "verified repair";
++    plan.destructive = true;
++    plan.cluster_id = "cluster-cli";
++    plan.topology_epoch = 17;
++    plan.device = {"/dev/not-authoritative", "wwn-cli", 9'000'000, {}};
++    plan.hash = hash_plan(plan);
++    return Result<Plan>::success(std::move(plan));
++  }
++
++  Result<Receipt> apply(const Plan&) override {
++    ++applies;
++    return Result<Receipt>::success(
++        {"fsck-repair", "cluster-cli", true, "repair committed"});
++  }
++
++  Result<Plan> plan_initialize(const InitRequest&) override {
++    return Result<Plan>::failure(Errc::invalid_argument);
++  }
++  Result<Plan> plan_scrub() override {
++    return Result<Plan>::failure(Errc::invalid_argument);
++  }
++  Result<Receipt> mount(std::string_view) override {
++    return Result<Receipt>::failure(Errc::invalid_argument);
++  }
++  Result<Receipt> fsck_check() override {
++    return Result<Receipt>::failure(Errc::invalid_argument);
++  }
++
++  int applies{};
++};
++
++int run(const CommandRegistry& registry,
++        std::initializer_list<std::string_view> arguments,
++        std::string& output, std::string& errors) {
++  const std::vector<std::string_view> values(arguments);
++  std::ostringstream output_stream;
++  std::ostringstream error_stream;
++  const int status = registry.dispatch(values, output_stream, error_stream);
++  output = output_stream.str();
++  errors = error_stream.str();
++  return status;
++}
++
++std::string field(std::string_view output, std::string_view name) {
++  const auto start = output.find(name);
++  if (start == std::string_view::npos) return {};
++  const auto value_start = start + name.size();
++  const auto end = output.find_first_of(" \n", value_start);
++  return std::string(output.substr(value_start, end - value_start));
++}
++
++}  // namespace
++
++int main() {
++  const auto root = std::filesystem::temp_directory_path() /
++                    ("hfs-planned-fsck-cli-" + std::to_string(::getpid()));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  CHECK(::setenv("HFS_STATE_DIRECTORY", root.c_str(), 1) == 0);
++
++  FakeControl control;
++  CommandRegistry registry;
++  std::string registration_error;
++  CHECK(install_registered_extensions(registry, control, &registration_error));
++  CHECK(registry.help().find("plan-fsck") != std::string::npos);
++
++  std::string output;
++  std::string errors;
++  CHECK(run(registry,
++            {"plan-fsck", "--plan", "--issued-at", "1000000000",
++             "--expires-at", "4000000000"},
++            output, errors) == 0);
++  CHECK(errors.empty());
++  CHECK(output.find("NO_CHANGES_APPLIED") != std::string::npos);
++  CHECK(output.find("\"cluster_id\":\"cluster-cli\"") !=
++        std::string::npos);
++  CHECK(output.find("\"stable_id\":\"wwn-cli\"") != std::string::npos);
++  const auto plan_id = field(output, "id=");
++  const auto issued_at = field(output, "issued_at=");
++  const auto expires_at = field(output, "expires_at=");
++  CHECK(!plan_id.empty() && issued_at == "1000000000" &&
++        expires_at == "4000000000");
++  CHECK(control.applies == 0);
++
++  CHECK(run(registry,
++            {"plan-fsck", "--apply", plan_id, "--issued-at",
++             "1000000001", "--expires-at", "4000000000"},
++            output, errors) == 3);
++  CHECK(errors.find("unplanned") != std::string::npos);
++  CHECK(control.applies == 0);
++
++  CHECK(run(registry,
++            {"plan-fsck", "--apply",
++             "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++             "--issued-at", "1000000000", "--expires-at", "4000000000"},
++            output, errors) == 3);
++  CHECK(errors.find("unplanned") != std::string::npos);
++  CHECK(control.applies == 0);
++
++  CHECK(run(registry,
++            {"plan-fsck", "--apply", plan_id, "--issued-at",
++             issued_at, "--expires-at", expires_at},
++            output, errors) == 0);
++  CHECK(output.find("APPLIED plan=") != std::string::npos);
++  CHECK(control.applies == 1);
++
++  CHECK(run(registry,
++            {"plan-fsck", "--apply", plan_id, "--issued-at",
++             issued_at, "--expires-at", expires_at},
++            output, errors) == 3);
++  CHECK(errors.find("replayed") != std::string::npos);
++  CHECK(control.applies == 1);
++
++  CHECK(run(registry,
++            {"plan-fsck", "--apply", plan_id, "--issued-at", "1",
++             "--expires-at", "2"},
++            output, errors) == 3);
++  CHECK(control.applies == 1);
++
++  ::unsetenv("HFS_STATE_DIRECTORY");
++  std::filesystem::remove_all(root, ignored);
++  return failures == 0 ? 0 : 1;
++}

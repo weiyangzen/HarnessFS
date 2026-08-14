@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "item_id": "HFS-C-0053",
+  "edition": "Community",
+  "declaration": "compatibility/community-upgrade-v1.json",
+  "current_minor": "1.1",
+  "supported_prior_minors": ["1.0"],
+  "matrix": [
+    {
+      "source_minor": "1.0",
+      "target_minor": "1.1",
+      "storage_nodes": 2,
+      "wire_during_skew": "1.0",
+      "persistent_before": "1.0",
+      "persistent_during": "1.0",
+      "persistent_after_rollback": "1.0",
+      "format_features_during": "0x0000000000000000",
+      "automatic_format_activation": false,
+      "rollback_window": "open",
+      "upgrade_passed": true,
+      "rollback_passed": true,
+      "quorum_during_each_participant_restart": true,
+      "committed_data_readable_during_each_participant_restart": true,
+      "rollback_phases": [
+        "preflight",
+        "draining",
+        "installing",
+        "remounting",
+        "self_testing",
+        "waiting_clean",
+        "complete"
+      ],
+      "upgrade_crash_cut_points": [
+        "preflight_validated",
+        "queues_drained",
+        "package_installed",
+        "node_remounted",
+        "self_test_passed",
+        "node_clean"
+      ]
+    },
+    {
+      "source_minor": "1.0",
+      "target_minor": "1.1",
+      "storage_nodes": 3,
+      "wire_during_skew": "1.0",
+      "persistent_before": "1.0",
+      "persistent_during": "1.0",
+      "persistent_after_rollback": "1.0",
+      "format_features_during": "0x0000000000000000",
+      "automatic_format_activation": false,
+      "rollback_window": "open",
+      "upgrade_passed": true,
+      "rollback_passed": true,
+      "quorum_during_each_participant_restart": true,
+      "committed_data_readable_during_each_participant_restart": true,
+      "rollback_phases": [
+        "preflight",
+        "draining",
+        "installing",
+        "remounting",
+        "self_testing",
+        "waiting_clean",
+        "complete"
+      ],
+      "upgrade_crash_cut_points": [
+        "preflight_validated",
+        "queues_drained",
+        "package_installed",
+        "node_remounted",
+        "self_test_passed",
+        "node_clean"
+      ]
+    },
+    {
+      "source_minor": "1.0",
+      "target_minor": "1.1",
+      "storage_nodes": 4,
+      "wire_during_skew": "1.0",
+      "persistent_before": "1.0",
+      "persistent_during": "1.0",
+      "persistent_after_rollback": "1.0",
+      "format_features_during": "0x0000000000000000",
+      "automatic_format_activation": false,
+      "rollback_window": "open",
+      "upgrade_passed": true,
+      "rollback_passed": true,
+      "quorum_during_each_participant_restart": true,
+      "committed_data_readable_during_each_participant_restart": true,
+      "rollback_phases": [
+        "preflight",
+        "draining",
+        "installing",
+        "remounting",
+        "self_testing",
+        "waiting_clean",
+        "complete"
+      ],
+      "upgrade_crash_cut_points": [
+        "preflight_validated",
+        "queues_drained",
+        "package_installed",
+        "node_remounted",
+        "self_test_passed",
+        "node_clean"
+      ]
+    }
+  ],
+  "validation_oracles": [
+    {
+      "profile": "package",
+      "selector": "-L ^package$",
+      "proves": ["signed_package", "package_upgrade", "package_downgrade"]
+    },
+    {
+      "profile": "upgrade",
+      "selector": "-L ^upgrade$",
+      "proves": [
+        "wire_compatibility",
+        "format_compatibility",
+        "quorum",
+        "readable_committed_data",
+        "rollback_every_phase"
+      ]
+    },
+    {
+      "profile": "fault",
+      "selector": "-R ^rust\\.publication_crash_matrix$",
+      "proves": ["old_or_new_committed_generation", "proof_gated_gc"]
+    }
+  ]
+}

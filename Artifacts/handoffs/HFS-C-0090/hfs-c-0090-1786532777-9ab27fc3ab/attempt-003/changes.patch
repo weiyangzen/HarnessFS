@@ -1,0 +1,833 @@
+diff --git a/benchmarks/analysis/README.md b/benchmarks/analysis/README.md
+new file mode 100644
+index 0000000..4c564d7
+--- /dev/null
++++ b/benchmarks/analysis/README.md
+@@ -0,0 +1,26 @@
++# Community evidence analysis
++
++`evidence.py` is the checksum-bound analysis boundary for HFS-C-0090. It
++accepts an immutable manifest and a complete list of scored samples, verifies
++the seal/timestamp and parser/raw-input digests, recomputes p50/p95/p99 from
++retained latency vectors, and emits a digest-bound report. The report contains
++all raw outcomes, including failed and timed-out runs; those outcomes are
++marked as ineligible and force an incomplete/fail decision.
++
++The competitive oracle mirrors the sealed protocol: same-reset paired samples,
++SplitMix64 resampling, 10,000 deterministic percentile-bootstrap draws, signed
++relative effects, strict practical-margin boundaries, and elapsed-time
++geometric composites with competitor-specific lower-bound thresholds. The
++threshold oracle evaluates only frozen manifest rules. `validate_report()`
++rebuilds every aggregate and rejects altered protocol bytes, summaries,
++confidence intervals, decisions, claims, or raw outcomes.
++
++The no-argument CLI uses the immutable in-code fixture:
++
++```sh
++python3 -m benchmarks.analysis --json report.json --markdown report.md
++```
++
++An external bundle can be rendered by passing its path as the positional
++argument. JSON uses canonical key ordering and Markdown tables are emitted in
++stable workload/competitor order.
+diff --git a/benchmarks/analysis/__init__.py b/benchmarks/analysis/__init__.py
+new file mode 100644
+index 0000000..d33d12b
+--- /dev/null
++++ b/benchmarks/analysis/__init__.py
+@@ -0,0 +1,30 @@
++"""Checksum-bound analysis for the sealed Community benchmark protocol.
++
++The package is deliberately dependency free.  :mod:`evidence` is usable both
++as a library and as the implementation behind the deterministic fixture
++reporter in ``run_fixture.py``.
++"""
++
++from .evidence import (
++    AnalysisError,
++    build_report,
++    canonical_digest,
++    classify_interval,
++    composite_oracle,
++    percentile_summary,
++    paired_bootstrap_ci,
++    render_public_report,
++    validate_report,
++)
++
++__all__ = [
++    "AnalysisError",
++    "build_report",
++    "canonical_digest",
++    "classify_interval",
++    "composite_oracle",
++    "percentile_summary",
++    "paired_bootstrap_ci",
++    "render_public_report",
++    "validate_report",
++]
+diff --git a/benchmarks/analysis/__main__.py b/benchmarks/analysis/__main__.py
+new file mode 100644
+index 0000000..b5ba952
+--- /dev/null
++++ b/benchmarks/analysis/__main__.py
+@@ -0,0 +1,3 @@
++from .run_fixture import main
++
++raise SystemExit(main())
+diff --git a/benchmarks/analysis/evidence.py b/benchmarks/analysis/evidence.py
+new file mode 100644
+index 0000000..81d64f5
+--- /dev/null
++++ b/benchmarks/analysis/evidence.py
+@@ -0,0 +1,523 @@
++"""Fail-closed, reproducible Community benchmark evidence analysis.
++
++No values in an aggregate are accepted on trust.  Every scored sample carries
++the parser input and raw outcome used to produce it, with a digest over each;
++the manifest is embedded in the report and bound by its digest.  All ordering
++is explicit so an independent invocation produces byte-identical JSON and
++Markdown.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import math
++import statistics
++from pathlib import Path
++from typing import Any, Iterable, Mapping, Sequence
++
++SCHEMA_VERSION = "harnessfs.community-evidence-report.v1"
++SAMPLE_SCHEMA_VERSION = "harnessfs.community-evidence-sample.v1"
++DEFAULT_SEED = 75239429
++DEFAULT_RESAMPLES = 10_000
++SYSTEMS = ("harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs")
++_PERFORMANCE_METRICS = (
++    "elapsed_ms", "throughput", "latency_p50_ns", "latency_p95_ns",
++    "latency_p99_ns", "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes",
++    "network_bytes_per_logical_byte", "ec_amplification", "rebuild_time_ms",
++    "foreground_latency_p99_under_repair_ns",
++)
++
++
++class AnalysisError(ValueError):
++    """A malformed, incomplete, or unsupported evidence bundle."""
++
++
++def _canonical(value: Any) -> bytes:
++    try:
++        return json.dumps(value, ensure_ascii=False, sort_keys=True,
++                          separators=(",", ":"), allow_nan=False).encode("utf-8")
++    except (TypeError, ValueError) as error:
++        raise AnalysisError(f"value is not canonical JSON: {error}") from error
++
++
++def canonical_digest(value: Any) -> str:
++    """Return the SHA-256 digest of canonical JSON ``value``."""
++    return hashlib.sha256(_canonical(value)).hexdigest()
++
++
++def file_digest(path: str | Path) -> str:
++    digest = hashlib.sha256()
++    with Path(path).open("rb") as stream:
++        for block in iter(lambda: stream.read(1024 * 1024), b""):
++            digest.update(block)
++    return digest.hexdigest()
++
++
++def _without_digest(value: Mapping[str, Any], field: str) -> dict[str, Any]:
++    result = dict(value)
++    result.pop(field, None)
++    return result
++
++
++def manifest_digest(manifest: Mapping[str, Any]) -> str:
++    """Digest a manifest without its self-referential ``manifest_sha256``."""
++    return canonical_digest(_without_digest(manifest, "manifest_sha256"))
++
++
++def _utc_seconds(value: Any) -> int:
++    if not isinstance(value, str) or len(value) != 20 or value[-1] != "Z":
++        raise AnalysisError("timestamps must be canonical UTC YYYY-MM-DDTHH:MM:SSZ")
++    if any(value[index] != mark for index, mark in
++           ((4, "-"), (7, "-"), (10, "T"), (13, ":"), (16, ":"))):
++        raise AnalysisError("timestamps must be canonical UTC YYYY-MM-DDTHH:MM:SSZ")
++    try:
++        year, month, day = int(value[:4]), int(value[5:7]), int(value[8:10])
++        hour, minute, second = int(value[11:13]), int(value[14:16]), int(value[17:19])
++    except ValueError as error:
++        raise AnalysisError("timestamp contains a non-numeric field") from error
++    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
++    days_in_month = (31, 29 if leap else 28, 31, 30, 31, 30,
++                     31, 31, 30, 31, 30, 31)
++    if not 1 <= month <= 12 or not 1 <= day <= days_in_month[month - 1] \
++            or hour > 23 or minute > 59 or second > 59:
++        raise AnalysisError("timestamp is outside the UTC calendar")
++    adjusted = year - int(month <= 2)
++    era = adjusted // 400
++    year_of_era = adjusted - era * 400
++    shifted = month + (-3 if month > 2 else 9)
++    day_of_year = (153 * shifted + 2) // 5 + day - 1
++    day_of_era = year_of_era * 365 + year_of_era // 4 - year_of_era // 100 + day_of_year
++    return (era * 146097 + day_of_era - 719468) * 86400 + hour * 3600 + minute * 60 + second
++
++
++def _finite_number(value: Any, name: str, *, positive: bool = False) -> float:
++    if isinstance(value, bool) or not isinstance(value, (int, float)):
++        raise AnalysisError(f"{name} must be numeric")
++    number = float(value)
++    if not math.isfinite(number) or (positive and number <= 0):
++        raise AnalysisError(f"{name} must be finite" + (" and positive" if positive else ""))
++    return number
++
++
++def percentile_summary(values: Sequence[float]) -> dict[str, float]:
++    """Compute protocol percentiles using deterministic nearest-rank indexes."""
++    if not values:
++        raise AnalysisError("percentiles require at least one sample")
++    ordered = sorted(_finite_number(value, "sample", positive=True) for value in values)
++    def rank(probability: float) -> float:
++        index = max(0, math.ceil(probability * len(ordered)) - 1)
++        return ordered[index]
++    return {"p50": rank(.50), "p95": rank(.95), "p99": rank(.99)}
++
++
++class _SplitMix64:
++    def __init__(self, seed: int) -> None:
++        self.value = seed & ((1 << 64) - 1)
++
++    def next(self) -> int:
++        self.value = (self.value + 0x9E3779B97F4A7C15) & ((1 << 64) - 1)
++        value = self.value
++        value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9) & ((1 << 64) - 1)
++        value = ((value ^ (value >> 27)) * 0x94D049BB133111EB) & ((1 << 64) - 1)
++        return (value ^ (value >> 31)) & ((1 << 64) - 1)
++
++
++def _unbiased_index(generator: _SplitMix64, bound: int) -> int:
++    # Rust's `u64::wrapping_neg() % bound`, expressed without a signed
++    # overflow in Python.  Using plain `(-bound) % bound` would always yield
++    # zero in Python and silently change the sealed schedule/statistic.
++    threshold = ((1 << 64) - bound) % bound
++    while True:
++        candidate = generator.next()
++        if candidate >= threshold:
++            return candidate % bound
++
++
++def paired_bootstrap_ci(
++    harnessfs: Sequence[float], competitor: Sequence[float],
++    direction: str = "lower", resamples: int = DEFAULT_RESAMPLES,
++    seed: int = DEFAULT_SEED,
++) -> tuple[float, float]:
++    """Return the sealed paired percentile interval for signed relative effect."""
++    if not harnessfs or len(harnessfs) != len(competitor) or resamples < DEFAULT_RESAMPLES:
++        raise AnalysisError("paired bootstrap requires equal samples and at least 10000 resamples")
++    if direction not in ("lower", "higher"):
++        raise AnalysisError("metric direction must be lower or higher")
++    left = [_finite_number(value, "harnessfs sample", positive=True) for value in harnessfs]
++    right = [_finite_number(value, "competitor sample", positive=True) for value in competitor]
++    generator = _SplitMix64(seed)
++    effects: list[float] = []
++    for _ in range(resamples):
++        left_sum = right_sum = 0.0
++        for _ in left:
++            index = _unbiased_index(generator, len(left))
++            left_sum += left[index]
++            right_sum += right[index]
++        effects.append((right_sum / left_sum - 1.0) if direction == "lower"
++                       else (left_sum / right_sum - 1.0))
++    effects.sort()
++    return effects[math.floor(resamples * .025)], effects[math.ceil(resamples * .975) - 1]
++
++
++def classify_interval(lower: float, upper: float, practical_margin: float = .05) -> str:
++    lower, upper = _finite_number(lower, "interval lower"), _finite_number(upper, "interval upper")
++    margin = _finite_number(practical_margin, "practical margin")
++    if margin <= 0 or lower > upper:
++        raise AnalysisError("invalid confidence interval")
++    if lower > margin:
++        return "harnessfs_superior"
++    if upper < -margin:
++        return "harnessfs_regression"
++    if lower >= -margin and upper <= margin:
++        return "tie"
++    return "inconclusive"
++
++
++def _sample_key(sample: Mapping[str, Any]) -> tuple[Any, ...]:
++    return (sample.get("cell_id"), sample.get("system"), sample.get("repetition"),
++            sample.get("fault_identity"))
++
++
++def _pair_key(sample: Mapping[str, Any]) -> tuple[Any, ...]:
++    """Identity shared by systems in one same-reset paired block."""
++    return (sample.get("cell_id"), sample.get("repetition"), sample.get("fault_identity"))
++
++
++def _cell_key(sample: Mapping[str, Any]) -> tuple[Any, ...]:
++    return (sample.get("topology"), sample.get("storage_count"), sample.get("system"),
++            sample.get("workload"), sample.get("cache_state"), sample.get("condition"))
++
++
++def validate_manifest(manifest: Mapping[str, Any]) -> str:
++    required = ("protocol_id", "protocol_version", "sealed_at", "scored_results_not_before",
++                "systems", "cells", "repetitions", "durability_profile", "thresholds", "bootstrap")
++    missing = [field for field in required if field not in manifest]
++    if missing:
++        raise AnalysisError(f"manifest missing fields: {','.join(missing)}")
++    if manifest.get("protocol_version") != 1 or manifest.get("immutable") is not True:
++        raise AnalysisError("manifest is not an immutable v1 protocol")
++    if _utc_seconds(manifest["sealed_at"]) >= _utc_seconds(manifest["scored_results_not_before"]):
++        raise AnalysisError("scored results must be strictly after the seal")
++    systems = manifest["systems"]
++    if tuple(systems) != SYSTEMS:
++        raise AnalysisError("manifest systems are incomplete or reordered")
++    cells = manifest["cells"]
++    if not isinstance(cells, list) or not cells or len({c.get("cell_id") for c in cells}) != len(cells):
++        raise AnalysisError("manifest cells must be unique objects")
++    repetitions = manifest["repetitions"]
++    if not isinstance(repetitions, int) or repetitions < 1:
++        raise AnalysisError("manifest repetitions must be positive")
++    profile = manifest["durability_profile"]
++    if not isinstance(profile, dict) or profile.get("id") != "stable-all-required-members-v1":
++        raise AnalysisError("manifest durability profile is not the sealed profile")
++    if not isinstance(manifest["thresholds"], list) or not isinstance(manifest["bootstrap"], dict):
++        raise AnalysisError("manifest oracle configuration is malformed")
++    return manifest_digest(manifest)
++
++
++def _expected_keys(manifest: Mapping[str, Any]) -> set[tuple[Any, ...]]:
++    keys: set[tuple[Any, ...]] = set()
++    for cell in manifest["cells"]:
++        for system in manifest["systems"]:
++            for repetition in range(manifest["repetitions"]):
++                keys.add((cell["cell_id"], system, repetition, None))
++    return keys
++
++
++def validate_sample(sample: Mapping[str, Any], manifest: Mapping[str, Any], expected_manifest_digest: str) -> None:
++    required = ("schema_version", "manifest_sha256", "cell_id", "case_id", "run_id", "observed_at",
++                "topology", "storage_count", "system", "workload", "cache_state", "condition",
++                "repetition", "fault_identity", "status", "equivalence", "durability_profile", "correctness", "metrics",
++                "environment_digest", "parser_input", "raw_outcome", "raw_sample_digest", "parser_input_digest")
++    missing = [field for field in required if field not in sample]
++    if missing:
++        raise AnalysisError(f"sample missing fields: {','.join(missing)}")
++    if sample["schema_version"] != SAMPLE_SCHEMA_VERSION or sample["manifest_sha256"] != expected_manifest_digest:
++        raise AnalysisError("sample is bound to a different protocol manifest")
++    if sample["system"] not in SYSTEMS or not isinstance(sample["repetition"], int) or sample["repetition"] < 0:
++        raise AnalysisError("sample identity is malformed")
++    if not isinstance(sample["raw_outcome"], dict) or canonical_digest(sample["raw_outcome"]) != sample["raw_sample_digest"]:
++        raise AnalysisError("raw outcome checksum mismatch")
++    if not isinstance(sample["parser_input"], dict) or canonical_digest(sample["parser_input"]) != sample["parser_input_digest"]:
++        raise AnalysisError("parser input checksum mismatch")
++    if sample["status"] not in ("completed", "failed", "timed_out"):
++        raise AnalysisError(f"run {_sample_key(sample)} has an unsupported status")
++    if sample["correctness"] not in ("passed", "failed", "not_completed"):
++        raise AnalysisError("sample correctness disposition is malformed")
++    if sample["equivalence"] not in ("equivalent", "diagnostic_non_equivalent"):
++        raise AnalysisError("sample equivalence label is malformed")
++    if sample["equivalence"] == "equivalent" and sample["durability_profile"] != manifest["durability_profile"]:
++        raise AnalysisError("equivalent result does not match the frozen durability profile")
++    if _utc_seconds(sample["observed_at"]) < _utc_seconds(manifest["scored_results_not_before"]):
++        raise AnalysisError("sample was observed before the sealed scoring window")
++    cell = next((value for value in manifest["cells"] if value.get("cell_id") == sample["cell_id"]), None)
++    if cell is not None:
++        for field in ("topology", "storage_count", "workload", "cache_state", "condition"):
++            if sample.get(field) != cell.get(field):
++                raise AnalysisError(f"sample {field} disagrees with its immutable cell")
++    metrics = sample["metrics"]
++    if not isinstance(metrics, dict):
++        raise AnalysisError("sample metrics must be an object")
++    for field in ("elapsed_ms", "throughput", "latency_samples_ns", "cpu_time_ms", "cpu_cycles_per_byte",
++                  "peak_rss_bytes", "network_bytes_per_logical_byte", "ec_amplification", "rebuild_time_ms",
++                  "foreground_latency_p99_under_repair_ns", "error_outcome"):
++        if field not in metrics:
++            raise AnalysisError(f"sample is missing metric {field}")
++    if not isinstance(metrics["latency_samples_ns"], list) or not metrics["latency_samples_ns"]:
++        raise AnalysisError("latency samples must be retained and nonempty")
++    for field in _PERFORMANCE_METRICS:
++        # p50/p95/p99 are derived from the retained latency vector, never
++        # accepted as parser-supplied aggregate values.
++        if field in ("latency_p50_ns", "latency_p95_ns", "latency_p99_ns"):
++            continue
++        if field != "foreground_latency_p99_under_repair_ns" or sample["condition"] == "repair":
++            _finite_number(metrics[field], field, positive=True)
++    percentile_summary(metrics["latency_samples_ns"])
++
++
++def _summary(sample: Mapping[str, Any]) -> dict[str, Any]:
++    metrics = sample["metrics"]
++    percentiles = percentile_summary(metrics["latency_samples_ns"])
++    return {
++        "cell_id": sample["cell_id"], "case_id": sample["case_id"], "run_id": sample["run_id"],
++        "topology": sample["topology"], "storage_count": sample["storage_count"], "system": sample["system"],
++        "workload": sample["workload"], "cache_state": sample["cache_state"], "condition": sample["condition"],
++        "repetition": sample["repetition"], "fault_identity": sample["fault_identity"],
++        "equivalence": sample["equivalence"], "correctness": sample["correctness"],
++        "elapsed_ms": float(metrics["elapsed_ms"]), "throughput": float(metrics["throughput"]),
++        "latency_p50_ns": percentiles["p50"], "latency_p95_ns": percentiles["p95"],
++        "latency_p99_ns": percentiles["p99"],
++        **{field: float(metrics[field]) for field in _PERFORMANCE_METRICS
++           if field not in ("elapsed_ms", "throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns")},
++        "error_outcome": metrics["error_outcome"],
++    }
++
++
++def _thresholds(manifest: Mapping[str, Any], summaries: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
++    checks = []
++    for threshold in manifest["thresholds"]:
++        if not isinstance(threshold, dict) or not all(k in threshold for k in ("id", "metric", "operator", "value")):
++            raise AnalysisError("malformed threshold")
++        selected = [item for item in summaries
++                    if (threshold.get("workload") is None or item["workload"] == threshold["workload"])
++                    and (threshold.get("system") is None or item["system"] == threshold["system"])]
++        if not selected:
++            checks.append({"id": threshold["id"], "pass": False, "reason": "no matching samples"})
++            continue
++        values = []
++        for item in selected:
++            if threshold["metric"] not in item:
++                raise AnalysisError(f"threshold metric is unsupported: {threshold['metric']}")
++            values.append(_finite_number(item[threshold["metric"]], threshold["metric"], positive=True))
++        observed = (max(values) if threshold["operator"] == "lte" else min(values)
++                    if threshold["operator"] == "gte" else None)
++        if observed is None:
++            raise AnalysisError("threshold operator must be lte or gte")
++        passed = observed <= float(threshold["value"]) if threshold["operator"] == "lte" else observed >= float(threshold["value"])
++        checks.append({"id": threshold["id"], "metric": threshold["metric"], "operator": threshold["operator"],
++                       "limit": float(threshold["value"]), "observed": observed, "pass": passed})
++    return checks, all(check["pass"] for check in checks)
++
++
++def composite_oracle(
++    harness_by_workload: Mapping[str, Sequence[float]],
++    competitor_by_workload: Mapping[str, Sequence[float]],
++    *, seed: int = DEFAULT_SEED, resamples: int = DEFAULT_RESAMPLES,
++    ci_minimum: float = 1.0,
++) -> dict[str, Any]:
++    """Compute the elapsed-time geometric composite and its paired lower bound."""
++    workloads = sorted(set(harness_by_workload) & set(competitor_by_workload))
++    if not workloads or set(harness_by_workload) != set(competitor_by_workload):
++        raise AnalysisError("composite requires the same nonempty real workload set")
++    pairs = []
++    ratios = []
++    for workload in workloads:
++        left, right = harness_by_workload[workload], competitor_by_workload[workload]
++        if not left or len(left) != len(right):
++            raise AnalysisError(f"unpaired composite workload: {workload}")
++        left = [_finite_number(value, "HarnessFS elapsed", positive=True) for value in left]
++        right = [_finite_number(value, "competitor elapsed", positive=True) for value in right]
++        pairs.append((left, right))
++        ratios.append(statistics.fmean(right) / statistics.fmean(left))
++    point = math.exp(statistics.fmean(math.log(value) for value in ratios))
++    generator = _SplitMix64(seed)
++    effects = []
++    for _ in range(resamples):
++        draw = []
++        for left, right in pairs:
++            left_sum = right_sum = 0.0
++            for _ in left:
++                index = _unbiased_index(generator, len(left))
++                left_sum += left[index]
++                right_sum += right[index]
++            draw.append(right_sum / left_sum)
++        effects.append(math.exp(statistics.fmean(math.log(value) for value in draw)))
++    effects.sort()
++    lower = effects[math.floor(resamples * .025)]
++    upper = effects[math.ceil(resamples * .975) - 1]
++    return {"workloads": workloads, "ratio": point, "ci95": {"lower": lower, "upper": upper},
++            "ci_lower_minimum": float(ci_minimum), "pass": lower >= float(ci_minimum)}
++
++
++def _completeness(manifest: Mapping[str, Any], samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
++    expected = _expected_keys(manifest)
++    seen: set[tuple[Any, ...]] = set()
++    issues: list[dict[str, Any]] = []
++    for sample in samples:
++        key = _sample_key(sample)
++        if key in seen:
++            issues.append({"kind": "duplicate_run", "key": list(key)})
++        seen.add(key)
++        if key not in expected:
++            issues.append({"kind": "unexpected_run", "key": list(key)})
++    for key in sorted(expected - seen, key=str):
++        issues.append({"kind": "missing_run", "key": list(key)})
++    observed_systems = {sample.get("system") for sample in samples}
++    for system in manifest["systems"]:
++        if system not in observed_systems:
++            issues.append({"kind": "missing_system", "system": system})
++    for sample in samples:
++        if sample.get("status") != "completed":
++            issues.append({"kind": "failed_or_timed_out_run", "run_id": sample.get("run_id"),
++                           "status": sample.get("status")})
++        if sample.get("correctness") != "passed":
++            issues.append({"kind": "incorrect_run", "run_id": sample.get("run_id")})
++        if sample.get("equivalence") != "equivalent":
++            issues.append({"kind": "non_equivalent_run", "run_id": sample.get("run_id")})
++        if sample.get("system") == "local-nvme" and sample.get("equivalence") == "equivalent":
++            profile = sample.get("durability_profile", manifest["durability_profile"])
++            if profile != manifest["durability_profile"]:
++                issues.append({"kind": "local_nvme_durability_mislabeling", "run_id": sample.get("run_id")})
++    return {"complete": not issues, "issues": issues, "expected_runs": len(expected), "observed_runs": len(samples)}
++
++
++def build_report(bundle: Mapping[str, Any]) -> dict[str, Any]:
++    """Validate and score a manifest plus its complete raw sample collection."""
++    if not isinstance(bundle, Mapping) or not isinstance(bundle.get("manifest"), Mapping):
++        raise AnalysisError("evidence bundle must contain a manifest")
++    manifest = dict(bundle["manifest"])
++    expected_digest = validate_manifest(manifest)
++    declared = manifest.get("manifest_sha256")
++    if declared is not None and declared != expected_digest:
++        raise AnalysisError("manifest checksum mismatch")
++    samples = bundle.get("samples")
++    if not isinstance(samples, list) or not samples:
++        raise AnalysisError("evidence bundle has no raw samples")
++    for sample in samples:
++        validate_sample(sample, manifest, expected_digest)
++    completeness = _completeness(manifest, samples)
++    summaries = sorted((_summary(sample) for sample in samples), key=lambda item: (
++        item["workload"], item["system"], item["cell_id"], item["repetition"], str(item["fault_identity"])))
++    checks, thresholds_pass = _thresholds(manifest, summaries)
++    comparisons = []
++    workloads = {cell["workload"]: cell.get("class", "real") for cell in manifest["cells"]}
++    for workload in sorted(workloads):
++        direction = next(cell.get("direction", "lower") for cell in manifest["cells"] if cell["workload"] == workload)
++        for competitor in (system for system in manifest["systems"] if system not in ("harnessfs-community", "local-nvme")):
++            eligible = lambda item: item["correctness"] == "passed" and item["equivalence"] == "equivalent"
++            left_items = [item for item in summaries if item["workload"] == workload and item["system"] == "harnessfs-community" and eligible(item)]
++            right_items = [item for item in summaries if item["workload"] == workload and item["system"] == competitor and eligible(item)]
++            left = {(_pair_key(item)): item for item in left_items}
++            right = {(_pair_key(item)): item for item in right_items}
++            common = sorted(set(left) & set(right), key=str)
++            metric = "elapsed_ms" if direction == "lower" else "throughput"
++            if not common:
++                comparisons.append({"workload": workload, "competitor": competitor, "metric": metric,
++                                    "samples": 0, "ci95": None, "conclusion": "ineligible"})
++            else:
++                ci = paired_bootstrap_ci([left[key][metric] for key in common], [right[key][metric] for key in common], direction=direction,
++                                          seed=int(manifest["bootstrap"].get("seed", DEFAULT_SEED)))
++                comparisons.append({"workload": workload, "competitor": competitor, "metric": metric,
++                                    "samples": len(common), "ci95": {"lower": ci[0], "upper": ci[1]},
++                                    "conclusion": classify_interval(ci[0], ci[1], float(manifest["bootstrap"].get("practical_margin", .05)))})
++    composites = {}
++    for competitor in (system for system in manifest["systems"] if system not in ("harnessfs-community", "local-nvme")):
++        real = sorted(workload for workload, kind in workloads.items() if kind == "real")
++        eligible = lambda item: item["correctness"] == "passed" and item["equivalence"] == "equivalent"
++        left_by_workload = {workload: [item["elapsed_ms"] for item in summaries if item["workload"] == workload and item["system"] == "harnessfs-community" and eligible(item)] for workload in real}
++        right_by_workload = {workload: [item["elapsed_ms"] for item in summaries if item["workload"] == workload and item["system"] == competitor and eligible(item)] for workload in real}
++        minimum = float(manifest["bootstrap"].get("composite_ci_lower_minimum", {}).get(competitor, 1.0))
++        if (any(not values for values in left_by_workload.values())
++                or any(not values for values in right_by_workload.values())
++                or any(len(left_by_workload[workload]) != len(right_by_workload[workload]) for workload in real)):
++            composites[competitor] = {"workloads": real, "ratio": None, "ci95": None,
++                                      "ci_lower_minimum": minimum, "pass": False, "reason": "ineligible evidence"}
++        else:
++            composites[competitor] = composite_oracle(left_by_workload, right_by_workload, seed=int(manifest["bootstrap"].get("seed", DEFAULT_SEED)), ci_minimum=minimum)
++    decisions = {"thresholds_pass": thresholds_pass, "composites_pass": all(value["pass"] for value in composites.values()),
++                 "completeness_pass": completeness["complete"]}
++    claims = bundle.get("claims", [])
++    if claims:
++        _validate_claims(claims, comparisons, composites, decisions)
++    report = {"schema_version": SCHEMA_VERSION, "manifest": manifest, "manifest_sha256": expected_digest,
++              "completeness": completeness, "thresholds": checks, "comparisons": comparisons,
++              "composites": composites, "decisions": decisions,
++              "pass": all(decisions.values()), "claims": list(claims), "raw_samples": list(samples), "summaries": summaries}
++    report["report_sha256"] = canonical_digest(_without_digest(report, "report_sha256"))
++    return report
++
++
++def validate_report(report: Mapping[str, Any]) -> None:
++    """Recompute a report and reject altered protocol, aggregates, or raw data."""
++    if not isinstance(report, Mapping) or report.get("schema_version") != SCHEMA_VERSION:
++        raise AnalysisError("unsupported report schema")
++    expected_hash = canonical_digest(_without_digest(report, "report_sha256"))
++    if report.get("report_sha256") != expected_hash:
++        raise AnalysisError("report checksum mismatch")
++    rebuilt = build_report({"manifest": report.get("manifest"), "samples": report.get("raw_samples"), "claims": report.get("claims", [])})
++    for field in ("manifest_sha256", "completeness", "thresholds", "comparisons", "composites", "decisions", "pass", "claims", "summaries"):
++        if report.get(field) != rebuilt.get(field):
++            raise AnalysisError(f"report field changed: {field}")
++
++
++def _validate_claims(claims: Sequence[Any], comparisons: Sequence[Mapping[str, Any]],
++                     composites: Mapping[str, Mapping[str, Any]], decisions: Mapping[str, bool]) -> None:
++    if not isinstance(claims, list) or any(not isinstance(claim, str) for claim in claims):
++        raise AnalysisError("claims must be a list of strings")
++    supported = set()
++    if decisions.get("thresholds_pass"):
++        supported.add("thresholds_pass")
++    for competitor, result in composites.items():
++        if result.get("pass"):
++            supported.add(f"composite_pass:{competitor}")
++    for comparison in comparisons:
++        if comparison.get("conclusion") == "harnessfs_superior":
++            supported.add(f"superior:{comparison['competitor']}:{comparison['workload']}")
++    unsupported = sorted(set(claims) - supported)
++    if unsupported:
++        raise AnalysisError("unsupported claims: " + ",".join(unsupported))
++
++
++def render_public_report(report: Mapping[str, Any]) -> str:
++    """Render a stable Markdown report while retaining every raw outcome."""
++    validate_report(report)
++    lines = ["# HarnessFS Community benchmark report", "", f"- Protocol manifest: `{report['manifest_sha256']}`",
++             f"- Report: `{report['report_sha256']}`", f"- Decision: **{'PASS' if report['pass'] else 'INCOMPLETE/FAIL'}**", "",
++             "## Completeness", "", f"Observed {report['completeness']['observed_runs']} of {report['completeness']['expected_runs']} required runs.", "",
++             "## Threshold oracle", "", "| ID | Observed | Limit | Result |", "|---|---:|---:|:---:|"]
++    for check in report["thresholds"]:
++        lines.append(f"| {check['id']} | {check.get('observed', 'n/a')} | {check.get('limit', 'n/a')} | {'pass' if check['pass'] else 'FAIL'} |")
++    lines.extend(["", "## Competitive oracle", "", "| Workload | Competitor | Metric | 95% CI | Conclusion |", "|---|---|---|---:|---|"])
++    for comparison in report["comparisons"]:
++        ci = comparison["ci95"]
++        interval = "ineligible" if ci is None else f"[{ci['lower']:.6f}, {ci['upper']:.6f}]"
++        lines.append(f"| {comparison['workload']} | {comparison['competitor']} | {comparison['metric']} | {interval} | {comparison['conclusion']} |")
++    lines.extend(["", "## Composite oracle", "", "| Competitor | Ratio | Lower bound | Minimum | Result |", "|---|---:|---:|---:|:---:|"])
++    for competitor, value in sorted(report["composites"].items()):
++        ratio = "ineligible" if value["ratio"] is None else f"{value['ratio']:.6f}"
++        lower = "ineligible" if value["ci95"] is None else f"{value['ci95']['lower']:.6f}"
++        lines.append(f"| {competitor} | {ratio} | {lower} | {value['ci_lower_minimum']:.2f} | {'pass' if value['pass'] else 'FAIL'} |")
++    lines.extend(["", "## Raw outcomes", "", "The following canonical JSON is the complete retained sample set; no failures or exclusions are hidden.", "",
++                  "```json", json.dumps(report["raw_samples"], ensure_ascii=False, sort_keys=True, separators=(",", ":")), "```", ""])
++    return "\n".join(lines)
++
++
++def load_bundle(path: str | Path) -> dict[str, Any]:
++    try:
++        value = json.loads(Path(path).read_text(encoding="utf-8"))
++    except (OSError, json.JSONDecodeError) as error:
++        raise AnalysisError(f"cannot load evidence bundle: {error}") from error
++    if not isinstance(value, dict):
++        raise AnalysisError("evidence bundle must be an object")
++    return value
+diff --git a/benchmarks/analysis/fixture.py b/benchmarks/analysis/fixture.py
+new file mode 100644
+index 0000000..ac46f82
+--- /dev/null
++++ b/benchmarks/analysis/fixture.py
+@@ -0,0 +1,60 @@
++"""Small deterministic fixture used for independent oracle reruns."""
++
++from __future__ import annotations
++
++from typing import Any
++
++from .evidence import SAMPLE_SCHEMA_VERSION, canonical_digest, manifest_digest
++
++
++def make_fixture() -> dict[str, Any]:
++    systems = ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"]
++    workloads = [{"workload": "git-clone", "class": "real", "direction": "lower"},
++                 {"workload": "metadata-lookup", "class": "micro", "direction": "lower"}]
++    cells = []
++    for workload in workloads:
++        cells.append({"cell_id": f"cell-{workload['workload']}", "topology": "community-2-storage",
++                      "storage_count": 2, **workload, "cache_state": "cold", "condition": "healthy"})
++    profile = {"id": "stable-all-required-members-v1", "acknowledgement_point": "commit_after_all_required_members_stable",
++               "flush_primitive": "fsync_or_fua_equivalent", "stable_media_required": True,
++               "protection_profile": "declared-layout-all-members", "tolerated_storage_failures": 1,
++               "degraded_write_policy": "block_until_declared_protection_restored",
++               "client_write_cache": "disabled_or_stably_flushed_before_ack", "server_write_cache": "power_loss_safe_or_disabled"}
++    manifest = {"protocol_id": "hfs-community-fixture-v1", "protocol_version": 1, "immutable": True,
++                "sealed_at": "2026-08-11T15:14:59Z", "scored_results_not_before": "2026-08-11T15:15:00Z",
++                "systems": systems, "cells": cells, "repetitions": 5, "durability_profile": profile,
++                "thresholds": [{"id": "clone-p99", "metric": "latency_p99_ns", "operator": "lte", "value": 40000,
++                                "workload": "metadata-lookup", "system": "harnessfs-community"}],
++                "bootstrap": {"seed": 75239429, "resamples": 10000, "practical_margin": 0.05,
++                              "composite_ci_lower_minimum": {"nfsv4.2": 1.10, "beegfs": 1.00, "cephfs": 1.00}}}
++    digest = manifest_digest(manifest)
++    samples = []
++    for cell_index, cell in enumerate(cells):
++        for system_index, system in enumerate(systems):
++            for repetition in range(5):
++                base = 100.0 + cell_index * 40.0 + repetition
++                speed = {"harnessfs-community": .85, "local-nvme": .55, "nfsv4.2": 1.20,
++                         "beegfs": 1.10, "cephfs": 1.05}[system]
++                elapsed = base * speed
++                raw = {"fixture": "hfs-c-0090", "cell": cell["cell_id"], "system": system,
++                       "repetition": repetition, "elapsed_ms": elapsed,
++                       "latencies": [int(base * speed * factor) for factor in (100, 105, 110, 120, 130)]}
++                parser_input = {"argv": ["fixture", cell["workload"], system], "raw_sha256": canonical_digest(raw)}
++                metrics = {"elapsed_ms": elapsed, "throughput": 1_000_000 / elapsed,
++                           "latency_samples_ns": raw["latencies"], "cpu_time_ms": base * .2,
++                           "cpu_cycles_per_byte": 1.2, "peak_rss_bytes": 4096 + system_index,
++                           "network_bytes_per_logical_byte": 1.0, "ec_amplification": 1.0,
++                           "rebuild_time_ms": 1.0, "foreground_latency_p99_under_repair_ns": 1.0,
++                           "error_outcome": "ok"}
++                sample = {"schema_version": SAMPLE_SCHEMA_VERSION, "manifest_sha256": digest,
++                          "cell_id": cell["cell_id"], "case_id": cell["cell_id"],
++                          "run_id": f"{cell['cell_id']}-{system}-{repetition}",
++                          "observed_at": "2026-08-11T15:15:01Z", **{key: (system if key == "system" else cell[key]) for key in
++                          ("topology", "storage_count", "system", "workload", "cache_state", "condition")},
++                          "repetition": repetition, "fault_identity": None, "status": "completed",
++                          "equivalence": "equivalent", "correctness": "passed", "metrics": metrics,
++                          "durability_profile": profile, "environment_digest": "0" * 64,
++                          "parser_input": parser_input, "raw_outcome": raw,
++                          "raw_sample_digest": canonical_digest(raw), "parser_input_digest": canonical_digest(parser_input)}
++                samples.append(sample)
++    return {"manifest": manifest, "samples": samples}
+diff --git a/benchmarks/analysis/run_fixture.py b/benchmarks/analysis/run_fixture.py
+new file mode 100644
+index 0000000..b0d1c19
+--- /dev/null
++++ b/benchmarks/analysis/run_fixture.py
+@@ -0,0 +1,34 @@
++#!/usr/bin/env python3
++"""Render the checked-in deterministic evidence fixture."""
++
++from __future__ import annotations
++
++import argparse
++import json
++from pathlib import Path
++
++from .evidence import AnalysisError, build_report, load_bundle, render_public_report
++from .fixture import make_fixture
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("fixture", type=Path, nargs="?", help="JSON bundle; omit to use the immutable in-code fixture")
++    parser.add_argument("--json", dest="json_path", type=Path)
++    parser.add_argument("--markdown", dest="markdown_path", type=Path)
++    args = parser.parse_args()
++    try:
++        report = build_report(load_bundle(args.fixture) if args.fixture else make_fixture())
++    except AnalysisError as error:
++        parser.error(str(error))
++    if args.json_path:
++        args.json_path.write_text(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
++    if args.markdown_path:
++        args.markdown_path.write_text(render_public_report(report), encoding="utf-8")
++    if not args.json_path and not args.markdown_path:
++        print(json.dumps(report, ensure_ascii=False, sort_keys=True, indent=2))
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/benchmarks/evidence/README.md b/benchmarks/evidence/README.md
+new file mode 100644
+index 0000000..cd99215
+--- /dev/null
++++ b/benchmarks/evidence/README.md
+@@ -0,0 +1,19 @@
++# Community evidence fixture
++
++`benchmarks.analysis.fixture.make_fixture()` is the immutable, dependency-free
++fixture used by the HFS-C-0090 analysis tests. It constructs the complete raw
++outcome set for its sealed miniature matrix (five systems, two cells, and five
++reset repetitions). Every raw outcome and parser input is retained and
++checksum-bound. Calling the factory twice yields the same object; the report
++renderer therefore has no clock, locale, hash-order, or random-device input.
++
++The production report path accepts the same bundle shape as JSON:
++
++```sh
++python3 -m benchmarks.analysis benchmarks/evidence/fixture.v1.json \
++  --json benchmarks/report/community-evidence.v1.json \
++  --markdown benchmarks/report/community-evidence.v1.md
++```
++
++The checked-in fixture can be materialized by the validation harness from the
++factory without changing the protocol or any scored result.
+diff --git a/tests/benchmark/analysis/test_evidence.py b/tests/benchmark/analysis/test_evidence.py
+new file mode 100644
+index 0000000..ce2adc0
+--- /dev/null
++++ b/tests/benchmark/analysis/test_evidence.py
+@@ -0,0 +1,90 @@
++import copy
++import json
++import unittest
++
++from benchmarks.analysis.evidence import (
++    AnalysisError,
++    build_report,
++    canonical_digest,
++    classify_interval,
++    load_bundle,
++    paired_bootstrap_ci,
++    render_public_report,
++    validate_report,
++)
++from benchmarks.analysis.fixture import make_fixture
++
++
++class EvidenceTests(unittest.TestCase):
++    def test_fixture_and_report_are_byte_reproducible(self):
++        first = make_fixture()
++        second = make_fixture()
++        self.assertEqual(first, second)
++        report = build_report(first)
++        rerun = build_report(json.loads(json.dumps(first)))
++        self.assertEqual(report, rerun)
++        validate_report(report)
++        self.assertEqual(render_public_report(report), render_public_report(rerun))
++        self.assertTrue(report["pass"])
++        self.assertEqual(len(report["raw_samples"]), 50)
++
++    def test_raw_or_protocol_tampering_fails_closed(self):
++        bundle = make_fixture()
++        altered = copy.deepcopy(bundle)
++        altered["samples"][0]["raw_outcome"]["elapsed_ms"] = 999
++        with self.assertRaises(AnalysisError):
++            build_report(altered)
++        altered = copy.deepcopy(bundle)
++        altered["manifest"]["repetitions"] = 4
++        with self.assertRaises(AnalysisError):
++            build_report(altered)
++
++    def test_boundaries_and_local_nvme_label_are_not_silent(self):
++        self.assertEqual(classify_interval(.05, .10), "inconclusive")
++        self.assertEqual(classify_interval(-.05, .05), "tie")
++        bundle = make_fixture()
++        altered = copy.deepcopy(bundle)
++        local = next(sample for sample in altered["samples"] if sample["system"] == "local-nvme")
++        local["equivalence"] = "equivalent"
++        local["durability_profile"] = {"id": "unsafe-local-cache"}
++        # The changed durability label is checksum-bound through the sample's
++        # raw evidence and cannot be accepted as a ranked local-NVMe result.
++        with self.assertRaises(AnalysisError):
++            build_report(altered)
++
++    def test_bootstrap_matches_known_deterministic_shape(self):
++        interval = paired_bootstrap_ci([120, 125, 130, 135, 140, 145, 150, 155, 160, 165], [100] * 10,
++                                       direction="higher")
++        self.assertGreater(interval[0], .05)
++        self.assertEqual(interval, paired_bootstrap_ci([120, 125, 130, 135, 140, 145, 150, 155, 160, 165], [100] * 10,
++                                                        direction="higher"))
++
++    def test_report_checksum_binds_all_public_fields(self):
++        report = build_report(make_fixture())
++        altered = copy.deepcopy(report)
++        altered["raw_samples"][0]["run_id"] = "hidden"
++        with self.assertRaises(AnalysisError):
++            validate_report(altered)
++        self.assertEqual(canonical_digest({"a": 1, "b": 2}), canonical_digest({"b": 2, "a": 1}))
++
++    def test_failed_outcome_is_retained_but_cannot_pass(self):
++        bundle = make_fixture()
++        failed = copy.deepcopy(bundle["samples"][0])
++        failed["status"] = "timed_out"
++        failed["correctness"] = "not_completed"
++        bundle["samples"][0] = failed
++        report = build_report(bundle)
++        self.assertFalse(report["pass"])
++        self.assertEqual(report["completeness"]["observed_runs"], 50)
++        self.assertEqual(report["raw_samples"][0]["status"], "timed_out")
++        validate_report(report)
++
++    def test_unsupported_claim_is_rejected(self):
++        bundle = make_fixture()
++        bundle["claims"] = ["harnessfs_wins_everything"]
++        with self.assertRaises(AnalysisError):
++            build_report(bundle)
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,255 @@
+{
+  "acceptance": "an eligible immutable generation uses the faster path and remains byte-identical; recall, generation change, and process failure revoke access before stale data can be served",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+  "changed_canonical_product_paths": [
+    "benchmarks/cases/HFS-C-0043/passthrough.v1.json",
+    "src/client/fast_path_dispatch/HFS-C-0043.cc",
+    "src/client/fast_path_dispatch/HFS-C-0043.hpp",
+    "src/client/passthrough/hfs-module.cmake",
+    "src/client/passthrough/passthrough.cc",
+    "src/client/passthrough/passthrough.hpp",
+    "tests/cpp/client/passthrough/hfs-module.cmake",
+    "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+  ],
+  "changed_paths": [
+    "benchmarks/cases/HFS-C-0043/passthrough.v1.json",
+    "src/client/fast_path_dispatch/HFS-C-0043.cc",
+    "src/client/fast_path_dispatch/HFS-C-0043.hpp",
+    "src/client/passthrough/hfs-module.cmake",
+    "src/client/passthrough/passthrough.cc",
+    "src/client/passthrough/passthrough.hpp",
+    "tests/cpp/client/passthrough/hfs-module.cmake",
+    "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0043-1786577363-ac93cf1b5e",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<immutable-card, handoff, ownership, preimage, dependency, exact-patch, frozen-source, and protected-surface verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 ffcbb6857752ea8844b0f4ad9c9a3c9efb8531b4f3bccd924b63ec7501d43dc0. Handoff, claim, worker result, patch, and both worker/fresh LOC auditor digests matched their immutable bindings; the two dependency evidence digests, all authority pins, canonical HEAD cf74c55552df5fdec8fd51a3b9b6eba870f72030, Blueprint preimage sha256 030f844aa8e2895a099103788f817ff73d52d012faf6197d188c07abdf7c5c51, registry preimage sha256 5b694634fc19745aad2334bbf8a079d3cffb13dbeac5454969d8c06d92296f45, and pinned source snapshot were consistent. All eight changed paths are owned, reconstruct cleanly from the declared absent preimages, match the exact patch postimages, and pass git apply --reverse --check --binary. HFS-C-0043 remained [_] before audited publication; unrelated dirty canonical paths and the protected Blueprint/Gantt/registry surfaces were not edited, and final evidence plus acceptance_candidate.json remained absent."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.client_passthrough_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "passthrough-contract",
+      "resolved_build_root": "/tmp/hfs-c0043-master-build.mgMzex",
+      "result": "The fresh C++20 build compiled hfs_client_passthrough, hfs_client_fast_path_dispatch, and the HFS-C-0043 contract. The exact selector passed 1/1; the contract proved byte-identical fast reads for complete immutable local-NVMe generations, EROFS mutation rejection, fallback for incomplete/nonlocal data, recall drain and stale fencing, generation-change fencing, process-failure revocation, clean restore authorization, and stale republication rejection."
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "artifact_summary_path": "/tmp/hfs-c0043-master-posix.ZM6dLX/artifacts-profile-2/summary.tsv",
+      "artifact_summary_sha256": "b60c12b2a64005fa606ce47d70f2b72c137096bd964daef4d4c7452352a00fba",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "native_probes_sha256": "d81a9aa533797c0c38ddc869cf988dae0d4d629c914e9ae99982168f1a7ab83b",
+      "profile": "posix",
+      "resolved_build_root": "/tmp/hfs-c0043-master-build.mgMzex",
+      "resolved_target": "/tmp/hfs-c0043-master-posix.ZM6dLX/mount",
+      "resolved_xfstests_config": "/tmp/hfs-c0043-master-posix.ZM6dLX/xfstests.config",
+      "resolved_xfstests_revision": "acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509",
+      "resolved_xfstests_root": "/tmp/hfs-c0043-master-xfstests.ZPjpps",
+      "result": "A fresh initialized HarnessFS device and fresh privileged FUSE fixture ran the exact POSIX profile. Native probes passed, all 8 fixed fsx seeds completed 20,000 operations with every required operation class, and both exact-order xfstests iterations passed all 22 reviewed cases (44 case-runs total) with zero skips, not-runs, or failures; summary.tsv reports status=pass.",
+      "xfstests_log_sha256": "5b354eb77db75cbfd872f285f2d9907c55cccfed22dba68311862bff8b4cbb57"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/fault.log",
+      "log_sha256": "bcf4276aa774d68eba4c31d538a3d0621a469dded969e1dec13e2fcdbac59164",
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0043-master-build.mgMzex",
+      "result": "The exact frozen selector passed rust.publication_crash_matrix 1/1 on a fresh Rust tree; its required watermark repair-reserve fixture dependency also passed, with exit code 0 and no failures."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/benchmark.log",
+      "log_sha256": "e0890bbea1858717d5a712ea4a3b96d7906f59182f9e525d70810becb845f5fb",
+      "profile": "benchmark",
+      "resolved_target_dir": "/tmp/hfs-c0043-master-benchmark-target-d1aab577",
+      "result": "The exact locked offline analysis_contract command passed all 5/5 tests with one test thread, including deterministic fixture/report bytes, stable statistics/oracle shape, raw visibility, completeness/tamper detection, unsupported-claim rejection, failed-outcome rejection, and local-NVMe durability labeling."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0043/hfs-c-0043-1786577363-ac93cf1b5e/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0043/hfs-c-0043-1786577363-ac93cf1b5e/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0043/hfs-c-0043-1786577363-ac93cf1b5e/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "report_path": "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/fresh-loc-auditor.json",
+      "report_sha256": "97d87005fd6ac0eadca012f3c09ee4ada36bc01ff58d44841de499b6292c8372",
+      "result": "The independent auditor reproduced the worker LOC auditor byte-for-byte with valid=true and errors=[]; additions=923, deletions=0, total=923, total<=planned_max 4200, and total<max_exclusive 5000."
+    }
+  ],
+  "deliverable": "read-only passthrough for complete immutable locally materialized generations",
+  "handoff_digest": "e303d007e5f1d0e5ffc54fdbf441e7d597c5e3bb0e884381b3dee91bf633338c",
+  "integration_card_sha256": "ffcbb6857752ea8844b0f4ad9c9a3c9efb8531b4f3bccd924b63ec7501d43dc0",
+  "integration_id": "master-hfs-c-0043-1786581723-d1aab577",
+  "item_id": "HFS-C-0043",
+  "loc_report": {
+    "additions": 923,
+    "current_patch": {
+      "additions": 923,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "benchmarks/cases/HFS-C-0043/passthrough.v1.json"
+        },
+        {
+          "additions": 347,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0043.cc"
+        },
+        {
+          "additions": 112,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0043.hpp"
+        },
+        {
+          "additions": 27,
+          "deletions": 0,
+          "path": "src/client/passthrough/hfs-module.cmake"
+        },
+        {
+          "additions": 156,
+          "deletions": 0,
+          "path": "src/client/passthrough/passthrough.cc"
+        },
+        {
+          "additions": 85,
+          "deletions": 0,
+          "path": "src/client/passthrough/passthrough.hpp"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/client/passthrough/hfs-module.cmake"
+        },
+        {
+          "additions": 163,
+          "deletions": 0,
+          "path": "tests/cpp/client/passthrough/passthrough_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627"
+    },
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4200,
+    "total": 923,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0043/1786581723-d1aab577/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "validated_at": "2026-08-13T01:05:07Z",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "worker_claim_sha256": "11d9d5d023ce94849aa1e10fee972e9a726b0efc342ddca862911a09d4f4f97e",
+  "worker_loc_auditor_sha256": "97d87005fd6ac0eadca012f3c09ee4ada36bc01ff58d44841de499b6292c8372",
+  "worker_patch_sha256": "95acc1353e9bc8ea69dc9b8b9463a3599e794e3909cd6146118e97606574e627",
+  "worker_result_sha256": "ccedb151e3fc5b9f57424042281139e60250327b6786ce6b6a8b0ab13cee162a"
+}

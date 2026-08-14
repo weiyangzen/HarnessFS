@@ -1,0 +1,1577 @@
+diff --git a/include/harnessfs/extensions/io/dispatcher.hpp b/include/harnessfs/extensions/io/dispatcher.hpp
+new file mode 100644
+index 0000000..97df756
+--- /dev/null
++++ b/include/harnessfs/extensions/io/dispatcher.hpp
+@@ -0,0 +1,210 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/extensions/io/extension.h>
++
++namespace harnessfs::extensions::io {
++
++using Byte = std::uint8_t;
++using Bytes = std::vector<Byte>;
++using Digest256 = std::array<Byte, HFS_IO_DIGEST_BYTES_V1>;
++
++inline constexpr std::uint64_t kMaximumLogicalBytes = 4U * 1024U * 1024U;
++inline constexpr std::uint64_t kMaximumAllocationBytes =
++    32U * 1024U * 1024U;
++inline constexpr std::uint64_t kMaximumPhysicalIoBytes =
++    64U * 1024U * 1024U;
++inline constexpr std::uint64_t kMaximumTimeoutNs = 60'000'000'000ULL;
++inline constexpr std::uint32_t kMaximumRetryLimit = 8;
++inline constexpr std::uint32_t kMaximumAmplificationPpm = 8'000'000;
++inline constexpr std::uint32_t kMaximumAdvice = 65'535;
++
++enum class Hook : std::uint8_t {
++  submission = 1,
++  buffer = 2,
++  verified_read = 3,
++  ec_operation = 4,
++};
++
++enum class EcMode : std::uint8_t { none = 0, encode = 1, decode = 2 };
++
++struct Contract {
++  std::uint64_t operation_id{};
++  std::uint64_t logical_length{};
++  Digest256 payload_checksum{};
++  Digest256 receipt_digest{};
++  std::uint64_t deadline_ns{};
++  std::uint64_t timeout_ns{};
++  std::uint64_t cancellation_token{};
++  std::uint64_t cancellation_generation{};
++  std::uint64_t allocation_limit_bytes{};
++  std::uint64_t physical_io_limit_bytes{};
++  std::uint32_t amplification_limit_ppm{};
++  std::uint32_t retry_attempt{};
++  std::uint32_t retry_limit{};
++  bool cancelled{};
++
++  friend bool operator==(const Contract&, const Contract&) = default;
++};
++
++struct EcParameters {
++  EcMode mode{EcMode::none};
++  std::uint32_t matrix_id{};
++  std::uint32_t data_shards{};
++  std::uint32_t parity_shards{};
++  std::uint32_t missing_mask{};
++
++  friend bool operator==(const EcParameters&, const EcParameters&) = default;
++};
++
++struct Operation {
++  Hook hook{Hook::submission};
++  Contract contract;
++  std::vector<std::span<const Byte>> inputs;
++  std::vector<std::size_t> output_capacities;
++  EcParameters ec;
++};
++
++enum class ExtensionTrust : std::uint8_t { untrusted = 1, trusted = 2 };
++
++struct ExtensionCandidate {
++  const hfs_io_extension_v1* descriptor{};
++  ExtensionTrust trust{ExtensionTrust::untrusted};
++};
++
++enum class ExtensionDisposition : std::uint8_t {
++  absent,
++  untrusted,
++  incompatible,
++  unavailable,
++  failed,
++  panicked,
++  malformed,
++  bounds_rejected,
++  candidate_rejected,
++  used,
++};
++
++struct CandidateOutput {
++  std::vector<Bytes> buffers;
++  std::uint64_t allocated_bytes{};
++  std::uint64_t physical_io_bytes{};
++  std::array<std::uint32_t, 4> advice{};
++};
++
++struct CommunityProof {
++  bool used_single_durability_path{};
++  bool used_single_verification_path{};
++  bool checksum_verified{};
++  bool receipt_verified{};
++};
++
++struct PreparedOperation {
++  Contract contract;
++  std::vector<Bytes> buffers;
++  std::uint64_t allocated_bytes{};
++  std::uint64_t physical_io_bytes{};
++  CommunityProof proof;
++};
++
++enum class PrepareCode : std::uint8_t {
++  ready,
++  candidate_rejected,
++  operation_rejected,
++};
++
++struct PrepareResult {
++  PrepareCode code{PrepareCode::operation_rejected};
++  PreparedOperation operation;
++};
++
++enum class CommitCode : std::uint8_t {
++  success,
++  retry,
++  cancelled,
++  timed_out,
++  rejected,
++};
++
++struct CommitResult {
++  CommitCode code{CommitCode::rejected};
++  Contract contract;
++  std::uint64_t allocated_bytes{};
++  std::uint64_t physical_io_bytes{};
++  bool published{};
++  bool bytes_exposed{};
++};
++
++// This is the only authority that may verify, publish, or expose bytes.  The
++// first phase must have no externally visible side effects.  A rejected
++// extension candidate is prepared again with candidate == nullptr, ensuring
++// that fallback occurs before commit.
++class CommunityAuthority {
++ public:
++  virtual ~CommunityAuthority() = default;
++  virtual PrepareResult prepare(const Operation& operation,
++                                const CandidateOutput* candidate) = 0;
++  virtual CommitResult commit(const Operation& operation,
++                              const PreparedOperation& prepared) = 0;
++};
++
++class Runtime {
++ public:
++  virtual ~Runtime() = default;
++  [[nodiscard]] virtual std::uint64_t now_ns() const noexcept = 0;
++  [[nodiscard]] virtual bool cancelled(
++      std::uint64_t token, std::uint64_t generation) const noexcept = 0;
++};
++
++class SteadyRuntime final : public Runtime {
++ public:
++  [[nodiscard]] std::uint64_t now_ns() const noexcept override;
++  [[nodiscard]] bool cancelled(std::uint64_t token,
++                               std::uint64_t generation) const noexcept override;
++};
++
++enum class DispatchCode : std::uint8_t {
++  success,
++  retry,
++  cancelled,
++  timed_out,
++  invalid_request,
++  community_rejected,
++  failed_closed,
++};
++
++struct DispatchResult {
++  DispatchCode code{DispatchCode::failed_closed};
++  ExtensionDisposition extension{ExtensionDisposition::absent};
++  Contract contract;
++  std::vector<Bytes> buffers;
++  std::uint64_t allocated_bytes{};
++  std::uint64_t physical_io_bytes{};
++  bool used_community_fallback{};
++  bool published{};
++  bool bytes_exposed{};
++
++  [[nodiscard]] std::string_view stable_code() const noexcept;
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return code == DispatchCode::success;
++  }
++};
++
++class Dispatcher {
++ public:
++  [[nodiscard]] DispatchResult dispatch(
++      const Operation& operation, CommunityAuthority& community,
++      Runtime& runtime, ExtensionCandidate extension = {}) const noexcept;
++};
++
++[[nodiscard]] std::string_view to_string(DispatchCode code) noexcept;
++[[nodiscard]] std::string_view to_string(
++    ExtensionDisposition disposition) noexcept;
++
++}  // namespace harnessfs::extensions::io
+diff --git a/include/harnessfs/extensions/io/extension.h b/include/harnessfs/extensions/io/extension.h
+new file mode 100644
+index 0000000..b981c6a
+--- /dev/null
++++ b/include/harnessfs/extensions/io/extension.h
+@@ -0,0 +1,139 @@
++#ifndef HARNESSFS_EXTENSIONS_IO_EXTENSION_H
++#define HARNESSFS_EXTENSIONS_IO_EXTENSION_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Stable, synchronous data-I/O extension ABI.
++ *
++ * Every pointer is borrowed for one call.  An extension must not retain a
++ * pointer, publish data, expose read bytes, create a process, call a Community
++ * verifier, or manufacture a durability receipt.  Mutable buffers are bounded
++ * scratch owned by the Community dispatcher.  Only a candidate written into
++ * that scratch crosses back to the Community verification and durability
++ * path.  No allocator, callback, C++ object, exception, file descriptor, key,
++ * socket, or endpoint crosses this boundary.
++ */
++#define HFS_IO_EXTENSION_ABI_V1 UINT32_C(0x00010000)
++#define HFS_IO_MAX_BUFFERS_V1 UINT32_C(6)
++#define HFS_IO_DIGEST_BYTES_V1 UINT32_C(32)
++
++typedef uint32_t hfs_io_hook_v1;
++#define HFS_IO_HOOK_SUBMISSION UINT32_C(1)
++#define HFS_IO_HOOK_BUFFER UINT32_C(2)
++#define HFS_IO_HOOK_VERIFIED_READ UINT32_C(3)
++#define HFS_IO_HOOK_EC_OPERATION UINT32_C(4)
++
++typedef uint32_t hfs_io_ec_mode_v1;
++#define HFS_IO_EC_NONE UINT32_C(0)
++#define HFS_IO_EC_ENCODE UINT32_C(1)
++#define HFS_IO_EC_DECODE UINT32_C(2)
++
++typedef uint32_t hfs_io_extension_outcome_v1;
++#define HFS_IO_EXTENSION_CANDIDATE UINT32_C(1)
++
++/* A nonzero call status never authorizes use of scratch bytes. */
++#define HFS_IO_EXTENSION_CALL_OK INT32_C(0)
++#define HFS_IO_EXTENSION_CALL_UNAVAILABLE INT32_C(1)
++#define HFS_IO_EXTENSION_CALL_FAILED INT32_C(2)
++#define HFS_IO_EXTENSION_CALL_PANICKED INT32_C(3)
++
++typedef struct hfs_io_contract_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t operation_id;
++  uint64_t logical_length;
++  /* Community-selected payload digest and canonical full-receipt digest. */
++  uint8_t payload_checksum[HFS_IO_DIGEST_BYTES_V1];
++  uint8_t receipt_digest[HFS_IO_DIGEST_BYTES_V1];
++  uint64_t deadline_ns;
++  uint64_t timeout_ns;
++  uint64_t cancellation_token;
++  uint64_t cancellation_generation;
++  uint64_t allocation_limit_bytes;
++  uint64_t physical_io_limit_bytes;
++  /* Maximum physical/logical ratio in parts per million. */
++  uint32_t amplification_limit_ppm;
++  uint32_t retry_attempt;
++  uint32_t retry_limit;
++  uint32_t cancelled;
++  uint8_t reserved[32];
++} hfs_io_contract_v1;
++
++typedef struct hfs_io_const_buffer_v1 {
++  const uint8_t* data;
++  uint64_t length;
++} hfs_io_const_buffer_v1;
++
++typedef struct hfs_io_mutable_buffer_v1 {
++  uint8_t* data;
++  uint64_t capacity;
++} hfs_io_mutable_buffer_v1;
++
++typedef struct hfs_io_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  hfs_io_hook_v1 hook;
++  uint32_t flags;
++  hfs_io_contract_v1 contract;
++  uint32_t input_count;
++  uint32_t output_count;
++  hfs_io_const_buffer_v1 inputs[HFS_IO_MAX_BUFFERS_V1];
++  hfs_io_mutable_buffer_v1 outputs[HFS_IO_MAX_BUFFERS_V1];
++  hfs_io_ec_mode_v1 ec_mode;
++  uint32_t ec_matrix_id;
++  uint32_t ec_data_shards;
++  uint32_t ec_parity_shards;
++  uint32_t ec_missing_mask;
++  uint32_t reserved0;
++  uint8_t reserved[32];
++} hfs_io_request_v1;
++
++typedef struct hfs_io_response_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  hfs_io_extension_outcome_v1 outcome;
++  uint32_t flags;
++  hfs_io_contract_v1 contract;
++  uint64_t input_bytes_consumed;
++  uint32_t output_count;
++  uint32_t reserved0;
++  uint64_t output_lengths[HFS_IO_MAX_BUFFERS_V1];
++  uint64_t allocated_bytes;
++  uint64_t physical_io_bytes;
++  uint32_t advice[4];
++  uint8_t reserved[32];
++} hfs_io_response_v1;
++
++typedef int32_t (*hfs_io_hook_v1_fn)(void* context,
++                                     const hfs_io_request_v1* request,
++                                     hfs_io_response_v1* response);
++
++typedef struct hfs_io_extension_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t flags;
++  uint32_t reserved0;
++  void* context;
++  hfs_io_hook_v1_fn submission;
++  hfs_io_hook_v1_fn buffer;
++  hfs_io_hook_v1_fn verified_read;
++  hfs_io_hook_v1_fn ec_operation;
++  uint8_t reserved[32];
++} hfs_io_extension_v1;
++
++#define HFS_IO_CONTRACT_V1_SIZE ((uint32_t)sizeof(hfs_io_contract_v1))
++#define HFS_IO_REQUEST_V1_SIZE ((uint32_t)sizeof(hfs_io_request_v1))
++#define HFS_IO_RESPONSE_V1_SIZE ((uint32_t)sizeof(hfs_io_response_v1))
++#define HFS_IO_EXTENSION_V1_SIZE ((uint32_t)sizeof(hfs_io_extension_v1))
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/extensions/io/HFS-C-0095/dispatcher.cc b/src/extensions/io/HFS-C-0095/dispatcher.cc
+new file mode 100644
+index 0000000..3537eb3
+--- /dev/null
++++ b/src/extensions/io/HFS-C-0095/dispatcher.cc
+@@ -0,0 +1,616 @@
++#include <harnessfs/extensions/io/dispatcher.hpp>
++
++#include <algorithm>
++#include <chrono>
++#include <limits>
++#include <optional>
++#include <type_traits>
++#include <utility>
++
++namespace harnessfs::extensions::io {
++namespace {
++
++static_assert(std::is_standard_layout_v<hfs_io_contract_v1>);
++static_assert(std::is_standard_layout_v<hfs_io_request_v1>);
++static_assert(std::is_standard_layout_v<hfs_io_response_v1>);
++static_assert(std::is_standard_layout_v<hfs_io_extension_v1>);
++static_assert(sizeof(std::uint32_t) == 4);
++static_assert(sizeof(std::uint64_t) == 8);
++
++template <class Range>
++bool all_zero(const Range& bytes) noexcept {
++  return std::all_of(std::begin(bytes), std::end(bytes),
++                     [](auto value) { return value == 0; });
++}
++
++template <class Range, class Size>
++std::optional<std::uint64_t> byte_sum(const Range& buffers,
++                                      Size size) noexcept {
++  std::uint64_t total = 0;
++  for (const auto& buffer : buffers) {
++    const auto value = static_cast<std::uint64_t>(size(buffer));
++    if (value > std::numeric_limits<std::uint64_t>::max() - total) {
++      return std::nullopt;
++    }
++    total += value;
++  }
++  return total;
++}
++
++bool known_hook(Hook hook) noexcept {
++  switch (hook) {
++    case Hook::submission:
++    case Hook::buffer:
++    case Hook::verified_read:
++    case Hook::ec_operation: return true;
++  }
++  return false;
++}
++
++std::uint64_t amplification_cap(const Contract& contract) noexcept {
++  return
++      contract.logical_length * contract.amplification_limit_ppm /
++      UINT64_C(1'000'000);
++}
++
++bool valid_resources(const Contract& contract, std::uint64_t allocation,
++                     std::uint64_t physical) noexcept {
++  return allocation <= contract.allocation_limit_bytes &&
++         allocation <= kMaximumAllocationBytes &&
++         physical <= contract.physical_io_limit_bytes &&
++         physical <= amplification_cap(contract) &&
++         physical <= kMaximumPhysicalIoBytes;
++}
++
++bool valid_contract(const Contract& contract, std::uint64_t now) noexcept {
++  return contract.operation_id != 0 && contract.logical_length != 0 &&
++         contract.logical_length <= kMaximumLogicalBytes &&
++         !all_zero(contract.payload_checksum) &&
++         !all_zero(contract.receipt_digest) && contract.deadline_ns > now &&
++         contract.timeout_ns != 0 &&
++         contract.timeout_ns <= kMaximumTimeoutNs &&
++         contract.deadline_ns - now <= contract.timeout_ns &&
++         contract.cancellation_token != 0 &&
++         contract.cancellation_generation != 0 &&
++         contract.allocation_limit_bytes <= kMaximumAllocationBytes &&
++         contract.physical_io_limit_bytes <= kMaximumPhysicalIoBytes &&
++         contract.amplification_limit_ppm != 0 &&
++         contract.amplification_limit_ppm <= kMaximumAmplificationPpm &&
++         contract.retry_limit <= kMaximumRetryLimit &&
++         contract.retry_attempt <= contract.retry_limit;
++}
++
++bool valid_operation_shape(const Operation& operation) noexcept {
++  if (!known_hook(operation.hook) ||
++      operation.inputs.size() > HFS_IO_MAX_BUFFERS_V1 ||
++      operation.output_capacities.size() > HFS_IO_MAX_BUFFERS_V1) {
++    return false;
++  }
++  const auto input_bytes = byte_sum(
++      operation.inputs, [](const auto& input) { return input.size(); });
++  const auto output_bytes = byte_sum(
++      operation.output_capacities, [](std::size_t capacity) { return capacity; });
++  if (!input_bytes || !output_bytes ||
++      *input_bytes > amplification_cap(operation.contract) ||
++      *output_bytes > operation.contract.allocation_limit_bytes) {
++    return false;
++  }
++  for (const auto input : operation.inputs) {
++    if (input.empty() && operation.hook != Hook::ec_operation) return false;
++  }
++
++  switch (operation.hook) {
++    case Hook::submission:
++      return operation.ec.mode == EcMode::none &&
++             operation.inputs.size() == 1 &&
++             operation.inputs.front().size() ==
++                 operation.contract.logical_length &&
++             operation.output_capacities.empty();
++    case Hook::buffer:
++    case Hook::verified_read:
++      return operation.ec.mode == EcMode::none &&
++             operation.inputs.size() == 1 &&
++             operation.inputs.front().size() ==
++                 operation.contract.logical_length &&
++             operation.output_capacities.size() == 1 &&
++             operation.output_capacities.front() >=
++                 operation.contract.logical_length;
++    case Hook::ec_operation: {
++      const auto width = operation.ec.data_shards +
++                         operation.ec.parity_shards;
++      if (operation.ec.matrix_id == 0 || operation.ec.data_shards == 0 ||
++          operation.ec.data_shards > 4 || operation.ec.parity_shards == 0 ||
++          operation.ec.parity_shards > 2 || width > HFS_IO_MAX_BUFFERS_V1 ||
++          operation.ec.missing_mask >= (UINT32_C(1) << width)) {
++        return false;
++      }
++      if (operation.ec.mode == EcMode::encode) {
++        return operation.ec.missing_mask == 0 &&
++               operation.inputs.size() == 1 &&
++               operation.inputs.front().size() ==
++                   operation.contract.logical_length &&
++               operation.output_capacities.size() == width;
++      }
++      if (operation.ec.mode == EcMode::decode) {
++        return operation.ec.missing_mask != 0 &&
++               operation.inputs.size() == width &&
++               operation.output_capacities.size() == 1 &&
++               operation.output_capacities.front() >=
++                   operation.contract.logical_length;
++      }
++      return false;
++    }
++  }
++  return false;
++}
++
++hfs_io_hook_v1 abi_hook(Hook hook) noexcept {
++  switch (hook) {
++    case Hook::submission: return HFS_IO_HOOK_SUBMISSION;
++    case Hook::buffer: return HFS_IO_HOOK_BUFFER;
++    case Hook::verified_read: return HFS_IO_HOOK_VERIFIED_READ;
++    case Hook::ec_operation: return HFS_IO_HOOK_EC_OPERATION;
++  }
++  return 0;
++}
++
++hfs_io_ec_mode_v1 abi_ec_mode(EcMode mode) noexcept {
++  switch (mode) {
++    case EcMode::none: return HFS_IO_EC_NONE;
++    case EcMode::encode: return HFS_IO_EC_ENCODE;
++    case EcMode::decode: return HFS_IO_EC_DECODE;
++  }
++  return UINT32_MAX;
++}
++
++hfs_io_contract_v1 abi_contract(const Contract& contract) noexcept {
++  hfs_io_contract_v1 result{};
++  result.struct_size = HFS_IO_CONTRACT_V1_SIZE;
++  result.abi_version = HFS_IO_EXTENSION_ABI_V1;
++  result.operation_id = contract.operation_id;
++  result.logical_length = contract.logical_length;
++  std::copy(contract.payload_checksum.begin(), contract.payload_checksum.end(),
++            result.payload_checksum);
++  std::copy(contract.receipt_digest.begin(), contract.receipt_digest.end(),
++            result.receipt_digest);
++  result.deadline_ns = contract.deadline_ns;
++  result.timeout_ns = contract.timeout_ns;
++  result.cancellation_token = contract.cancellation_token;
++  result.cancellation_generation = contract.cancellation_generation;
++  result.allocation_limit_bytes = contract.allocation_limit_bytes;
++  result.physical_io_limit_bytes = contract.physical_io_limit_bytes;
++  result.amplification_limit_ppm = contract.amplification_limit_ppm;
++  result.retry_attempt = contract.retry_attempt;
++  result.retry_limit = contract.retry_limit;
++  result.cancelled = contract.cancelled ? 1U : 0U;
++  return result;
++}
++
++bool contract_matches(const hfs_io_contract_v1& abi,
++                      const Contract& contract) noexcept {
++  return abi.struct_size == HFS_IO_CONTRACT_V1_SIZE &&
++         abi.abi_version == HFS_IO_EXTENSION_ABI_V1 &&
++         abi.operation_id == contract.operation_id &&
++         abi.logical_length == contract.logical_length &&
++         std::equal(std::begin(abi.payload_checksum),
++                    std::end(abi.payload_checksum),
++                    contract.payload_checksum.begin()) &&
++         std::equal(std::begin(abi.receipt_digest),
++                    std::end(abi.receipt_digest),
++                    contract.receipt_digest.begin()) &&
++         abi.deadline_ns == contract.deadline_ns &&
++         abi.timeout_ns == contract.timeout_ns &&
++         abi.cancellation_token == contract.cancellation_token &&
++         abi.cancellation_generation == contract.cancellation_generation &&
++         abi.allocation_limit_bytes == contract.allocation_limit_bytes &&
++         abi.physical_io_limit_bytes == contract.physical_io_limit_bytes &&
++         abi.amplification_limit_ppm ==
++             contract.amplification_limit_ppm &&
++         abi.retry_attempt == contract.retry_attempt &&
++         abi.retry_limit == contract.retry_limit &&
++         abi.cancelled == (contract.cancelled ? 1U : 0U) &&
++         all_zero(abi.reserved);
++}
++
++hfs_io_hook_v1_fn hook_function(const hfs_io_extension_v1& extension,
++                                Hook hook) noexcept {
++  switch (hook) {
++    case Hook::submission: return extension.submission;
++    case Hook::buffer: return extension.buffer;
++    case Hook::verified_read: return extension.verified_read;
++    case Hook::ec_operation: return extension.ec_operation;
++  }
++  return nullptr;
++}
++
++bool valid_descriptor(const hfs_io_extension_v1& extension) noexcept {
++  return extension.struct_size == HFS_IO_EXTENSION_V1_SIZE &&
++         extension.abi_version == HFS_IO_EXTENSION_ABI_V1 &&
++         extension.flags == 0 && extension.reserved0 == 0 &&
++         all_zero(extension.reserved);
++}
++
++bool output_shape(const Operation& operation,
++                  const std::vector<Bytes>& buffers) noexcept {
++  if (buffers.size() != operation.output_capacities.size()) return false;
++  for (std::size_t index = 0; index != buffers.size(); ++index) {
++    if (buffers[index].size() > operation.output_capacities[index]) return false;
++  }
++  const auto total =
++      byte_sum(buffers, [](const auto& buffer) { return buffer.size(); });
++  if (!total) return false;
++  switch (operation.hook) {
++    case Hook::submission: return *total == 0;
++    case Hook::buffer:
++    case Hook::verified_read:
++      return *total == operation.contract.logical_length;
++    case Hook::ec_operation:
++      if (operation.ec.mode == EcMode::decode) {
++        return *total == operation.contract.logical_length;
++      }
++      return *total != 0;
++  }
++  return false;
++}
++
++bool valid_prepared(const Operation& request,
++                    const PreparedOperation& prepared) noexcept {
++  const auto output_bytes = byte_sum(
++      prepared.buffers, [](const auto& buffer) { return buffer.size(); });
++  return prepared.contract == request.contract && output_bytes &&
++         output_shape(request, prepared.buffers) &&
++         *output_bytes <= amplification_cap(request.contract) &&
++         prepared.allocated_bytes >= *output_bytes &&
++         valid_resources(request.contract, prepared.allocated_bytes,
++                         prepared.physical_io_bytes) &&
++         prepared.proof.used_single_durability_path &&
++         prepared.proof.used_single_verification_path &&
++         prepared.proof.checksum_verified && prepared.proof.receipt_verified;
++}
++
++bool stopped(const Contract& contract, const Runtime& runtime) noexcept {
++  return contract.cancelled ||
++         runtime.cancelled(contract.cancellation_token,
++                           contract.cancellation_generation);
++}
++
++DispatchResult stopped_result(const Operation& operation,
++                              ExtensionDisposition disposition,
++                              bool fallback) {
++  DispatchResult result;
++  result.code = DispatchCode::cancelled;
++  result.extension = disposition;
++  result.contract = operation.contract;
++  result.used_community_fallback = fallback;
++  return result;
++}
++
++DispatchResult timeout_result(const Operation& operation,
++                              ExtensionDisposition disposition,
++                              bool fallback) {
++  DispatchResult result;
++  result.code = DispatchCode::timed_out;
++  result.extension = disposition;
++  result.contract = operation.contract;
++  result.used_community_fallback = fallback;
++  return result;
++}
++
++}  // namespace
++
++std::uint64_t SteadyRuntime::now_ns() const noexcept {
++  const auto now = std::chrono::steady_clock::now().time_since_epoch();
++  return static_cast<std::uint64_t>(
++      std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
++}
++
++bool SteadyRuntime::cancelled(std::uint64_t,
++                              std::uint64_t) const noexcept {
++  return false;
++}
++
++DispatchResult Dispatcher::dispatch(const Operation& operation,
++                                    CommunityAuthority& community,
++                                    Runtime& runtime,
++                                    ExtensionCandidate extension) const
++    noexcept {
++  DispatchResult result;
++  result.contract = operation.contract;
++  try {
++    const auto initial_now = runtime.now_ns();
++    if (!valid_contract(operation.contract, initial_now) ||
++        !valid_operation_shape(operation)) {
++      result.code = DispatchCode::invalid_request;
++      return result;
++    }
++    if (stopped(operation.contract, runtime)) {
++      return stopped_result(operation, ExtensionDisposition::absent, false);
++    }
++
++    ExtensionDisposition disposition = ExtensionDisposition::absent;
++    std::optional<CandidateOutput> candidate;
++    const auto* descriptor = extension.descriptor;
++    if (descriptor != nullptr) {
++      if (extension.trust != ExtensionTrust::trusted) {
++        disposition = ExtensionDisposition::untrusted;
++      } else if (!valid_descriptor(*descriptor)) {
++        disposition = ExtensionDisposition::incompatible;
++      } else {
++        const auto function = hook_function(*descriptor, operation.hook);
++        if (function == nullptr) {
++          disposition = ExtensionDisposition::unavailable;
++        } else {
++          CandidateOutput scratch;
++          scratch.buffers.reserve(operation.output_capacities.size());
++          for (const auto capacity : operation.output_capacities) {
++            scratch.buffers.emplace_back(capacity);
++          }
++          const auto scratch_bytes = byte_sum(
++              scratch.buffers,
++              [](const auto& buffer) { return buffer.capacity(); });
++          if (!scratch_bytes ||
++              *scratch_bytes > operation.contract.allocation_limit_bytes) {
++            disposition = ExtensionDisposition::bounds_rejected;
++          } else {
++            hfs_io_request_v1 request{};
++            request.struct_size = HFS_IO_REQUEST_V1_SIZE;
++            request.abi_version = HFS_IO_EXTENSION_ABI_V1;
++            request.hook = abi_hook(operation.hook);
++            request.contract = abi_contract(operation.contract);
++            request.input_count =
++                static_cast<std::uint32_t>(operation.inputs.size());
++            request.output_count = static_cast<std::uint32_t>(
++                operation.output_capacities.size());
++            for (std::size_t index = 0; index != operation.inputs.size();
++                 ++index) {
++              request.inputs[index].data = operation.inputs[index].data();
++              request.inputs[index].length = operation.inputs[index].size();
++            }
++            for (std::size_t index = 0; index != scratch.buffers.size();
++                 ++index) {
++              request.outputs[index].data = scratch.buffers[index].data();
++              request.outputs[index].capacity = scratch.buffers[index].size();
++            }
++            request.ec_mode = abi_ec_mode(operation.ec.mode);
++            request.ec_matrix_id = operation.ec.matrix_id;
++            request.ec_data_shards = operation.ec.data_shards;
++            request.ec_parity_shards = operation.ec.parity_shards;
++            request.ec_missing_mask = operation.ec.missing_mask;
++
++            hfs_io_response_v1 response{};
++            response.struct_size = HFS_IO_RESPONSE_V1_SIZE;
++            response.abi_version = HFS_IO_EXTENSION_ABI_V1;
++            response.contract = request.contract;
++            std::int32_t status = HFS_IO_EXTENSION_CALL_FAILED;
++            try {
++              status = function(descriptor->context, &request, &response);
++            } catch (...) {
++              status = HFS_IO_EXTENSION_CALL_PANICKED;
++            }
++            if (stopped(operation.contract, runtime)) {
++              return stopped_result(operation, disposition, false);
++            }
++            if (runtime.now_ns() >= operation.contract.deadline_ns) {
++              return timeout_result(operation, disposition, false);
++            }
++            if (status != HFS_IO_EXTENSION_CALL_OK) {
++              disposition =
++                  status == HFS_IO_EXTENSION_CALL_UNAVAILABLE
++                      ? ExtensionDisposition::unavailable
++                  : (status == HFS_IO_EXTENSION_CALL_PANICKED
++                         ? ExtensionDisposition::panicked
++                         : ExtensionDisposition::failed);
++            } else {
++              const auto input_bytes = byte_sum(
++                  operation.inputs,
++                  [](const auto& input) { return input.size(); });
++              bool valid = input_bytes &&
++                           response.struct_size == HFS_IO_RESPONSE_V1_SIZE &&
++                           response.abi_version == HFS_IO_EXTENSION_ABI_V1 &&
++                           response.outcome == HFS_IO_EXTENSION_CANDIDATE &&
++                           response.flags == 0 && response.reserved0 == 0 &&
++                           all_zero(response.reserved) &&
++                           contract_matches(response.contract,
++                                            operation.contract) &&
++                           response.input_bytes_consumed == *input_bytes &&
++                           response.output_count == request.output_count &&
++                           valid_resources(operation.contract,
++                                           std::max(response.allocated_bytes,
++                                                    *scratch_bytes),
++                                           response.physical_io_bytes);
++              for (std::size_t index = 0; valid &&
++                                           index != scratch.buffers.size();
++                   ++index) {
++                valid = response.output_lengths[index] <=
++                        scratch.buffers[index].size();
++              }
++              for (std::size_t index = scratch.buffers.size();
++                   valid && index != HFS_IO_MAX_BUFFERS_V1; ++index) {
++                valid = response.output_lengths[index] == 0;
++              }
++              for (const auto advice : response.advice) {
++                valid = valid && advice <= kMaximumAdvice;
++              }
++              if (valid) {
++                for (std::size_t index = 0; index != scratch.buffers.size();
++                     ++index) {
++                  scratch.buffers[index].resize(
++                      static_cast<std::size_t>(response.output_lengths[index]));
++                }
++                scratch.allocated_bytes =
++                    std::max(response.allocated_bytes, *scratch_bytes);
++                scratch.physical_io_bytes = response.physical_io_bytes;
++                std::copy(std::begin(response.advice),
++                          std::end(response.advice), scratch.advice.begin());
++                const auto candidate_output_bytes = byte_sum(
++                    scratch.buffers,
++                    [](const auto& buffer) { return buffer.size(); });
++                if (candidate_output_bytes &&
++                    *candidate_output_bytes <=
++                        amplification_cap(operation.contract) &&
++                    output_shape(operation, scratch.buffers)) {
++                  candidate.emplace(std::move(scratch));
++                  disposition = ExtensionDisposition::used;
++                } else {
++                  disposition = ExtensionDisposition::malformed;
++                }
++              } else {
++                disposition = ExtensionDisposition::malformed;
++              }
++            }
++          }
++        }
++      }
++    }
++
++    result.used_community_fallback = !candidate.has_value();
++    PrepareResult prepared;
++    try {
++      prepared = community.prepare(operation,
++                                   candidate ? &*candidate : nullptr);
++    } catch (...) {
++      result.code = DispatchCode::failed_closed;
++      result.extension = disposition;
++      return result;
++    }
++    if (stopped(operation.contract, runtime)) {
++      return stopped_result(operation, disposition,
++                            result.used_community_fallback);
++    }
++    if (runtime.now_ns() >= operation.contract.deadline_ns) {
++      return timeout_result(operation, disposition,
++                            result.used_community_fallback);
++    }
++    if (prepared.code == PrepareCode::candidate_rejected && candidate) {
++      disposition = ExtensionDisposition::candidate_rejected;
++      candidate.reset();
++      result.used_community_fallback = true;
++      try {
++        prepared = community.prepare(operation, nullptr);
++      } catch (...) {
++        result.code = DispatchCode::failed_closed;
++        result.extension = disposition;
++        return result;
++      }
++    }
++    if (prepared.code != PrepareCode::ready) {
++      result.code = DispatchCode::community_rejected;
++      result.extension = disposition;
++      return result;
++    }
++    if (!valid_prepared(operation, prepared.operation)) {
++      result.code = DispatchCode::failed_closed;
++      result.extension = disposition;
++      return result;
++    }
++    if (stopped(operation.contract, runtime)) {
++      return stopped_result(operation, disposition,
++                            result.used_community_fallback);
++    }
++    if (runtime.now_ns() >= operation.contract.deadline_ns) {
++      return timeout_result(operation, disposition,
++                            result.used_community_fallback);
++    }
++
++    CommitResult committed;
++    try {
++      committed = community.commit(operation, prepared.operation);
++    } catch (...) {
++      result.code = DispatchCode::failed_closed;
++      result.extension = disposition;
++      return result;
++    }
++    result.extension = disposition;
++    const auto prepared_output_bytes = byte_sum(
++        prepared.operation.buffers,
++        [](const auto& buffer) { return buffer.size(); });
++    if (committed.contract != operation.contract ||
++        !prepared_output_bytes ||
++        committed.allocated_bytes < *prepared_output_bytes ||
++        !valid_resources(operation.contract, committed.allocated_bytes,
++                         committed.physical_io_bytes) ||
++        (committed.published && operation.hook != Hook::submission) ||
++        (committed.bytes_exposed &&
++         operation.hook != Hook::verified_read) ||
++        (committed.code != CommitCode::success &&
++         (committed.published || committed.bytes_exposed))) {
++      result.code = DispatchCode::failed_closed;
++      return result;
++    }
++    if (runtime.now_ns() >= operation.contract.deadline_ns &&
++        committed.code == CommitCode::success) {
++      result.code = DispatchCode::failed_closed;
++      return result;
++    }
++    if (stopped(operation.contract, runtime) &&
++        committed.code == CommitCode::success) {
++      result.code = DispatchCode::failed_closed;
++      return result;
++    }
++
++    result.allocated_bytes = committed.allocated_bytes;
++    result.physical_io_bytes = committed.physical_io_bytes;
++    result.published = committed.published;
++    result.bytes_exposed = committed.bytes_exposed;
++    switch (committed.code) {
++      case CommitCode::success:
++        result.code = DispatchCode::success;
++        result.buffers = std::move(prepared.operation.buffers);
++        break;
++      case CommitCode::retry:
++        result.code = operation.contract.retry_attempt <
++                              operation.contract.retry_limit
++                          ? DispatchCode::retry
++                          : DispatchCode::failed_closed;
++        break;
++      case CommitCode::cancelled: result.code = DispatchCode::cancelled; break;
++      case CommitCode::timed_out: result.code = DispatchCode::timed_out; break;
++      case CommitCode::rejected:
++        result.code = DispatchCode::community_rejected;
++        break;
++    }
++    return result;
++  } catch (...) {
++    result.code = DispatchCode::failed_closed;
++    result.buffers.clear();
++    result.published = false;
++    result.bytes_exposed = false;
++    return result;
++  }
++}
++
++std::string_view DispatchResult::stable_code() const noexcept {
++  return to_string(code);
++}
++
++std::string_view to_string(DispatchCode code) noexcept {
++  switch (code) {
++    case DispatchCode::success: return "success";
++    case DispatchCode::retry: return "retry";
++    case DispatchCode::cancelled: return "cancelled";
++    case DispatchCode::timed_out: return "timed_out";
++    case DispatchCode::invalid_request: return "invalid_request";
++    case DispatchCode::community_rejected: return "community_rejected";
++    case DispatchCode::failed_closed: return "failed_closed";
++  }
++  return "failed_closed";
++}
++
++std::string_view to_string(ExtensionDisposition disposition) noexcept {
++  switch (disposition) {
++    case ExtensionDisposition::absent: return "absent";
++    case ExtensionDisposition::untrusted: return "untrusted";
++    case ExtensionDisposition::incompatible: return "incompatible";
++    case ExtensionDisposition::unavailable: return "unavailable";
++    case ExtensionDisposition::failed: return "failed";
++    case ExtensionDisposition::panicked: return "panicked";
++    case ExtensionDisposition::malformed: return "malformed";
++    case ExtensionDisposition::bounds_rejected: return "bounds_rejected";
++    case ExtensionDisposition::candidate_rejected:
++      return "candidate_rejected";
++    case ExtensionDisposition::used: return "used";
++  }
++  return "failed";
++}
++
++}  // namespace harnessfs::extensions::io
+diff --git a/src/extensions/io/HFS-C-0095/hfs-module.cmake b/src/extensions/io/HFS-C-0095/hfs-module.cmake
+new file mode 100644
+index 0000000..d9b03e2
+--- /dev/null
++++ b/src/extensions/io/HFS-C-0095/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME extension_io
++    TYPE STATIC_LIBRARY
++    SOURCES dispatcher.cc
++  )
++  target_include_directories(
++    hfs_extension_io
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c b/tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c
+new file mode 100644
+index 0000000..d76edfc
+--- /dev/null
++++ b/tests/cpp/extensions/io/HFS-C-0095/abi_c11_contract.c
+@@ -0,0 +1,31 @@
++#include <harnessfs/extensions/io/extension.h>
++
++_Static_assert(HFS_IO_MAX_BUFFERS_V1 == 6, "frozen buffer bound");
++_Static_assert(HFS_IO_DIGEST_BYTES_V1 == 32, "frozen digest width");
++
++static int32_t hook(void* context, const hfs_io_request_v1* request,
++                    hfs_io_response_v1* response) {
++  (void)context;
++  if (request->abi_version != HFS_IO_EXTENSION_ABI_V1) {
++    return HFS_IO_EXTENSION_CALL_UNAVAILABLE;
++  }
++  response->outcome = HFS_IO_EXTENSION_CANDIDATE;
++  return HFS_IO_EXTENSION_CALL_OK;
++}
++
++int main(void) {
++  hfs_io_extension_v1 extension = {0};
++  hfs_io_request_v1 request = {0};
++  hfs_io_response_v1 response = {0};
++  extension.struct_size = HFS_IO_EXTENSION_V1_SIZE;
++  extension.abi_version = HFS_IO_EXTENSION_ABI_V1;
++  extension.submission = hook;
++  request.struct_size = HFS_IO_REQUEST_V1_SIZE;
++  request.contract.struct_size = HFS_IO_CONTRACT_V1_SIZE;
++  response.struct_size = HFS_IO_RESPONSE_V1_SIZE;
++  return extension.struct_size == sizeof(extension) &&
++                 request.struct_size == sizeof(request) &&
++                 response.struct_size == sizeof(response)
++             ? 0
++             : 1;
++}
+diff --git a/tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc b/tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc
+new file mode 100644
+index 0000000..42ca2b8
+--- /dev/null
++++ b/tests/cpp/extensions/io/HFS-C-0095/extension_io_contract_test.cc
+@@ -0,0 +1,499 @@
++#include <harnessfs/extensions/io/dispatcher.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <cstring>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::extensions::io;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++Bytes bytes(std::string_view value) {
++  return Bytes(value.begin(), value.end());
++}
++
++class FakeRuntime final : public Runtime {
++ public:
++  std::uint64_t now{100};
++  bool is_cancelled{};
++
++  [[nodiscard]] std::uint64_t now_ns() const noexcept override { return now; }
++  [[nodiscard]] bool cancelled(std::uint64_t token,
++                               std::uint64_t generation) const noexcept override {
++    return is_cancelled && token == 7 && generation == 9;
++  }
++};
++
++Contract contract(std::size_t logical_length) {
++  Contract value;
++  value.operation_id = 41;
++  value.logical_length = logical_length;
++  value.payload_checksum.fill(0x31);
++  value.receipt_digest.fill(0x72);
++  value.deadline_ns = 1'100;
++  value.timeout_ns = 1'000;
++  value.cancellation_token = 7;
++  value.cancellation_generation = 9;
++  value.allocation_limit_bytes = 1'024;
++  value.physical_io_limit_bytes = 64;
++  value.amplification_limit_ppm = 8'000'000;
++  value.retry_limit = 2;
++  return value;
++}
++
++Operation operation(Hook hook, const Bytes& payload) {
++  Operation result;
++  result.hook = hook;
++  result.contract = contract(payload.size());
++  result.inputs.push_back(payload);
++  if (hook == Hook::buffer || hook == Hook::verified_read) {
++    result.output_capacities.push_back(payload.size());
++  } else if (hook == Hook::ec_operation) {
++    result.output_capacities = {payload.size(), payload.size(), payload.size()};
++    result.ec = {EcMode::encode, 0x01030201U, 2, 1, 0};
++  }
++  return result;
++}
++
++enum class CallbackMode {
++  normal,
++  unavailable,
++  failed,
++  panicked_status,
++  corrupt_contract,
++  excessive_physical,
++  excessive_advice,
++  excessive_output,
++  late,
++  cancel,
++};
++
++struct CallbackContext {
++  CallbackMode mode{CallbackMode::normal};
++  FakeRuntime* runtime{};
++  unsigned calls{};
++  hfs_io_request_v1 last_request{};
++};
++
++extern "C" std::int32_t extension_hook(
++    void* opaque, const hfs_io_request_v1* request,
++    hfs_io_response_v1* response) {
++  auto& context = *static_cast<CallbackContext*>(opaque);
++  ++context.calls;
++  context.last_request = *request;
++  if (context.mode == CallbackMode::unavailable) {
++    return HFS_IO_EXTENSION_CALL_UNAVAILABLE;
++  }
++  if (context.mode == CallbackMode::failed) {
++    return HFS_IO_EXTENSION_CALL_FAILED;
++  }
++  if (context.mode == CallbackMode::panicked_status) {
++    return HFS_IO_EXTENSION_CALL_PANICKED;
++  }
++  if (context.mode == CallbackMode::late) context.runtime->now = 1'100;
++  if (context.mode == CallbackMode::cancel) context.runtime->is_cancelled = true;
++
++  response->outcome = HFS_IO_EXTENSION_CANDIDATE;
++  response->input_bytes_consumed = 0;
++  for (std::uint32_t index = 0; index != request->input_count; ++index) {
++    response->input_bytes_consumed += request->inputs[index].length;
++  }
++  response->output_count = request->output_count;
++  for (std::uint32_t index = 0; index != request->output_count; ++index) {
++    const auto length =
++        context.mode == CallbackMode::excessive_output
++            ? request->outputs[index].capacity
++            : std::min(request->outputs[index].capacity,
++                       request->contract.logical_length);
++    response->output_lengths[index] = length;
++    response->allocated_bytes += request->outputs[index].capacity;
++    for (std::uint64_t offset = 0; offset != length; ++offset) {
++      request->outputs[index].data[offset] =
++          context.mode == CallbackMode::corrupt_contract
++              ? static_cast<std::uint8_t>('X')
++              : request->inputs[0].data[(offset + index) %
++                                        request->inputs[0].length];
++    }
++  }
++  response->physical_io_bytes = request->contract.logical_length;
++  if (context.mode == CallbackMode::corrupt_contract) {
++    ++response->contract.retry_limit;
++  }
++  if (context.mode == CallbackMode::excessive_physical) {
++    response->physical_io_bytes = request->contract.physical_io_limit_bytes + 1;
++  }
++  if (context.mode == CallbackMode::excessive_advice) {
++    response->advice[0] = kMaximumAdvice + 1;
++  }
++  return HFS_IO_EXTENSION_CALL_OK;
++}
++
++extern "C" std::int32_t throwing_hook(
++    void*, const hfs_io_request_v1*, hfs_io_response_v1*) {
++  throw std::runtime_error("extension unwound across its C entry point");
++}
++
++hfs_io_extension_v1 descriptor(CallbackContext* context,
++                               hfs_io_hook_v1_fn function = extension_hook) {
++  hfs_io_extension_v1 result{};
++  result.struct_size = HFS_IO_EXTENSION_V1_SIZE;
++  result.abi_version = HFS_IO_EXTENSION_ABI_V1;
++  result.context = context;
++  result.submission = function;
++  result.buffer = function;
++  result.verified_read = function;
++  result.ec_operation = function;
++  return result;
++}
++
++ExtensionCandidate trusted(const hfs_io_extension_v1& extension) {
++  return {&extension, ExtensionTrust::trusted};
++}
++
++class RecordingCommunity final : public CommunityAuthority {
++ public:
++  explicit RecordingCommunity(Bytes fallback) : fallback_(std::move(fallback)) {}
++
++  PrepareResult prepare(const Operation& request,
++                        const CandidateOutput* candidate) override {
++    ++prepare_calls;
++    saw_candidates.push_back(candidate != nullptr);
++    if (candidate != nullptr && reject_candidate) {
++      return {PrepareCode::candidate_rejected, {}};
++    }
++    PreparedOperation prepared;
++    prepared.contract = request.contract;
++    if (candidate != nullptr) {
++      prepared.buffers = candidate->buffers;
++      prepared.allocated_bytes = candidate->allocated_bytes;
++      prepared.physical_io_bytes = candidate->physical_io_bytes;
++    } else {
++      switch (request.hook) {
++        case Hook::submission: break;
++        case Hook::buffer:
++        case Hook::verified_read: prepared.buffers.push_back(fallback_); break;
++        case Hook::ec_operation:
++          if (request.ec.mode == EcMode::decode) {
++            prepared.buffers.push_back(fallback_);
++          } else {
++            for (std::size_t index = 0;
++                 index != request.output_capacities.size(); ++index) {
++              prepared.buffers.push_back(fallback_);
++            }
++          }
++          break;
++      }
++      for (const auto& output : prepared.buffers) {
++        prepared.allocated_bytes += output.size();
++      }
++      prepared.physical_io_bytes = request.contract.logical_length;
++    }
++    prepared.proof = {true, true, true, true};
++    if (malformed_prepare) ++prepared.contract.retry_limit;
++    return {PrepareCode::ready, std::move(prepared)};
++  }
++
++  CommitResult commit(const Operation& request,
++                      const PreparedOperation& prepared) override {
++    ++commit_calls;
++    CommitResult result;
++    result.code = commit_code;
++    result.contract = request.contract;
++    result.allocated_bytes = prepared.allocated_bytes;
++    result.physical_io_bytes = prepared.physical_io_bytes;
++    result.published = publish || request.hook == Hook::submission;
++    result.bytes_exposed = expose || request.hook == Hook::verified_read;
++    return result;
++  }
++
++  Bytes fallback_;
++  unsigned prepare_calls{};
++  unsigned commit_calls{};
++  std::vector<bool> saw_candidates;
++  bool reject_candidate{};
++  bool malformed_prepare{};
++  bool publish{};
++  bool expose{};
++  CommitCode commit_code{CommitCode::success};
++};
++
++void every_hook_crosses_the_same_bounded_community_path() {
++  const auto payload = bytes("data");
++  FakeRuntime runtime;
++  CallbackContext callback{CallbackMode::normal, &runtime};
++  auto extension = descriptor(&callback);
++
++  for (const auto hook : {Hook::submission, Hook::buffer,
++                          Hook::verified_read, Hook::ec_operation}) {
++    RecordingCommunity community(payload);
++    const auto request = operation(hook, payload);
++    const auto result =
++        Dispatcher{}.dispatch(request, community, runtime, trusted(extension));
++    REQUIRE(result);
++    REQUIRE(result.extension == ExtensionDisposition::used);
++    REQUIRE(!result.used_community_fallback);
++    REQUIRE(community.prepare_calls == 1);
++    REQUIRE(community.commit_calls == 1);
++    REQUIRE(community.saw_candidates == std::vector<bool>{true});
++    REQUIRE(result.contract == request.contract);
++    REQUIRE(result.allocated_bytes <= request.contract.allocation_limit_bytes);
++    REQUIRE(result.physical_io_bytes <=
++            request.contract.physical_io_limit_bytes);
++    REQUIRE(callback.last_request.contract.logical_length == payload.size());
++    REQUIRE(callback.last_request.contract.retry_limit == 2);
++    REQUIRE(callback.last_request.contract.cancellation_token == 7);
++    REQUIRE(callback.last_request.contract.allocation_limit_bytes == 1'024);
++    REQUIRE(callback.last_request.contract.amplification_limit_ppm ==
++            8'000'000);
++    if (hook == Hook::submission) REQUIRE(result.published);
++    if (hook == Hook::verified_read) REQUIRE(result.bytes_exposed);
++  }
++  REQUIRE(callback.calls == 4);
++}
++
++void unavailable_invalid_mixed_and_unwinding_extensions_fall_back() {
++  const auto payload = bytes("safe");
++  const auto request = operation(Hook::buffer, payload);
++  FakeRuntime runtime;
++
++  RecordingCommunity absent(payload);
++  auto result = Dispatcher{}.dispatch(request, absent, runtime);
++  REQUIRE(result && result.used_community_fallback);
++  REQUIRE(result.extension == ExtensionDisposition::absent);
++  REQUIRE(result.buffers == std::vector<Bytes>{payload});
++
++  CallbackContext callback{CallbackMode::normal, &runtime};
++  auto extension = descriptor(&callback);
++  RecordingCommunity untrusted(payload);
++  result = Dispatcher{}.dispatch(
++      request, untrusted, runtime,
++      {&extension, ExtensionTrust::untrusted});
++  REQUIRE(result && result.extension == ExtensionDisposition::untrusted);
++  REQUIRE(callback.calls == 0);
++
++  extension.abi_version++;
++  RecordingCommunity mixed_descriptor(payload);
++  result = Dispatcher{}.dispatch(request, mixed_descriptor, runtime,
++                                 trusted(extension));
++  REQUIRE(result && result.extension == ExtensionDisposition::incompatible);
++  REQUIRE(callback.calls == 0);
++
++  extension = descriptor(&callback);
++  callback.mode = CallbackMode::corrupt_contract;
++  RecordingCommunity mixed_response(payload);
++  result = Dispatcher{}.dispatch(request, mixed_response, runtime,
++                                 trusted(extension));
++  REQUIRE(result && result.extension == ExtensionDisposition::malformed);
++  REQUIRE(result.used_community_fallback);
++  REQUIRE(result.buffers == std::vector<Bytes>{payload});
++
++  for (const auto mode : {CallbackMode::unavailable, CallbackMode::failed,
++                          CallbackMode::panicked_status,
++                          CallbackMode::excessive_physical,
++                          CallbackMode::excessive_advice}) {
++    callback.mode = mode;
++    RecordingCommunity community(payload);
++    result = Dispatcher{}.dispatch(request, community, runtime,
++                                   trusted(extension));
++    REQUIRE(result && result.used_community_fallback);
++    REQUIRE(community.saw_candidates == std::vector<bool>{false});
++  }
++
++  extension = descriptor(nullptr, throwing_hook);
++  RecordingCommunity unwind(payload);
++  result = Dispatcher{}.dispatch(request, unwind, runtime, trusted(extension));
++  REQUIRE(result && result.extension == ExtensionDisposition::panicked);
++  REQUIRE(result.used_community_fallback);
++}
++
++void community_rejects_candidate_before_fallback_and_commit() {
++  const auto payload = bytes("bind");
++  const auto request = operation(Hook::verified_read, payload);
++  FakeRuntime runtime;
++  CallbackContext callback{CallbackMode::normal, &runtime};
++  auto extension = descriptor(&callback);
++  RecordingCommunity community(payload);
++  community.reject_candidate = true;
++
++  const auto result =
++      Dispatcher{}.dispatch(request, community, runtime, trusted(extension));
++  REQUIRE(result);
++  REQUIRE(result.extension == ExtensionDisposition::candidate_rejected);
++  REQUIRE(result.used_community_fallback);
++  REQUIRE(community.prepare_calls == 2);
++  REQUIRE(community.commit_calls == 1);
++  REQUIRE(community.saw_candidates == std::vector<bool>({true, false}));
++  REQUIRE(result.buffers == std::vector<Bytes>{payload});
++  REQUIRE(result.bytes_exposed);
++}
++
++void timeout_and_cancellation_stop_before_community_side_effects() {
++  const auto payload = bytes("stop");
++  const auto request = operation(Hook::buffer, payload);
++
++  FakeRuntime late_runtime;
++  CallbackContext late{CallbackMode::late, &late_runtime};
++  auto extension = descriptor(&late);
++  RecordingCommunity late_community(payload);
++  auto result = Dispatcher{}.dispatch(request, late_community, late_runtime,
++                                      trusted(extension));
++  REQUIRE(result.code == DispatchCode::timed_out);
++  REQUIRE(late_community.prepare_calls == 0);
++  REQUIRE(late_community.commit_calls == 0);
++  REQUIRE(result.buffers.empty() && !result.published && !result.bytes_exposed);
++
++  FakeRuntime cancel_runtime;
++  CallbackContext cancel{CallbackMode::cancel, &cancel_runtime};
++  extension = descriptor(&cancel);
++  RecordingCommunity cancel_community(payload);
++  result = Dispatcher{}.dispatch(request, cancel_community, cancel_runtime,
++                                 trusted(extension));
++  REQUIRE(result.code == DispatchCode::cancelled);
++  REQUIRE(cancel_community.prepare_calls == 0);
++  REQUIRE(cancel_community.commit_calls == 0);
++
++  auto already_cancelled = request;
++  already_cancelled.contract.cancelled = true;
++  RecordingCommunity pre_cancel(payload);
++  result = Dispatcher{}.dispatch(already_cancelled, pre_cancel, cancel_runtime);
++  REQUIRE(result.code == DispatchCode::cancelled);
++  REQUIRE(pre_cancel.prepare_calls == 0);
++}
++
++void malformed_community_or_commit_results_fail_closed() {
++  const auto payload = bytes("lock");
++  const auto request = operation(Hook::buffer, payload);
++  FakeRuntime runtime;
++
++  RecordingCommunity malformed(payload);
++  malformed.malformed_prepare = true;
++  auto result = Dispatcher{}.dispatch(request, malformed, runtime);
++  REQUIRE(result.code == DispatchCode::failed_closed);
++  REQUIRE(malformed.commit_calls == 0);
++  REQUIRE(result.buffers.empty());
++
++  RecordingCommunity publication_bypass(payload);
++  publication_bypass.publish = true;
++  result = Dispatcher{}.dispatch(request, publication_bypass, runtime);
++  REQUIRE(result.code == DispatchCode::failed_closed);
++  REQUIRE(result.buffers.empty());
++
++  RecordingCommunity retry(payload);
++  retry.commit_code = CommitCode::retry;
++  result = Dispatcher{}.dispatch(request, retry, runtime);
++  REQUIRE(result.code == DispatchCode::retry);
++  REQUIRE(result.buffers.empty());
++
++  auto exhausted_request = request;
++  exhausted_request.contract.retry_attempt =
++      exhausted_request.contract.retry_limit;
++  RecordingCommunity exhausted(payload);
++  exhausted.commit_code = CommitCode::retry;
++  result = Dispatcher{}.dispatch(exhausted_request, exhausted, runtime);
++  REQUIRE(result.code == DispatchCode::failed_closed);
++}
++
++void request_and_resource_bounds_fail_before_any_hook() {
++  const auto payload = bytes("edge");
++  const auto base = operation(Hook::buffer, payload);
++  FakeRuntime runtime;
++  CallbackContext callback{CallbackMode::normal, &runtime};
++  const auto extension = descriptor(&callback);
++
++  std::vector<Operation> invalid;
++  invalid.push_back(base);
++  invalid.back().contract.logical_length++;
++  invalid.push_back(base);
++  invalid.back().contract.payload_checksum.fill(0);
++  invalid.push_back(base);
++  invalid.back().contract.receipt_digest.fill(0);
++  invalid.push_back(base);
++  invalid.back().contract.deadline_ns = runtime.now;
++  invalid.push_back(base);
++  invalid.back().contract.timeout_ns = kMaximumTimeoutNs + 1;
++  invalid.push_back(base);
++  invalid.back().contract.retry_attempt = 3;
++  invalid.push_back(base);
++  invalid.back().contract.allocation_limit_bytes = 2;
++  invalid.push_back(base);
++  invalid.back().contract.amplification_limit_ppm = 0;
++
++  for (const auto& request : invalid) {
++    RecordingCommunity community(payload);
++    const auto result = Dispatcher{}.dispatch(request, community, runtime,
++                                              trusted(extension));
++    REQUIRE(result.code == DispatchCode::invalid_request);
++    REQUIRE(community.prepare_calls == 0 && community.commit_calls == 0);
++  }
++  REQUIRE(callback.calls == 0);
++}
++
++void ec_decode_shape_is_bounded_too() {
++  const auto payload = bytes("cold");
++  Operation decode;
++  decode.hook = Hook::ec_operation;
++  decode.contract = contract(payload.size());
++  decode.inputs = {payload, payload, payload};
++  decode.output_capacities = {payload.size()};
++  decode.ec = {EcMode::decode, 0x01030201U, 2, 1, 0b100};
++  FakeRuntime runtime;
++  CallbackContext callback{CallbackMode::normal, &runtime};
++  auto extension = descriptor(&callback);
++  RecordingCommunity community(payload);
++  const auto result =
++      Dispatcher{}.dispatch(decode, community, runtime, trusted(extension));
++  REQUIRE(result);
++  REQUIRE(result.buffers == std::vector<Bytes>{payload});
++}
++
++void ec_output_amplification_is_measured_not_merely_reported() {
++  const auto payload = bytes("cold");
++  auto encode = operation(Hook::ec_operation, payload);
++  encode.output_capacities = {16, 16, 16};
++  FakeRuntime runtime;
++  CallbackContext callback{CallbackMode::excessive_output, &runtime};
++  auto extension = descriptor(&callback);
++  RecordingCommunity community(payload);
++  const auto result =
++      Dispatcher{}.dispatch(encode, community, runtime, trusted(extension));
++  REQUIRE(result);
++  REQUIRE(result.extension == ExtensionDisposition::malformed);
++  REQUIRE(result.used_community_fallback);
++  REQUIRE(result.buffers ==
++          std::vector<Bytes>({payload, payload, payload}));
++  REQUIRE(result.physical_io_bytes <= encode.contract.physical_io_limit_bytes);
++}
++
++}  // namespace
++
++int main() {
++  try {
++    every_hook_crosses_the_same_bounded_community_path();
++    unavailable_invalid_mixed_and_unwinding_extensions_fall_back();
++    community_rejects_candidate_before_fallback_and_commit();
++    timeout_and_cancellation_stop_before_community_side_effects();
++    malformed_community_or_commit_results_fail_closed();
++    request_and_resource_bounds_fail_before_any_hook();
++    ec_decode_shape_is_bounded_too();
++    ec_output_amplification_is_measured_not_merely_reported();
++  } catch (const std::exception& error) {
++    std::cerr << error.what() << '\n';
++    return 1;
++  }
++  return 0;
++}
+diff --git a/tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake b/tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake
+new file mode 100644
+index 0000000..5b4a82a
+--- /dev/null
++++ b/tests/cpp/extensions/io/HFS-C-0095/hfs-module.cmake
+@@ -0,0 +1,29 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  hfs_add_cpp_module(
++    NAME extension_io_contract
++    TYPE TEST
++    SOURCES extension_io_contract_test.cc
++    MODULE_DEPENDENCIES extension_io
++  )
++  target_include_directories(
++    hfs_extension_io_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.extension_io_contract
++    PROPERTIES LABELS "cpp;unit;extension-io-spi" TIMEOUT 30
++  )
++
++  find_program(HFS_C0095_C11_COMPILER NAMES cc clang gcc REQUIRED)
++  add_test(
++    NAME extension_io.abi_c11_contract
++    COMMAND "${HFS_C0095_C11_COMPILER}" -std=c11 -Wall -Wextra -Werror
++            -pedantic-errors -I "${HFS_REPOSITORY_ROOT}/include"
++            "${CMAKE_CURRENT_LIST_DIR}/abi_c11_contract.c"
++            -o "${CMAKE_CURRENT_BINARY_DIR}/extension-io-abi-c11-contract"
++  )
++  set_tests_properties(
++    extension_io.abi_c11_contract
++    PROPERTIES LABELS "cpp;unit;extension-io-spi" TIMEOUT 30
++  )
++endif()

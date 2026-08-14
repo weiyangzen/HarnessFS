@@ -1,0 +1,325 @@
+{
+  "acceptance": "without Enterprise code, newest valid full/incremental chains created on every Community topology restore into an empty replacement cluster; every namespace/content root, identity, feature, and policy verifies before serving, incomplete or corrupt chains fail closed, force-new-cluster rotates epoch and keys and fences the old cluster, stale old-epoch credentials and delayed requests cannot mutate either cluster, retries remain idempotent, and the measured schedule proves the Design's 24-hour RPO target with published RPO/RTO",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "991e026dc479b9e2631423dd0b5054bd517adaa9824dae3c0be468dd494df0dc",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/restore/restore.hpp",
+    "src/cli/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0087/restore_command.cc",
+    "src/control/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0087/restore_contract.cc",
+    "src/restore/hfs-module.cmake",
+    "src/restore/restore.cc",
+    "tests/disaster_recovery/restore/hfs-module.cmake",
+    "tests/disaster_recovery/restore/restore_cli_contract.cmake",
+    "tests/disaster_recovery/restore/restore_contract_test.cc",
+    "tools/disaster_recovery/hfs-module.cmake",
+    "tools/disaster_recovery/runner.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/restore/restore.hpp",
+    "src/cli/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0087/restore_command.cc",
+    "src/control/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0087/restore_contract.cc",
+    "src/restore/hfs-module.cmake",
+    "src/restore/restore.cc",
+    "tests/disaster_recovery/restore/hfs-module.cmake",
+    "tests/disaster_recovery/restore/restore_cli_contract.cmake",
+    "tests/disaster_recovery/restore/restore_contract_test.cc",
+    "tools/disaster_recovery/hfs-module.cmake",
+    "tools/disaster_recovery/runner.cc"
+  ],
+  "claim_id": "hfs-c-0087-1786437071-90301f147f",
+  "commands": [
+    {
+      "argv": [
+        "/bin/bash",
+        "<immutable-card, recursive-handoff, ownership, preimage, dependency-evidence, authority-pin, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 de525a075737747f811e60329138a3b3276932bbc158f6cb4b7b15df684a56c0. Handoff, claim, worker result, exact binary patch, and worker LOC auditor matched every recursive digest, identity, and authority pin. The four dependency evidence files matched their pinned digests; exactly 12 unique patch paths were covered by the six owned path families and absent in their recorded preimages; blueprint and registry bytes matched the card preimages; HFS-C-0087 remained [_]; final evidence, the controller-generated candidate, and the disaster-recovery live profile were absent; and git apply --check --binary passed before integration."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "A fresh offline Release configure and aggregate C++20 product build passed to 100%, including hfs_restore, hfs_restore_control, hfs, hfsd, hfs-disaster-recovery-runner, and every registered product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "A fresh Debug configure/build passed all 98/98 registered unit, CLI, disaster-recovery, fault, property, model, package, upgrade, and build-contract tests; all four disaster-recovery-labelled tests passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^snapshot-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "snapshot-fault",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "Exactly 1/1 snapshot-fault test passed, preserving checkpoint and MVCC snapshot recovery behavior."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^rebalance-GC-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rebalance-GC-fault",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "Exactly 1/1 rebalance-GC-fault test passed, preserving relocation, proof-gated deletion, and restart behavior."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^fencing-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fencing-fault",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "Exactly 2/2 fencing-fault tests passed: the established capability fencing matrix and the disaster-restore fencing/idempotency contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "Exactly 4/4 backup-export, signed-chain/sink, disaster-restore state-machine, and restore CLI/runner tests passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$",
+        "--repeat",
+        "until-fail:100"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0087-master.8k2F8X",
+      "result": "All four disaster-recovery tests passed 100 consecutive executions each. The restore state-machine repeatedly proved unique newest valid signed full/incremental selection on Community topologies 2, 3, and 4; exact bound-state and content-root import into an empty replacement; fail-closed incomplete, corrupt, untrusted, ambiguous, unavailable, nonempty-target, unsupported-topology, and missed-RPO cases; source fencing before target identity; cluster UUID, configuration epoch, credential-key, and fencing-key rotation; old and cross-cluster stale-credential rejection for every mutation kind; interruption resume, conflict refusal, and operation retry idempotency. The CLI/runner repeatedly published measured RPO/RTO and rejected a schedule exceeding the 86400-second target."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0087/hfs-c-0087-1786437071-90301f147f/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0087/hfs-c-0087-1786437071-90301f147f/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0087/hfs-c-0087-1786437071-90301f147f/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 db16c68debeced50d58d9c145d0e853dab793c1d11721962e4cf1bec7dae63b5: additions=1819, deletions=0, total=1819, total<=planned_max 4600, total<max_exclusive 5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; the pinned generation-10 selector matched and Enterprise remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<controller exact-postimage reconstruction plus reverse-patch, pending-item, profile-absence, and protected-surface audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all 12 declared canonical postimages byte-for-byte and executable-mode-for-executable-mode, and git apply --reverse --check --binary passed. Blueprint sha256 d25edfdd3456059fedcc7f9595333b3106ff52f46b62a2b75e598a66b1219202 and registry sha256 4d1d5eb79313870d73052a287658ec896730081ff937bb7d7bc82801af3ec981 retained their exact card preimages; HFS-C-0087 remained [_], disaster-recovery remained absent from live profiles, and final evidence plus the controller-generated candidate remained absent. The Master did not target the derived Gantt or any unrelated canonical product path."
+    }
+  ],
+  "deliverable": "signed-chain selection, empty-cluster bootstrap, complete root reconciliation, force-new-cluster key/epoch rotation, old-cluster fencing, and disaster-recovery runner",
+  "handoff_digest": "f7c8bb2f4b2a29afc4102e76264c080c7445f3dc624eb5b38232750fd02e20fb",
+  "integration_card_sha256": "de525a075737747f811e60329138a3b3276932bbc158f6cb4b7b15df684a56c0",
+  "integration_id": "master-hfs-c-0087-1786438312-ca4bd9b7",
+  "item_id": "HFS-C-0087",
+  "loc_report": {
+    "additions": 1819,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "991e026dc479b9e2631423dd0b5054bd517adaa9824dae3c0be468dd494df0dc",
+    "planned_max": 4600,
+    "total": 1819,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0087/1786438312-ca4bd9b7/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "disaster-recovery": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning deterministic in-memory repository, cluster, restore, corruption, interruption, credential, topology, and timing fixtures; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/backup/chain/**",
+        "include/harnessfs/backup/export/**",
+        "include/harnessfs/backup/inventory/**",
+        "include/harnessfs/backup/sink/**",
+        "include/harnessfs/restore/**",
+        "src/backup/chain/**",
+        "src/backup/export/**",
+        "src/backup/inventory/**",
+        "src/backup/sink/**",
+        "src/restore/**",
+        "src/cli/extensions/HFS-C-0087/**",
+        "src/control/extensions/HFS-C-0087/**",
+        "tests/disaster_recovery/restore/**",
+        "tools/disaster_recovery/**"
+      ],
+      "oracle": "exit 0; exactly cpp.backup_export_contract, cpp.backup_chain_sink_contract, cpp.disaster_restore_contract, and cpp.disaster_restore_cli_contract pass, proving repository-neutral verified backup creation and a unique newest valid signed full/incremental chain; exact checkpoint/Raft-tail, namespace, manifest/content, identity, format-feature, and policy-root reconciliation into an empty two-, three-, or four-node Community replacement before serving; fail-closed incomplete, corrupt, untrusted, ambiguous, unavailable, nonempty-target, unsupported-topology, and missed-RPO inputs; source fencing before replacement identity; non-reused cluster UUID, advanced configuration epoch, and rotated credential/fencing keys; rejection of stale old-epoch and cross-cluster credentials and delayed requests on both clusters for namespace, content, repair, deletion, and publication mutations; interruption-safe resume, conflict refusal, and idempotent retries; and published measured metadata RPO, restore RTO, maximum schedule gap, and rejection above the 86400-second Community RPO target without Enterprise code",
+      "producer": "HFS-C-0087"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "480c67e3b21379c6520b60ecb3c780ef8c45c5e49bce8dd50cc979798ae3af69",
+  "validated_at": "2026-08-11T09:01:57Z",
+  "validation_registry_digest": "268e9881311bdfeece6b2ad42bf2651b609fde49cbffe76d95fab7ed3918f82a",
+  "worker_claim_sha256": "4caf09bfc1178953dea7ad752d88c000fec298e2ca6e2f278269df70fe666d84",
+  "worker_loc_auditor_sha256": "db16c68debeced50d58d9c145d0e853dab793c1d11721962e4cf1bec7dae63b5",
+  "worker_patch_sha256": "37a57ca0e904df02fb03216add13babf36de997f32d223894deac72638a42feb",
+  "worker_result_sha256": "44a55cfc7f16779924ac83369c91cb9d7f1fd684eb7c8ba8eb901d62a4031f97"
+}

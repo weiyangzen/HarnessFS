@@ -1,0 +1,54 @@
+{
+  "acceptance_transaction_path": "m/0038/1786430812-5bf5600a/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0038/acceptance.yaml",
+  "accepted_evidence_sha256": "fca9d2141dd768f5723d47f9bcd664d0e2ffad18b38273eae42b3e8f7ea7672f",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0038-1786429562-aa9b67b562",
+  "committed_at": "2026-08-11T07:00:02+00:00",
+  "integration_card_sha256": "c4c8eb4dec1637bb62a875798245bc1b31b4a05c4dc862438187d72107d3b7e1",
+  "integration_id": "master-hfs-c-0038-1786430812-5bf5600a",
+  "item_id": "HFS-C-0038",
+  "new_registry_digest": "2bd77b7fa0dd9737ade843d9238a33bc9e0bcb48f219b04feec277264afed684",
+  "old_registry_digest": "de771006a4e69766832baab9a892a9990e6daa0cf164b2db6952b9e5e1ab6fe2",
+  "profile_entries": {
+    "metrics-integration": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^metrics-integration$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs beneath that build tree and uses no persistent fixtures; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/metrics/**",
+        "include/harnessfs/metrics/repair_throttle.hpp",
+        "src/metrics/**",
+        "src/control/status/**",
+        "src/repair/throttle/**",
+        "tests/cpp/metrics/**"
+      ],
+      "oracle": "exit 0; exactly cpp.metrics_integration_contract passes, proving one-screen and Prometheus views independently expose decodable, writable, and self-healing state, capacity and repair reserve, repair risk and ETA, write amplification, fixed-workload p50/p95/p99, and that scheduler repair resources decrease at the pre-admission guard while foreground p99 remains below the frozen admission threshold",
+      "producer": "HFS-C-0038"
+    }
+  },
+  "profile_names": [
+    "metrics-integration"
+  ],
+  "record_digest": "0b4d247cd1794f5087f7023dd8146fe4a7f8e1cf70c870af92397bc7d89f12ae",
+  "registry_after_sha256": "78002c269b21922893f58251ba6eed0c8276157817e559a2f201844f5054e029",
+  "registry_before_sha256": "e51889720edf42e8d6d96fd9357c12c7a2e6680189c0695a12ce723ee4402775",
+  "schema_version": 1,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "committed"
+}

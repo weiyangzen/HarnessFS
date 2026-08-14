@@ -1,0 +1,164 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/coldifier/coldifier.hpp",
+    "src/coldifier/coldifier.cc",
+    "src/coldifier/hfs-module.cmake",
+    "tests/cpp/coldifier/coldifier_contract_test.cc",
+    "tests/cpp/coldifier/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0030-1786419936-c2217ca4a1",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    }
+  ],
+  "completed_at_epoch": 1786422079,
+  "item_id": "HFS-C-0030",
+  "loc_report": {
+    "additions": 1741,
+    "current_patch": {
+      "additions": 1741,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 318,
+          "deletions": 0,
+          "path": "include/harnessfs/coldifier/coldifier.hpp"
+        },
+        {
+          "additions": 828,
+          "deletions": 0,
+          "path": "src/coldifier/coldifier.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/coldifier/hfs-module.cmake"
+        },
+        {
+          "additions": 570,
+          "deletions": 0,
+          "path": "tests/cpp/coldifier/coldifier_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/coldifier/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "adb554fe104ada3ca230ff292debcb9ca57919d489b1c8c7803a46fcce894b1e"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1741,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 318,
+            "deletions": 0,
+            "path": "include/harnessfs/coldifier/coldifier.hpp"
+          },
+          {
+            "additions": 828,
+            "deletions": 0,
+            "path": "src/coldifier/coldifier.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/coldifier/hfs-module.cmake"
+          },
+          {
+            "additions": 570,
+            "deletions": 0,
+            "path": "tests/cpp/coldifier/coldifier_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/coldifier/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "adb554fe104ada3ca230ff292debcb9ca57919d489b1c8c7803a46fcce894b1e",
+        "total": 1741
+      }
+    ],
+    "files": [
+      {
+        "additions": 318,
+        "deletions": 0,
+        "path": "include/harnessfs/coldifier/coldifier.hpp"
+      },
+      {
+        "additions": 828,
+        "deletions": 0,
+        "path": "src/coldifier/coldifier.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/coldifier/hfs-module.cmake"
+      },
+      {
+        "additions": 570,
+        "deletions": 0,
+        "path": "tests/cpp/coldifier/coldifier_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/coldifier/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+    "planned_max": 4700,
+    "total": 1741
+  },
+  "patch_sha256": "adb554fe104ada3ca230ff292debcb9ca57919d489b1c8c7803a46fcce894b1e",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786419936-c2217ca4a1",
+  "schema_version": 2,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "status": "self_tested",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9"
+}

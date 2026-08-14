@@ -1,0 +1,109 @@
+{
+  "authority_epoch": "sealed-enterprise-successor-0d6964ca-c639-448c-af80-ce369b2d0f0e",
+  "blueprint_digest": "4be8443a3234a2b82679029088aeae7f33ce01e6ded649f824d58f2e4c827579",
+  "declared_producers": {
+    "enterprise-approval": "HFS-E-0040",
+    "enterprise-audit": "HFS-E-0044",
+    "enterprise-audit-chain": "HFS-E-0067",
+    "enterprise-audit-chain-core": "HFS-E-0042",
+    "enterprise-audit-export": "HFS-E-0043",
+    "enterprise-benchmark": "HFS-E-0050",
+    "enterprise-benchmark-protocol": "HFS-E-0048",
+    "enterprise-benchmark-system-adapters": "HFS-E-0065",
+    "enterprise-benchmark-workload-corpus": "HFS-E-0049",
+    "enterprise-benchmark-workloads": "HFS-E-0066",
+    "enterprise-boundary": "HFS-E-0023",
+    "enterprise-capacity-reserve": "HFS-E-0031",
+    "enterprise-control-performance": "HFS-E-0051",
+    "enterprise-data-lifecycle": "HFS-E-0064",
+    "enterprise-data-relocation": "HFS-E-0035",
+    "enterprise-data-repair": "HFS-E-0063",
+    "enterprise-ec-performance": "HFS-E-0054",
+    "enterprise-entitlement": "HFS-E-0026",
+    "enterprise-entitlement-core": "HFS-E-0024",
+    "enterprise-five-voter": "HFS-E-0029",
+    "enterprise-five-voter-membership": "HFS-E-0027",
+    "enterprise-five-voter-recovery": "HFS-E-0028",
+    "enterprise-fleet-policy": "HFS-E-0046",
+    "enterprise-hedged-performance": "HFS-E-0053",
+    "enterprise-io-performance": "HFS-E-0052",
+    "enterprise-leak-scan": "HFS-E-0059",
+    "enterprise-lifecycle": "HFS-E-0038",
+    "enterprise-membership-evacuation": "HFS-E-0061",
+    "enterprise-membership-lifecycle": "HFS-E-0062",
+    "enterprise-membership-resize": "HFS-E-0034",
+    "enterprise-operations": "HFS-E-0047",
+    "enterprise-package": "HFS-E-0057",
+    "enterprise-performance": "HFS-E-0056",
+    "enterprise-pg-placement": "HFS-E-0030",
+    "enterprise-private-build": "HFS-E-0022",
+    "enterprise-provenance": "HFS-E-0058",
+    "enterprise-rbac": "HFS-E-0041",
+    "enterprise-rbac-core": "HFS-E-0039",
+    "enterprise-release-isolation": "HFS-E-0060",
+    "enterprise-repair-cert": "HFS-E-0032",
+    "enterprise-repair-performance": "HFS-E-0055",
+    "enterprise-scale-admission": "HFS-E-0025",
+    "enterprise-scale-recovery": "HFS-E-0036",
+    "enterprise-status": "HFS-E-0045",
+    "enterprise-superset-lint": "HFS-E-0023",
+    "enterprise-topology": "HFS-E-0033",
+    "enterprise-upgrade-retirement": "HFS-E-0037"
+  },
+  "generation": 1,
+  "phase": "enterprise",
+  "profiles": {
+    "item-loc-budget": {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "{claim_card}",
+        "--result",
+        "{result}",
+        "--patch",
+        "{patch}"
+      ],
+      "artifact_policy": "generated checksum-bound JSON report only; no source mutation",
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "immutable claim origin",
+        "complete lineage manifests",
+        "current structural digest"
+      ],
+      "oracle": "exit 0; executor/auditor totals match, total <= planned_max and total < 5000",
+      "owner": "repository execution baseline",
+      "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06"
+    },
+    "selector-transition": {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "artifact_policy": "generated transition report only",
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "Artifacts/execution/blueprint_state.yaml",
+        "Artifacts/enterprise/execution/sealed_successor.yaml"
+      ],
+      "oracle": "complete old-or-new selector tuple and phase-isolation proof",
+      "owner": "shared execution specification",
+      "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06"
+    }
+  },
+  "registry_digest": "0e12c4f9fc485123b19c7f7faa327effeaa494092fed4268419fae156b24288b",
+  "schema_version": 1,
+  "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06"
+}

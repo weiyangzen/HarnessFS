@@ -1,0 +1,164 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "changed_paths": [
+    "include/harnessfs/locator/journal.hpp",
+    "src/locator/hfs-module.cmake",
+    "src/locator/journal.cc",
+    "tests/cpp/locator/hfs-module.cmake",
+    "tests/cpp/locator/locator_replay_test.cc"
+  ],
+  "claim_id": "hfs-c-0015-1786328402-e4950b15f6",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    }
+  ],
+  "completed_at_epoch": 1786329387,
+  "item_id": "HFS-C-0015",
+  "loc_report": {
+    "additions": 1782,
+    "current_patch": {
+      "additions": 1782,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 314,
+          "deletions": 0,
+          "path": "include/harnessfs/locator/journal.hpp"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/locator/hfs-module.cmake"
+        },
+        {
+          "additions": 1000,
+          "deletions": 0,
+          "path": "src/locator/journal.cc"
+        },
+        {
+          "additions": 6,
+          "deletions": 0,
+          "path": "tests/cpp/locator/hfs-module.cmake"
+        },
+        {
+          "additions": 450,
+          "deletions": 0,
+          "path": "tests/cpp/locator/locator_replay_test.cc"
+        }
+      ],
+      "patch_sha256": "6362e4a38523fcda8abcbdfa3b8733ceb55952cf3f537b760b23298f5eb1effe"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1782,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 314,
+            "deletions": 0,
+            "path": "include/harnessfs/locator/journal.hpp"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/locator/hfs-module.cmake"
+          },
+          {
+            "additions": 1000,
+            "deletions": 0,
+            "path": "src/locator/journal.cc"
+          },
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "tests/cpp/locator/hfs-module.cmake"
+          },
+          {
+            "additions": 450,
+            "deletions": 0,
+            "path": "tests/cpp/locator/locator_replay_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "6362e4a38523fcda8abcbdfa3b8733ceb55952cf3f537b760b23298f5eb1effe",
+        "total": 1782
+      }
+    ],
+    "files": [
+      {
+        "additions": 314,
+        "deletions": 0,
+        "path": "include/harnessfs/locator/journal.hpp"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/locator/hfs-module.cmake"
+      },
+      {
+        "additions": 1000,
+        "deletions": 0,
+        "path": "src/locator/journal.cc"
+      },
+      {
+        "additions": 6,
+        "deletions": 0,
+        "path": "tests/cpp/locator/hfs-module.cmake"
+      },
+      {
+        "additions": 450,
+        "deletions": 0,
+        "path": "tests/cpp/locator/locator_replay_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4600,
+    "total": 1782
+  },
+  "patch_sha256": "6362e4a38523fcda8abcbdfa3b8733ceb55952cf3f537b760b23298f5eb1effe",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786328402-e4950b15f6",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "self_tested",
+  "validation_registry_digest": "f00f02a737340c9b691504eb2623b8acf3f753f01e0cd4b392ba04088d596ce9"
+}

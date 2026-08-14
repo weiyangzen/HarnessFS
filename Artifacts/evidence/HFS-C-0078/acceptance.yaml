@@ -1,0 +1,223 @@
+{
+  "acceptance": "nonempty allow cases authorize only their frozen identity, object, operation, term, session, and lifetime; alteration, widening, replay outside scope, expiry, unknown issuer, and malformed encoding fail without mutation or information-bearing fallback",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/capability/authorization/authorization.hpp",
+    "include/harnessfs/capability/token/token.hpp",
+    "src/capability/authorization/authorization.cc",
+    "src/capability/authorization/hfs-module.cmake",
+    "src/capability/token/hfs-module.cmake",
+    "src/capability/token/token.cc",
+    "tests/cpp/capability/authorization/authorization_contract_test.cc",
+    "tests/cpp/capability/authorization/hfs-module.cmake",
+    "tests/cpp/capability/token/hfs-module.cmake",
+    "tests/cpp/capability/token/token_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/capability/authorization/authorization.hpp",
+    "include/harnessfs/capability/token/token.hpp",
+    "src/capability/authorization/authorization.cc",
+    "src/capability/authorization/hfs-module.cmake",
+    "src/capability/token/hfs-module.cmake",
+    "src/capability/token/token.cc",
+    "tests/cpp/capability/authorization/authorization_contract_test.cc",
+    "tests/cpp/capability/authorization/hfs-module.cmake",
+    "tests/cpp/capability/token/hfs-module.cmake",
+    "tests/cpp/capability/token/token_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0078-1786404242-6722591853",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, dependency, authority, and patch-applicability verification>"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 f50d88ac1cbd88a2254185ff007fef4b5d12fd920b172bea7cbcfa4f9573d142 before the deadline. Handoff, claim, worker result, patch, and auditor digests matched every recursive binding and authority pin; the ten unique changed paths were exactly patch-declared, owned, absent at their preimages, and cleanly applicable. HFS-C-0024 dependency evidence matched sha256 3f44ae2069bdb5ca38b52ba8047e82150c64d6ff06fb06b58e9132e15f4e2593, Git HEAD matched cf74c55552df5fdec8fd51a3b9b6eba870f72030, HFS-C-0078 remained [_], and final evidence, candidate, and Master result were absent."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0078/hfs-c-0078-1786404242-6722591853/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0078/hfs-c-0078-1786404242-6722591853/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0078/hfs-c-0078-1786404242-6722591853/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 fdc21db86348918040b9181143e7e7acc6fd5eda92e8dbc509b3bf2fd13e3dc4 with valid=true and errors=[]; additions=1042, deletions=0, total=1042, total<=planned_max 3900, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/fresh-cpp-build.WRD8dq",
+      "result": "A fresh offline C++20 aggregate configure and build passed with warning-denying module flags, including hfs_capability_token, hfs_capability_authorization, and every previously registered product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/fresh-cpp-unit.MCbJ7y",
+      "result": "All 53/53 freshly configured and built C++ unit, property, conformance, lifecycle, integration, security, Raft, and build-contract tests passed, including cpp.capability_token_contract and cpp.capability_authorization_contract."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<warning-clean ASan/UBSan builds and executions of both capability contracts with the declared session dependency>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "capability-contract-sanitizers",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/fresh-capability-sanitize.aG3URh",
+      "result": "Separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 builds executed the complete token and authorization contracts with no compiler diagnostics, sanitizer findings, undefined behavior, or leaks."
+    },
+    {
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition runner for both capability contracts>"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "capability-contract-repetition",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/fresh-cpp-unit.MCbJ7y",
+      "result": "The freshly built token and authorization contract executables each passed 1000/1000 consecutive process executions, covering exact allow scope, all-byte alteration, signed widening, stale term/session replay, lifetime and session expiry, unknown issuers, malformed lengths, bounded trust, and no mutation on denial."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline independent canonical-payload and HMAC-SHA-256 differential>"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "independent-hmac-differential",
+      "result": "Python independently reconstructed the 176-byte canonical signed payload and reproduced signature d57d23ac1e27d6b88720ab6ff960eea06af1c0e94794fcb786e7c3f4915de855 for the 208-byte token, exactly matching the C++ contract vector."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remains sealed at 67 nodes and 242 edges, and every selector pin matches the immutable card."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[] for all 103 items, 295 edges, topological closure, the single HFS-C-0001 root, selector, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline controller exact-patch reconstruction, reverse-check, protected-surface, pending-item, and dependency audit>"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch passed and every canonical postimage equals the immutable patch reconstructed from stored empty preimages; git apply --reverse --check --binary passed. Blueprint sha256 b7a362c74337dafee4c453846d13e53729ed529a07c7ca296cbb3e6ce89f48f1, registry sha256 ab95b20340ac4a125f0f389f08570df5515fbe0bcd6ba34887afdab87414a21b, dependency evidence, and Git HEAD retained their exact pre-apply bytes; HFS-C-0078 remained [_], and final evidence and acceptance candidate remained absent."
+    }
+  ],
+  "deliverable": "signed term/session/object/operation-scoped capability tokens with bounded lifetime and default-deny authorization",
+  "handoff_digest": "d1810d37bde5d054ce715188de57a4a73e17d74de6e8ce2c47f75473d89d2298",
+  "integration_card_sha256": "f50d88ac1cbd88a2254185ff007fef4b5d12fd920b172bea7cbcfa4f9573d142",
+  "integration_id": "master-hfs-c-0078-1786405007-0e179674",
+  "item_id": "HFS-C-0078",
+  "loc_report": {
+    "additions": 1042,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+    "planned_max": 3900,
+    "total": 1042,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0078/1786405007-0e179674/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "validated_at": "2026-08-10T23:42:59Z",
+  "validation_registry_digest": "5bf8b380bd2f2d2883670764d913bb2bae882f2c12f739f5350fccc31384419e",
+  "worker_claim_sha256": "516d6129f63b4734de7a99cd76b068f1c7ee02cc0a193c5ae68568e238229939",
+  "worker_loc_auditor_sha256": "fdc21db86348918040b9181143e7e7acc6fd5eda92e8dbc509b3bf2fd13e3dc4",
+  "worker_patch_sha256": "c134a593d757ba2abf5faa2059cbc5d434a32e872b37cadb46a069e3ee17fc67",
+  "worker_result_sha256": "732b2f899b7adcf3635d13b3d4423c0b1bd0f0a580e70104fe5f6ab148ffdb84"
+}

@@ -1,0 +1,1700 @@
+diff --git a/include/harnessfs/raft/checkpoint/checkpoint.hpp b/include/harnessfs/raft/checkpoint/checkpoint.hpp
+new file mode 100644
+index 0000000..63cf433
+--- /dev/null
++++ b/include/harnessfs/raft/checkpoint/checkpoint.hpp
+@@ -0,0 +1,147 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <harnessfs/raft/core/core.hpp>
++
++namespace harnessfs::raft::checkpoint {
++
++using core::Bytes;
++using core::LogEntry;
++using core::LogIndex;
++using core::Term;
++
++enum class CheckpointErrc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  not_found,
++  io_error,
++  corrupt_checkpoint,
++  unsupported_version,
++  stale_checkpoint,
++  tail_mismatch,
++  size_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    CheckpointErrc error) noexcept {
++  switch (error) {
++    case CheckpointErrc::none: return "none";
++    case CheckpointErrc::invalid_argument: return "invalid_argument";
++    case CheckpointErrc::not_found: return "not_found";
++    case CheckpointErrc::io_error: return "io_error";
++    case CheckpointErrc::corrupt_checkpoint: return "corrupt_checkpoint";
++    case CheckpointErrc::unsupported_version: return "unsupported_version";
++    case CheckpointErrc::stale_checkpoint: return "stale_checkpoint";
++    case CheckpointErrc::tail_mismatch: return "tail_mismatch";
++    case CheckpointErrc::size_limit: return "size_limit";
++  }
++  return "unknown";
++}
++
++struct CheckpointError {
++  CheckpointErrc code{CheckpointErrc::none};
++  int system_error{};
++  std::uint64_t detail{};
++  std::string message;
++};
++
++struct Status {
++  CheckpointError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == CheckpointErrc::none;
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  [[nodiscard]] static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  [[nodiscard]] static Result failure(CheckpointErrc code, std::string message,
++                                      int system_error = 0,
++                                      std::uint64_t detail = 0) {
++    Result result;
++    result.error_ = {code, system_error, detail, std::move(message)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const CheckpointError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  CheckpointError error_{};
++};
++
++// Opaque state-machine bytes captured exactly after last_included_index.  The
++// term and membership epoch bind the checkpoint to the Raft history and voter
++// configuration that produced it.
++struct Checkpoint {
++  LogIndex last_included_index{};
++  Term last_included_term{};
++  std::uint64_t membership_epoch{};
++  Bytes state;
++
++  friend bool operator==(const Checkpoint&, const Checkpoint&) = default;
++};
++
++struct RecoveryImage {
++  Checkpoint checkpoint;
++  std::vector<LogEntry> committed_tail;
++  LogIndex commit_index{};
++};
++
++// Owns one checksummed, versioned checkpoint file.  Installation writes and
++// fsyncs a same-directory temporary file, atomically renames it, and fsyncs the
++// directory.  Restart therefore observes the old or new complete checkpoint,
++// never a partially installed image.
++class DurableCheckpoint {
++ public:
++  static constexpr std::size_t kMaximumStateBytes = 64U * 1024U * 1024U;
++
++  [[nodiscard]] static Result<std::unique_ptr<DurableCheckpoint>> open(
++      const std::filesystem::path& path);
++  ~DurableCheckpoint();
++
++  DurableCheckpoint(const DurableCheckpoint&) = delete;
++  DurableCheckpoint& operator=(const DurableCheckpoint&) = delete;
++
++  [[nodiscard]] const std::optional<Checkpoint>& installed() const noexcept;
++
++  // committed_index/term prove that the state-machine snapshot does not run
++  // ahead of the local durable Raft commit point.
++  [[nodiscard]] Status install(const Checkpoint& checkpoint,
++                               LogIndex committed_index,
++                               Term committed_term);
++
++  // Reconstructs the state from the installed checkpoint plus the exact
++  // contiguous Raft suffix.  Only entries at or below durable_commit are
++  // returned for application; a missing committed entry fails closed.
++  [[nodiscard]] Result<RecoveryImage> recover(
++      const std::vector<LogEntry>& raft_tail,
++      LogIndex durable_commit) const;
++
++ private:
++  struct Impl;
++  explicit DurableCheckpoint(std::unique_ptr<Impl> impl);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::raft::checkpoint
+diff --git a/include/harnessfs/raft/membership/membership.hpp b/include/harnessfs/raft/membership/membership.hpp
+new file mode 100644
+index 0000000..faba963
+--- /dev/null
++++ b/include/harnessfs/raft/membership/membership.hpp
+@@ -0,0 +1,189 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <harnessfs/raft/core/core.hpp>
++
++namespace harnessfs::raft::membership {
++
++using core::LogIndex;
++using core::NodeId;
++
++enum class MembershipErrc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  unsafe_topology,
++  unsupported_mode,
++  change_in_progress,
++  no_change_in_progress,
++  stale_review,
++  replacement_not_caught_up,
++  unsafe_change,
++  quorum_unavailable,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    MembershipErrc error) noexcept {
++  switch (error) {
++    case MembershipErrc::none: return "none";
++    case MembershipErrc::invalid_argument: return "invalid_argument";
++    case MembershipErrc::unsafe_topology: return "unsafe_topology";
++    case MembershipErrc::unsupported_mode: return "unsupported_mode";
++    case MembershipErrc::change_in_progress: return "change_in_progress";
++    case MembershipErrc::no_change_in_progress: return "no_change_in_progress";
++    case MembershipErrc::stale_review: return "stale_review";
++    case MembershipErrc::replacement_not_caught_up:
++      return "replacement_not_caught_up";
++    case MembershipErrc::unsafe_change: return "unsafe_change";
++    case MembershipErrc::quorum_unavailable: return "quorum_unavailable";
++  }
++  return "unknown";
++}
++
++struct MembershipError {
++  MembershipErrc code{MembershipErrc::none};
++  std::string message;
++};
++
++struct Status {
++  MembershipError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == MembershipErrc::none;
++  }
++  [[nodiscard]] static Status success() { return {}; }
++  [[nodiscard]] static Status failure(MembershipErrc code,
++                                      std::string message) {
++    return {{code, std::move(message)}};
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  [[nodiscard]] static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  [[nodiscard]] static Result failure(MembershipErrc code,
++                                      std::string message) {
++    Result result;
++    result.error_ = {code, std::move(message)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const MembershipError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  MembershipError error_{};
++};
++
++enum class VoterRole : std::uint8_t { storage = 1, external_witness = 2 };
++enum class ClusterMode : std::uint8_t {
++  three_storage_voters = 1,
++  two_storage_and_witness = 2,
++};
++
++// These are physical failure-domain identities, not display labels.  A set is
++// eligible for the service-HA claim only when all three dimensions are
++// nonempty and pairwise independent across voters.
++struct FailureDomains {
++  std::string host;
++  std::string power;
++  std::string persistent_storage;
++
++  friend bool operator==(const FailureDomains&, const FailureDomains&) = default;
++};
++
++struct Voter {
++  NodeId id{};
++  VoterRole role{VoterRole::storage};
++  FailureDomains domains;
++
++  friend bool operator==(const Voter&, const Voter&) = default;
++};
++
++class VoterSet {
++ public:
++  static constexpr std::size_t kVoterCount = 3;
++  static constexpr std::size_t kQuorum = 2;
++  static constexpr std::size_t kMaximumDomainBytes = 255;
++
++  [[nodiscard]] static Result<VoterSet> create(std::vector<Voter> voters);
++
++  [[nodiscard]] const std::vector<Voter>& voters() const noexcept;
++  [[nodiscard]] ClusterMode mode() const noexcept;
++  [[nodiscard]] bool service_ha_certified() const noexcept;
++  [[nodiscard]] bool contains(NodeId id) const noexcept;
++  [[nodiscard]] const Voter* find(NodeId id) const noexcept;
++  [[nodiscard]] bool has_quorum(
++      const std::vector<NodeId>& acknowledgements) const noexcept;
++  [[nodiscard]] LogIndex replication_quorum_index(
++      const std::vector<std::pair<NodeId, LogIndex>>& matches) const noexcept;
++
++  friend bool operator==(const VoterSet&, const VoterSet&) = default;
++
++ private:
++  VoterSet(std::vector<Voter> voters, ClusterMode mode);
++  std::vector<Voter> voters_;
++  ClusterMode mode_{ClusterMode::three_storage_voters};
++};
++
++struct ChangeReview {
++  std::string change_id;
++  NodeId reviewer_id{};
++  std::uint64_t expected_epoch{};
++  LogIndex replacement_match_index{};
++};
++
++enum class MembershipPhase : std::uint8_t { stable = 1, joint = 2 };
++
++// Membership transitions use joint consensus.  Exactly one voter may be
++// replaced per transition, the survivor descriptors are immutable, and both
++// the old and new majorities are required until the final configuration is
++// durable.  This makes overlapping and one-step remove/add changes impossible.
++class Membership {
++ public:
++  [[nodiscard]] static Result<Membership> create(VoterSet initial,
++                                                  std::uint64_t epoch = 1);
++
++  [[nodiscard]] const VoterSet& current() const noexcept;
++  [[nodiscard]] const VoterSet* pending() const noexcept;
++  [[nodiscard]] std::uint64_t epoch() const noexcept;
++  [[nodiscard]] MembershipPhase phase() const noexcept;
++  [[nodiscard]] bool joint_configuration_committed() const noexcept;
++
++  [[nodiscard]] Status begin_change(VoterSet replacement,
++                                    const ChangeReview& review,
++                                    LogIndex committed_index);
++  [[nodiscard]] bool can_commit(
++      const std::vector<NodeId>& acknowledgements) const noexcept;
++  [[nodiscard]] LogIndex replication_quorum_index(
++      const std::vector<std::pair<NodeId, LogIndex>>& matches) const noexcept;
++  [[nodiscard]] Status commit_joint_configuration(
++      const std::vector<NodeId>& acknowledgements);
++  [[nodiscard]] Status finalize_change(
++      const std::vector<NodeId>& acknowledgements);
++  [[nodiscard]] Status abort_uncommitted_change();
++
++ private:
++  Membership(VoterSet initial, std::uint64_t epoch);
++  VoterSet current_;
++  std::optional<VoterSet> pending_;
++  std::uint64_t epoch_{};
++  bool joint_committed_{};
++};
++
++}  // namespace harnessfs::raft::membership
+diff --git a/src/raft/checkpoint/checkpoint.cc b/src/raft/checkpoint/checkpoint.cc
+new file mode 100644
+index 0000000..f5c684b
+--- /dev/null
++++ b/src/raft/checkpoint/checkpoint.cc
+@@ -0,0 +1,380 @@
++#include <harnessfs/raft/checkpoint/checkpoint.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <limits>
++#include <system_error>
++
++#include <fcntl.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace harnessfs::raft::checkpoint {
++namespace {
++
++constexpr std::array<std::uint8_t, 8> kMagic{'H', 'F', 'S', 'C', 'K', 'P', 'T', '1'};
++constexpr std::uint32_t kVersion = 1;
++constexpr std::size_t kHeaderBytes = 48;
++constexpr std::size_t kChecksumOffset = 44;
++
++void put_u32(Bytes& bytes, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++void put_u64(Bytes& bytes, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++
++std::uint32_t get_u32(const Bytes& bytes, std::size_t offset) {
++  std::uint32_t value = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(bytes[offset + shift / 8]) << shift;
++  }
++  return value;
++}
++
++std::uint64_t get_u64(const Bytes& bytes, std::size_t offset) {
++  std::uint64_t value = 0;
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    value |= static_cast<std::uint64_t>(bytes[offset + shift / 8]) << shift;
++  }
++  return value;
++}
++
++std::uint32_t crc32c(const std::uint8_t* data, std::size_t size) {
++  std::uint32_t crc = ~std::uint32_t{0};
++  for (std::size_t index = 0; index != size; ++index) {
++    crc ^= data[index];
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f63b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++Status failure(CheckpointErrc code, std::string message, int system_error = 0,
++               std::uint64_t detail = 0) {
++  return {{code, system_error, detail, std::move(message)}};
++}
++
++bool valid_checkpoint(const Checkpoint& checkpoint) {
++  return checkpoint.membership_epoch != 0 &&
++         checkpoint.state.size() <= DurableCheckpoint::kMaximumStateBytes &&
++         ((checkpoint.last_included_index == 0 &&
++           checkpoint.last_included_term == 0) ||
++          (checkpoint.last_included_index != 0 &&
++           checkpoint.last_included_term != 0));
++}
++
++Result<Checkpoint> decode(const Bytes& bytes) {
++  if (bytes.size() < kHeaderBytes ||
++      !std::equal(kMagic.begin(), kMagic.end(), bytes.begin())) {
++    return Result<Checkpoint>::failure(CheckpointErrc::corrupt_checkpoint,
++                                       "invalid checkpoint header");
++  }
++  if (get_u32(bytes, 8) != kVersion) {
++    return Result<Checkpoint>::failure(CheckpointErrc::unsupported_version,
++                                       "unsupported checkpoint version");
++  }
++  const auto state_size = get_u64(bytes, 36);
++  if (state_size > DurableCheckpoint::kMaximumStateBytes ||
++      state_size != bytes.size() - kHeaderBytes) {
++    return Result<Checkpoint>::failure(CheckpointErrc::corrupt_checkpoint,
++                                       "invalid checkpoint state length");
++  }
++  Bytes checked(bytes);
++  const auto expected_checksum = get_u32(checked, kChecksumOffset);
++  std::fill_n(checked.begin() + kChecksumOffset, 4, std::uint8_t{0});
++  if (crc32c(checked.data(), checked.size()) != expected_checksum) {
++    return Result<Checkpoint>::failure(CheckpointErrc::corrupt_checkpoint,
++                                       "checkpoint checksum mismatch");
++  }
++  Checkpoint checkpoint;
++  checkpoint.last_included_index = get_u64(bytes, 12);
++  checkpoint.last_included_term = get_u64(bytes, 20);
++  checkpoint.membership_epoch = get_u64(bytes, 28);
++  checkpoint.state.assign(bytes.begin() + kHeaderBytes, bytes.end());
++  if (!valid_checkpoint(checkpoint)) {
++    return Result<Checkpoint>::failure(CheckpointErrc::corrupt_checkpoint,
++                                       "invalid checkpoint metadata");
++  }
++  return Result<Checkpoint>::success(std::move(checkpoint));
++}
++
++Bytes encode(const Checkpoint& checkpoint) {
++  Bytes bytes;
++  bytes.reserve(kHeaderBytes + checkpoint.state.size());
++  bytes.insert(bytes.end(), kMagic.begin(), kMagic.end());
++  put_u32(bytes, kVersion);
++  put_u64(bytes, checkpoint.last_included_index);
++  put_u64(bytes, checkpoint.last_included_term);
++  put_u64(bytes, checkpoint.membership_epoch);
++  put_u64(bytes, checkpoint.state.size());
++  put_u32(bytes, 0);
++  bytes.insert(bytes.end(), checkpoint.state.begin(), checkpoint.state.end());
++  const auto checksum = crc32c(bytes.data(), bytes.size());
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes[kChecksumOffset + shift / 8] =
++        static_cast<std::uint8_t>(checksum >> shift);
++  }
++  return bytes;
++}
++
++Status write_all(int descriptor, const Bytes& bytes) {
++  std::size_t done = 0;
++  while (done != bytes.size()) {
++    const auto count = ::write(descriptor, bytes.data() + done,
++                               bytes.size() - done);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      return failure(CheckpointErrc::io_error,
++                     "checkpoint write failed", errno);
++    }
++    done += static_cast<std::size_t>(count);
++  }
++  return {};
++}
++
++Result<Bytes> read_file(const std::filesystem::path& path) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (descriptor < 0) {
++    const auto code = errno == ENOENT ? CheckpointErrc::not_found
++                                      : CheckpointErrc::io_error;
++    return Result<Bytes>::failure(code, "checkpoint open failed", errno);
++  }
++  struct stat metadata {};
++  if (::fstat(descriptor, &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
++      metadata.st_size < static_cast<off_t>(kHeaderBytes) ||
++      metadata.st_size > static_cast<off_t>(
++                               kHeaderBytes +
++                               DurableCheckpoint::kMaximumStateBytes)) {
++    const int error = errno;
++    ::close(descriptor);
++    return Result<Bytes>::failure(CheckpointErrc::corrupt_checkpoint,
++                                  "checkpoint is not a bounded regular file",
++                                  error);
++  }
++  Bytes bytes(static_cast<std::size_t>(metadata.st_size));
++  std::size_t done = 0;
++  while (done != bytes.size()) {
++    const auto count = ::read(descriptor, bytes.data() + done,
++                              bytes.size() - done);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      const int error = errno;
++      ::close(descriptor);
++      return Result<Bytes>::failure(CheckpointErrc::io_error,
++                                    "checkpoint read failed", error);
++    }
++    done += static_cast<std::size_t>(count);
++  }
++  ::close(descriptor);
++  return Result<Bytes>::success(std::move(bytes));
++}
++
++}  // namespace
++
++struct DurableCheckpoint::Impl {
++  std::filesystem::path path;
++  std::filesystem::path lock_path;
++  int lock_descriptor{-1};
++  std::optional<Checkpoint> installed;
++
++  ~Impl() {
++    if (lock_descriptor >= 0) {
++      ::flock(lock_descriptor, LOCK_UN);
++      ::close(lock_descriptor);
++    }
++  }
++};
++
++DurableCheckpoint::DurableCheckpoint(std::unique_ptr<Impl> impl)
++    : impl_(std::move(impl)) {}
++
++DurableCheckpoint::~DurableCheckpoint() = default;
++
++Result<std::unique_ptr<DurableCheckpoint>> DurableCheckpoint::open(
++    const std::filesystem::path& path) {
++  if (path.empty() || path.filename().empty()) {
++    return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++        CheckpointErrc::invalid_argument, "checkpoint path is empty");
++  }
++  std::error_code error;
++  const auto absolute_path = std::filesystem::absolute(path, error);
++  if (error) {
++    return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++        CheckpointErrc::io_error, "checkpoint path resolution failed",
++        error.value());
++  }
++  std::filesystem::create_directories(absolute_path.parent_path(), error);
++  if (error) {
++    return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++        CheckpointErrc::io_error, "checkpoint directory creation failed",
++        error.value());
++  }
++  auto impl = std::make_unique<Impl>();
++  impl->path = absolute_path;
++  impl->lock_path = absolute_path;
++  impl->lock_path += ".lock";
++  impl->lock_descriptor =
++      ::open(impl->lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW,
++             0600);
++  if (impl->lock_descriptor < 0 ||
++      ::flock(impl->lock_descriptor, LOCK_EX | LOCK_NB) != 0) {
++    const int system_error = errno;
++    if (impl->lock_descriptor >= 0) {
++      ::close(impl->lock_descriptor);
++      impl->lock_descriptor = -1;
++    }
++    return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++        CheckpointErrc::io_error, "checkpoint already has a live writer",
++        system_error);
++  }
++
++  auto bytes = read_file(absolute_path);
++  if (bytes) {
++    auto checkpoint = decode(bytes.value());
++    if (!checkpoint) {
++      return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++          checkpoint.error().code, checkpoint.error().message,
++          checkpoint.error().system_error, checkpoint.error().detail);
++    }
++    impl->installed.emplace(std::move(checkpoint).value());
++  } else if (bytes.error().code != CheckpointErrc::not_found) {
++    return Result<std::unique_ptr<DurableCheckpoint>>::failure(
++        bytes.error().code, bytes.error().message, bytes.error().system_error,
++        bytes.error().detail);
++  }
++  return Result<std::unique_ptr<DurableCheckpoint>>::success(
++      std::unique_ptr<DurableCheckpoint>(
++          new DurableCheckpoint(std::move(impl))));
++}
++
++const std::optional<Checkpoint>& DurableCheckpoint::installed() const noexcept {
++  return impl_->installed;
++}
++
++Status DurableCheckpoint::install(const Checkpoint& checkpoint,
++                                  LogIndex committed_index,
++                                  Term committed_term) {
++  if (!valid_checkpoint(checkpoint) ||
++      checkpoint.last_included_index != committed_index ||
++      checkpoint.last_included_term != committed_term) {
++    return failure(CheckpointErrc::invalid_argument,
++                   "checkpoint must match the proven durable commit point");
++  }
++  if (impl_->installed) {
++    if (checkpoint.last_included_index <
++        impl_->installed->last_included_index) {
++      return failure(CheckpointErrc::stale_checkpoint,
++                     "checkpoint installation would regress the log index");
++    }
++    if (checkpoint.last_included_index ==
++        impl_->installed->last_included_index) {
++      if (checkpoint == *impl_->installed) return {};
++      return failure(CheckpointErrc::corrupt_checkpoint,
++                     "checkpoint index has conflicting content");
++    }
++    if (checkpoint.last_included_term <
++            impl_->installed->last_included_term ||
++        checkpoint.membership_epoch < impl_->installed->membership_epoch) {
++      return failure(
++          CheckpointErrc::stale_checkpoint,
++          "checkpoint would regress its term or membership epoch");
++    }
++  }
++
++  const Bytes bytes = encode(checkpoint);
++  auto temporary = impl_->path;
++  temporary += ".installing";
++  const int descriptor = ::open(temporary.c_str(),
++                                O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC |
++                                    O_NOFOLLOW,
++                                0600);
++  if (descriptor < 0) {
++    return failure(CheckpointErrc::io_error,
++                   "temporary checkpoint open failed", errno);
++  }
++  auto status = write_all(descriptor, bytes);
++  if (status && ::fdatasync(descriptor) != 0) {
++    status = failure(CheckpointErrc::io_error,
++                     "temporary checkpoint sync failed", errno);
++  }
++  const int close_error = ::close(descriptor);
++  if (status && close_error != 0) {
++    status = failure(CheckpointErrc::io_error,
++                     "temporary checkpoint close failed", errno);
++  }
++  if (!status) {
++    ::unlink(temporary.c_str());
++    return status;
++  }
++  if (::rename(temporary.c_str(), impl_->path.c_str()) != 0) {
++    const int system_error = errno;
++    ::unlink(temporary.c_str());
++    return failure(CheckpointErrc::io_error,
++                   "checkpoint rename failed", system_error);
++  }
++  const int directory =
++      ::open(impl_->path.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (directory < 0 || ::fsync(directory) != 0) {
++    const int system_error = errno;
++    if (directory >= 0) ::close(directory);
++    return failure(CheckpointErrc::io_error,
++                   "checkpoint directory sync failed", system_error);
++  }
++  ::close(directory);
++  impl_->installed = checkpoint;
++  return {};
++}
++
++Result<RecoveryImage> DurableCheckpoint::recover(
++    const std::vector<LogEntry>& raft_tail,
++    LogIndex durable_commit) const {
++  if (!impl_->installed) {
++    return Result<RecoveryImage>::failure(
++        CheckpointErrc::not_found, "no installed checkpoint");
++  }
++  const auto& checkpoint = *impl_->installed;
++  if (durable_commit < checkpoint.last_included_index) {
++    return Result<RecoveryImage>::failure(
++        CheckpointErrc::tail_mismatch,
++        "durable commit index precedes the installed checkpoint");
++  }
++  LogIndex expected = checkpoint.last_included_index;
++  Term previous_term = checkpoint.last_included_term;
++  for (const auto& entry : raft_tail) {
++    if (expected == std::numeric_limits<LogIndex>::max() ||
++        entry.index != expected + 1 || entry.term == 0 ||
++        entry.term < previous_term ||
++        entry.command.size() > core::DurableLog::kMaximumCommandBytes) {
++      return Result<RecoveryImage>::failure(
++          CheckpointErrc::tail_mismatch,
++          "Raft tail is not an exact contiguous checkpoint suffix");
++    }
++    expected = entry.index;
++    previous_term = entry.term;
++  }
++  if (expected < durable_commit) {
++    return Result<RecoveryImage>::failure(
++        CheckpointErrc::tail_mismatch,
++        "Raft tail omits a durable committed entry");
++  }
++  RecoveryImage image{checkpoint, {}, durable_commit};
++  for (const auto& entry : raft_tail) {
++    if (entry.index <= durable_commit) image.committed_tail.push_back(entry);
++  }
++  return Result<RecoveryImage>::success(std::move(image));
++}
++
++}  // namespace harnessfs::raft::checkpoint
+diff --git a/src/raft/checkpoint/hfs-module.cmake b/src/raft/checkpoint/hfs-module.cmake
+new file mode 100644
+index 0000000..ca1c920
+--- /dev/null
++++ b/src/raft/checkpoint/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME raft_checkpoint
++    TYPE STATIC_LIBRARY
++    SOURCES checkpoint.cc
++    MODULE_DEPENDENCIES raft_core
++  )
++  target_include_directories(
++    hfs_raft_checkpoint
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/raft/membership/hfs-module.cmake b/src/raft/membership/hfs-module.cmake
+new file mode 100644
+index 0000000..3324627
+--- /dev/null
++++ b/src/raft/membership/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME raft_membership
++    TYPE STATIC_LIBRARY
++    SOURCES membership.cc
++    MODULE_DEPENDENCIES raft_core
++  )
++  target_include_directories(
++    hfs_raft_membership
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/raft/membership/membership.cc b/src/raft/membership/membership.cc
+new file mode 100644
+index 0000000..48b5b1d
+--- /dev/null
++++ b/src/raft/membership/membership.cc
+@@ -0,0 +1,276 @@
++#include <harnessfs/raft/membership/membership.hpp>
++
++#include <algorithm>
++#include <array>
++#include <set>
++
++namespace harnessfs::raft::membership {
++namespace {
++
++bool valid_domain(std::string_view value) {
++  if (value.empty() || value.size() > VoterSet::kMaximumDomainBytes) {
++    return false;
++  }
++  return std::all_of(value.begin(), value.end(), [](unsigned char character) {
++    return character >= 0x21 && character <= 0x7e;
++  });
++}
++
++template <class Projection>
++bool distinct_domains(const std::vector<Voter>& voters, Projection projection) {
++  std::set<std::string_view> values;
++  for (const auto& voter : voters) {
++    const std::string_view value = projection(voter.domains);
++    if (!valid_domain(value) || !values.insert(value).second) {
++      return false;
++    }
++  }
++  return true;
++}
++
++}  // namespace
++
++VoterSet::VoterSet(std::vector<Voter> voters, ClusterMode mode)
++    : voters_(std::move(voters)), mode_(mode) {}
++
++Result<VoterSet> VoterSet::create(std::vector<Voter> voters) {
++  if (voters.size() != kVoterCount) {
++    return Result<VoterSet>::failure(
++        MembershipErrc::invalid_argument,
++        "a Community HA voter set contains exactly three voters");
++  }
++  std::sort(voters.begin(), voters.end(),
++            [](const Voter& left, const Voter& right) {
++              return left.id < right.id;
++            });
++  if (voters.front().id == 0 ||
++      std::adjacent_find(voters.begin(), voters.end(),
++                         [](const Voter& left, const Voter& right) {
++                           return left.id == right.id;
++                         }) != voters.end()) {
++    return Result<VoterSet>::failure(
++        MembershipErrc::invalid_argument,
++        "voter IDs must be distinct and nonzero");
++  }
++
++  std::size_t storage = 0;
++  std::size_t witnesses = 0;
++  for (const auto& voter : voters) {
++    if (voter.role == VoterRole::storage) {
++      ++storage;
++    } else if (voter.role == VoterRole::external_witness) {
++      ++witnesses;
++    } else {
++      return Result<VoterSet>::failure(MembershipErrc::unsupported_mode,
++                                       "unknown voter role");
++    }
++  }
++  ClusterMode mode;
++  if (storage == 3 && witnesses == 0) {
++    mode = ClusterMode::three_storage_voters;
++  } else if (storage == 2 && witnesses == 1) {
++    mode = ClusterMode::two_storage_and_witness;
++  } else {
++    return Result<VoterSet>::failure(
++        MembershipErrc::unsupported_mode,
++        "supported Community HA modes are three storage voters or two storage voters plus one witness");
++  }
++
++  const bool independent =
++      distinct_domains(voters, [](const FailureDomains& value)
++                                  -> const std::string& { return value.host; }) &&
++      distinct_domains(voters, [](const FailureDomains& value)
++                                  -> const std::string& { return value.power; }) &&
++      distinct_domains(voters, [](const FailureDomains& value)
++                                  -> const std::string& {
++        return value.persistent_storage;
++      });
++  if (!independent) {
++    return Result<VoterSet>::failure(
++        MembershipErrc::unsafe_topology,
++        "service-HA voters require independent host, power, and persistent-storage domains");
++  }
++  return Result<VoterSet>::success(VoterSet(std::move(voters), mode));
++}
++
++const std::vector<Voter>& VoterSet::voters() const noexcept { return voters_; }
++ClusterMode VoterSet::mode() const noexcept { return mode_; }
++bool VoterSet::service_ha_certified() const noexcept { return true; }
++
++bool VoterSet::contains(NodeId id) const noexcept { return find(id) != nullptr; }
++
++const Voter* VoterSet::find(NodeId id) const noexcept {
++  const auto found = std::lower_bound(
++      voters_.begin(), voters_.end(), id,
++      [](const Voter& voter, NodeId candidate) { return voter.id < candidate; });
++  return found == voters_.end() || found->id != id ? nullptr : &*found;
++}
++
++bool VoterSet::has_quorum(
++    const std::vector<NodeId>& acknowledgements) const noexcept {
++  std::array<bool, kVoterCount> seen{};
++  std::size_t count = 0;
++  for (NodeId id : acknowledgements) {
++    for (std::size_t index = 0; index != voters_.size(); ++index) {
++      if (voters_[index].id == id && !seen[index]) {
++        seen[index] = true;
++        ++count;
++      }
++    }
++  }
++  return count >= kQuorum;
++}
++
++LogIndex VoterSet::replication_quorum_index(
++    const std::vector<std::pair<NodeId, LogIndex>>& matches) const noexcept {
++  std::array<LogIndex, kVoterCount> progress{};
++  for (const auto& [id, match] : matches) {
++    for (std::size_t index = 0; index != voters_.size(); ++index) {
++      if (voters_[index].id == id) {
++        progress[index] = std::max(progress[index], match);
++      }
++    }
++  }
++  std::sort(progress.begin(), progress.end());
++  return progress[kVoterCount - kQuorum];
++}
++
++Membership::Membership(VoterSet initial, std::uint64_t epoch)
++    : current_(std::move(initial)), epoch_(epoch) {}
++
++Result<Membership> Membership::create(VoterSet initial, std::uint64_t epoch) {
++  if (epoch == 0) {
++    return Result<Membership>::failure(MembershipErrc::invalid_argument,
++                                       "membership epoch must be nonzero");
++  }
++  return Result<Membership>::success(Membership(std::move(initial), epoch));
++}
++
++const VoterSet& Membership::current() const noexcept { return current_; }
++const VoterSet* Membership::pending() const noexcept {
++  return pending_ ? &*pending_ : nullptr;
++}
++std::uint64_t Membership::epoch() const noexcept { return epoch_; }
++MembershipPhase Membership::phase() const noexcept {
++  return pending_ ? MembershipPhase::joint : MembershipPhase::stable;
++}
++bool Membership::joint_configuration_committed() const noexcept {
++  return joint_committed_;
++}
++
++Status Membership::begin_change(VoterSet replacement,
++                                const ChangeReview& review,
++                                LogIndex committed_index) {
++  if (pending_) {
++    return Status::failure(MembershipErrc::change_in_progress,
++                           "a membership change is already in progress");
++  }
++  if (review.change_id.empty() || !current_.contains(review.reviewer_id)) {
++    return Status::failure(
++        MembershipErrc::invalid_argument,
++        "change review must name an existing voter and a nonempty review ID");
++  }
++  if (review.expected_epoch != epoch_) {
++    return Status::failure(MembershipErrc::stale_review,
++                           "change review does not bind the current epoch");
++  }
++  if (epoch_ == UINT64_MAX) {
++    return Status::failure(MembershipErrc::unsafe_change,
++                           "membership epoch space is exhausted");
++  }
++
++  std::size_t common = 0;
++  NodeId added = 0;
++  for (const auto& voter : replacement.voters()) {
++    if (const auto* old = current_.find(voter.id)) {
++      if (*old != voter) {
++        return Status::failure(
++            MembershipErrc::unsafe_change,
++            "a surviving voter cannot change role or failure-domain identity in place");
++      }
++      ++common;
++    } else {
++      added = voter.id;
++    }
++  }
++  if (common != VoterSet::kVoterCount - 1 || added == 0) {
++    return Status::failure(
++        MembershipErrc::unsafe_change,
++        "a reviewed transition must replace exactly one voter");
++  }
++  if (review.replacement_match_index < committed_index) {
++    return Status::failure(
++        MembershipErrc::replacement_not_caught_up,
++        "replacement voter is behind the committed log");
++  }
++  pending_.emplace(std::move(replacement));
++  joint_committed_ = false;
++  return Status::success();
++}
++
++bool Membership::can_commit(
++    const std::vector<NodeId>& acknowledgements) const noexcept {
++  return current_.has_quorum(acknowledgements) &&
++         (!pending_ || pending_->has_quorum(acknowledgements));
++}
++
++LogIndex Membership::replication_quorum_index(
++    const std::vector<std::pair<NodeId, LogIndex>>& matches) const noexcept {
++  const LogIndex current = current_.replication_quorum_index(matches);
++  return pending_ ? std::min(current, pending_->replication_quorum_index(matches))
++                  : current;
++}
++
++Status Membership::commit_joint_configuration(
++    const std::vector<NodeId>& acknowledgements) {
++  if (!pending_) {
++    return Status::failure(MembershipErrc::no_change_in_progress,
++                           "there is no joint configuration to commit");
++  }
++  if (!can_commit(acknowledgements)) {
++    return Status::failure(
++        MembershipErrc::quorum_unavailable,
++        "joint consensus requires a majority of both voter sets");
++  }
++  joint_committed_ = true;
++  return Status::success();
++}
++
++Status Membership::finalize_change(
++    const std::vector<NodeId>& acknowledgements) {
++  if (!pending_) {
++    return Status::failure(MembershipErrc::no_change_in_progress,
++                           "there is no membership change to finalize");
++  }
++  if (!joint_committed_) {
++    return Status::failure(
++        MembershipErrc::unsafe_change,
++        "the joint configuration must commit before finalization");
++  }
++  if (!can_commit(acknowledgements)) {
++    return Status::failure(
++        MembershipErrc::quorum_unavailable,
++        "final configuration requires a majority of both voter sets");
++  }
++  current_ = std::move(*pending_);
++  pending_.reset();
++  joint_committed_ = false;
++  ++epoch_;
++  return Status::success();
++}
++
++Status Membership::abort_uncommitted_change() {
++  if (!pending_) {
++    return Status::failure(MembershipErrc::no_change_in_progress,
++                           "there is no membership change to abort");
++  }
++  if (joint_committed_) {
++    return Status::failure(
++        MembershipErrc::unsafe_change,
++        "a committed joint configuration cannot be abandoned");
++  }
++  pending_.reset();
++  return Status::success();
++}
++
++}  // namespace harnessfs::raft::membership
+diff --git a/tests/cpp/raft/checkpoint/checkpoint_contract_test.cc b/tests/cpp/raft/checkpoint/checkpoint_contract_test.cc
+new file mode 100644
+index 0000000..80f8766
+--- /dev/null
++++ b/tests/cpp/raft/checkpoint/checkpoint_contract_test.cc
+@@ -0,0 +1,201 @@
++#include <harnessfs/raft/checkpoint/checkpoint.hpp>
++
++#include <atomic>
++#include <cstdint>
++#include <exception>
++#include <filesystem>
++#include <fstream>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <unistd.h>
++
++namespace {
++
++using harnessfs::raft::checkpoint::Checkpoint;
++using harnessfs::raft::checkpoint::CheckpointErrc;
++using harnessfs::raft::checkpoint::DurableCheckpoint;
++using harnessfs::raft::core::Bytes;
++using harnessfs::raft::core::LogEntry;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++Bytes bytes(std::string value) { return Bytes(value.begin(), value.end()); }
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    static std::atomic<unsigned> sequence{};
++    path_ = std::filesystem::temp_directory_path() /
++            ("hfs-raft-checkpoint-" + std::to_string(::getpid()) + "-" +
++             std::to_string(sequence.fetch_add(1)));
++    REQUIRE(std::filesystem::create_directory(path_));
++  }
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path_, ignored);
++  }
++  [[nodiscard]] std::filesystem::path checkpoint() const {
++    return path_ / "metadata.checkpoint";
++  }
++
++ private:
++  std::filesystem::path path_;
++};
++
++std::unique_ptr<DurableCheckpoint> open_checkpoint(
++    const std::filesystem::path& path) {
++  auto opened = DurableCheckpoint::open(path);
++  REQUIRE(opened);
++  return std::move(opened).value();
++}
++
++void checkpoint_installation_survives_restart() {
++  TemporaryDirectory directory;
++  const auto path = directory.checkpoint();
++  const Checkpoint expected{4, 2, 9, bytes("materialized namespace at four")};
++  {
++    auto store = open_checkpoint(path);
++    REQUIRE(!store->installed());
++    REQUIRE(store->install(expected, 4, 2));
++    REQUIRE(store->installed() == expected);
++    REQUIRE(store->install(expected, 4, 2));  // idempotent retry
++  }
++  auto restarted = open_checkpoint(path);
++  REQUIRE(restarted->installed() == expected);
++}
++
++void checkpoint_plus_exact_raft_tail_loses_no_commit() {
++  TemporaryDirectory directory;
++  auto store = open_checkpoint(directory.checkpoint());
++  REQUIRE(store->install(Checkpoint{2, 1, 3, bytes("state@2")}, 2, 1));
++  const std::vector<LogEntry> tail{
++      {3, 2, bytes("committed-3")},
++      {4, 2, bytes("committed-4")},
++      {5, 3, bytes("uncommitted-5")},
++  };
++  auto recovered = store->recover(tail, 4);
++  REQUIRE(recovered);
++  REQUIRE(recovered.value().checkpoint.state == bytes("state@2"));
++  REQUIRE(recovered.value().commit_index == 4);
++  REQUIRE(recovered.value().committed_tail.size() == 2);
++  REQUIRE(recovered.value().committed_tail.back().index == 4);
++  REQUIRE(recovered.value().committed_tail.back().command ==
++          bytes("committed-4"));
++}
++
++void missing_or_noncontiguous_committed_tail_fails_closed() {
++  TemporaryDirectory directory;
++  auto store = open_checkpoint(directory.checkpoint());
++  REQUIRE(store->install(Checkpoint{8, 4, 2, bytes("state@8")}, 8, 4));
++
++  auto missing = store->recover({LogEntry{9, 5, bytes("nine")}}, 10);
++  REQUIRE(!missing);
++  REQUIRE(missing.error().code == CheckpointErrc::tail_mismatch);
++
++  auto gap = store->recover({LogEntry{10, 5, bytes("ten")}}, 10);
++  REQUIRE(!gap);
++  REQUIRE(gap.error().code == CheckpointErrc::tail_mismatch);
++
++  auto invalid_term = store->recover({LogEntry{9, 0, bytes("nine")}}, 9);
++  REQUIRE(!invalid_term);
++  REQUIRE(invalid_term.error().code == CheckpointErrc::tail_mismatch);
++
++  auto regressed_term = store->recover({LogEntry{9, 3, bytes("nine")}}, 9);
++  REQUIRE(!regressed_term);
++  REQUIRE(regressed_term.error().code == CheckpointErrc::tail_mismatch);
++
++  auto regressed_commit = store->recover({}, 7);
++  REQUIRE(!regressed_commit);
++  REQUIRE(regressed_commit.error().code == CheckpointErrc::tail_mismatch);
++}
++
++void stale_and_conflicting_checkpoint_installations_are_rejected() {
++  TemporaryDirectory directory;
++  auto store = open_checkpoint(directory.checkpoint());
++  REQUIRE(store->install(Checkpoint{5, 2, 1, bytes("five")}, 5, 2));
++  auto stale = store->install(Checkpoint{4, 2, 1, bytes("four")}, 4, 2);
++  REQUIRE(!stale);
++  REQUIRE(stale.error.code == CheckpointErrc::stale_checkpoint);
++  auto conflicting =
++      store->install(Checkpoint{5, 2, 1, bytes("other-five")}, 5, 2);
++  REQUIRE(!conflicting);
++  REQUIRE(conflicting.error.code == CheckpointErrc::corrupt_checkpoint);
++  auto ahead = store->install(Checkpoint{7, 3, 1, bytes("seven")}, 6, 3);
++  REQUIRE(!ahead);
++  REQUIRE(ahead.error.code == CheckpointErrc::invalid_argument);
++  REQUIRE(store->installed()->state == bytes("five"));
++}
++
++void corruption_and_truncation_are_detected_before_restore() {
++  for (bool truncate : {false, true}) {
++    TemporaryDirectory directory;
++    const auto path = directory.checkpoint();
++    {
++      auto store = open_checkpoint(path);
++      REQUIRE(store->install(Checkpoint{3, 1, 1, bytes("protected-state")},
++                             3, 1));
++    }
++    if (truncate) {
++      std::filesystem::resize_file(path, 20);
++    } else {
++      std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
++      file.seekg(-1, std::ios::end);
++      char value = 0;
++      file.read(&value, 1);
++      value ^= 0x5a;
++      file.seekp(-1, std::ios::end);
++      file.write(&value, 1);
++    }
++    auto rejected = DurableCheckpoint::open(path);
++    REQUIRE(!rejected);
++    REQUIRE(rejected.error().code == CheckpointErrc::corrupt_checkpoint);
++  }
++}
++
++void checkpoint_has_exactly_one_live_writer() {
++  TemporaryDirectory directory;
++  auto first = open_checkpoint(directory.checkpoint());
++  auto second = DurableCheckpoint::open(directory.checkpoint());
++  REQUIRE(!second);
++  REQUIRE(second.error().code == CheckpointErrc::io_error);
++  first.reset();
++  REQUIRE(DurableCheckpoint::open(directory.checkpoint()));
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests = {
++      {"restart checkpoint", checkpoint_installation_survives_restart},
++      {"checkpoint and tail", checkpoint_plus_exact_raft_tail_loses_no_commit},
++      {"tail gaps", missing_or_noncontiguous_committed_tail_fails_closed},
++      {"checkpoint regression",
++       stale_and_conflicting_checkpoint_installations_are_rejected},
++      {"checkpoint corruption",
++       corruption_and_truncation_are_detected_before_restore},
++      {"single checkpoint writer", checkpoint_has_exactly_one_live_writer},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " checkpoint contract tests passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/raft/checkpoint/hfs-module.cmake b/tests/cpp/raft/checkpoint/hfs-module.cmake
+new file mode 100644
+index 0000000..de2fb5a
+--- /dev/null
++++ b/tests/cpp/raft/checkpoint/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME raft_checkpoint_contract
++  TYPE TEST
++  SOURCES checkpoint_contract_test.cc
++  MODULE_DEPENDENCIES raft_checkpoint
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.raft_checkpoint_contract
++    PROPERTIES LABELS "cpp;unit;raft;checkpoint;recovery;Raft-fault" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/raft/membership/hfs-module.cmake b/tests/cpp/raft/membership/hfs-module.cmake
+new file mode 100644
+index 0000000..bb3079b
+--- /dev/null
++++ b/tests/cpp/raft/membership/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME raft_membership_contract
++  TYPE TEST
++  SOURCES membership_contract_test.cc
++  MODULE_DEPENDENCIES raft_membership
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.raft_membership_contract
++    PROPERTIES LABELS "cpp;unit;raft;membership;Raft-fault" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/raft/membership/membership_contract_test.cc b/tests/cpp/raft/membership/membership_contract_test.cc
+new file mode 100644
+index 0000000..bb0c51e
+--- /dev/null
++++ b/tests/cpp/raft/membership/membership_contract_test.cc
+@@ -0,0 +1,205 @@
++#include <harnessfs/raft/membership/membership.hpp>
++
++#include <exception>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace {
++
++using harnessfs::raft::membership::ChangeReview;
++using harnessfs::raft::membership::ClusterMode;
++using harnessfs::raft::membership::FailureDomains;
++using harnessfs::raft::membership::Membership;
++using harnessfs::raft::membership::MembershipErrc;
++using harnessfs::raft::membership::MembershipPhase;
++using harnessfs::raft::membership::Voter;
++using harnessfs::raft::membership::VoterRole;
++using harnessfs::raft::membership::VoterSet;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++Voter voter(std::uint64_t id, VoterRole role = VoterRole::storage,
++            std::string suffix = {}) {
++  if (suffix.empty()) suffix = std::to_string(id);
++  return Voter{id, role,
++               FailureDomains{"host-" + suffix, "power-" + suffix,
++                              "disk-" + suffix}};
++}
++
++VoterSet make_set(std::vector<Voter> voters) {
++  auto result = VoterSet::create(std::move(voters));
++  REQUIRE(result);
++  return std::move(result).value();
++}
++
++void supported_modes_are_domain_certified() {
++  auto ordinary = make_set({voter(3), voter(1), voter(2)});
++  REQUIRE(ordinary.mode() == ClusterMode::three_storage_voters);
++  REQUIRE(ordinary.service_ha_certified());
++  REQUIRE(ordinary.voters()[0].id == 1);
++
++  auto witness = make_set(
++      {voter(1), voter(2), voter(9, VoterRole::external_witness)});
++  REQUIRE(witness.mode() == ClusterMode::two_storage_and_witness);
++  REQUIRE(witness.service_ha_certified());
++  REQUIRE(witness.find(9)->role == VoterRole::external_witness);
++
++  auto too_many_witnesses = VoterSet::create(
++      {voter(1), voter(2, VoterRole::external_witness),
++       voter(3, VoterRole::external_witness)});
++  REQUIRE(!too_many_witnesses);
++  REQUIRE(too_many_witnesses.error().code ==
++          MembershipErrc::unsupported_mode);
++}
++
++void every_advertised_domain_dimension_is_independent() {
++  for (unsigned dimension = 0; dimension != 3; ++dimension) {
++    auto first = voter(1);
++    auto second = voter(2);
++    auto third = voter(3, VoterRole::external_witness);
++    if (dimension == 0) second.domains.host = first.domains.host;
++    if (dimension == 1) second.domains.power = first.domains.power;
++    if (dimension == 2) {
++      second.domains.persistent_storage = first.domains.persistent_storage;
++    }
++    auto rejected =
++        VoterSet::create({std::move(first), std::move(second), std::move(third)});
++    REQUIRE(!rejected);
++    REQUIRE(rejected.error().code == MembershipErrc::unsafe_topology);
++  }
++
++  auto empty_domain = voter(3, VoterRole::external_witness);
++  empty_domain.domains.power.clear();
++  auto rejected = VoterSet::create({voter(1), voter(2), empty_domain});
++  REQUIRE(!rejected);
++  REQUIRE(rejected.error().code == MembershipErrc::unsafe_topology);
++}
++
++void frozen_single_voter_fault_matrix_preserves_progress() {
++  const std::vector<VoterSet> modes{
++      make_set({voter(1), voter(2), voter(3)}),
++      make_set({voter(1), voter(2),
++                voter(3, VoterRole::external_witness)})};
++  for (const auto& mode : modes) {
++    REQUIRE(mode.has_quorum({1, 2, 3}));
++    for (std::uint64_t failed = 1; failed <= 3; ++failed) {
++      std::vector<std::uint64_t> survivors;
++      for (std::uint64_t id = 1; id <= 3; ++id) {
++        if (id != failed) survivors.push_back(id);
++      }
++      REQUIRE(mode.has_quorum(survivors));
++      REQUIRE(!mode.has_quorum({failed}));
++      std::vector<std::pair<std::uint64_t, std::uint64_t>> matches;
++      for (auto id : survivors) matches.emplace_back(id, 17);
++      matches.emplace_back(failed, 16);
++      REQUIRE(mode.replication_quorum_index(matches) == 17);
++    }
++    REQUIRE(!mode.has_quorum({}));
++    REQUIRE(mode.has_quorum({1, 1, 2}));
++    REQUIRE(!mode.has_quorum({1, 1, 77}));
++  }
++}
++
++void reviewed_joint_consensus_rejects_unsafe_and_overlapping_changes() {
++  auto initial = make_set({voter(1), voter(2), voter(3)});
++  auto opened = Membership::create(initial, 7);
++  REQUIRE(opened);
++  auto membership = std::move(opened).value();
++
++  auto two_replacements = make_set({voter(1), voter(4), voter(5)});
++  auto unsafe = membership.begin_change(
++      two_replacements, ChangeReview{"review-a", 1, 7, 20}, 20);
++  REQUIRE(!unsafe);
++  REQUIRE(unsafe.error.code == MembershipErrc::unsafe_change);
++
++  auto replacement = make_set({voter(1), voter(2), voter(4)});
++  auto behind = membership.begin_change(
++      replacement, ChangeReview{"review-b", 2, 7, 19}, 20);
++  REQUIRE(!behind);
++  REQUIRE(behind.error.code == MembershipErrc::replacement_not_caught_up);
++
++  auto stale = membership.begin_change(
++      replacement, ChangeReview{"review-c", 2, 6, 20}, 20);
++  REQUIRE(!stale);
++  REQUIRE(stale.error.code == MembershipErrc::stale_review);
++
++  REQUIRE(membership.begin_change(
++      replacement, ChangeReview{"review-d", 2, 7, 20}, 20));
++  REQUIRE(membership.phase() == MembershipPhase::joint);
++  auto overlap = membership.begin_change(
++      replacement, ChangeReview{"review-e", 2, 7, 20}, 20);
++  REQUIRE(!overlap);
++  REQUIRE(overlap.error.code == MembershipErrc::change_in_progress);
++
++  REQUIRE(!membership.can_commit({1, 3}));  // old majority only
++  REQUIRE(!membership.can_commit({1, 4}));  // new majority only
++  REQUIRE(membership.can_commit({2, 3, 4}));
++  REQUIRE(membership.replication_quorum_index(
++              {{1, 20}, {2, 20}, {3, 19}, {4, 19}}) == 20);
++  auto premature = membership.finalize_change({2, 3, 4});
++  REQUIRE(!premature);
++  REQUIRE(premature.error.code == MembershipErrc::unsafe_change);
++  REQUIRE(membership.commit_joint_configuration({2, 3, 4}));
++  REQUIRE(membership.joint_configuration_committed());
++  REQUIRE(membership.finalize_change({2, 3, 4}));
++  REQUIRE(membership.phase() == MembershipPhase::stable);
++  REQUIRE(membership.epoch() == 8);
++  REQUIRE(membership.current().contains(4));
++  REQUIRE(!membership.current().contains(3));
++}
++
++void committed_joint_configuration_cannot_be_abandoned() {
++  auto opened = Membership::create(
++      make_set({voter(1), voter(2),
++                voter(3, VoterRole::external_witness)}));
++  REQUIRE(opened);
++  auto membership = std::move(opened).value();
++  auto ordinary = make_set({voter(1), voter(2), voter(4)});
++  REQUIRE(membership.begin_change(
++      ordinary, ChangeReview{"replace-witness", 1, 1, 11}, 11));
++  REQUIRE(membership.commit_joint_configuration({1, 2}));
++  auto rejected = membership.abort_uncommitted_change();
++  REQUIRE(!rejected);
++  REQUIRE(rejected.error.code == MembershipErrc::unsafe_change);
++  REQUIRE(membership.finalize_change({1, 2}));
++  REQUIRE(membership.current().mode() ==
++          ClusterMode::three_storage_voters);
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests = {
++      {"supported certified modes", supported_modes_are_domain_certified},
++      {"independent failure domains",
++       every_advertised_domain_dimension_is_independent},
++      {"frozen voter fault matrix",
++       frozen_single_voter_fault_matrix_preserves_progress},
++      {"reviewed joint consensus",
++       reviewed_joint_consensus_rejects_unsafe_and_overlapping_changes},
++      {"committed joint configuration",
++       committed_joint_configuration_cannot_be_abandoned},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " membership contract tests passed\n";
++  return 0;
++}
+diff --git a/tests/fault/raft/hfs-module.cmake b/tests/fault/raft/hfs-module.cmake
+new file mode 100644
+index 0000000..1d4874e
+--- /dev/null
++++ b/tests/fault/raft/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME raft_fault_matrix
++  TYPE TEST
++  SOURCES raft_fault_matrix_test.cc
++  MODULE_DEPENDENCIES raft_checkpoint raft_membership
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.raft_fault_matrix
++    PROPERTIES LABELS "cpp;fault;raft;membership;checkpoint;Raft-fault"
++               TIMEOUT 30
++  )
++endif()
+diff --git a/tests/fault/raft/raft_fault_matrix_test.cc b/tests/fault/raft/raft_fault_matrix_test.cc
+new file mode 100644
+index 0000000..afded05
+--- /dev/null
++++ b/tests/fault/raft/raft_fault_matrix_test.cc
+@@ -0,0 +1,166 @@
++#include <harnessfs/raft/checkpoint/checkpoint.hpp>
++#include <harnessfs/raft/membership/membership.hpp>
++
++#include <atomic>
++#include <cstdint>
++#include <exception>
++#include <filesystem>
++#include <iostream>
++#include <stdexcept>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <unistd.h>
++
++namespace {
++
++namespace checkpoint = harnessfs::raft::checkpoint;
++namespace membership = harnessfs::raft::membership;
++using harnessfs::raft::core::Bytes;
++using harnessfs::raft::core::LogEntry;
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                     \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++Bytes bytes(std::string value) { return Bytes(value.begin(), value.end()); }
++
++membership::Voter voter(std::uint64_t id,
++                        membership::VoterRole role =
++                            membership::VoterRole::storage) {
++  const auto identity = std::to_string(id);
++  return {id, role,
++          {"host-" + identity, "power-" + identity,
++           "persistent-" + identity}};
++}
++
++membership::VoterSet set(std::vector<membership::Voter> voters) {
++  auto created = membership::VoterSet::create(std::move(voters));
++  REQUIRE(created);
++  return std::move(created).value();
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    static std::atomic<unsigned> sequence{};
++    path_ = std::filesystem::temp_directory_path() /
++            ("hfs-raft-fault-" + std::to_string(::getpid()) + "-" +
++             std::to_string(sequence.fetch_add(1)));
++    REQUIRE(std::filesystem::create_directory(path_));
++  }
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path_, ignored);
++  }
++  [[nodiscard]] std::filesystem::path path() const {
++    return path_ / "replacement.checkpoint";
++  }
++
++ private:
++  std::filesystem::path path_;
++};
++
++void run_single_voter_failure_matrix(const membership::VoterSet& voters) {
++  const std::vector<LogEntry> tail{
++      {4, 2, bytes("create:/four")},
++      {5, 2, bytes("rename:/four:/five")},
++      {6, 2, bytes("commit:/five")},
++  };
++  TemporaryDirectory directory;
++  auto opened = checkpoint::DurableCheckpoint::open(directory.path());
++  REQUIRE(opened);
++  auto store = std::move(opened).value();
++  REQUIRE(store->install(
++      checkpoint::Checkpoint{3, 1, 12, bytes("namespace-through-index-3")},
++      3, 1));
++
++  for (const auto& failed : voters.voters()) {
++    std::vector<std::uint64_t> survivors;
++    std::vector<std::pair<std::uint64_t, std::uint64_t>> progress;
++    for (const auto& candidate : voters.voters()) {
++      if (candidate.id == failed.id) {
++        progress.emplace_back(candidate.id, 5);
++      } else {
++        survivors.push_back(candidate.id);
++        progress.emplace_back(candidate.id, 6);
++      }
++    }
++    REQUIRE(voters.has_quorum(survivors));
++    REQUIRE(voters.replication_quorum_index(progress) == 6);
++    auto recovered = store->recover(tail, 6);
++    REQUIRE(recovered);
++    REQUIRE(recovered.value().committed_tail.size() == 3);
++    REQUIRE(recovered.value().committed_tail.back().index == 6);
++    REQUIRE(recovered.value().committed_tail.back().command ==
++            bytes("commit:/five"));
++  }
++
++  for (std::size_t first = 0; first != voters.voters().size(); ++first) {
++    for (std::size_t second = first + 1; second != voters.voters().size();
++         ++second) {
++      std::vector<std::uint64_t> survivor;
++      for (std::size_t index = 0; index != voters.voters().size(); ++index) {
++        if (index != first && index != second) {
++          survivor.push_back(voters.voters()[index].id);
++        }
++      }
++      REQUIRE(!voters.has_quorum(survivor));
++    }
++  }
++}
++
++void both_community_ha_modes_survive_the_frozen_matrix() {
++  run_single_voter_failure_matrix(set({voter(1), voter(2), voter(3)}));
++  run_single_voter_failure_matrix(
++      set({voter(1), voter(2),
++           voter(3, membership::VoterRole::external_witness)}));
++}
++
++void joint_change_requires_intersection_progress() {
++  auto created = membership::Membership::create(
++      set({voter(1), voter(2), voter(3)}), 44);
++  REQUIRE(created);
++  auto group = std::move(created).value();
++  auto replacement = set({voter(1), voter(2), voter(4)});
++  REQUIRE(group.begin_change(
++      replacement,
++      membership::ChangeReview{"operator-reviewed-44", 2, 44, 90}, 90));
++
++  REQUIRE(group.replication_quorum_index(
++              {{1, 91}, {2, 90}, {3, 91}, {4, 89}}) == 90);
++  REQUIRE(!group.commit_joint_configuration({1, 3}));
++  REQUIRE(!group.commit_joint_configuration({1, 4}));
++  REQUIRE(group.commit_joint_configuration({2, 3, 4}));
++  REQUIRE(group.finalize_change({2, 3, 4}));
++  REQUIRE(group.current().contains(4));
++  REQUIRE(!group.current().contains(3));
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests = {
++      {"Community HA frozen matrix",
++       both_community_ha_modes_survive_the_frozen_matrix},
++      {"joint change intersections", joint_change_requires_intersection_progress},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " Raft fault matrix tests passed\n";
++  return 0;
++}

@@ -1,0 +1,52 @@
+{
+  "acceptance_transaction_path": "m/0095/1786425100-7c8da1cb/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0095/acceptance.yaml",
+  "accepted_evidence_sha256": "f36839683cec579c743359c95f0a7c1b4260bc29b1963b841993fc996f5f42a7",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0095-1786423550-d887e8428b",
+  "committed_at": "2026-08-11T05:25:03+00:00",
+  "integration_card_sha256": "ea120be45d3bee76bf36367cf5932d2e26c3e5c2646132333155e0349c6cab1d",
+  "integration_id": "master-hfs-c-0095-1786425100-7c8da1cb",
+  "item_id": "HFS-C-0095",
+  "new_registry_digest": "9e191b026e0fdded5d73339179c3561ad9ac26b3bee34e3d4c0fec904c0a3e7a",
+  "old_registry_digest": "62401cd3ce8746c02995d3cc2e1b76bd09213347b80644ef564849266d4ed7e7",
+  "profile_entries": {
+    "extension-io-spi": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-io-spi$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and the strict C11 ABI compile artifact beneath that build tree; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/extensions/io/extension.h",
+        "include/harnessfs/extensions/io/dispatcher.hpp",
+        "src/extensions/io/HFS-C-0095/**",
+        "tests/cpp/extensions/io/HFS-C-0095/**"
+      ],
+      "oracle": "exit 0; exactly cpp.extension_io_contract and extension_io.abi_c11_contract pass, proving a strict C11-compatible versioned hook ABI and one C++20 dispatcher preserve logical length, payload checksum, full-receipt digest, deadlines, timeouts, retry state, cancellation identity, allocation, physical-I/O and amplification bounds for submission, buffer, verified-read, and Community EC encode/decode; absent, untrusted, unavailable, failed, mixed-version, malformed, excessive, candidate-rejected, and panic/unwind extensions fall back before commit, publication, or byte exposure, while every successful candidate and fallback traverses the sole Community verification and durability authority with no extension-facing allocator, verifier, receipt, process, file descriptor, key, socket, or endpoint",
+      "producer": "HFS-C-0095"
+    }
+  },
+  "profile_names": [
+    "extension-io-spi"
+  ],
+  "record_digest": "ecb183c7c6f070c199994cca11ba941719090cd63ec95e0539bd6ba5f805fda8",
+  "registry_after_sha256": "8608d6f61cabf5ab954bd96156d5ec874b5082d96e5febe5052dfa97edeb5c33",
+  "registry_before_sha256": "ee537e0d4badb9fc35ec345aa9c6c6cd0e1438f40e440a17f70d2a8f401b1847",
+  "schema_version": 1,
+  "spec_digest": "9bb260e2e4fbfd2a9d8b40e181e4f9ad39ddcf8eb4a02ff7a7eebafd02a4877c",
+  "status": "committed"
+}

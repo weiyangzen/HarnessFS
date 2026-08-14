@@ -1,0 +1,284 @@
+{
+  "acceptance": "two storage voters plus an independent witness and ordinary three-voter clusters make healthy progress, survive the frozen voter-fault matrix, reject overlapping or unsafe membership changes, and restore checkpoint plus Raft tail without losing a committed entry; every advertised service-HA voter set proves independent host, power, and persistent-storage domains",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "6e7e1744a25f80cac5d61b9a2748be70e4c8cc315c2592174cab345a574394cf",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/raft/checkpoint/checkpoint.hpp",
+    "include/harnessfs/raft/membership/membership.hpp",
+    "src/raft/checkpoint/checkpoint.cc",
+    "src/raft/checkpoint/hfs-module.cmake",
+    "src/raft/membership/hfs-module.cmake",
+    "src/raft/membership/membership.cc",
+    "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc",
+    "tests/cpp/raft/checkpoint/hfs-module.cmake",
+    "tests/cpp/raft/membership/hfs-module.cmake",
+    "tests/cpp/raft/membership/membership_contract_test.cc",
+    "tests/fault/raft/hfs-module.cmake",
+    "tests/fault/raft/raft_fault_matrix_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/raft/checkpoint/checkpoint.hpp",
+    "include/harnessfs/raft/membership/membership.hpp",
+    "src/raft/checkpoint/checkpoint.cc",
+    "src/raft/checkpoint/hfs-module.cmake",
+    "src/raft/membership/hfs-module.cmake",
+    "src/raft/membership/membership.cc",
+    "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc",
+    "tests/cpp/raft/checkpoint/hfs-module.cmake",
+    "tests/cpp/raft/membership/hfs-module.cmake",
+    "tests/cpp/raft/membership/membership_contract_test.cc",
+    "tests/fault/raft/hfs-module.cmake",
+    "tests/fault/raft/raft_fault_matrix_test.cc"
+  ],
+  "claim_id": "hfs-c-0077-1786396370-7dabbbf03a",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, live-state, recursive-handoff, authority-pin, ownership, dependency, preimage, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 697c03ccfe1bfdd1318766ce849230484c9fd3d71604a5fe93a2183c7a29b408. Live integration state, worker claim, handoff, result, patch, and LOC auditor matched every identity and recursive digest binding. All 12 unique paths were owned, absent as declared, and reconstructible; HFS-C-0022 evidence matched sha256 460efc25c8bdaeee1fcebe9f82c1b3ed5aa657fddb81dd25a383f1a0be78a4d7; HFS-C-0077 remained pending and the Raft-fault profile was absent from the live registry."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0077/hfs-c-0077-1786396370-7dabbbf03a/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0077/hfs-c-0077-1786396370-7dabbbf03a/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0077/hfs-c-0077-1786396370-7dabbbf03a/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 4da145b359e45be014466f159eba296733b156f4a0a718fde1e71a821a805bae with valid=true and errors=[]; additions=1628, deletions=0, total=1628, total<=planned_max 4400, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/fresh-cpp-build.LIUreK",
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including hfs_raft_membership and hfs_raft_checkpoint and every previously registered C++ product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/fresh-cpp-unit.2rNZc7",
+      "result": "All 48/48 freshly configured and built C++ unit, property, conformance, lifecycle, storage, publication, and build-contract tests passed, including cpp.raft_membership_contract, cpp.raft_checkpoint_contract, and cpp.raft_fault_matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/fresh-cpp-unit.2rNZc7",
+      "result": "The proposed registry selector selected exactly 3/3 tests and all passed: cpp.raft_membership_contract, cpp.raft_checkpoint_contract, and cpp.raft_fault_matrix. Together they prove both certified modes, every single-voter fault, joint-consensus safety, durable checkpoint installation, exact committed-tail recovery, and fail-closed corruption or missing-tail behavior."
+    },
+    {
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition runner for each of the three Raft contracts>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "raft-contract-repetition",
+      "result": "Each freshly built membership, checkpoint, and fault-matrix executable passed 1000/1000 consecutive executions, for 3000 successful process runs total."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<inline warning-clean ASan/UBSan builds and executions of all three Raft contracts>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "raft-contract-sanitizers",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/fresh-raft-sanitize.XKV19R",
+      "result": "Separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 builds executed all 13 contract cases with no compiler diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[] for all 103 items, 295 edges, 103-node topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact-patch reconstruction, recursive digest, dependency, preimage, pending-item, registry-candidate, evidence, Gantt, Git-head, and unrelated-dirty-state audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "All 12 canonical postimages equal the immutable patch reconstructed from stored preimages and binary reverse-check passes. Blueprint sha256 998855790f70493ae064fb32a3c07e9d33924fabc8dc51f90e9305c6b6466611 and registry sha256 cdbd0607919f3b0f8d9cf5b892c1ca3d03975a65505d339cd9208e0aac932f3f retain their exact card preimages; HFS-C-0077 remains [_], final evidence and acceptance candidate are absent, Raft-fault remains absent from the live registry, dependency evidence is exact, Git HEAD remains cf74c55552df5fdec8fd51a3b9b6eba870f72030, and pre-existing DESIGN.md, README.md, ROADMAP.md, and cache state remain preserved. The controller, not Master, continued regenerating its derived Gantt and runtime status during validation."
+    }
+  ],
+  "deliverable": "independent external-witness and ordinary three-voter modes with reviewed membership changes, snapshots, checkpoint installation, and Raft-tail recovery",
+  "handoff_digest": "b0efc28df47591c0a60175af26c28bdf927e7e3f27ad5c5476f7cb1cb7cdaf60",
+  "integration_card_sha256": "697c03ccfe1bfdd1318766ce849230484c9fd3d71604a5fe93a2183c7a29b408",
+  "integration_id": "master-hfs-c-0077-1786397345-e683a838",
+  "item_id": "HFS-C-0077",
+  "loc_report": {
+    "additions": 1628,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "6e7e1744a25f80cac5d61b9a2748be70e4c8cc315c2592174cab345a574394cf",
+    "planned_max": 4400,
+    "total": 1628,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0077/1786397345-e683a838/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "Raft-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning checkpoint/fault fixtures beneath the platform temporary directory; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/raft/core/core.hpp",
+        "include/harnessfs/raft/membership/membership.hpp",
+        "include/harnessfs/raft/checkpoint/checkpoint.hpp",
+        "src/raft/core/**",
+        "src/raft/membership/**",
+        "src/raft/checkpoint/**",
+        "tests/cpp/raft/membership/**",
+        "tests/cpp/raft/checkpoint/**",
+        "tests/fault/raft/**"
+      ],
+      "oracle": "exit 0; exactly cpp.raft_membership_contract, cpp.raft_checkpoint_contract, and cpp.raft_fault_matrix pass, proving both certified three-voter modes tolerate every single-voter fault, reject unsafe or overlapping membership changes through reviewed joint consensus, and recover an exact committed Raft tail from a durable checkpoint without committed-entry loss",
+      "producer": "HFS-C-0077"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "fe24f6df49b25f3db389667632ca83f51aebc50f79b50bd9260efb06e17002a1",
+  "validated_at": "2026-08-10T21:39:02Z",
+  "validation_registry_digest": "9bb763067d5076858a112ec996c5caffb6fecda9ed59d7a6fd119ec98fe4329c",
+  "worker_claim_sha256": "4488826d860ea185341732be9a35cf3470fa6f41335ad3cf6eb9a2dd51303de8",
+  "worker_loc_auditor_sha256": "4da145b359e45be014466f159eba296733b156f4a0a718fde1e71a821a805bae",
+  "worker_patch_sha256": "3cc4a884a36b67f43ad85e99a924c6105b3a7b289d3575825410d184b06c9302",
+  "worker_result_sha256": "f5e48423471776f62bd4289096b3862bf8f854ae4b19cf8c6d6621661cc325bf"
+}

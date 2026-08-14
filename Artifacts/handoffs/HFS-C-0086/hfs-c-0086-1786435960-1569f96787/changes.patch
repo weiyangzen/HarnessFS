@@ -1,0 +1,1943 @@
+diff --git a/include/harnessfs/backup/chain/chain.hpp b/include/harnessfs/backup/chain/chain.hpp
+new file mode 100644
+index 0000000..44c62e6
+--- /dev/null
++++ b/include/harnessfs/backup/chain/chain.hpp
+@@ -0,0 +1,155 @@
++#pragma once
++
++#include <harnessfs/backup/export/export.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::backup::chain {
++
++using inventory::BackupRoot;
++using inventory::Bytes;
++using inventory::Digest256;
++using inventory::Entry;
++using inventory::Inventory;
++using inventory::LogicalObjectId;
++using inventory::Uuid;
++
++inline constexpr std::uint16_t kManifestVersion = 1;
++inline constexpr std::size_t kMaximumDeltaEntries =
++    inventory::kMaximumInventoryEntries;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  unsupported_version,
++  malformed,
++  noncanonical,
++  resource_limit,
++  invalid_signature,
++  object_digest,
++  missing_object,
++  invalid_root,
++  wrong_cluster,
++  ordering,
++  parent_mismatch,
++  gap,
++  fork,
++  rollback,
++  substitution,
++  empty_incremental,
++  incomplete,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::unsupported_version: return "unsupported_version";
++    case Errc::malformed: return "malformed";
++    case Errc::noncanonical: return "noncanonical";
++    case Errc::resource_limit: return "resource_limit";
++    case Errc::invalid_signature: return "invalid_signature";
++    case Errc::object_digest: return "object_digest";
++    case Errc::missing_object: return "missing_object";
++    case Errc::invalid_root: return "invalid_root";
++    case Errc::wrong_cluster: return "wrong_cluster";
++    case Errc::ordering: return "ordering";
++    case Errc::parent_mismatch: return "parent_mismatch";
++    case Errc::gap: return "gap";
++    case Errc::fork: return "fork";
++    case Errc::rollback: return "rollback";
++    case Errc::substitution: return "substitution";
++    case Errc::empty_incremental: return "empty_incremental";
++    case Errc::incomplete: return "incomplete";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::size_t index{};
++  std::string detail;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::size_t index = 0,
++                        std::string detail = {}) {
++    Result result;
++    result.error_ = {code, index, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++enum class ManifestKind : std::uint8_t { full = 1, incremental = 2 };
++
++struct Manifest {
++  std::uint16_t version{kManifestVersion};
++  ManifestKind kind{ManifestKind::full};
++  std::uint64_t ordinal{};
++  std::optional<Digest256> parent_manifest;
++  Digest256 selected_root{};
++  Digest256 inventory_digest{};
++  Uuid cluster_uuid{};
++  std::uint64_t namespace_sequence{};
++  std::vector<Entry> upserts;
++  std::vector<LogicalObjectId> removals;
++  inventory::Signature signature;
++
++  friend bool operator==(const Manifest&, const Manifest&) = default;
++};
++
++// A selected root is loaded from content-addressed bytes and verified without
++// trusting an exporter's in-memory inventory.
++struct Snapshot {
++  Digest256 root_digest{};
++  BackupRoot root;
++  Inventory inventory;
++};
++
++[[nodiscard]] Errc validate(const Manifest&, bool require_signature = true)
++    noexcept;
++[[nodiscard]] Result<Bytes> signing_bytes(const Manifest&);
++[[nodiscard]] Result<Bytes> encode(const Manifest&);
++[[nodiscard]] Result<Manifest> decode(std::span<const std::uint8_t>);
++[[nodiscard]] Digest256 digest(std::span<const std::uint8_t>) noexcept;
++
++[[nodiscard]] Result<Snapshot> load_snapshot(
++    const exporter::ObjectSink&, const Digest256& selected_root,
++    const exporter::RootVerifier&);
++
++// Full manifests may only start at a root with no selected-root parent.
++[[nodiscard]] Result<Manifest> make_full(
++    const Snapshot&, const exporter::RootSigner&);
++
++// Incremental manifests are set differences. Reusing a logical identity with
++// different content is a substitution, never an update.
++[[nodiscard]] Result<Manifest> make_incremental(
++    const Manifest& parent_manifest, const Snapshot& parent_snapshot,
++    const Snapshot& next_snapshot, const exporter::RootSigner&);
++
++}  // namespace harnessfs::backup::chain
+diff --git a/include/harnessfs/backup/sink/sink.hpp b/include/harnessfs/backup/sink/sink.hpp
+new file mode 100644
+index 0000000..9455498
+--- /dev/null
++++ b/include/harnessfs/backup/sink/sink.hpp
+@@ -0,0 +1,206 @@
++#pragma once
++
++#include <harnessfs/backup/chain/chain.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::backup::sink {
++
++using chain::Bytes;
++using chain::Digest256;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  unavailable,
++  lost_reply,
++  invalid_argument,
++  object_digest,
++  immutable_conflict,
++  missing_object,
++  corrupt_object,
++  malformed_manifest,
++  invalid_signature,
++  ordering,
++  parent_mismatch,
++  gap,
++  fork,
++  rollback,
++  substitution,
++  incomplete,
++  extra_object,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::unavailable: return "unavailable";
++    case Errc::lost_reply: return "lost_reply";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::object_digest: return "object_digest";
++    case Errc::immutable_conflict: return "immutable_conflict";
++    case Errc::missing_object: return "missing_object";
++    case Errc::corrupt_object: return "corrupt_object";
++    case Errc::malformed_manifest: return "malformed_manifest";
++    case Errc::invalid_signature: return "invalid_signature";
++    case Errc::ordering: return "ordering";
++    case Errc::parent_mismatch: return "parent_mismatch";
++    case Errc::gap: return "gap";
++    case Errc::fork: return "fork";
++    case Errc::rollback: return "rollback";
++    case Errc::substitution: return "substitution";
++    case Errc::incomplete: return "incomplete";
++    case Errc::extra_object: return "extra_object";
++    case Errc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::size_t index{};
++  std::string detail;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::size_t index = 0,
++                        std::string detail = {}) {
++    Result result;
++    result.error_ = {code, index, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct RepositoryStatus {
++  std::optional<Digest256> head;
++  std::size_t object_count{};
++  std::size_t manifest_count{};
++};
++
++struct PutReceipt {
++  Digest256 digest{};
++  bool stored{};
++};
++
++struct CommitReceipt {
++  Digest256 manifest_digest{};
++  std::uint64_t ordinal{};
++  bool committed{};
++};
++
++// This byte-oriented interface is the off-cluster protocol boundary. A
++// transport can map it to S3, SSH, removable storage, or an RPC without giving
++// that service access to live cluster state.
++class Protocol {
++ public:
++  virtual ~Protocol() = default;
++  [[nodiscard]] virtual Result<RepositoryStatus> status() const = 0;
++  [[nodiscard]] virtual Result<std::optional<Bytes>> get_object(
++      const Digest256&) const = 0;
++  [[nodiscard]] virtual Result<std::optional<Bytes>> get_manifest(
++      const Digest256&) const = 0;
++  [[nodiscard]] virtual Result<std::vector<Digest256>> list_objects() const = 0;
++  [[nodiscard]] virtual Result<std::vector<Digest256>> list_manifests() const = 0;
++  [[nodiscard]] virtual Result<PutReceipt> put_object(
++      const Digest256&, std::span<const std::uint8_t>) = 0;
++  [[nodiscard]] virtual Result<CommitReceipt> commit(
++      const Digest256& manifest_digest,
++      std::span<const std::uint8_t> manifest_bytes) = 0;
++};
++
++struct VerifiedRoot {
++  Digest256 manifest_digest{};
++  Digest256 selected_root{};
++  Digest256 inventory_digest{};
++  std::uint64_t ordinal{};
++  std::uint64_t namespace_sequence{};
++  std::vector<inventory::Entry> entries;
++};
++
++struct VerificationReport {
++  Digest256 head{};
++  std::vector<VerifiedRoot> roots;
++  std::size_t object_references{};
++  std::size_t unique_objects{};
++  std::size_t deduplicated_references{};
++  std::uint64_t bytes_verified{};
++};
++
++[[nodiscard]] Result<VerificationReport> verify_repository(
++    const Protocol&, const exporter::RootVerifier& trust,
++    bool reject_extra_objects = true);
++
++// A durable server implementation can use the same commit/verification
++// algorithm. This in-memory implementation is the protocol oracle and fault
++// harness; all content and manifests are immutable by digest.
++class MemorySink final : public Protocol {
++ public:
++  explicit MemorySink(const exporter::RootVerifier& trust);
++  ~MemorySink() override;
++  MemorySink(const MemorySink&) = delete;
++  MemorySink& operator=(const MemorySink&) = delete;
++
++  [[nodiscard]] Result<RepositoryStatus> status() const override;
++  [[nodiscard]] Result<std::optional<Bytes>> get_object(
++      const Digest256&) const override;
++  [[nodiscard]] Result<std::optional<Bytes>> get_manifest(
++      const Digest256&) const override;
++  [[nodiscard]] Result<std::vector<Digest256>> list_objects() const override;
++  [[nodiscard]] Result<std::vector<Digest256>> list_manifests() const override;
++  [[nodiscard]] Result<PutReceipt> put_object(
++      const Digest256&, std::span<const std::uint8_t>) override;
++  [[nodiscard]] Result<CommitReceipt> commit(
++      const Digest256&, std::span<const std::uint8_t>) override;
++
++  void erase_object_for_test(const Digest256&);
++  void corrupt_object_for_test(const Digest256&);
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++struct UploadReport {
++  Digest256 manifest_digest{};
++  std::size_t objects_written{};
++  std::size_t objects_resumed{};
++  std::uint64_t bytes_checked{};
++  bool committed{};
++};
++
++class Uploader {
++ public:
++  // Repeating upload after any unavailable/lost_reply result is safe. Remote
++  // immutable objects are the progress journal, including a lost commit reply.
++  [[nodiscard]] Result<UploadReport> upload(
++      std::span<const std::uint8_t> manifest,
++      const exporter::ObjectSink& source, Protocol& remote) const;
++};
++
++}  // namespace harnessfs::backup::sink
+diff --git a/src/backup/chain/chain.cc b/src/backup/chain/chain.cc
+new file mode 100644
+index 0000000..f74f36e
+--- /dev/null
++++ b/src/backup/chain/chain.cc
+@@ -0,0 +1,527 @@
++#include <harnessfs/backup/chain/chain.hpp>
++
++#include <algorithm>
++#include <array>
++#include <limits>
++#include <set>
++
++namespace harnessfs::backup::chain {
++namespace {
++
++constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'C', 'H'};
++constexpr std::size_t kMaximumSignerBytes = 255;
++constexpr std::size_t kMaximumSignatureBytes = 4096;
++constexpr std::size_t kEncodedIdBytes = 49;
++constexpr std::size_t kEncodedEntryBytes = 89;
++
++template <std::size_t Size>
++bool zero(const std::array<std::uint8_t, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++bool known(inventory::ObjectKind kind) noexcept {
++  return kind >= inventory::ObjectKind::metadata_checkpoint &&
++         kind <= inventory::ObjectKind::content;
++}
++
++bool valid_id(const LogicalObjectId& id) noexcept {
++  return known(id.kind) && !zero(id.object_id) && id.generation != 0;
++}
++
++bool valid_entry(const Entry& entry) noexcept {
++  return valid_id(entry.logical_id) && !zero(entry.content_digest) &&
++         entry.byte_length != 0;
++}
++
++bool valid_signer(std::string_view value) noexcept {
++  return !value.empty() && value.size() <= kMaximumSignerBytes &&
++         std::all_of(value.begin(), value.end(), [](unsigned char byte) {
++           return byte >= 0x21 && byte <= 0x7e;
++         });
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++  void u16(std::uint16_t value) {
++    u8(static_cast<std::uint8_t>(value >> 8U));
++    u8(static_cast<std::uint8_t>(value));
++  }
++  void u32(std::uint32_t value) {
++    for (int shift = 24; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  void u64(std::uint64_t value) {
++    for (int shift = 56; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<std::uint8_t, Size>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void bytes(std::span<const std::uint8_t> value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  [[nodiscard]] Bytes finish() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) return false;
++    value = bytes_[offset_++];
++    return true;
++  }
++  bool u16(std::uint16_t& value) {
++    std::uint8_t high = 0;
++    std::uint8_t low = 0;
++    if (!u8(high) || !u8(low)) return false;
++    value = static_cast<std::uint16_t>((high << 8U) | low);
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    value = 0;
++    for (int index = 0; index != 4; ++index) {
++      std::uint8_t byte = 0;
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++  bool u64(std::uint64_t& value) {
++    value = 0;
++    for (int index = 0; index != 8; ++index) {
++      std::uint8_t byte = 0;
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++  template <std::size_t Size>
++  bool fixed(std::array<std::uint8_t, Size>& value) {
++    if (remaining() < Size) return false;
++    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_), Size,
++                value.begin());
++    offset_ += Size;
++    return true;
++  }
++  bool bytes(std::size_t size, Bytes& value) {
++    if (remaining() < size) return false;
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
++                 bytes_.begin() + static_cast<std::ptrdiff_t>(offset_ + size));
++    offset_ += size;
++    return true;
++  }
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return bytes_.size() - offset_;
++  }
++  [[nodiscard]] std::size_t offset() const noexcept { return offset_; }
++
++ private:
++  std::span<const std::uint8_t> bytes_;
++  std::size_t offset_{};
++};
++
++void write_id(Writer& writer, const LogicalObjectId& id) {
++  writer.u8(static_cast<std::uint8_t>(id.kind));
++  writer.fixed(id.object_id);
++  writer.u64(id.generation);
++  writer.u64(id.extent_index);
++}
++
++bool read_id(Reader& reader, LogicalObjectId& id) {
++  std::uint8_t kind = 0;
++  if (!reader.u8(kind) || !reader.fixed(id.object_id) ||
++      !reader.u64(id.generation) || !reader.u64(id.extent_index)) {
++    return false;
++  }
++  id.kind = static_cast<inventory::ObjectKind>(kind);
++  return true;
++}
++
++void write_entry(Writer& writer, const Entry& entry) {
++  write_id(writer, entry.logical_id);
++  writer.fixed(entry.content_digest);
++  writer.u64(entry.byte_length);
++}
++
++bool read_entry(Reader& reader, Entry& entry) {
++  return read_id(reader, entry.logical_id) &&
++         reader.fixed(entry.content_digest) && reader.u64(entry.byte_length);
++}
++
++Result<Bytes> encode_impl(const Manifest& value, bool include_signature) {
++  if (const auto error = validate(value, include_signature);
++      error != Errc::none) {
++    return Result<Bytes>::failure(error);
++  }
++  Writer writer;
++  writer.fixed(kMagic);
++  writer.u16(value.version);
++  writer.u8(static_cast<std::uint8_t>(value.kind));
++  writer.u64(value.ordinal);
++  writer.u8(value.parent_manifest ? 1 : 0);
++  if (value.parent_manifest) writer.fixed(*value.parent_manifest);
++  writer.fixed(value.selected_root);
++  writer.fixed(value.inventory_digest);
++  writer.fixed(value.cluster_uuid);
++  writer.u64(value.namespace_sequence);
++  writer.u32(static_cast<std::uint32_t>(value.upserts.size()));
++  for (const auto& entry : value.upserts) write_entry(writer, entry);
++  writer.u32(static_cast<std::uint32_t>(value.removals.size()));
++  for (const auto& id : value.removals) write_id(writer, id);
++  writer.u16(static_cast<std::uint16_t>(value.signature.signer_id.size()));
++  writer.bytes(std::span<const std::uint8_t>(
++      reinterpret_cast<const std::uint8_t*>(value.signature.signer_id.data()),
++      value.signature.signer_id.size()));
++  if (include_signature) {
++    writer.u16(static_cast<std::uint16_t>(value.signature.bytes.size()));
++    writer.bytes(value.signature.bytes);
++  }
++  return Result<Bytes>::success(std::move(writer).finish());
++}
++
++Result<Bytes> get_verified(const exporter::ObjectSink& source,
++                           const Digest256& address) {
++  auto loaded = source.get(address);
++  if (!loaded) {
++    return Result<Bytes>::failure(Errc::missing_object, 0,
++                                  std::string(loaded.error().detail));
++  }
++  if (!loaded.value()) {
++    return Result<Bytes>::failure(Errc::missing_object, 0,
++                                  inventory::digest_hex(address));
++  }
++  if (inventory::digest(*loaded.value()) != address) {
++    return Result<Bytes>::failure(Errc::object_digest, 0,
++                                  inventory::digest_hex(address));
++  }
++  return Result<Bytes>::success(std::move(*loaded.value()));
++}
++
++Result<Manifest> signed_manifest(Manifest value,
++                                 const exporter::RootSigner& signer) {
++  value.signature.signer_id = std::string(signer.signer_id());
++  value.signature.bytes.clear();
++  auto canonical = signing_bytes(value);
++  if (!canonical) return Result<Manifest>::failure(canonical.error().code);
++  auto signature = signer.sign(canonical.value());
++  if (!signature || signature.value().empty() ||
++      signature.value().size() > kMaximumSignatureBytes) {
++    return Result<Manifest>::failure(Errc::invalid_signature);
++  }
++  value.signature.bytes = std::move(signature).value();
++  if (const auto error = validate(value); error != Errc::none) {
++    return Result<Manifest>::failure(error);
++  }
++  return Result<Manifest>::success(std::move(value));
++}
++
++Errc validate_snapshot(const Snapshot& snapshot) {
++  auto root_bytes = inventory::encode_root(snapshot.root);
++  auto inventory_bytes = inventory::encode_inventory(snapshot.inventory);
++  if (!root_bytes || !inventory_bytes ||
++      inventory::digest(root_bytes.value()) != snapshot.root_digest ||
++      inventory::digest(inventory_bytes.value()) !=
++          snapshot.root.inventory_digest ||
++      snapshot.root.state != snapshot.inventory.state ||
++      snapshot.root.parent_root != snapshot.inventory.parent_root) {
++    return Errc::invalid_root;
++  }
++  return Errc::none;
++}
++
++}  // namespace
++
++Errc validate(const Manifest& value, bool require_signature) noexcept {
++  if (value.version != kManifestVersion) return Errc::unsupported_version;
++  if (value.kind != ManifestKind::full &&
++      value.kind != ManifestKind::incremental) {
++    return Errc::invalid_argument;
++  }
++  if (zero(value.selected_root) || zero(value.inventory_digest) ||
++      zero(value.cluster_uuid) || value.namespace_sequence == 0 ||
++      !valid_signer(value.signature.signer_id)) {
++    return Errc::invalid_argument;
++  }
++  if (value.upserts.size() > kMaximumDeltaEntries ||
++      value.removals.size() > kMaximumDeltaEntries ||
++      value.upserts.size() + value.removals.size() > kMaximumDeltaEntries) {
++    return Errc::resource_limit;
++  }
++  if (value.kind == ManifestKind::full) {
++    if (value.ordinal != 0 || value.parent_manifest ||
++        !value.removals.empty() || value.upserts.empty()) {
++      return Errc::ordering;
++    }
++  } else if (value.ordinal == 0 || !value.parent_manifest) {
++    return Errc::ordering;
++  } else if (value.upserts.empty() && value.removals.empty()) {
++    return Errc::empty_incremental;
++  }
++  if (value.parent_manifest && zero(*value.parent_manifest)) {
++    return Errc::invalid_argument;
++  }
++  for (std::size_t index = 0; index != value.upserts.size(); ++index) {
++    if (!valid_entry(value.upserts[index])) return Errc::invalid_argument;
++    if (index != 0 &&
++        !(value.upserts[index - 1].logical_id <
++          value.upserts[index].logical_id)) {
++      return Errc::noncanonical;
++    }
++  }
++  for (std::size_t index = 0; index != value.removals.size(); ++index) {
++    if (!valid_id(value.removals[index])) return Errc::invalid_argument;
++    if (index != 0 && !(value.removals[index - 1] < value.removals[index])) {
++      return Errc::noncanonical;
++    }
++    const auto overlap = std::lower_bound(
++        value.upserts.begin(), value.upserts.end(), value.removals[index],
++        [](const Entry& entry, const LogicalObjectId& id) {
++          return entry.logical_id < id;
++        });
++    if (overlap != value.upserts.end() &&
++        overlap->logical_id == value.removals[index]) {
++      return Errc::substitution;
++    }
++  }
++  if (require_signature &&
++      (value.signature.bytes.empty() ||
++       value.signature.bytes.size() > kMaximumSignatureBytes)) {
++    return Errc::invalid_signature;
++  }
++  return Errc::none;
++}
++
++Result<Bytes> signing_bytes(const Manifest& value) {
++  return encode_impl(value, false);
++}
++
++Result<Bytes> encode(const Manifest& value) {
++  return encode_impl(value, true);
++}
++
++Result<Manifest> decode(std::span<const std::uint8_t> bytes) {
++  Reader reader(bytes);
++  std::array<std::uint8_t, 4> magic{};
++  Manifest value;
++  std::uint8_t kind = 0;
++  std::uint8_t has_parent = 0;
++  std::uint32_t upserts = 0;
++  std::uint32_t removals = 0;
++  std::uint16_t signer_size = 0;
++  std::uint16_t signature_size = 0;
++  if (!reader.fixed(magic) || magic != kMagic ||
++      !reader.u16(value.version)) {
++    return Result<Manifest>::failure(Errc::malformed, reader.offset());
++  }
++  if (value.version != kManifestVersion) {
++    return Result<Manifest>::failure(Errc::unsupported_version, 4);
++  }
++  if (!reader.u8(kind) || !reader.u64(value.ordinal) ||
++      !reader.u8(has_parent) || has_parent > 1) {
++    return Result<Manifest>::failure(Errc::malformed, reader.offset());
++  }
++  value.kind = static_cast<ManifestKind>(kind);
++  if (has_parent) {
++    value.parent_manifest.emplace();
++    if (!reader.fixed(*value.parent_manifest)) {
++      return Result<Manifest>::failure(Errc::malformed, reader.offset());
++    }
++  }
++  if (!reader.fixed(value.selected_root) ||
++      !reader.fixed(value.inventory_digest) ||
++      !reader.fixed(value.cluster_uuid) ||
++      !reader.u64(value.namespace_sequence) || !reader.u32(upserts) ||
++      upserts > kMaximumDeltaEntries ||
++      upserts > reader.remaining() / kEncodedEntryBytes) {
++    return Result<Manifest>::failure(Errc::malformed, reader.offset());
++  }
++  value.upserts.resize(upserts);
++  for (auto& entry : value.upserts) {
++    if (!read_entry(reader, entry)) {
++      return Result<Manifest>::failure(Errc::malformed, reader.offset());
++    }
++  }
++  if (!reader.u32(removals) || removals > kMaximumDeltaEntries ||
++      removals > reader.remaining() / kEncodedIdBytes ||
++      static_cast<std::size_t>(upserts) + removals > kMaximumDeltaEntries) {
++    return Result<Manifest>::failure(Errc::malformed, reader.offset());
++  }
++  value.removals.resize(removals);
++  for (auto& id : value.removals) {
++    if (!read_id(reader, id)) {
++      return Result<Manifest>::failure(Errc::malformed, reader.offset());
++    }
++  }
++  Bytes signer;
++  if (!reader.u16(signer_size) || !reader.bytes(signer_size, signer) ||
++      !reader.u16(signature_size) || signature_size > kMaximumSignatureBytes ||
++      !reader.bytes(signature_size, value.signature.bytes) ||
++      reader.remaining() != 0) {
++    return Result<Manifest>::failure(Errc::malformed, reader.offset());
++  }
++  value.signature.signer_id.assign(signer.begin(), signer.end());
++  if (const auto error = validate(value); error != Errc::none) {
++    return Result<Manifest>::failure(error);
++  }
++  auto canonical = encode(value);
++  if (!canonical || canonical.value().size() != bytes.size() ||
++      !std::equal(canonical.value().begin(), canonical.value().end(),
++                  bytes.begin())) {
++    return Result<Manifest>::failure(Errc::noncanonical);
++  }
++  return Result<Manifest>::success(std::move(value));
++}
++
++Digest256 digest(std::span<const std::uint8_t> bytes) noexcept {
++  return inventory::digest(bytes);
++}
++
++Result<Snapshot> load_snapshot(const exporter::ObjectSink& source,
++                               const Digest256& selected_root,
++                               const exporter::RootVerifier& verifier) {
++  auto root_bytes = get_verified(source, selected_root);
++  if (!root_bytes) return Result<Snapshot>::failure(root_bytes.error().code);
++  auto root = inventory::decode_root(root_bytes.value());
++  if (!root) return Result<Snapshot>::failure(Errc::invalid_root);
++  auto canonical = inventory::root_signing_bytes(root.value());
++  if (!canonical ||
++      !verifier.verify(root.value().signature.signer_id, canonical.value(),
++                       root.value().signature.bytes)) {
++    return Result<Snapshot>::failure(Errc::invalid_signature);
++  }
++  auto inventory_bytes = get_verified(source, root.value().inventory_digest);
++  if (!inventory_bytes) {
++    return Result<Snapshot>::failure(inventory_bytes.error().code);
++  }
++  auto document = inventory::decode_inventory(inventory_bytes.value());
++  if (!document || document.value().state != root.value().state ||
++      document.value().parent_root != root.value().parent_root) {
++    return Result<Snapshot>::failure(Errc::invalid_root);
++  }
++  for (std::size_t index = 0; index != document.value().entries.size();
++       ++index) {
++    auto object = get_verified(source, document.value().entries[index].content_digest);
++    if (!object || object.value().size() !=
++                       document.value().entries[index].byte_length) {
++      return Result<Snapshot>::failure(
++          object ? Errc::incomplete : object.error().code, index);
++    }
++  }
++  return Result<Snapshot>::success(
++      {selected_root, std::move(root).value(), std::move(document).value()});
++}
++
++Result<Manifest> make_full(const Snapshot& snapshot,
++                           const exporter::RootSigner& signer) {
++  if (const auto error = validate_snapshot(snapshot); error != Errc::none) {
++    return Result<Manifest>::failure(error);
++  }
++  if (snapshot.root.parent_root ||
++      snapshot.inventory.parent_root ||
++      snapshot.inventory.state != snapshot.root.state) {
++    return Result<Manifest>::failure(Errc::parent_mismatch);
++  }
++  auto encoded_inventory = inventory::encode_inventory(snapshot.inventory);
++  if (!encoded_inventory ||
++      inventory::digest(encoded_inventory.value()) !=
++          snapshot.root.inventory_digest) {
++    return Result<Manifest>::failure(Errc::invalid_root);
++  }
++  Manifest value;
++  value.selected_root = snapshot.root_digest;
++  value.inventory_digest = snapshot.root.inventory_digest;
++  value.cluster_uuid = snapshot.root.state.cluster_uuid;
++  value.namespace_sequence =
++      snapshot.root.state.boundary.namespace_sequence;
++  value.upserts = snapshot.inventory.entries;
++  return signed_manifest(std::move(value), signer);
++}
++
++Result<Manifest> make_incremental(const Manifest& parent_manifest,
++                                  const Snapshot& parent_snapshot,
++                                  const Snapshot& next_snapshot,
++                                  const exporter::RootSigner& signer) {
++  if (const auto error = validate_snapshot(parent_snapshot);
++      error != Errc::none) {
++    return Result<Manifest>::failure(error);
++  }
++  if (const auto error = validate_snapshot(next_snapshot);
++      error != Errc::none) {
++    return Result<Manifest>::failure(error);
++  }
++  auto parent_bytes = encode(parent_manifest);
++  if (!parent_bytes ||
++      parent_manifest.selected_root != parent_snapshot.root_digest ||
++      parent_manifest.inventory_digest !=
++          parent_snapshot.root.inventory_digest ||
++      parent_manifest.cluster_uuid != parent_snapshot.root.state.cluster_uuid ||
++      parent_manifest.namespace_sequence !=
++          parent_snapshot.root.state.boundary.namespace_sequence) {
++    return Result<Manifest>::failure(Errc::parent_mismatch);
++  }
++  if (next_snapshot.root.parent_root != parent_snapshot.root_digest ||
++      next_snapshot.inventory.parent_root != parent_snapshot.root_digest) {
++    return Result<Manifest>::failure(Errc::fork);
++  }
++  if (parent_snapshot.root.state.cluster_uuid !=
++          next_snapshot.root.state.cluster_uuid ||
++      parent_manifest.cluster_uuid != next_snapshot.root.state.cluster_uuid) {
++    return Result<Manifest>::failure(Errc::wrong_cluster);
++  }
++  if (next_snapshot.root.state.boundary.namespace_sequence <=
++      parent_snapshot.root.state.boundary.namespace_sequence) {
++    return Result<Manifest>::failure(Errc::rollback);
++  }
++  auto encoded_inventory = inventory::encode_inventory(next_snapshot.inventory);
++  if (!encoded_inventory ||
++      inventory::digest(encoded_inventory.value()) !=
++          next_snapshot.root.inventory_digest) {
++    return Result<Manifest>::failure(Errc::invalid_root);
++  }
++  Manifest value;
++  value.kind = ManifestKind::incremental;
++  value.ordinal = parent_manifest.ordinal + 1;
++  if (value.ordinal == 0) return Result<Manifest>::failure(Errc::resource_limit);
++  value.parent_manifest = digest(parent_bytes.value());
++  value.selected_root = next_snapshot.root_digest;
++  value.inventory_digest = next_snapshot.root.inventory_digest;
++  value.cluster_uuid = next_snapshot.root.state.cluster_uuid;
++  value.namespace_sequence =
++      next_snapshot.root.state.boundary.namespace_sequence;
++
++  const auto& before = parent_snapshot.inventory.entries;
++  const auto& after = next_snapshot.inventory.entries;
++  std::size_t left = 0;
++  std::size_t right = 0;
++  while (left != before.size() || right != after.size()) {
++    if (left == before.size() ||
++        (right != after.size() &&
++         after[right].logical_id < before[left].logical_id)) {
++      value.upserts.push_back(after[right++]);
++    } else if (right == after.size() ||
++               before[left].logical_id < after[right].logical_id) {
++      value.removals.push_back(before[left++].logical_id);
++    } else {
++      if (before[left] != after[right]) {
++        return Result<Manifest>::failure(Errc::substitution, left);
++      }
++      ++left;
++      ++right;
++    }
++  }
++  if (value.upserts.empty() && value.removals.empty()) {
++    return Result<Manifest>::failure(Errc::empty_incremental);
++  }
++  return signed_manifest(std::move(value), signer);
++}
++
++}  // namespace harnessfs::backup::chain
+diff --git a/src/backup/chain/hfs-module.cmake b/src/backup/chain/hfs-module.cmake
+new file mode 100644
+index 0000000..2786e18
+--- /dev/null
++++ b/src/backup/chain/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME backup_chain
++    TYPE STATIC_LIBRARY
++    SOURCES chain.cc
++    MODULE_DEPENDENCIES backup_export backup_inventory
++  )
++  target_include_directories(
++    hfs_backup_chain
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/backup/sink/hfs-module.cmake b/src/backup/sink/hfs-module.cmake
+new file mode 100644
+index 0000000..f717ca8
+--- /dev/null
++++ b/src/backup/sink/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME backup_sink
++    TYPE STATIC_LIBRARY
++    SOURCES sink.cc
++    MODULE_DEPENDENCIES backup_chain backup_export backup_inventory
++  )
++  target_include_directories(
++    hfs_backup_sink
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/backup/sink/sink.cc b/src/backup/sink/sink.cc
+new file mode 100644
+index 0000000..ba48d08
+--- /dev/null
++++ b/src/backup/sink/sink.cc
+@@ -0,0 +1,465 @@
++#include <harnessfs/backup/sink/sink.hpp>
++
++#include <algorithm>
++#include <map>
++#include <mutex>
++#include <set>
++
++namespace harnessfs::backup::sink {
++namespace {
++
++constexpr std::size_t kMaximumChainLength = 4096;
++
++Errc mapped(chain::Errc error) noexcept {
++  switch (error) {
++    case chain::Errc::none: return Errc::none;
++    case chain::Errc::invalid_signature: return Errc::invalid_signature;
++    case chain::Errc::object_digest: return Errc::object_digest;
++    case chain::Errc::missing_object: return Errc::missing_object;
++    case chain::Errc::resource_limit: return Errc::resource_limit;
++    case chain::Errc::ordering:
++    case chain::Errc::empty_incremental:
++    case chain::Errc::noncanonical: return Errc::ordering;
++    case chain::Errc::parent_mismatch: return Errc::parent_mismatch;
++    case chain::Errc::gap: return Errc::gap;
++    case chain::Errc::fork: return Errc::fork;
++    case chain::Errc::rollback: return Errc::rollback;
++    case chain::Errc::substitution: return Errc::substitution;
++    case chain::Errc::incomplete: return Errc::incomplete;
++    case chain::Errc::invalid_argument:
++    case chain::Errc::unsupported_version:
++    case chain::Errc::malformed:
++    case chain::Errc::invalid_root:
++    case chain::Errc::wrong_cluster: return Errc::substitution;
++  }
++  return Errc::malformed_manifest;
++}
++
++Result<Bytes> load(const Protocol& repository, const Digest256& address,
++                   bool manifest) {
++  auto result = manifest ? repository.get_manifest(address)
++                         : repository.get_object(address);
++  if (!result) return Result<Bytes>::failure(result.error().code);
++  if (!result.value()) {
++    return Result<Bytes>::failure(Errc::missing_object, 0,
++                                  inventory::digest_hex(address));
++  }
++  if (inventory::digest(*result.value()) != address) {
++    return Result<Bytes>::failure(Errc::corrupt_object, 0,
++                                  inventory::digest_hex(address));
++  }
++  return Result<Bytes>::success(std::move(*result.value()));
++}
++
++Result<chain::Snapshot> verify_selected(
++    const Protocol& repository, const chain::Manifest& manifest,
++    const exporter::RootVerifier& trust,
++    const std::optional<Digest256>& expected_parent_root) {
++  auto root_bytes = load(repository, manifest.selected_root, false);
++  if (!root_bytes) {
++    return Result<chain::Snapshot>::failure(root_bytes.error().code);
++  }
++  auto root = inventory::decode_root(root_bytes.value());
++  if (!root || root.value().state.cluster_uuid != manifest.cluster_uuid ||
++      root.value().state.boundary.namespace_sequence !=
++          manifest.namespace_sequence ||
++      root.value().inventory_digest != manifest.inventory_digest ||
++      root.value().parent_root != expected_parent_root) {
++    return Result<chain::Snapshot>::failure(Errc::substitution);
++  }
++  auto signing = inventory::root_signing_bytes(root.value());
++  if (!signing ||
++      !trust.verify(root.value().signature.signer_id, signing.value(),
++                    root.value().signature.bytes)) {
++    return Result<chain::Snapshot>::failure(Errc::invalid_signature);
++  }
++  auto inventory_bytes = load(repository, manifest.inventory_digest, false);
++  if (!inventory_bytes) {
++    return Result<chain::Snapshot>::failure(inventory_bytes.error().code);
++  }
++  auto document = inventory::decode_inventory(inventory_bytes.value());
++  if (!document || document.value().state != root.value().state ||
++      document.value().parent_root != expected_parent_root) {
++    return Result<chain::Snapshot>::failure(Errc::substitution);
++  }
++  return Result<chain::Snapshot>::success(
++      {manifest.selected_root, std::move(root).value(),
++       std::move(document).value()});
++}
++
++}  // namespace
++
++Result<VerificationReport> verify_repository(
++    const Protocol& repository, const exporter::RootVerifier& trust,
++    bool reject_extra_objects) {
++  auto status = repository.status();
++  if (!status) return Result<VerificationReport>::failure(status.error().code);
++  if (!status.value().head) {
++    return Result<VerificationReport>::failure(Errc::missing_object);
++  }
++
++  struct LoadedManifest {
++    Digest256 digest{};
++    chain::Manifest manifest;
++  };
++  std::vector<LoadedManifest> reversed;
++  std::set<Digest256> manifest_digests;
++  std::optional<Digest256> current = status.value().head;
++  while (current) {
++    if (reversed.size() == kMaximumChainLength) {
++      return Result<VerificationReport>::failure(Errc::resource_limit);
++    }
++    if (!manifest_digests.insert(*current).second) {
++      return Result<VerificationReport>::failure(Errc::fork);
++    }
++    auto bytes = load(repository, *current, true);
++    if (!bytes) return Result<VerificationReport>::failure(bytes.error().code);
++    auto decoded = chain::decode(bytes.value());
++    if (!decoded) {
++      return Result<VerificationReport>::failure(mapped(decoded.error().code));
++    }
++    auto signing = chain::signing_bytes(decoded.value());
++    if (!signing ||
++        !trust.verify(decoded.value().signature.signer_id, signing.value(),
++                      decoded.value().signature.bytes)) {
++      return Result<VerificationReport>::failure(Errc::invalid_signature);
++    }
++    reversed.push_back({*current, std::move(decoded).value()});
++    current = reversed.back().manifest.parent_manifest;
++  }
++  std::reverse(reversed.begin(), reversed.end());
++  if (reversed.empty() ||
++      reversed.front().manifest.kind != chain::ManifestKind::full) {
++    return Result<VerificationReport>::failure(Errc::gap);
++  }
++
++  VerificationReport report;
++  report.head = *status.value().head;
++  std::map<inventory::LogicalObjectId, inventory::Entry> catalog;
++  std::set<Digest256> allowed_objects;
++  std::set<Digest256> unique_content;
++  std::optional<Digest256> previous_manifest;
++  std::optional<Digest256> previous_root;
++  std::optional<inventory::Uuid> cluster;
++  std::uint64_t sequence = 0;
++  for (std::size_t index = 0; index != reversed.size(); ++index) {
++    const auto& item = reversed[index];
++    const auto& value = item.manifest;
++    if (value.ordinal != index) {
++      return Result<VerificationReport>::failure(Errc::gap, index);
++    }
++    if (value.parent_manifest != previous_manifest) {
++      return Result<VerificationReport>::failure(Errc::parent_mismatch,
++                                                  index);
++    }
++    if ((index == 0 && value.kind != chain::ManifestKind::full) ||
++        (index != 0 && value.kind != chain::ManifestKind::incremental)) {
++      return Result<VerificationReport>::failure(Errc::ordering, index);
++    }
++    if (cluster && *cluster != value.cluster_uuid) {
++      return Result<VerificationReport>::failure(Errc::substitution, index);
++    }
++    if (index != 0 && value.namespace_sequence <= sequence) {
++      return Result<VerificationReport>::failure(Errc::rollback, index);
++    }
++    auto snapshot = verify_selected(repository, value, trust, previous_root);
++    if (!snapshot) {
++      return Result<VerificationReport>::failure(snapshot.error().code, index);
++    }
++    for (const auto& id : value.removals) {
++      if (catalog.erase(id) != 1) {
++        return Result<VerificationReport>::failure(Errc::substitution, index);
++      }
++    }
++    for (const auto& entry : value.upserts) {
++      if (!catalog.emplace(entry.logical_id, entry).second) {
++        return Result<VerificationReport>::failure(Errc::substitution, index);
++      }
++    }
++    std::vector<inventory::Entry> reconstructed;
++    reconstructed.reserve(catalog.size());
++    for (const auto& [ignored, entry] : catalog) {
++      (void)ignored;
++      reconstructed.push_back(entry);
++    }
++    if (reconstructed != snapshot.value().inventory.entries) {
++      return Result<VerificationReport>::failure(Errc::incomplete, index);
++    }
++    allowed_objects.insert(value.selected_root);
++    allowed_objects.insert(value.inventory_digest);
++    report.object_references += 2;
++    for (const auto& entry : reconstructed) {
++      auto object = load(repository, entry.content_digest, false);
++      if (!object) {
++        return Result<VerificationReport>::failure(object.error().code, index);
++      }
++      if (object.value().size() != entry.byte_length) {
++        return Result<VerificationReport>::failure(Errc::corrupt_object,
++                                                   index);
++      }
++      allowed_objects.insert(entry.content_digest);
++      unique_content.insert(entry.content_digest);
++      ++report.object_references;
++      report.bytes_verified += object.value().size();
++    }
++    report.roots.push_back({item.digest,
++                            value.selected_root,
++                            value.inventory_digest,
++                            value.ordinal,
++                            value.namespace_sequence,
++                            std::move(reconstructed)});
++    previous_manifest = item.digest;
++    previous_root = value.selected_root;
++    cluster = value.cluster_uuid;
++    sequence = value.namespace_sequence;
++  }
++  report.unique_objects = allowed_objects.size();
++  report.deduplicated_references =
++      report.object_references - allowed_objects.size();
++  if (reject_extra_objects) {
++    auto objects = repository.list_objects();
++    if (!objects) {
++      return Result<VerificationReport>::failure(objects.error().code);
++    }
++    if (objects.value().size() != allowed_objects.size() ||
++        !std::equal(objects.value().begin(), objects.value().end(),
++                    allowed_objects.begin(), allowed_objects.end())) {
++      return Result<VerificationReport>::failure(Errc::extra_object);
++    }
++    auto manifests = repository.list_manifests();
++    if (!manifests) {
++      return Result<VerificationReport>::failure(manifests.error().code);
++    }
++    if (manifests.value().size() != manifest_digests.size() ||
++        !std::equal(manifests.value().begin(), manifests.value().end(),
++                    manifest_digests.begin(), manifest_digests.end())) {
++      return Result<VerificationReport>::failure(Errc::extra_object);
++    }
++  }
++  (void)unique_content;
++  return Result<VerificationReport>::success(std::move(report));
++}
++
++struct MemorySink::Impl {
++  explicit Impl(const exporter::RootVerifier& value) : trust(value) {}
++  const exporter::RootVerifier& trust;
++  mutable std::recursive_mutex mutex;
++  std::map<Digest256, Bytes> objects;
++  // Uploaded bytes are a resumable staging area until a verified manifest
++  // makes their addresses part of the published repository inventory.
++  std::set<Digest256> committed_objects;
++  std::map<Digest256, Bytes> manifests;
++  std::optional<Digest256> head;
++};
++
++MemorySink::MemorySink(const exporter::RootVerifier& trust)
++    : impl_(std::make_unique<Impl>(trust)) {}
++MemorySink::~MemorySink() = default;
++
++Result<RepositoryStatus> MemorySink::status() const {
++  std::lock_guard lock(impl_->mutex);
++  return Result<RepositoryStatus>::success(
++      {impl_->head, impl_->objects.size(), impl_->manifests.size()});
++}
++
++Result<std::optional<Bytes>> MemorySink::get_object(
++    const Digest256& address) const {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->objects.find(address);
++  if (found == impl_->objects.end()) {
++    return Result<std::optional<Bytes>>::success(std::nullopt);
++  }
++  return Result<std::optional<Bytes>>::success(found->second);
++}
++
++Result<std::optional<Bytes>> MemorySink::get_manifest(
++    const Digest256& address) const {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->manifests.find(address);
++  if (found == impl_->manifests.end()) {
++    return Result<std::optional<Bytes>>::success(std::nullopt);
++  }
++  return Result<std::optional<Bytes>>::success(found->second);
++}
++
++Result<std::vector<Digest256>> MemorySink::list_objects() const {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<Digest256> result(impl_->committed_objects.begin(),
++                                impl_->committed_objects.end());
++  return Result<std::vector<Digest256>>::success(std::move(result));
++}
++
++Result<std::vector<Digest256>> MemorySink::list_manifests() const {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<Digest256> result;
++  result.reserve(impl_->manifests.size());
++  for (const auto& [address, ignored] : impl_->manifests) {
++    (void)ignored;
++    result.push_back(address);
++  }
++  return Result<std::vector<Digest256>>::success(std::move(result));
++}
++
++Result<PutReceipt> MemorySink::put_object(
++    const Digest256& address, std::span<const std::uint8_t> bytes) {
++  if (inventory::digest(bytes) != address) {
++    return Result<PutReceipt>::failure(Errc::object_digest);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->objects.find(address);
++  if (found != impl_->objects.end()) {
++    if (found->second.size() != bytes.size() ||
++        !std::equal(found->second.begin(), found->second.end(), bytes.begin())) {
++      return Result<PutReceipt>::failure(Errc::immutable_conflict);
++    }
++    return Result<PutReceipt>::success({address, false});
++  }
++  impl_->objects.emplace(address, Bytes(bytes.begin(), bytes.end()));
++  return Result<PutReceipt>::success({address, true});
++}
++
++Result<CommitReceipt> MemorySink::commit(
++    const Digest256& address, std::span<const std::uint8_t> bytes) {
++  if (chain::digest(bytes) != address) {
++    return Result<CommitReceipt>::failure(Errc::object_digest);
++  }
++  auto decoded = chain::decode(bytes);
++  if (!decoded) {
++    return Result<CommitReceipt>::failure(mapped(decoded.error().code));
++  }
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->head == address) {
++    const auto found = impl_->manifests.find(address);
++    if (found == impl_->manifests.end() || found->second.size() != bytes.size() ||
++        !std::equal(found->second.begin(), found->second.end(), bytes.begin())) {
++      return Result<CommitReceipt>::failure(Errc::immutable_conflict);
++    }
++    auto verified = verify_repository(*this, impl_->trust, false);
++    if (!verified) {
++      return Result<CommitReceipt>::failure(verified.error().code,
++                                            verified.error().index);
++    }
++    std::set<Digest256> committed;
++    for (const auto& root : verified.value().roots) {
++      committed.insert(root.selected_root);
++      committed.insert(root.inventory_digest);
++      for (const auto& entry : root.entries) {
++        committed.insert(entry.content_digest);
++      }
++    }
++    impl_->committed_objects = std::move(committed);
++    return Result<CommitReceipt>::success(
++        {address, decoded.value().ordinal, false});
++  }
++  if (decoded.value().parent_manifest != impl_->head) {
++    if (!impl_->head && decoded.value().parent_manifest) {
++      return Result<CommitReceipt>::failure(Errc::gap);
++    }
++    if (impl_->head && !decoded.value().parent_manifest) {
++      return Result<CommitReceipt>::failure(Errc::rollback);
++    }
++    return Result<CommitReceipt>::failure(Errc::fork);
++  }
++  if ((!impl_->head && decoded.value().ordinal != 0) ||
++      (impl_->head && decoded.value().ordinal == 0)) {
++    return Result<CommitReceipt>::failure(Errc::gap);
++  }
++  const auto previous_head = impl_->head;
++  const bool inserted = impl_->manifests
++                            .emplace(address, Bytes(bytes.begin(), bytes.end()))
++                            .second;
++  if (!inserted) {
++    return Result<CommitReceipt>::failure(Errc::immutable_conflict);
++  }
++  impl_->head = address;
++  auto verified = verify_repository(*this, impl_->trust, false);
++  if (!verified) {
++    impl_->head = previous_head;
++    impl_->manifests.erase(address);
++    return Result<CommitReceipt>::failure(verified.error().code,
++                                          verified.error().index,
++                                          verified.error().detail);
++  }
++  std::set<Digest256> committed;
++  for (const auto& root : verified.value().roots) {
++    committed.insert(root.selected_root);
++    committed.insert(root.inventory_digest);
++    for (const auto& entry : root.entries) {
++      committed.insert(entry.content_digest);
++    }
++  }
++  impl_->committed_objects = std::move(committed);
++  return Result<CommitReceipt>::success(
++      {address, decoded.value().ordinal, true});
++}
++
++void MemorySink::erase_object_for_test(const Digest256& address) {
++  std::lock_guard lock(impl_->mutex);
++  impl_->objects.erase(address);
++  impl_->committed_objects.erase(address);
++}
++
++void MemorySink::corrupt_object_for_test(const Digest256& address) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->objects.find(address);
++  if (found != impl_->objects.end() && !found->second.empty()) {
++    found->second.front() ^= 0x80U;
++  }
++}
++
++Result<UploadReport> Uploader::upload(
++    std::span<const std::uint8_t> manifest_bytes,
++    const exporter::ObjectSink& source, Protocol& remote) const {
++  auto manifest = chain::decode(manifest_bytes);
++  if (!manifest) {
++    return Result<UploadReport>::failure(mapped(manifest.error().code));
++  }
++  const auto manifest_digest = chain::digest(manifest_bytes);
++  std::set<Digest256> required{manifest.value().selected_root,
++                               manifest.value().inventory_digest};
++  for (const auto& entry : manifest.value().upserts) {
++    required.insert(entry.content_digest);
++  }
++  UploadReport report;
++  report.manifest_digest = manifest_digest;
++  for (const auto& address : required) {
++    auto local = source.get(address);
++    if (!local || !local.value()) {
++      return Result<UploadReport>::failure(Errc::missing_object);
++    }
++    if (inventory::digest(*local.value()) != address) {
++      return Result<UploadReport>::failure(Errc::corrupt_object);
++    }
++    report.bytes_checked += local.value()->size();
++    auto existing = remote.get_object(address);
++    if (!existing) {
++      return Result<UploadReport>::failure(existing.error().code);
++    }
++    if (existing.value()) {
++      if (inventory::digest(*existing.value()) != address) {
++        return Result<UploadReport>::failure(Errc::corrupt_object);
++      }
++      ++report.objects_resumed;
++      continue;
++    }
++    auto stored = remote.put_object(address, *local.value());
++    if (!stored) {
++      return Result<UploadReport>::failure(stored.error().code);
++    }
++    if (stored.value().stored) {
++      ++report.objects_written;
++    } else {
++      ++report.objects_resumed;
++    }
++  }
++  auto committed = remote.commit(manifest_digest, manifest_bytes);
++  if (!committed) {
++    return Result<UploadReport>::failure(committed.error().code,
++                                         committed.error().index,
++                                         committed.error().detail);
++  }
++  report.committed = committed.value().committed;
++  return Result<UploadReport>::success(report);
++}
++
++}  // namespace harnessfs::backup::sink
+diff --git a/tests/cpp/backup/sink/backup_chain_sink_contract_test.cc b/tests/cpp/backup/sink/backup_chain_sink_contract_test.cc
+new file mode 100644
+index 0000000..bee8848
+--- /dev/null
++++ b/tests/cpp/backup/sink/backup_chain_sink_contract_test.cc
+@@ -0,0 +1,504 @@
++#include <harnessfs/backup/sink/sink.hpp>
++
++#include <algorithm>
++#include <cstdint>
++#include <exception>
++#include <iostream>
++#include <map>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace chain = harnessfs::backup::chain;
++namespace exporter = harnessfs::backup::exporter;
++namespace inventory = harnessfs::backup::inventory;
++namespace sink = harnessfs::backup::sink;
++
++namespace {
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                    \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++inventory::Bytes bytes(std::string_view text) {
++  return {text.begin(), text.end()};
++}
++
++inventory::Digest256 identifier(std::uint8_t seed) {
++  inventory::Digest256 result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    result[index] = static_cast<std::uint8_t>(seed + index * 13U);
++  }
++  return result;
++}
++
++inventory::Uuid cluster_id() {
++  inventory::Uuid result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    result[index] = static_cast<std::uint8_t>(0x31U + index);
++  }
++  return result;
++}
++
++class Crypto final : public exporter::RootSigner,
++                     public exporter::RootVerifier {
++ public:
++  Crypto(std::string id = "trusted-backup-key", std::uint8_t key = 0x6d)
++      : id_(std::move(id)), key_(key) {}
++
++  std::string_view signer_id() const noexcept override { return id_; }
++
++  exporter::Result<inventory::Bytes> sign(
++      std::span<const std::uint8_t> canonical) const override {
++    inventory::Bytes input{key_};
++    input.insert(input.end(), canonical.begin(), canonical.end());
++    const auto signed_digest = inventory::digest(input);
++    return exporter::Result<inventory::Bytes>::success(
++        {signed_digest.begin(), signed_digest.end()});
++  }
++
++  bool verify(std::string_view signer,
++              std::span<const std::uint8_t> canonical,
++              std::span<const std::uint8_t> signature) const noexcept override {
++    auto expected = sign(canonical);
++    return signer == id_ && expected &&
++           signature.size() == expected.value().size() &&
++           std::equal(expected.value().begin(), expected.value().end(),
++                      signature.begin());
++  }
++
++ private:
++  std::string id_;
++  std::uint8_t key_;
++};
++
++inventory::BoundState state(std::uint64_t sequence) {
++  inventory::BoundState result;
++  result.cluster_uuid = cluster_id();
++  result.boundary = {sequence, sequence, 1, 4, 0, 0};
++  result.format_features = {"manifest.v1", "raft.v1"};
++  result.policy_catalog = bytes("rep3=/hot;raid6=/cold");
++  result.identities = bytes("node:1=storage;uid:1000=builder");
++  return result;
++}
++
++void require_export(bool condition) {
++  if (!condition) throw std::runtime_error("fixture export failed");
++}
++
++struct RootFixture {
++  inventory::Digest256 digest{};
++  inventory::Inventory inventory;
++};
++
++class LocalRepository {
++ public:
++  LocalRepository() {
++    const auto common = entry(inventory::ObjectKind::content, 0x70, 1, 0,
++                              "deduplicated-content");
++    const auto duplicate = entry(inventory::ObjectKind::content, 0x71, 1, 1,
++                                 "deduplicated-content");
++    base = root(10, std::nullopt,
++                {entry(inventory::ObjectKind::metadata_checkpoint, 0x10, 10,
++                       1, "checkpoint-10"),
++                 entry(inventory::ObjectKind::namespace_metadata, 0x20, 10, 0,
++                       "namespace-10"),
++                 common, duplicate});
++    child = root(20, base.digest,
++                 {entry(inventory::ObjectKind::metadata_checkpoint, 0x11, 20,
++                        1, "checkpoint-20"),
++                  entry(inventory::ObjectKind::namespace_metadata, 0x21, 20, 0,
++                        "namespace-20"),
++                  entry(inventory::ObjectKind::manifest_block, 0x40, 2, 0,
++                        "new-manifest"),
++                  common, duplicate,
++                  entry(inventory::ObjectKind::content, 0x72, 2, 0,
++                        "new-content")});
++  }
++
++  chain::Snapshot snapshot(const RootFixture& root) const {
++    auto loaded = chain::load_snapshot(source, root.digest, crypto);
++    REQUIRE(loaded);
++    return std::move(loaded).value();
++  }
++
++  exporter::MemoryObjectSink source;
++  Crypto crypto;
++  RootFixture base;
++  RootFixture child;
++
++ private:
++  inventory::Entry entry(inventory::ObjectKind kind, std::uint8_t id_seed,
++                         std::uint64_t generation, std::uint64_t extent,
++                         std::string_view text) {
++    const auto payload = bytes(text);
++    const auto content = inventory::digest(payload);
++    auto stored = source.put(content, payload);
++    require_export(static_cast<bool>(stored));
++    return {{kind, identifier(id_seed), generation, extent}, content,
++            payload.size()};
++  }
++
++  RootFixture root(std::uint64_t sequence,
++                   std::optional<inventory::Digest256> parent,
++                   std::vector<inventory::Entry> entries) {
++    std::sort(entries.begin(), entries.end());
++    inventory::Inventory document;
++    document.state = state(sequence);
++    document.parent_root = parent;
++    document.entries = std::move(entries);
++    auto inventory_bytes = inventory::encode_inventory(document);
++    require_export(static_cast<bool>(inventory_bytes));
++    const auto inventory_digest = inventory::digest(inventory_bytes.value());
++    require_export(static_cast<bool>(source.put(inventory_digest,
++                                                inventory_bytes.value())));
++
++    inventory::BackupRoot root_document;
++    root_document.state = document.state;
++    root_document.parent_root = parent;
++    root_document.inventory_digest = inventory_digest;
++    root_document.signature = {std::string(crypto.signer_id()), {1}};
++    auto signing = inventory::root_signing_bytes(root_document);
++    require_export(static_cast<bool>(signing));
++    auto signature = crypto.sign(signing.value());
++    require_export(static_cast<bool>(signature));
++    root_document.signature.bytes = std::move(signature).value();
++    auto root_bytes = inventory::encode_root(root_document);
++    require_export(static_cast<bool>(root_bytes));
++    const auto root_digest = inventory::digest(root_bytes.value());
++    require_export(static_cast<bool>(source.put(root_digest,
++                                                root_bytes.value())));
++    require_export(static_cast<bool>(source.publish_root(root_digest, parent)));
++    return {root_digest, std::move(document)};
++  }
++};
++
++struct ChainFixture {
++  ChainFixture() {
++    base_snapshot = repository.snapshot(repository.base);
++    child_snapshot = repository.snapshot(repository.child);
++    auto made_full = chain::make_full(base_snapshot, repository.crypto);
++    REQUIRE(made_full);
++    full = std::move(made_full).value();
++    auto made_incremental = chain::make_incremental(
++        full, base_snapshot, child_snapshot, repository.crypto);
++    REQUIRE(made_incremental);
++    incremental = std::move(made_incremental).value();
++    auto full_encoded = chain::encode(full);
++    auto incremental_encoded = chain::encode(incremental);
++    REQUIRE(full_encoded && incremental_encoded);
++    full_bytes = std::move(full_encoded).value();
++    incremental_bytes = std::move(incremental_encoded).value();
++  }
++
++  LocalRepository repository;
++  chain::Snapshot base_snapshot;
++  chain::Snapshot child_snapshot;
++  chain::Manifest full;
++  chain::Manifest incremental;
++  inventory::Bytes full_bytes;
++  inventory::Bytes incremental_bytes;
++};
++
++chain::Manifest resign(chain::Manifest manifest, const Crypto& signer) {
++  manifest.signature.signer_id = std::string(signer.signer_id());
++  manifest.signature.bytes.clear();
++  auto canonical = chain::signing_bytes(manifest);
++  REQUIRE(canonical);
++  auto signature = signer.sign(canonical.value());
++  REQUIRE(signature);
++  manifest.signature.bytes = std::move(signature).value();
++  return manifest;
++}
++
++inventory::Bytes encoded(const chain::Manifest& manifest) {
++  auto result = chain::encode(manifest);
++  REQUIRE(result);
++  return std::move(result).value();
++}
++
++class LostReplyProtocol final : public sink::Protocol {
++ public:
++  enum class Operation { put, commit };
++  LostReplyProtocol(sink::Protocol& target, Operation operation)
++      : target_(target), operation_(operation) {}
++
++  sink::Result<sink::RepositoryStatus> status() const override {
++    return target_.status();
++  }
++  sink::Result<std::optional<inventory::Bytes>> get_object(
++      const inventory::Digest256& digest) const override {
++    return target_.get_object(digest);
++  }
++  sink::Result<std::optional<inventory::Bytes>> get_manifest(
++      const inventory::Digest256& digest) const override {
++    return target_.get_manifest(digest);
++  }
++  sink::Result<std::vector<inventory::Digest256>> list_objects()
++      const override {
++    return target_.list_objects();
++  }
++  sink::Result<std::vector<inventory::Digest256>> list_manifests()
++      const override {
++    return target_.list_manifests();
++  }
++  sink::Result<sink::PutReceipt> put_object(
++      const inventory::Digest256& digest,
++      std::span<const std::uint8_t> value) override {
++    auto result = target_.put_object(digest, value);
++    if (result && !failed_ && operation_ == Operation::put) {
++      failed_ = true;
++      return sink::Result<sink::PutReceipt>::failure(sink::Errc::lost_reply);
++    }
++    return result;
++  }
++  sink::Result<sink::CommitReceipt> commit(
++      const inventory::Digest256& digest,
++      std::span<const std::uint8_t> value) override {
++    auto result = target_.commit(digest, value);
++    if (result && !failed_ && operation_ == Operation::commit) {
++      failed_ = true;
++      return sink::Result<sink::CommitReceipt>::failure(
++          sink::Errc::lost_reply);
++    }
++    return result;
++  }
++
++ private:
++  sink::Protocol& target_;
++  Operation operation_;
++  bool failed_{};
++};
++
++void canonical_full_and_incremental_manifests() {
++  ChainFixture fixture;
++  REQUIRE(fixture.full.kind == chain::ManifestKind::full);
++  REQUIRE(fixture.full.ordinal == 0 && !fixture.full.parent_manifest);
++  REQUIRE(fixture.full.upserts == fixture.base_snapshot.inventory.entries);
++  REQUIRE(fixture.incremental.kind == chain::ManifestKind::incremental);
++  REQUIRE(fixture.incremental.ordinal == 1);
++  REQUIRE(fixture.incremental.parent_manifest ==
++          chain::digest(fixture.full_bytes));
++  REQUIRE(!fixture.incremental.upserts.empty());
++  REQUIRE(!fixture.incremental.removals.empty());
++  auto decoded = chain::decode(fixture.incremental_bytes);
++  REQUIRE(decoded && decoded.value() == fixture.incremental);
++
++  auto unordered = fixture.incremental;
++  std::swap(unordered.upserts.front(), unordered.upserts.back());
++  REQUIRE(!chain::encode(unordered));
++  auto empty = fixture.incremental;
++  empty.upserts.clear();
++  empty.removals.clear();
++  REQUIRE(chain::validate(empty) == chain::Errc::empty_incremental);
++}
++
++void lost_replies_resume_and_every_root_reconstructs() {
++  ChainFixture fixture;
++  sink::MemorySink remote(fixture.repository.crypto);
++  sink::Uploader uploader;
++
++  LostReplyProtocol lost_put(remote, LostReplyProtocol::Operation::put);
++  auto interrupted = uploader.upload(fixture.full_bytes,
++                                     fixture.repository.source, lost_put);
++  REQUIRE(!interrupted && interrupted.error().code == sink::Errc::lost_reply);
++  REQUIRE(!remote.status().value().head);
++  auto resumed = uploader.upload(fixture.full_bytes,
++                                 fixture.repository.source, remote);
++  REQUIRE(resumed && resumed.value().objects_resumed >= 1);
++  REQUIRE(resumed.value().committed);
++
++  LostReplyProtocol lost_commit(remote, LostReplyProtocol::Operation::commit);
++  auto uncertain = uploader.upload(fixture.incremental_bytes,
++                                   fixture.repository.source, lost_commit);
++  REQUIRE(!uncertain && uncertain.error().code == sink::Errc::lost_reply);
++  REQUIRE(remote.status().value().head ==
++          chain::digest(fixture.incremental_bytes));
++  auto idempotent = uploader.upload(fixture.incremental_bytes,
++                                    fixture.repository.source, remote);
++  REQUIRE(idempotent && !idempotent.value().committed);
++  REQUIRE(idempotent.value().objects_resumed > 0);
++
++  auto verified = sink::verify_repository(remote, fixture.repository.crypto);
++  REQUIRE(verified);
++  REQUIRE(verified.value().roots.size() == 2);
++  REQUIRE(verified.value().roots[0].selected_root == fixture.repository.base.digest);
++  REQUIRE(verified.value().roots[0].entries ==
++          fixture.base_snapshot.inventory.entries);
++  REQUIRE(verified.value().roots[1].selected_root == fixture.repository.child.digest);
++  REQUIRE(verified.value().roots[1].entries ==
++          fixture.child_snapshot.inventory.entries);
++  REQUIRE(verified.value().deduplicated_references > 0);
++  REQUIRE(verified.value().unique_objects <
++          verified.value().object_references);
++}
++
++void object_integrity_completeness_and_deduplication() {
++  ChainFixture fixture;
++  sink::MemorySink remote(fixture.repository.crypto);
++  const auto payload = bytes("one-address");
++  const auto address = inventory::digest(payload);
++  auto first = remote.put_object(address, payload);
++  auto second = remote.put_object(address, payload);
++  REQUIRE(first && first.value().stored);
++  REQUIRE(second && !second.value().stored);
++  auto wrong = payload;
++  wrong.front() ^= 1U;
++  auto rejected = remote.put_object(address, wrong);
++  REQUIRE(!rejected && rejected.error().code == sink::Errc::object_digest);
++
++  sink::MemorySink incomplete(fixture.repository.crypto);
++  for (const auto& required : {fixture.full.selected_root,
++                               fixture.full.inventory_digest}) {
++    auto local = fixture.repository.source.get(required);
++    REQUIRE(local && local.value());
++    REQUIRE(incomplete.put_object(required, *local.value()));
++  }
++  auto commit = incomplete.commit(chain::digest(fixture.full_bytes),
++                                  fixture.full_bytes);
++  REQUIRE(!commit && commit.error().code == sink::Errc::missing_object);
++}
++
++void gaps_forks_substitutions_rollback_and_signers_are_rejected() {
++  ChainFixture fixture;
++  sink::Uploader uploader;
++
++  {
++    sink::MemorySink empty(fixture.repository.crypto);
++    auto gap = uploader.upload(fixture.incremental_bytes,
++                               fixture.repository.source, empty);
++    REQUIRE(!gap && gap.error().code == sink::Errc::gap);
++  }
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    auto gap = fixture.incremental;
++    gap.ordinal = 3;
++    gap = resign(std::move(gap), fixture.repository.crypto);
++    auto result = uploader.upload(encoded(gap), fixture.repository.source,
++                                  remote);
++    REQUIRE(!result && result.error().code == sink::Errc::gap);
++  }
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    REQUIRE(uploader.upload(fixture.incremental_bytes,
++                            fixture.repository.source, remote));
++    auto rollback = uploader.upload(fixture.full_bytes,
++                                    fixture.repository.source, remote);
++    REQUIRE(!rollback && rollback.error().code == sink::Errc::rollback);
++
++    auto fork = fixture.incremental;
++    ++fork.namespace_sequence;
++    fork = resign(std::move(fork), fixture.repository.crypto);
++    auto forked = uploader.upload(encoded(fork), fixture.repository.source,
++                                  remote);
++    REQUIRE(!forked && forked.error().code == sink::Errc::fork);
++    // Rejected transfers remain staged and cannot contaminate the published
++    // inventory or prevent independent verification of the accepted head.
++    REQUIRE(sink::verify_repository(remote, fixture.repository.crypto));
++  }
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    auto substitute = fixture.incremental;
++    substitute.inventory_digest =
++        fixture.child_snapshot.inventory.entries.front().content_digest;
++    substitute = resign(std::move(substitute), fixture.repository.crypto);
++    auto result = uploader.upload(encoded(substitute),
++                                  fixture.repository.source, remote);
++    REQUIRE(!result && result.error().code == sink::Errc::substitution);
++
++    auto reused_identity = fixture.incremental;
++    reused_identity.upserts.push_back(
++        fixture.base_snapshot.inventory.entries[2]);
++    std::sort(reused_identity.upserts.begin(), reused_identity.upserts.end());
++    reused_identity = resign(std::move(reused_identity),
++                             fixture.repository.crypto);
++    auto duplicate = uploader.upload(encoded(reused_identity),
++                                     fixture.repository.source, remote);
++    REQUIRE(!duplicate &&
++            duplicate.error().code == sink::Errc::substitution);
++    REQUIRE(sink::verify_repository(remote, fixture.repository.crypto));
++  }
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    Crypto untrusted("untrusted-key", 0x44);
++    auto hostile = resign(fixture.incremental, untrusted);
++    auto result = uploader.upload(encoded(hostile), fixture.repository.source,
++                                  remote);
++    REQUIRE(!result && result.error().code == sink::Errc::invalid_signature);
++    REQUIRE(sink::verify_repository(remote, fixture.repository.crypto));
++
++    auto corrupted_signature = fixture.incremental_bytes;
++    corrupted_signature.back() ^= 0x40U;
++    auto corrupt = uploader.upload(corrupted_signature,
++                                   fixture.repository.source, remote);
++    REQUIRE(!corrupt &&
++            corrupt.error().code == sink::Errc::invalid_signature);
++  }
++}
++
++void independent_verifier_rejects_missing_and_corrupt_objects() {
++  ChainFixture fixture;
++  sink::Uploader uploader;
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    REQUIRE(uploader.upload(fixture.incremental_bytes,
++                            fixture.repository.source, remote));
++    remote.corrupt_object_for_test(
++        fixture.base_snapshot.inventory.entries.back().content_digest);
++    auto result = sink::verify_repository(remote, fixture.repository.crypto);
++    REQUIRE(!result && result.error().code == sink::Errc::corrupt_object);
++  }
++  {
++    sink::MemorySink remote(fixture.repository.crypto);
++    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source,
++                            remote));
++    remote.erase_object_for_test(
++        fixture.base_snapshot.inventory.entries.back().content_digest);
++    auto result = sink::verify_repository(remote, fixture.repository.crypto);
++    REQUIRE(!result && result.error().code == sink::Errc::missing_object);
++  }
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests{
++      {"canonical manifests", canonical_full_and_incremental_manifests},
++      {"resumable protocol", lost_replies_resume_and_every_root_reconstructs},
++      {"sink object contract", object_integrity_completeness_and_deduplication},
++      {"chain rejection matrix",
++       gaps_forks_substitutions_rollback_and_signers_are_rejected},
++      {"independent verification",
++       independent_verifier_rejects_missing_and_corrupt_objects},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " backup chain/sink contract tests passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/backup/sink/hfs-module.cmake b/tests/cpp/backup/sink/hfs-module.cmake
+new file mode 100644
+index 0000000..b5b9689
+--- /dev/null
++++ b/tests/cpp/backup/sink/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME backup_chain_sink_contract
++  TYPE TEST
++  SOURCES backup_chain_sink_contract_test.cc
++  MODULE_DEPENDENCIES backup_sink backup_chain backup_export backup_inventory
++                      manifest
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.backup_chain_sink_contract
++    PROPERTIES LABELS "cpp;unit;backup;chain;sink;disaster-recovery" TIMEOUT 30
++  )
++endif()

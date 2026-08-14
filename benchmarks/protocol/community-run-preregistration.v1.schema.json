@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/community-run-preregistration.v1.schema.json",
+  "title": "Concrete HarnessFS Community release benchmark preregistration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "protocol_manifest_sha256", "release_core_sha", "benchmark_tool_sha256",
+    "parser_sha256", "system_pins", "topology_pins", "environment", "workloads", "dataset_pins",
+    "randomized_schedule_sha256", "fault_schedule_sha256", "sealed_at",
+    "scored_results_not_before"
+  ],
+  "properties": {
+    "schema_version": {"const": "harnessfs.community-run-preregistration.v1"},
+    "protocol_manifest_sha256": {"$ref": "#/$defs/digest"},
+    "release_core_sha": {"$ref": "#/$defs/digest"},
+    "benchmark_tool_sha256": {"$ref": "#/$defs/digest"},
+    "parser_sha256": {"$ref": "#/$defs/digest"},
+    "system_pins": {
+      "type": "object", "additionalProperties": false,
+      "required": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"],
+      "properties": {
+        "harnessfs-community": {"$ref": "#/$defs/system_pin"},
+        "local-nvme": {"$ref": "#/$defs/system_pin"},
+        "nfsv4.2": {"$ref": "#/$defs/system_pin"},
+        "beegfs": {"$ref": "#/$defs/system_pin"},
+        "cephfs": {"$ref": "#/$defs/system_pin"}
+      }
+    },
+    "topology_pins": {"$ref": "#/$defs/exact_topology_pins"},
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "cpu_model", "cpu_set", "numa_nodes", "memory_bytes", "media_models", "media_firmware",
+        "media_device_ids", "filesystem_fill_percent", "kernel_release", "nic_model", "nic_firmware",
+        "link_speed_bps", "mtu_bytes", "network_topology", "client_count", "server_count",
+        "protection_profile", "durability_profile", "mount_options", "queue_depth",
+        "cache_reset_argv", "dataset_uri", "dataset_bytes", "dataset_sha256", "expected_content_sha256", "tool_versions",
+        "workload_argv", "fault_schedule"
+      ],
+      "properties": {
+        "cpu_model": {"$ref": "#/$defs/text"}, "cpu_set": {"$ref": "#/$defs/text"},
+        "numa_nodes": {"$ref": "#/$defs/text"}, "memory_bytes": {"$ref": "#/$defs/positive"},
+        "media_models": {"$ref": "#/$defs/text_array"}, "media_firmware": {"$ref": "#/$defs/text_array"},
+        "media_device_ids": {"$ref": "#/$defs/text_array"}, "filesystem_fill_percent": {"type": "number", "minimum": 0, "maximum": 100},
+        "kernel_release": {"$ref": "#/$defs/text"}, "nic_model": {"$ref": "#/$defs/text"},
+        "nic_firmware": {"$ref": "#/$defs/text"}, "link_speed_bps": {"$ref": "#/$defs/positive"},
+        "mtu_bytes": {"$ref": "#/$defs/positive"}, "network_topology": {"$ref": "#/$defs/text"},
+        "client_count": {"$ref": "#/$defs/positive"}, "server_count": {"$ref": "#/$defs/positive"},
+        "protection_profile": {"$ref": "#/$defs/text"}, "durability_profile": {"$ref": "#/$defs/text"},
+        "mount_options": {"$ref": "#/$defs/text_array"}, "queue_depth": {"$ref": "#/$defs/positive"},
+        "cache_reset_argv": {"$ref": "#/$defs/text_array"}, "dataset_uri": {"$ref": "#/$defs/text"},
+        "dataset_bytes": {"$ref": "#/$defs/positive"}, "dataset_sha256": {"$ref": "#/$defs/digest"}, "expected_content_sha256": {"$ref": "#/$defs/digest"},
+        "tool_versions": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/text"}},
+        "workload_argv": {"$ref": "#/$defs/exact_workload_argv"},
+        "fault_schedule": {"type": "array", "minItems": 5, "items": {"$ref": "#/$defs/text"}}
+      }
+    },
+    "workloads": {
+      "type": "object", "additionalProperties": false,
+      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
+      "properties": {
+        "git-clone": {"$ref": "#/$defs/workload_pin"}, "git-fetch": {"$ref": "#/$defs/workload_pin"},
+        "git-status": {"$ref": "#/$defs/workload_pin"}, "git-checkout": {"$ref": "#/$defs/workload_pin"},
+        "checkout-build-loop": {"$ref": "#/$defs/workload_pin"}, "archive-extract": {"$ref": "#/$defs/workload_pin"},
+        "tree-walk": {"$ref": "#/$defs/workload_pin"}, "artifact-publication": {"$ref": "#/$defs/workload_pin"},
+        "sequential-read": {"$ref": "#/$defs/workload_pin"}, "sequential-write": {"$ref": "#/$defs/workload_pin"},
+        "random-4k-read": {"$ref": "#/$defs/workload_pin"}, "random-4k-write": {"$ref": "#/$defs/workload_pin"},
+        "metadata-lookup": {"$ref": "#/$defs/workload_pin"}, "metadata-getattr": {"$ref": "#/$defs/workload_pin"},
+        "metadata-create-unlink": {"$ref": "#/$defs/workload_pin"}, "metadata-rename": {"$ref": "#/$defs/workload_pin"}
+      }
+    },
+    "dataset_pins": {
+      "type": "object", "additionalProperties": false,
+      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
+      "properties": {
+        "git-clone": {"$ref": "#/$defs/dataset_pin"}, "git-fetch": {"$ref": "#/$defs/dataset_pin"},
+        "git-status": {"$ref": "#/$defs/dataset_pin"}, "git-checkout": {"$ref": "#/$defs/dataset_pin"},
+        "checkout-build-loop": {"$ref": "#/$defs/dataset_pin"}, "archive-extract": {"$ref": "#/$defs/dataset_pin"},
+        "tree-walk": {"$ref": "#/$defs/dataset_pin"}, "artifact-publication": {"$ref": "#/$defs/dataset_pin"},
+        "sequential-read": {"$ref": "#/$defs/dataset_pin"}, "sequential-write": {"$ref": "#/$defs/dataset_pin"},
+        "random-4k-read": {"$ref": "#/$defs/dataset_pin"}, "random-4k-write": {"$ref": "#/$defs/dataset_pin"},
+        "metadata-lookup": {"$ref": "#/$defs/dataset_pin"}, "metadata-getattr": {"$ref": "#/$defs/dataset_pin"},
+        "metadata-create-unlink": {"$ref": "#/$defs/dataset_pin"}, "metadata-rename": {"$ref": "#/$defs/dataset_pin"}
+      }
+    },
+    "randomized_schedule_sha256": {"$ref": "#/$defs/digest"},
+    "fault_schedule_sha256": {"$ref": "#/$defs/digest"},
+    "sealed_at": {"$ref": "#/$defs/time"},
+    "scored_results_not_before": {"$ref": "#/$defs/time"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "text": {"type": "string", "minLength": 1},
+    "positive": {"type": "integer", "minimum": 1},
+    "text_array": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+    "system_pin": {
+      "type": "object", "additionalProperties": false, "required": ["version", "adapter_sha256"],
+      "properties": {"version": {"$ref": "#/$defs/text"}, "adapter_sha256": {"$ref": "#/$defs/digest"}}
+    },
+    "exact_topology_pins": {
+      "type": "object", "additionalProperties": false,
+      "required": ["community-2-storage", "community-3-storage", "community-4-storage"],
+      "properties": {
+        "community-2-storage": {"$ref": "#/$defs/topology_pin_2"},
+        "community-3-storage": {"$ref": "#/$defs/topology_pin_3"},
+        "community-4-storage": {"$ref": "#/$defs/topology_pin_4"}
+      }
+    },
+    "topology_pin": {
+      "type": "object", "additionalProperties": false,
+      "required": ["storage_count", "server_host_ids", "client_host_ids", "storage_device_ids", "failure_identities"],
+      "properties": {
+        "storage_count": {"type": "integer", "minimum": 2, "maximum": 4},
+        "server_host_ids": {"$ref": "#/$defs/text_array"},
+        "client_host_ids": {"$ref": "#/$defs/text_array"},
+        "storage_device_ids": {"$ref": "#/$defs/text_array"},
+        "failure_identities": {"$ref": "#/$defs/text_array"}
+      }
+    },
+    "topology_pin_2": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 2}, "server_host_ids": {"minItems": 2, "maxItems": 2, "uniqueItems": true}, "storage_device_ids": {"minItems": 2, "maxItems": 2, "uniqueItems": true}, "failure_identities": {"minItems": 2, "maxItems": 2, "uniqueItems": true}}}]},
+    "topology_pin_3": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 3}, "server_host_ids": {"minItems": 3, "maxItems": 3, "uniqueItems": true}, "storage_device_ids": {"minItems": 3, "maxItems": 3, "uniqueItems": true}, "failure_identities": {"minItems": 3, "maxItems": 3, "uniqueItems": true}}}]},
+    "topology_pin_4": {"allOf": [{"$ref": "#/$defs/topology_pin"}, {"properties": {"storage_count": {"const": 4}, "server_host_ids": {"minItems": 4, "maxItems": 4, "uniqueItems": true}, "storage_device_ids": {"minItems": 4, "maxItems": 4, "uniqueItems": true}, "failure_identities": {"minItems": 4, "maxItems": 4, "uniqueItems": true}}}]},
+    "workload_names": {
+      "enum": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"]
+    },
+    "exact_workload_argv": {
+      "type": "object", "minProperties": 16, "maxProperties": 16,
+      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
+      "propertyNames": {"$ref": "#/$defs/workload_names"},
+      "additionalProperties": {"$ref": "#/$defs/text_array"}
+    },
+    "exact_workload_pins": {
+      "type": "object", "minProperties": 16, "maxProperties": 16,
+      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
+      "propertyNames": {"$ref": "#/$defs/workload_names"},
+      "additionalProperties": {"$ref": "#/$defs/workload_pin"}
+    },
+    "exact_dataset_pins": {
+      "type": "object", "minProperties": 16, "maxProperties": 16,
+      "required": ["git-clone", "git-fetch", "git-status", "git-checkout", "checkout-build-loop", "archive-extract", "tree-walk", "artifact-publication", "sequential-read", "sequential-write", "random-4k-read", "random-4k-write", "metadata-lookup", "metadata-getattr", "metadata-create-unlink", "metadata-rename"],
+      "propertyNames": {"$ref": "#/$defs/workload_names"},
+      "additionalProperties": {"$ref": "#/$defs/dataset_pin"}
+    },
+    "workload_pin": {
+      "type": "object", "additionalProperties": false, "required": ["argv", "tool_version", "dataset_sha256", "content_sha256"],
+      "properties": {"argv": {"$ref": "#/$defs/text_array"}, "tool_version": {"$ref": "#/$defs/text"}, "dataset_sha256": {"$ref": "#/$defs/digest"}, "content_sha256": {"$ref": "#/$defs/digest"}}
+    },
+    "dataset_pin": {
+      "type": "object", "additionalProperties": false, "required": ["uri", "bytes", "sha256", "expected_content_sha256"],
+      "properties": {"uri": {"$ref": "#/$defs/text"}, "bytes": {"$ref": "#/$defs/positive"}, "sha256": {"$ref": "#/$defs/digest"}, "expected_content_sha256": {"$ref": "#/$defs/digest"}}
+    }
+  }
+}

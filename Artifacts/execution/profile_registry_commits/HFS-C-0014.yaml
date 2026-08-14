@@ -1,0 +1,52 @@
+{
+  "acceptance_transaction_path": "m/0014/1786327881-5deb7f8e/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0014/acceptance.yaml",
+  "accepted_evidence_sha256": "745adabcb2a19132c67ff4c452e0d91129afb3b30a8c95e697445be5e7699218",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0014-1786327052-cfdafc073c",
+  "committed_at": "2026-08-10T02:20:02+00:00",
+  "integration_card_sha256": "8617d25364cc1de5f0f457cca6af337a3145e7123b39f28642b479a26f475bfd",
+  "integration_id": "master-hfs-c-0014-1786327881-5deb7f8e",
+  "item_id": "HFS-C-0014",
+  "new_registry_digest": "f00f02a737340c9b691504eb2623b8acf3f753f01e0cd4b392ba04088d596ce9",
+  "old_registry_digest": "368e25433a5e850cd44b0b32cf47a39cb28bf5520b6f9ec611728fdaaf638659",
+  "profile_entries": {
+    "manifest-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^manifest-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/manifest/manifest.hpp",
+        "include/harnessfs/format/formats.hpp",
+        "src/manifest/**",
+        "tests/cpp/manifest/**"
+      ],
+      "oracle": "exit 0; exactly cpp.manifest_contract passes, proving REP2/REP3 selection, canonical immutable manifest blocks, exact durable-receipt validation, full-root-graph protection before inode commit, successful fully receipted commit/read, and fail-closed unprotected, unknown, disconnected, stale, or orphan root reachability",
+      "producer": "HFS-C-0014"
+    }
+  },
+  "profile_names": [
+    "manifest-fault"
+  ],
+  "record_digest": "9e8d49419bfa11b4c74e1ac168f2ad93d1041c4d9a133acec6b9ca82f9765676",
+  "registry_after_sha256": "6204fe118cb440cf5d9066be227d778a9e29d09fe7cafb0abf4b91544fe780d1",
+  "registry_before_sha256": "5babfaede6be0880655c3cf68bdd5ff6ba3d7dc06d3e4ab34ebb4aaf17af88c0",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

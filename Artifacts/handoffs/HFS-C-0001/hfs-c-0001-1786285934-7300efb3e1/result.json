@@ -1,0 +1,395 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "95c1e37f4ffc2194d5071f276adc6e51bf1e1cc09e531c73703b30a506c32317",
+  "blueprint_generation": 1,
+  "changed_paths": [
+    "Docs/decisions/build_system.md",
+    "src/build_smoke.cc",
+    "tests/cpp/build_smoke.cc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json"
+  ],
+  "claim_id": "hfs-c-0001-1786285934-7300efb3e1",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "context": "index-derived clean source snapshot; CMake 3.28.3; GCC 13.3.0",
+      "exit_code": 0,
+      "result": "C++20 product configured and built"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "context": "index-derived clean source snapshot; CMake 3.28.3; GCC 13.3.0",
+      "exit_code": 0,
+      "result": "3/3 C++ and build-contract tests passed"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "context": "index-derived clean source snapshot; CMake 3.28.3; cargo/rustc 1.75.0",
+      "exit_code": 0,
+      "result": "independently locked Rust tool configured and built offline"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "context": "index-derived clean source snapshot; CMake 3.28.3; cargo/rustc 1.75.0",
+      "exit_code": 0,
+      "result": "2/2 Rust and build-contract tests passed"
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--cached",
+        "--check"
+      ],
+      "context": "final staged patch",
+      "exit_code": 0,
+      "result": "no whitespace errors"
+    }
+  ],
+  "completed_at_epoch": 1786286897,
+  "item_id": "HFS-C-0001",
+  "loc_report": {
+    "additions": 1063,
+    "current_patch": {
+      "additions": 1063,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 115,
+          "deletions": 0,
+          "path": "Docs/decisions/build_system.md"
+        },
+        {
+          "additions": 32,
+          "deletions": 0,
+          "path": "src/build_smoke.cc"
+        },
+        {
+          "additions": 25,
+          "deletions": 0,
+          "path": "tests/cpp/build_smoke.cc"
+        },
+        {
+          "additions": 68,
+          "deletions": 0,
+          "path": "tools/build/CMakeLists.txt"
+        },
+        {
+          "additions": 59,
+          "deletions": 0,
+          "path": "tools/build/cmake/HfsDependencies.cmake"
+        },
+        {
+          "additions": 230,
+          "deletions": 0,
+          "path": "tools/build/cmake/HfsModule.cmake"
+        },
+        {
+          "additions": 9,
+          "deletions": 0,
+          "path": "tools/build/dependencies.v1.json"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tools/build/modules/bootstrap/hfs-module.cmake"
+        },
+        {
+          "additions": 78,
+          "deletions": 0,
+          "path": "tools/build/run-profile"
+        },
+        {
+          "additions": 107,
+          "deletions": 0,
+          "path": "tools/build/run_profile.cmake"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tools/build/rust_smoke/Cargo.lock"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tools/build/rust_smoke/Cargo.toml"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "tools/build/rust_smoke/hfs-module.cmake"
+        },
+        {
+          "additions": 38,
+          "deletions": 0,
+          "path": "tools/build/rust_smoke/src/main.rs"
+        },
+        {
+          "additions": 47,
+          "deletions": 0,
+          "path": "tools/build/tests/registry_contract_test.cmake"
+        },
+        {
+          "additions": 70,
+          "deletions": 0,
+          "path": "tools/build/tests/rust_self_registration_test.cmake"
+        },
+        {
+          "additions": 61,
+          "deletions": 0,
+          "path": "tools/build/tests/self_registration_test.cmake"
+        },
+        {
+          "additions": 93,
+          "deletions": 0,
+          "path": "tools/build/validation_registry.v1.json"
+        }
+      ],
+      "patch_sha256": "04872283d198ca853e32d9faa5f9ea31f3d3e258c5b98bf1a810709676363ec2"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1063,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 115,
+            "deletions": 0,
+            "path": "Docs/decisions/build_system.md"
+          },
+          {
+            "additions": 32,
+            "deletions": 0,
+            "path": "src/build_smoke.cc"
+          },
+          {
+            "additions": 25,
+            "deletions": 0,
+            "path": "tests/cpp/build_smoke.cc"
+          },
+          {
+            "additions": 68,
+            "deletions": 0,
+            "path": "tools/build/CMakeLists.txt"
+          },
+          {
+            "additions": 59,
+            "deletions": 0,
+            "path": "tools/build/cmake/HfsDependencies.cmake"
+          },
+          {
+            "additions": 230,
+            "deletions": 0,
+            "path": "tools/build/cmake/HfsModule.cmake"
+          },
+          {
+            "additions": 9,
+            "deletions": 0,
+            "path": "tools/build/dependencies.v1.json"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tools/build/modules/bootstrap/hfs-module.cmake"
+          },
+          {
+            "additions": 78,
+            "deletions": 0,
+            "path": "tools/build/run-profile"
+          },
+          {
+            "additions": 107,
+            "deletions": 0,
+            "path": "tools/build/run_profile.cmake"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tools/build/rust_smoke/Cargo.lock"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tools/build/rust_smoke/Cargo.toml"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/build/rust_smoke/hfs-module.cmake"
+          },
+          {
+            "additions": 38,
+            "deletions": 0,
+            "path": "tools/build/rust_smoke/src/main.rs"
+          },
+          {
+            "additions": 47,
+            "deletions": 0,
+            "path": "tools/build/tests/registry_contract_test.cmake"
+          },
+          {
+            "additions": 70,
+            "deletions": 0,
+            "path": "tools/build/tests/rust_self_registration_test.cmake"
+          },
+          {
+            "additions": 61,
+            "deletions": 0,
+            "path": "tools/build/tests/self_registration_test.cmake"
+          },
+          {
+            "additions": 93,
+            "deletions": 0,
+            "path": "tools/build/validation_registry.v1.json"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "04872283d198ca853e32d9faa5f9ea31f3d3e258c5b98bf1a810709676363ec2",
+        "total": 1063
+      }
+    ],
+    "files": [
+      {
+        "additions": 115,
+        "deletions": 0,
+        "path": "Docs/decisions/build_system.md"
+      },
+      {
+        "additions": 32,
+        "deletions": 0,
+        "path": "src/build_smoke.cc"
+      },
+      {
+        "additions": 25,
+        "deletions": 0,
+        "path": "tests/cpp/build_smoke.cc"
+      },
+      {
+        "additions": 68,
+        "deletions": 0,
+        "path": "tools/build/CMakeLists.txt"
+      },
+      {
+        "additions": 59,
+        "deletions": 0,
+        "path": "tools/build/cmake/HfsDependencies.cmake"
+      },
+      {
+        "additions": 230,
+        "deletions": 0,
+        "path": "tools/build/cmake/HfsModule.cmake"
+      },
+      {
+        "additions": 9,
+        "deletions": 0,
+        "path": "tools/build/dependencies.v1.json"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tools/build/modules/bootstrap/hfs-module.cmake"
+      },
+      {
+        "additions": 78,
+        "deletions": 0,
+        "path": "tools/build/run-profile"
+      },
+      {
+        "additions": 107,
+        "deletions": 0,
+        "path": "tools/build/run_profile.cmake"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tools/build/rust_smoke/Cargo.lock"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tools/build/rust_smoke/Cargo.toml"
+      },
+      {
+        "additions": 4,
+        "deletions": 0,
+        "path": "tools/build/rust_smoke/hfs-module.cmake"
+      },
+      {
+        "additions": 38,
+        "deletions": 0,
+        "path": "tools/build/rust_smoke/src/main.rs"
+      },
+      {
+        "additions": 47,
+        "deletions": 0,
+        "path": "tools/build/tests/registry_contract_test.cmake"
+      },
+      {
+        "additions": 70,
+        "deletions": 0,
+        "path": "tools/build/tests/rust_self_registration_test.cmake"
+      },
+      {
+        "additions": 61,
+        "deletions": 0,
+        "path": "tools/build/tests/self_registration_test.cmake"
+      },
+      {
+        "additions": 93,
+        "deletions": 0,
+        "path": "tools/build/validation_registry.v1.json"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "3780f7d2fa4c29c738881129c3d325a4ffbe9bcdc2a137102a03498a90784c85",
+    "planned_max": 2600,
+    "total": 1063
+  },
+  "patch_sha256": "04872283d198ca853e32d9faa5f9ea31f3d3e258c5b98bf1a810709676363ec2",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786285934-7300efb3e1",
+  "schema_version": 2,
+  "spec_digest": "b024d35837d1b98f2ecebb0cbb7ff269bc9af84022e297b39af9bf17803fc9fb",
+  "status": "self_tested",
+  "validation_registry_digest": "c632d125705d0529846ec5c9048d403e9c64d91136d004e8a0daa8099d62745e"
+}

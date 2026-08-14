@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "item_id": "HFS-C-0049",
+  "claim_id": "hfs-c-0049-1786460527-ac845f3139",
+  "deliverable": "one-node raid5 service-HA release-evidence manifest",
+  "status": "self_tested_worker_candidate",
+  "authority": {
+    "active_phase": "community",
+    "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+    "blueprint_generation": 10,
+    "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+    "design_ref": "HarnessFS Design Specification section 12.1 gate 4"
+  },
+  "acceptance": "for each single storage-node identity in every Community topology advertised as service-HA, including two storage nodes with an independent witness and ordinary three-/four-node three-voter modes, acknowledged raid5 data remains readable, publication freezes until protection returns, repair completes when an eligible target exists, and no split brain occurs; 2/2 without a witness is explicitly excluded from service-HA rather than silently passed",
+  "advertised_matrix": [
+    {
+      "topology": "two-storage-plus-independent-witness",
+      "storage_nodes": 2,
+      "voters": "two storage voters plus one external independent witness",
+      "raid5_profile_layout": "REP2 fallback",
+      "single_storage_identities_exercised": 2
+    },
+    {
+      "topology": "three-storage-three-voter",
+      "storage_nodes": 3,
+      "voters": "three storage voters on independent failure domains",
+      "raid5_profile_layout": "XOR 2+1 v1",
+      "single_storage_identities_exercised": 3
+    },
+    {
+      "topology": "four-storage-three-voter",
+      "storage_nodes": 4,
+      "voters": "three storage voters on independent failure domains; fourth storage node is a non-voter",
+      "raid5_profile_layout": "XOR 3+1 v1",
+      "single_storage_identities_exercised": 4
+    }
+  ],
+  "explicit_exclusions": [
+    {
+      "topology": "two-storage-two-voter",
+      "service_ha": false,
+      "reason": "2/2 without an independent witness is CP non-HA"
+    },
+    {
+      "topology": "two-storage-with-collocated-witness",
+      "service_ha": false,
+      "reason": "voters do not occupy three independent failure domains"
+    }
+  ],
+  "release_oracle": {
+    "registered_test": "rust.one_node_raid5_service_ha",
+    "source": "tests/release/HFS-C-0049/src/lib.rs",
+    "expected_summary": {
+      "advertised_topologies": 3,
+      "single_storage_identity_failures": 9,
+      "survivor_network_bipartitions": 11,
+      "publication_attempts_frozen_before_protection": 27,
+      "eligible_target_repairs_completed": 9,
+      "explicit_2_by_2_exclusions": 1
+    },
+    "invariants": [
+      "acknowledgement requires a durable receipt for every layout member",
+      "one missing REP2 or XOR parity-layout member retains verified committed readability",
+      "publication cannot change the committed generation while the layout is under-protected",
+      "missing or collocated repair targets cannot restore protection",
+      "a distinct eligible replacement reconstructs the exact missing shard and restores protection before publication resumes",
+      "no two disjoint survivor partitions can each hold a metadata-voter majority"
+    ]
+  },
+  "dependency_evidence": [
+    {
+      "item_id": "HFS-C-0026",
+      "sha256": "f538ae0b3db1b13ce108890bbb9986c5dce5b1ae8729c089cc485a5774efd713",
+      "path": "Artifacts/evidence/HFS-C-0026/acceptance.yaml",
+      "role": "single-failure quorum, linearizability, fencing, and no-minority-mutation evidence"
+    },
+    {
+      "item_id": "HFS-C-0027",
+      "sha256": "56ebc3bf61474a0123de9bc37fdcd963b15846b30486f2153b48f5a7fbca7934",
+      "path": "Artifacts/evidence/HFS-C-0027/acceptance.yaml",
+      "role": "advertised Community layout and one-storage-loss evidence"
+    },
+    {
+      "item_id": "HFS-C-0040",
+      "sha256": "443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123",
+      "path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml",
+      "role": "production-flow and representative/adversarial Community fault-load evidence"
+    }
+  ],
+  "required_revalidation": [
+    {
+      "profile": "fault",
+      "test": "rust.publication_crash_matrix",
+      "purpose": "recover only an old or new committed generation across every publication boundary"
+    },
+    {
+      "profile": "distributed-repair",
+      "test": "cpp.distributed_repair_conformance",
+      "purpose": "complete verified exact-policy repair for every Community layout when an eligible target exists"
+    }
+  ],
+  "validation_outcomes": [
+    {
+      "profile": "release-oracle",
+      "test": "rust.one_node_raid5_service_ha",
+      "exit_code": 0,
+      "result": "the registered oracle passed all seven crate tests and the complete 3-topology/9-failure release matrix"
+    },
+    {
+      "profile": "fault",
+      "test": "rust.publication_crash_matrix",
+      "exit_code": 0,
+      "selected_tests": 1,
+      "result": "the exact required selector passed its exhaustive bounded publication crash/restart matrix"
+    },
+    {
+      "profile": "distributed-repair",
+      "test": "distributed-repair label",
+      "exit_code": 0,
+      "selected_tests": 3,
+      "result": "the exact required label passed the repair SPI contracts and Community distributed-repair conformance matrix"
+    }
+  ]
+}

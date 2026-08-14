@@ -1,0 +1,297 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/cache/Cargo.toml",
+    "benchmarks/cache/src/lib.rs",
+    "benchmarks/scheduler/Cargo.lock",
+    "benchmarks/scheduler/Cargo.toml",
+    "benchmarks/scheduler/src/fault.rs",
+    "benchmarks/scheduler/src/ledger.rs",
+    "benchmarks/scheduler/src/lib.rs",
+    "benchmarks/scheduler/src/plan.rs",
+    "benchmarks/workloads/Cargo.toml",
+    "benchmarks/workloads/src/lib.rs",
+    "tests/benchmark/scheduler/hfs-module.cmake",
+    "tests/benchmark/scheduler/scheduler_contract.rs",
+    "tests/benchmark/workloads/inventory.rs"
+  ],
+  "claim_id": "hfs-c-0089-1786529932-be9dcf351d",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production"
+    }
+  ],
+  "completed_at_epoch": 1786531859,
+  "item_id": "HFS-C-0089",
+  "loc_report": {
+    "additions": 1958,
+    "current_patch": {
+      "additions": 1958,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "benchmarks/cache/Cargo.toml"
+        },
+        {
+          "additions": 163,
+          "deletions": 0,
+          "path": "benchmarks/cache/src/lib.rs"
+        },
+        {
+          "additions": 27,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/Cargo.lock"
+        },
+        {
+          "additions": 23,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/Cargo.toml"
+        },
+        {
+          "additions": 255,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/src/fault.rs"
+        },
+        {
+          "additions": 651,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/src/ledger.rs"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/src/lib.rs"
+        },
+        {
+          "additions": 120,
+          "deletions": 0,
+          "path": "benchmarks/scheduler/src/plan.rs"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "benchmarks/workloads/Cargo.toml"
+        },
+        {
+          "additions": 258,
+          "deletions": 0,
+          "path": "benchmarks/workloads/src/lib.rs"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/benchmark/scheduler/hfs-module.cmake"
+        },
+        {
+          "additions": 363,
+          "deletions": 0,
+          "path": "tests/benchmark/scheduler/scheduler_contract.rs"
+        },
+        {
+          "additions": 39,
+          "deletions": 0,
+          "path": "tests/benchmark/workloads/inventory.rs"
+        }
+      ],
+      "patch_sha256": "6be408ea360dc45ae8a9219c0b6c9632e76f0df96a450d7511d6a9808fd5b187"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1958,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "benchmarks/cache/Cargo.toml"
+          },
+          {
+            "additions": 163,
+            "deletions": 0,
+            "path": "benchmarks/cache/src/lib.rs"
+          },
+          {
+            "additions": 27,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/Cargo.lock"
+          },
+          {
+            "additions": 23,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/Cargo.toml"
+          },
+          {
+            "additions": 255,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/src/fault.rs"
+          },
+          {
+            "additions": 651,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/src/ledger.rs"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/src/lib.rs"
+          },
+          {
+            "additions": 120,
+            "deletions": 0,
+            "path": "benchmarks/scheduler/src/plan.rs"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "benchmarks/workloads/Cargo.toml"
+          },
+          {
+            "additions": 258,
+            "deletions": 0,
+            "path": "benchmarks/workloads/src/lib.rs"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/benchmark/scheduler/hfs-module.cmake"
+          },
+          {
+            "additions": 363,
+            "deletions": 0,
+            "path": "tests/benchmark/scheduler/scheduler_contract.rs"
+          },
+          {
+            "additions": 39,
+            "deletions": 0,
+            "path": "tests/benchmark/workloads/inventory.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "6be408ea360dc45ae8a9219c0b6c9632e76f0df96a450d7511d6a9808fd5b187",
+        "total": 1958
+      }
+    ],
+    "files": [
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "benchmarks/cache/Cargo.toml"
+      },
+      {
+        "additions": 163,
+        "deletions": 0,
+        "path": "benchmarks/cache/src/lib.rs"
+      },
+      {
+        "additions": 27,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/Cargo.lock"
+      },
+      {
+        "additions": 23,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/Cargo.toml"
+      },
+      {
+        "additions": 255,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/src/fault.rs"
+      },
+      {
+        "additions": 651,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/src/ledger.rs"
+      },
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/src/lib.rs"
+      },
+      {
+        "additions": 120,
+        "deletions": 0,
+        "path": "benchmarks/scheduler/src/plan.rs"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "benchmarks/workloads/Cargo.toml"
+      },
+      {
+        "additions": 258,
+        "deletions": 0,
+        "path": "benchmarks/workloads/src/lib.rs"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/benchmark/scheduler/hfs-module.cmake"
+      },
+      {
+        "additions": 363,
+        "deletions": 0,
+        "path": "tests/benchmark/scheduler/scheduler_contract.rs"
+      },
+      {
+        "additions": 39,
+        "deletions": 0,
+        "path": "tests/benchmark/workloads/inventory.rs"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "cf17fcb01ce44021173b6446d758a11413f7daafd986df659016999449432a6d",
+    "planned_max": 4600,
+    "total": 1958
+  },
+  "patch_sha256": "6be408ea360dc45ae8a9219c0b6c9632e76f0df96a450d7511d6a9808fd5b187",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786529932-be9dcf351d",
+  "schema_version": 2,
+  "spec_digest": "944195473c6c4ce06be4146147d4c61bc865c720523a0e66426684558a90afda",
+  "status": "self_tested",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed"
+}

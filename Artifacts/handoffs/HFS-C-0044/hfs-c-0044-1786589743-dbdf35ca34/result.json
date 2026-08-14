@@ -1,0 +1,265 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/cases/HFS-C-0044/README.md",
+    "benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json",
+    "src/client/fast_path_dispatch/HFS-C-0044.cc",
+    "src/client/fast_path_dispatch/HFS-C-0044.hpp",
+    "src/client/hedged_read/hedged_read.cc",
+    "src/client/hedged_read/hedged_read.hpp",
+    "src/client/hedged_read/hfs-module.cmake",
+    "tests/cpp/client/hedged_read/hedged_read_contract_test.cc",
+    "tests/cpp/client/hedged_read/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0044-1786589743-dbdf35ca34",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "102/102 tests passed on fresh build root /tmp/hfs-c0044-repair2-cpp.HJ9eqC, including acceptance.community_production and cpp.client_hedged_read_contract",
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "1/1 test passed on fresh Rust unit tree /tmp/hfs-c0044-repair2-rust.jeK7as/rust-unit/tree",
+      "profile": "fault"
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "5/5 tests passed using fresh CARGO_TARGET_DIR /tmp/hfs-c0044-repair2-bench.OhEots; read-only benchmarks/analysis/target cache was not written",
+      "profile": "benchmark"
+    }
+  ],
+  "completed_at_epoch": 1786644964,
+  "item_id": "HFS-C-0044",
+  "loc_report": {
+    "additions": 980,
+    "current_patch": {
+      "additions": 980,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "benchmarks/cases/HFS-C-0044/README.md"
+        },
+        {
+          "additions": 28,
+          "deletions": 0,
+          "path": "benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json"
+        },
+        {
+          "additions": 28,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0044.cc"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0044.hpp"
+        },
+        {
+          "additions": 410,
+          "deletions": 0,
+          "path": "src/client/hedged_read/hedged_read.cc"
+        },
+        {
+          "additions": 197,
+          "deletions": 0,
+          "path": "src/client/hedged_read/hedged_read.hpp"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/client/hedged_read/hfs-module.cmake"
+        },
+        {
+          "additions": 258,
+          "deletions": 0,
+          "path": "tests/cpp/client/hedged_read/hedged_read_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/client/hedged_read/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "b075b40fbc826eb8c45b604cfe0609dc185dfd50611a1a6cc14a04ff9fc76206"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 980,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "benchmarks/cases/HFS-C-0044/README.md"
+          },
+          {
+            "additions": 28,
+            "deletions": 0,
+            "path": "benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json"
+          },
+          {
+            "additions": 28,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0044.cc"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0044.hpp"
+          },
+          {
+            "additions": 410,
+            "deletions": 0,
+            "path": "src/client/hedged_read/hedged_read.cc"
+          },
+          {
+            "additions": 197,
+            "deletions": 0,
+            "path": "src/client/hedged_read/hedged_read.hpp"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/client/hedged_read/hfs-module.cmake"
+          },
+          {
+            "additions": 258,
+            "deletions": 0,
+            "path": "tests/cpp/client/hedged_read/hedged_read_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/client/hedged_read/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "b075b40fbc826eb8c45b604cfe0609dc185dfd50611a1a6cc14a04ff9fc76206",
+        "total": 980
+      },
+      {
+        "additions": 0,
+        "attempt": 2,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "b075b40fbc826eb8c45b604cfe0609dc185dfd50611a1a6cc14a04ff9fc76206",
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 15,
+        "deletions": 0,
+        "path": "benchmarks/cases/HFS-C-0044/README.md"
+      },
+      {
+        "additions": 28,
+        "deletions": 0,
+        "path": "benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json"
+      },
+      {
+        "additions": 28,
+        "deletions": 0,
+        "path": "src/client/fast_path_dispatch/HFS-C-0044.cc"
+      },
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "src/client/fast_path_dispatch/HFS-C-0044.hpp"
+      },
+      {
+        "additions": 410,
+        "deletions": 0,
+        "path": "src/client/hedged_read/hedged_read.cc"
+      },
+      {
+        "additions": 197,
+        "deletions": 0,
+        "path": "src/client/hedged_read/hedged_read.hpp"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/client/hedged_read/hfs-module.cmake"
+      },
+      {
+        "additions": 258,
+        "deletions": 0,
+        "path": "tests/cpp/client/hedged_read/hedged_read_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/client/hedged_read/hfs-module.cmake"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4100,
+    "total": 980
+  },
+  "patch_sha256": "b075b40fbc826eb8c45b604cfe0609dc185dfd50611a1a6cc14a04ff9fc76206",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786589743-dbdf35ca34",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

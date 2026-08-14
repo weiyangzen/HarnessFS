@@ -1,0 +1,2794 @@
+diff --git a/include/harnessfs/backup/export/export.hpp b/include/harnessfs/backup/export/export.hpp
+new file mode 100644
+index 0000000..ebb9bf2
+--- /dev/null
++++ b/include/harnessfs/backup/export/export.hpp
+@@ -0,0 +1,309 @@
++#pragma once
++
++#include <harnessfs/backup/inventory/inventory.hpp>
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::backup::exporter {
++
++using inventory::Bytes;
++using inventory::Digest256;
++using inventory::LogicalObjectId;
++using inventory::Uuid;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  source_unavailable,
++  empty_backup,
++  invalid_boundary,
++  duplicate_object,
++  wrong_cluster,
++  boundary_mismatch,
++  invalid_record,
++  insufficient_verified_sources,
++  reconstruction_failed,
++  content_mismatch,
++  sink_io,
++  missing_object,
++  corrupt_object,
++  extra_object,
++  immutable_conflict,
++  progress_io,
++  progress_conflict,
++  malformed_inventory,
++  invalid_signature,
++  parent_mismatch,
++  chain_cycle,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::source_unavailable: return "source_unavailable";
++    case Errc::empty_backup: return "empty_backup";
++    case Errc::invalid_boundary: return "invalid_boundary";
++    case Errc::duplicate_object: return "duplicate_object";
++    case Errc::wrong_cluster: return "wrong_cluster";
++    case Errc::boundary_mismatch: return "boundary_mismatch";
++    case Errc::invalid_record: return "invalid_record";
++    case Errc::insufficient_verified_sources:
++      return "insufficient_verified_sources";
++    case Errc::reconstruction_failed: return "reconstruction_failed";
++    case Errc::content_mismatch: return "content_mismatch";
++    case Errc::sink_io: return "sink_io";
++    case Errc::missing_object: return "missing_object";
++    case Errc::corrupt_object: return "corrupt_object";
++    case Errc::extra_object: return "extra_object";
++    case Errc::immutable_conflict: return "immutable_conflict";
++    case Errc::progress_io: return "progress_io";
++    case Errc::progress_conflict: return "progress_conflict";
++    case Errc::malformed_inventory: return "malformed_inventory";
++    case Errc::invalid_signature: return "invalid_signature";
++    case Errc::parent_mismatch: return "parent_mismatch";
++    case Errc::chain_cycle: return "chain_cycle";
++    case Errc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::size_t object_index{};
++  std::string detail;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::size_t object_index = 0,
++                        std::string detail = {}) {
++    Result result;
++    result.error_ = {code, object_index, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct ReachableObject {
++  LogicalObjectId logical_id;
++  repair::verify::RecordExpectation expectation;
++  std::vector<std::optional<repair::verify::Candidate>> candidates;
++  // Frozen logical edges from checkpoint -> tail/namespace -> manifests ->
++  // content. Physical locators and shards never appear in this graph.
++  std::vector<LogicalObjectId> references;
++};
++
++struct PinnedBackup {
++  inventory::BoundState state;
++  std::vector<ReachableObject> reachable_objects;
++  std::vector<LogicalObjectId> roots;
++};
++
++// pin() is the sole live-cluster call made by Exporter. Implementations must
++// atomically return one immutable namespace view and frozen physical
++// expectations. Exporter has no mutation method and never copies raw segments.
++class Source {
++ public:
++  virtual ~Source() = default;
++  [[nodiscard]] virtual Result<PinnedBackup> pin(
++      std::uint64_t expected_namespace_sequence) = 0;
++};
++
++class ObjectSink {
++ public:
++  virtual ~ObjectSink() = default;
++  [[nodiscard]] virtual Result<std::optional<Bytes>> get(
++      const Digest256& digest) const = 0;
++  // put is create-if-absent and idempotent for equal bytes. Different bytes at
++  // an existing address fail immutable_conflict.
++  [[nodiscard]] virtual Result<bool> put(
++      const Digest256& digest, std::span<const std::uint8_t> bytes) = 0;
++  [[nodiscard]] virtual Result<std::vector<Digest256>> list() const = 0;
++  [[nodiscard]] virtual Result<std::optional<Digest256>> published_root()
++      const = 0;
++  // Atomically replaces no root, or exactly parent, with root_digest.
++  [[nodiscard]] virtual Result<bool> publish_root(
++      const Digest256& root_digest,
++      const std::optional<Digest256>& parent) = 0;
++};
++
++class MemoryObjectSink final : public ObjectSink {
++ public:
++  MemoryObjectSink();
++  ~MemoryObjectSink() override;
++  [[nodiscard]] Result<std::optional<Bytes>> get(
++      const Digest256&) const override;
++  [[nodiscard]] Result<bool> put(
++      const Digest256&, std::span<const std::uint8_t>) override;
++  [[nodiscard]] Result<std::vector<Digest256>> list() const override;
++  [[nodiscard]] Result<std::optional<Digest256>> published_root()
++      const override;
++  [[nodiscard]] Result<bool> publish_root(
++      const Digest256&, const std::optional<Digest256>&) override;
++  void erase_for_test(const Digest256&);
++  void corrupt_for_test(const Digest256&);
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++// A repository-neutral mounted-directory sink. Objects are immutable files
++// named by BLAKE3 digest; publication uses a flushed same-directory rename.
++// The directory may itself be an SSH/S3/FUSE/removable-storage mount.
++class DirectoryObjectSink final : public ObjectSink {
++ public:
++  [[nodiscard]] static Result<std::unique_ptr<DirectoryObjectSink>> open(
++      std::filesystem::path repository, bool create);
++  ~DirectoryObjectSink() override;
++  DirectoryObjectSink(const DirectoryObjectSink&) = delete;
++  DirectoryObjectSink& operator=(const DirectoryObjectSink&) = delete;
++
++  [[nodiscard]] Result<std::optional<Bytes>> get(
++      const Digest256&) const override;
++  [[nodiscard]] Result<bool> put(
++      const Digest256&, std::span<const std::uint8_t>) override;
++  [[nodiscard]] Result<std::vector<Digest256>> list() const override;
++  [[nodiscard]] Result<std::optional<Digest256>> published_root()
++      const override;
++  [[nodiscard]] Result<bool> publish_root(
++      const Digest256&, const std::optional<Digest256>&) override;
++
++ private:
++  struct Impl;
++  explicit DirectoryObjectSink(std::unique_ptr<Impl>);
++  std::unique_ptr<Impl> impl_;
++};
++
++struct ProgressState {
++  Digest256 session{};
++  std::vector<LogicalObjectId> completed;
++
++  friend bool operator==(const ProgressState&, const ProgressState&) = default;
++};
++
++class ProgressStore {
++ public:
++  virtual ~ProgressStore() = default;
++  [[nodiscard]] virtual Result<std::optional<ProgressState>> load() const = 0;
++  [[nodiscard]] virtual Result<bool> store(const ProgressState&) = 0;
++  [[nodiscard]] virtual Result<bool> clear() = 0;
++};
++
++class MemoryProgressStore final : public ProgressStore {
++ public:
++  [[nodiscard]] Result<std::optional<ProgressState>> load() const override;
++  [[nodiscard]] Result<bool> store(const ProgressState&) override;
++  [[nodiscard]] Result<bool> clear() override;
++
++ private:
++  std::optional<ProgressState> state_;
++};
++
++// Crash-durable progress with checksummed canonical contents and atomic
++// replacement. A corrupt or foreign session never silently restarts at zero.
++class FileProgressStore final : public ProgressStore {
++ public:
++  [[nodiscard]] static Result<std::unique_ptr<FileProgressStore>> open(
++      std::filesystem::path path);
++  ~FileProgressStore() override;
++  FileProgressStore(const FileProgressStore&) = delete;
++  FileProgressStore& operator=(const FileProgressStore&) = delete;
++
++  [[nodiscard]] Result<std::optional<ProgressState>> load() const override;
++  [[nodiscard]] Result<bool> store(const ProgressState&) override;
++  [[nodiscard]] Result<bool> clear() override;
++
++ private:
++  struct Impl;
++  explicit FileProgressStore(std::unique_ptr<Impl>);
++  std::unique_ptr<Impl> impl_;
++};
++
++class RootSigner {
++ public:
++  virtual ~RootSigner() = default;
++  [[nodiscard]] virtual std::string_view signer_id() const noexcept = 0;
++  [[nodiscard]] virtual Result<Bytes> sign(
++      std::span<const std::uint8_t> canonical_root) const = 0;
++};
++
++class RootVerifier {
++ public:
++  virtual ~RootVerifier() = default;
++  [[nodiscard]] virtual bool verify(
++      std::string_view signer_id,
++      std::span<const std::uint8_t> canonical_root,
++      std::span<const std::uint8_t> signature) const noexcept = 0;
++};
++
++struct ExportRequest {
++  std::uint64_t expected_namespace_sequence{};
++  std::optional<Digest256> parent_root;
++};
++
++struct ExportReport {
++  Digest256 root_digest{};
++  Digest256 inventory_digest{};
++  std::size_t logical_objects{};
++  std::size_t objects_written{};
++  std::size_t objects_resumed{};
++  std::uint64_t bytes_verified{};
++};
++
++class Exporter final {
++ public:
++  [[nodiscard]] Result<ExportReport> run(
++      const ExportRequest&, Source&, ObjectSink&, ProgressStore&,
++      const RootSigner&) const;
++};
++
++struct VerificationExpectation {
++  Uuid cluster_uuid{};
++  std::optional<inventory::RecoveryBoundary> boundary;
++  bool reject_extra_objects{true};
++};
++
++struct VerificationReport {
++  Digest256 root_digest{};
++  std::size_t roots_verified{};
++  std::size_t logical_objects{};
++  std::size_t unique_content_objects{};
++  std::uint64_t bytes_verified{};
++};
++
++// Verifies the complete published parent chain. Every root signature and
++// inventory binding is checked, every referenced byte object is rehashed, and
++// strict mode rejects any sink object not reachable from that chain.
++[[nodiscard]] Result<VerificationReport> verify_repository(
++    const ObjectSink&, const VerificationExpectation&, const RootVerifier&);
++
++}  // namespace harnessfs::backup::exporter
+diff --git a/include/harnessfs/backup/inventory/inventory.hpp b/include/harnessfs/backup/inventory/inventory.hpp
+new file mode 100644
+index 0000000..4e26744
+--- /dev/null
++++ b/include/harnessfs/backup/inventory/inventory.hpp
+@@ -0,0 +1,197 @@
++#pragma once
++
++#include <harnessfs/format/schemas.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::backup::inventory {
++
++using Byte = format::Byte;
++using Bytes = format::Bytes;
++using Digest256 = format::Digest256;
++using Uuid = format::Uuid;
++
++inline constexpr std::uint16_t kInventoryVersion = 1;
++inline constexpr std::uint16_t kRootVersion = 1;
++inline constexpr std::size_t kMaximumInventoryEntries = 4'000'000;
++inline constexpr std::size_t kMaximumStateBytes = 64U * 1024U * 1024U;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  unsupported_version,
++  malformed,
++  noncanonical,
++  resource_limit,
++  duplicate_object,
++  empty_inventory,
++  invalid_boundary,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::unsupported_version: return "unsupported_version";
++    case Errc::malformed: return "malformed";
++    case Errc::noncanonical: return "noncanonical";
++    case Errc::resource_limit: return "resource_limit";
++    case Errc::duplicate_object: return "duplicate_object";
++    case Errc::empty_inventory: return "empty_inventory";
++    case Errc::invalid_boundary: return "invalid_boundary";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  std::size_t offset{};
++  std::uint64_t detail{};
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::size_t offset = 0,
++                        std::uint64_t detail = 0) {
++    Result result;
++    result.error_ = {code, offset, detail};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++enum class ObjectKind : std::uint8_t {
++  metadata_checkpoint = 1,
++  raft_tail,
++  namespace_metadata,
++  manifest_block,
++  content,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(ObjectKind kind) noexcept {
++  switch (kind) {
++    case ObjectKind::metadata_checkpoint: return "metadata_checkpoint";
++    case ObjectKind::raft_tail: return "raft_tail";
++    case ObjectKind::namespace_metadata: return "namespace_metadata";
++    case ObjectKind::manifest_block: return "manifest_block";
++    case ObjectKind::content: return "content";
++  }
++  return "unknown";
++}
++
++struct RecoveryBoundary {
++  std::uint64_t namespace_sequence{};
++  std::uint64_t checkpoint_index{};
++  std::uint64_t checkpoint_term{};
++  std::uint64_t membership_epoch{};
++  // Both are zero for a checkpoint exactly at namespace_sequence. Otherwise
++  // they must describe the complete contiguous suffix checkpoint+1..sequence.
++  std::uint64_t raft_tail_first{};
++  std::uint64_t raft_tail_last{};
++
++  friend constexpr bool operator==(const RecoveryBoundary&,
++                                   const RecoveryBoundary&) = default;
++};
++
++struct BoundState {
++  Uuid cluster_uuid{};
++  RecoveryBoundary boundary;
++  std::vector<std::string> format_features;
++  Bytes policy_catalog;
++  Bytes identities;
++
++  friend bool operator==(const BoundState&, const BoundState&) = default;
++};
++
++// Logical identity is independent of the content-addressed sink key. Two
++// distinct logical extents may contain equal bytes and still occur once each.
++struct LogicalObjectId {
++  ObjectKind kind{ObjectKind::content};
++  Digest256 object_id{};
++  std::uint64_t generation{};
++  std::uint64_t extent_index{};
++
++  friend constexpr bool operator==(const LogicalObjectId&,
++                                   const LogicalObjectId&) = default;
++  friend constexpr auto operator<=>(const LogicalObjectId&,
++                                    const LogicalObjectId&) = default;
++};
++
++struct Entry {
++  LogicalObjectId logical_id;
++  Digest256 content_digest{};
++  std::uint64_t byte_length{};
++
++  friend constexpr bool operator==(const Entry&, const Entry&) = default;
++  friend constexpr auto operator<=>(const Entry&, const Entry&) = default;
++};
++
++struct Inventory {
++  std::uint16_t version{kInventoryVersion};
++  BoundState state;
++  std::optional<Digest256> parent_root;
++  std::vector<Entry> entries;
++
++  friend bool operator==(const Inventory&, const Inventory&) = default;
++};
++
++struct Signature {
++  std::string signer_id;
++  Bytes bytes;
++
++  friend bool operator==(const Signature&, const Signature&) = default;
++};
++
++struct BackupRoot {
++  std::uint16_t version{kRootVersion};
++  BoundState state;
++  std::optional<Digest256> parent_root;
++  Digest256 inventory_digest{};
++  Signature signature;
++
++  friend bool operator==(const BackupRoot&, const BackupRoot&) = default;
++};
++
++[[nodiscard]] Errc validate_boundary(const RecoveryBoundary&) noexcept;
++[[nodiscard]] Errc validate_state(const BoundState&) noexcept;
++[[nodiscard]] Errc validate_inventory(const Inventory&) noexcept;
++[[nodiscard]] Errc validate_root(const BackupRoot&) noexcept;
++
++// Encoders accept only canonical input. Decoders round-trip the encoding and
++// reject unknown kinds, duplicate/unsorted entries, trailing bytes, and
++// unbounded fields.
++[[nodiscard]] Result<Bytes> encode_inventory(const Inventory&);
++[[nodiscard]] Result<Inventory> decode_inventory(std::span<const Byte>);
++[[nodiscard]] Result<Bytes> root_signing_bytes(const BackupRoot&);
++[[nodiscard]] Result<Bytes> encode_root(const BackupRoot&);
++[[nodiscard]] Result<BackupRoot> decode_root(std::span<const Byte>);
++
++// BLAKE3-256, shared with manifests, is the sole content-address function.
++[[nodiscard]] Digest256 digest(std::span<const Byte>) noexcept;
++[[nodiscard]] std::string digest_hex(const Digest256&);
++[[nodiscard]] Result<Digest256> parse_digest(std::string_view);
++
++}  // namespace harnessfs::backup::inventory
+diff --git a/src/backup/export/export.cc b/src/backup/export/export.cc
+new file mode 100644
+index 0000000..af1c76b
+--- /dev/null
++++ b/src/backup/export/export.cc
+@@ -0,0 +1,572 @@
++#include <harnessfs/backup/export/export.hpp>
++
++#include <harnessfs/codec/codec.hpp>
++
++#include <algorithm>
++#include <map>
++#include <mutex>
++#include <set>
++
++namespace harnessfs::backup::exporter {
++namespace {
++
++template <std::size_t Size>
++bool zero(const std::array<std::uint8_t, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++Errc verification_error(repair::verify::VerificationErrc error) noexcept {
++  switch (error) {
++    case repair::verify::VerificationErrc::none: return Errc::none;
++    case repair::verify::VerificationErrc::invalid_expectation:
++    case repair::verify::VerificationErrc::candidate_count_mismatch:
++    case repair::verify::VerificationErrc::invalid_repair_shard:
++      return Errc::invalid_record;
++    case repair::verify::VerificationErrc::insufficient_verified_sources:
++      return Errc::insufficient_verified_sources;
++    case repair::verify::VerificationErrc::reconstruction_failed:
++    case repair::verify::VerificationErrc::repaired_shard_checksum_mismatch:
++      return Errc::reconstruction_failed;
++    case repair::verify::VerificationErrc::content_root_mismatch:
++      return Errc::content_mismatch;
++  }
++  return Errc::invalid_record;
++}
++
++Result<Bytes> recover(const ReachableObject& object, std::size_t index) {
++  const auto verified = repair::verify::verify_record(
++      object.expectation, object.candidates);
++  if (!verified) {
++    return Result<Bytes>::failure(verification_error(verified.error), index,
++                                  std::string(repair::verify::to_string(
++                                      verified.error)));
++  }
++  std::vector<std::optional<codec::Shard>> shards(
++      object.expectation.shards.size());
++  for (const auto& source : verified.sources) {
++    if (source.shard_index >= object.candidates.size() ||
++        !object.candidates[source.shard_index]) {
++      return Result<Bytes>::failure(Errc::invalid_record, index);
++    }
++    shards[source.shard_index] =
++        object.candidates[source.shard_index]->payload;
++  }
++  auto decoded = codec::decode(object.expectation.matrix_id,
++                               object.expectation.logical_length, shards);
++  if (!decoded) {
++    return Result<Bytes>::failure(Errc::reconstruction_failed, index,
++                                  std::string(codec::to_string(
++                                      decoded.error().code)));
++  }
++  if (inventory::digest(decoded.value()) != object.expectation.content_root) {
++    return Result<Bytes>::failure(Errc::content_mismatch, index);
++  }
++  return Result<Bytes>::success(std::move(decoded).value());
++}
++
++bool valid_object_contract(const ReachableObject& object,
++                           const inventory::BoundState& state) noexcept {
++  return object.logical_id.object_id == object.expectation.record.object_id &&
++         object.logical_id.generation ==
++             object.expectation.record.data_generation &&
++         object.logical_id.extent_index ==
++             object.expectation.record.extent_index &&
++         object.expectation.cluster_uuid == state.cluster_uuid &&
++         repair::verify::validate_expectation(object.expectation) ==
++             repair::verify::VerificationErrc::none &&
++         object.candidates.size() == object.expectation.shards.size();
++}
++
++Result<bool> store_verified(ObjectSink& sink, const Digest256& address,
++                            std::span<const std::uint8_t> bytes,
++                            std::size_t index) {
++  auto present = sink.get(address);
++  if (!present) return Result<bool>::failure(present.error().code, index);
++  if (present.value()) {
++    if (present.value()->size() != bytes.size() ||
++        inventory::digest(*present.value()) != address ||
++        !std::equal(present.value()->begin(), present.value()->end(),
++                    bytes.begin(), bytes.end())) {
++      return Result<bool>::failure(Errc::corrupt_object, index,
++                                   inventory::digest_hex(address));
++    }
++    return Result<bool>::success(false);
++  }
++  auto written = sink.put(address, bytes);
++  if (!written) return Result<bool>::failure(written.error().code, index);
++  auto reread = sink.get(address);
++  if (!reread || !reread.value() || reread.value()->size() != bytes.size() ||
++      inventory::digest(*reread.value()) != address ||
++      !std::equal(reread.value()->begin(), reread.value()->end(),
++                  bytes.begin(), bytes.end())) {
++    return Result<bool>::failure(Errc::corrupt_object, index,
++                                 inventory::digest_hex(address));
++  }
++  return Result<bool>::success(true);
++}
++
++Result<inventory::BackupRoot> load_root(const ObjectSink& sink,
++                                        const Digest256& address) {
++  auto bytes = sink.get(address);
++  if (!bytes) return Result<inventory::BackupRoot>::failure(bytes.error().code);
++  if (!bytes.value()) {
++    return Result<inventory::BackupRoot>::failure(
++        Errc::missing_object, 0, inventory::digest_hex(address));
++  }
++  if (inventory::digest(*bytes.value()) != address) {
++    return Result<inventory::BackupRoot>::failure(
++        Errc::corrupt_object, 0, inventory::digest_hex(address));
++  }
++  auto root = inventory::decode_root(*bytes.value());
++  if (!root) {
++    return Result<inventory::BackupRoot>::failure(Errc::malformed_inventory);
++  }
++  return Result<inventory::BackupRoot>::success(std::move(root).value());
++}
++
++}  // namespace
++
++struct MemoryObjectSink::Impl {
++  mutable std::mutex mutex;
++  std::map<Digest256, Bytes> objects;
++  std::optional<Digest256> root;
++};
++
++MemoryObjectSink::MemoryObjectSink() : impl_(std::make_unique<Impl>()) {}
++MemoryObjectSink::~MemoryObjectSink() = default;
++
++Result<std::optional<Bytes>> MemoryObjectSink::get(
++    const Digest256& address) const {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->objects.find(address);
++  return Result<std::optional<Bytes>>::success(
++      found == impl_->objects.end() ? std::nullopt
++                                    : std::optional<Bytes>(found->second));
++}
++
++Result<bool> MemoryObjectSink::put(
++    const Digest256& address, std::span<const std::uint8_t> bytes) {
++  if (zero(address) || inventory::digest(bytes) != address) {
++    return Result<bool>::failure(Errc::content_mismatch);
++  }
++  std::lock_guard lock(impl_->mutex);
++  auto [found, inserted] = impl_->objects.emplace(
++      address, Bytes(bytes.begin(), bytes.end()));
++  if (!inserted && (found->second.size() != bytes.size() ||
++                    !std::equal(found->second.begin(), found->second.end(),
++                                bytes.begin(), bytes.end()))) {
++    return Result<bool>::failure(Errc::immutable_conflict);
++  }
++  return Result<bool>::success(inserted);
++}
++
++Result<std::vector<Digest256>> MemoryObjectSink::list() const {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<Digest256> result;
++  result.reserve(impl_->objects.size());
++  for (const auto& [address, ignored] : impl_->objects) {
++    (void)ignored;
++    result.push_back(address);
++  }
++  return Result<std::vector<Digest256>>::success(std::move(result));
++}
++
++Result<std::optional<Digest256>> MemoryObjectSink::published_root() const {
++  std::lock_guard lock(impl_->mutex);
++  return Result<std::optional<Digest256>>::success(impl_->root);
++}
++
++Result<bool> MemoryObjectSink::publish_root(
++    const Digest256& address, const std::optional<Digest256>& parent) {
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->objects.contains(address)) {
++    return Result<bool>::failure(Errc::missing_object);
++  }
++  if (impl_->root == address) return Result<bool>::success(false);
++  if (impl_->root != parent) {
++    return Result<bool>::failure(Errc::parent_mismatch);
++  }
++  impl_->root = address;
++  return Result<bool>::success(true);
++}
++
++void MemoryObjectSink::erase_for_test(const Digest256& address) {
++  std::lock_guard lock(impl_->mutex);
++  impl_->objects.erase(address);
++}
++
++void MemoryObjectSink::corrupt_for_test(const Digest256& address) {
++  std::lock_guard lock(impl_->mutex);
++  auto found = impl_->objects.find(address);
++  if (found != impl_->objects.end() && !found->second.empty()) {
++    found->second.front() ^= 0x80U;
++  }
++}
++
++Result<std::optional<ProgressState>> MemoryProgressStore::load() const {
++  return Result<std::optional<ProgressState>>::success(state_);
++}
++Result<bool> MemoryProgressStore::store(const ProgressState& state) {
++  state_ = state;
++  return Result<bool>::success(true);
++}
++Result<bool> MemoryProgressStore::clear() {
++  const bool changed = state_.has_value();
++  state_.reset();
++  return Result<bool>::success(changed);
++}
++
++Result<ExportReport> Exporter::run(
++    const ExportRequest& request, Source& source, ObjectSink& sink,
++    ProgressStore& progress_store, const RootSigner& signer) const {
++  if (request.expected_namespace_sequence == 0 || signer.signer_id().empty()) {
++    return Result<ExportReport>::failure(Errc::invalid_argument);
++  }
++  auto pinned = source.pin(request.expected_namespace_sequence);
++  if (!pinned) return Result<ExportReport>::failure(pinned.error().code);
++  if (pinned.value().state.boundary.namespace_sequence !=
++      request.expected_namespace_sequence) {
++    return Result<ExportReport>::failure(Errc::boundary_mismatch);
++  }
++  if (const auto error = inventory::validate_state(pinned.value().state);
++      error != inventory::Errc::none) {
++    return Result<ExportReport>::failure(Errc::invalid_boundary);
++  }
++  if (pinned.value().reachable_objects.empty()) {
++    return Result<ExportReport>::failure(Errc::empty_backup);
++  }
++
++  std::sort(pinned.value().reachable_objects.begin(),
++            pinned.value().reachable_objects.end(),
++            [](const ReachableObject& left, const ReachableObject& right) {
++              return left.logical_id < right.logical_id;
++            });
++  std::sort(pinned.value().roots.begin(), pinned.value().roots.end());
++  if (pinned.value().roots.size() != 1 ||
++      pinned.value().roots.front().kind !=
++          inventory::ObjectKind::metadata_checkpoint ||
++      std::adjacent_find(pinned.value().roots.begin(),
++                         pinned.value().roots.end()) !=
++          pinned.value().roots.end()) {
++    return Result<ExportReport>::failure(Errc::duplicate_object);
++  }
++  std::map<LogicalObjectId, std::size_t> object_indices;
++  for (std::size_t index = 0;
++       index != pinned.value().reachable_objects.size(); ++index) {
++    if (!object_indices.emplace(
++            pinned.value().reachable_objects[index].logical_id, index)
++             .second) {
++      return Result<ExportReport>::failure(Errc::duplicate_object, index);
++    }
++  }
++  std::set<LogicalObjectId> reachable;
++  std::vector<LogicalObjectId> pending = pinned.value().roots;
++  while (!pending.empty()) {
++    const auto current = pending.back();
++    pending.pop_back();
++    if (!reachable.insert(current).second) continue;
++    const auto found = object_indices.find(current);
++    if (found == object_indices.end()) {
++      return Result<ExportReport>::failure(Errc::invalid_record, 0,
++                                           "missing reachable object");
++    }
++    const auto& references =
++        pinned.value().reachable_objects[found->second].references;
++    pending.insert(pending.end(), references.begin(), references.end());
++  }
++  if (reachable.size() != pinned.value().reachable_objects.size()) {
++    return Result<ExportReport>::failure(Errc::invalid_record, 0,
++                                         "unreachable inventory object");
++  }
++  std::map<LogicalObjectId, std::size_t> indegree;
++  for (const auto& [identity, ignored] : object_indices) {
++    (void)ignored;
++    indegree.emplace(identity, 0);
++  }
++  for (const auto& object : pinned.value().reachable_objects) {
++    for (const auto& reference : object.references) {
++      auto found = indegree.find(reference);
++      if (found == indegree.end()) {
++        return Result<ExportReport>::failure(Errc::invalid_record, 0,
++                                             "missing reachable object");
++      }
++      ++found->second;
++    }
++  }
++  std::vector<LogicalObjectId> acyclic;
++  for (const auto& [identity, count] : indegree) {
++    if (count == 0) acyclic.push_back(identity);
++  }
++  std::size_t graph_objects = 0;
++  while (!acyclic.empty()) {
++    const auto current = acyclic.back();
++    acyclic.pop_back();
++    ++graph_objects;
++    const auto& object =
++        pinned.value().reachable_objects[object_indices.at(current)];
++    for (const auto& reference : object.references) {
++      auto& count = indegree.at(reference);
++      if (--count == 0) acyclic.push_back(reference);
++    }
++  }
++  if (graph_objects != pinned.value().reachable_objects.size()) {
++    return Result<ExportReport>::failure(Errc::invalid_record, 0,
++                                         "cyclic reachable graph");
++  }
++  inventory::Inventory document;
++  document.state = pinned.value().state;
++  document.parent_root = request.parent_root;
++  document.entries.reserve(pinned.value().reachable_objects.size());
++  for (std::size_t index = 0;
++       index != pinned.value().reachable_objects.size(); ++index) {
++    const auto& object = pinned.value().reachable_objects[index];
++    if (!valid_object_contract(object, document.state)) {
++      return Result<ExportReport>::failure(Errc::invalid_record, index);
++    }
++    if (index != 0 && object.logical_id ==
++                          pinned.value().reachable_objects[index - 1].logical_id) {
++      return Result<ExportReport>::failure(Errc::duplicate_object, index);
++    }
++    document.entries.push_back(
++        {object.logical_id, object.expectation.content_root,
++         object.expectation.logical_length});
++  }
++  auto inventory_bytes = inventory::encode_inventory(document);
++  if (!inventory_bytes) {
++    const auto code = inventory_bytes.error().code ==
++                              inventory::Errc::duplicate_object
++                          ? Errc::duplicate_object
++                          : Errc::invalid_boundary;
++    return Result<ExportReport>::failure(code);
++  }
++  const Digest256 inventory_digest =
++      inventory::digest(inventory_bytes.value());
++
++  if (request.parent_root) {
++    auto parent = load_root(sink, *request.parent_root);
++    if (!parent || parent.value().state.cluster_uuid != document.state.cluster_uuid ||
++        parent.value().state.boundary.namespace_sequence >=
++            document.state.boundary.namespace_sequence) {
++      return Result<ExportReport>::failure(Errc::parent_mismatch);
++    }
++  }
++  auto published = sink.published_root();
++  if (!published) return Result<ExportReport>::failure(published.error().code);
++  if (published.value() != request.parent_root) {
++    return Result<ExportReport>::failure(Errc::parent_mismatch);
++  }
++
++  auto progress = progress_store.load();
++  if (!progress) return Result<ExportReport>::failure(Errc::progress_io);
++  ProgressState state{inventory_digest, {}};
++  if (progress.value()) {
++    if (progress.value()->session != inventory_digest ||
++        !std::is_sorted(progress.value()->completed.begin(),
++                        progress.value()->completed.end()) ||
++        std::adjacent_find(progress.value()->completed.begin(),
++                           progress.value()->completed.end()) !=
++            progress.value()->completed.end()) {
++      return Result<ExportReport>::failure(Errc::progress_conflict);
++    }
++    state = *progress.value();
++    for (const auto& completed : state.completed) {
++      if (!object_indices.contains(completed)) {
++        return Result<ExportReport>::failure(Errc::progress_conflict);
++      }
++    }
++  }
++  const std::set<LogicalObjectId> resumed(state.completed.begin(),
++                                          state.completed.end());
++
++  ExportReport report;
++  report.inventory_digest = inventory_digest;
++  report.logical_objects = document.entries.size();
++  for (std::size_t index = 0; index != document.entries.size(); ++index) {
++    const auto& object = pinned.value().reachable_objects[index];
++    auto bytes = recover(object, index);
++    if (!bytes) return Result<ExportReport>::failure(
++        bytes.error().code, index, bytes.error().detail);
++    if (bytes.value().size() != document.entries[index].byte_length) {
++      return Result<ExportReport>::failure(Errc::content_mismatch, index);
++    }
++    auto stored = store_verified(sink, document.entries[index].content_digest,
++                                 bytes.value(), index);
++    if (!stored) return Result<ExportReport>::failure(
++        stored.error().code, index, stored.error().detail);
++    report.bytes_verified += bytes.value().size();
++    if (stored.value()) ++report.objects_written;
++    if (resumed.contains(object.logical_id) || !stored.value()) {
++      ++report.objects_resumed;
++    }
++    if (!std::binary_search(state.completed.begin(), state.completed.end(),
++                            object.logical_id)) {
++      state.completed.insert(
++          std::lower_bound(state.completed.begin(), state.completed.end(),
++                           object.logical_id),
++          object.logical_id);
++      auto saved = progress_store.store(state);
++      if (!saved) return Result<ExportReport>::failure(Errc::progress_io,
++                                                       index);
++    }
++  }
++
++  auto inventory_stored = store_verified(sink, inventory_digest,
++                                          inventory_bytes.value(),
++                                          document.entries.size());
++  if (!inventory_stored) {
++    return Result<ExportReport>::failure(inventory_stored.error().code);
++  }
++  inventory::BackupRoot root;
++  root.state = document.state;
++  root.parent_root = request.parent_root;
++  root.inventory_digest = inventory_digest;
++  root.signature.signer_id = std::string(signer.signer_id());
++  root.signature.bytes = {1};
++  auto signing_bytes = inventory::root_signing_bytes(root);
++  if (!signing_bytes) {
++    return Result<ExportReport>::failure(Errc::invalid_argument);
++  }
++  auto signature = signer.sign(signing_bytes.value());
++  if (!signature || signature.value().empty()) {
++    return Result<ExportReport>::failure(Errc::invalid_signature);
++  }
++  root.signature.bytes = std::move(signature).value();
++  auto root_bytes = inventory::encode_root(root);
++  if (!root_bytes) return Result<ExportReport>::failure(Errc::invalid_signature);
++  report.root_digest = inventory::digest(root_bytes.value());
++  auto root_stored = store_verified(sink, report.root_digest,
++                                    root_bytes.value(),
++                                    document.entries.size() + 1);
++  if (!root_stored) {
++    return Result<ExportReport>::failure(root_stored.error().code);
++  }
++  auto made_current = sink.publish_root(report.root_digest, request.parent_root);
++  if (!made_current) {
++    return Result<ExportReport>::failure(made_current.error().code);
++  }
++  auto cleared = progress_store.clear();
++  if (!cleared) return Result<ExportReport>::failure(Errc::progress_io);
++  return Result<ExportReport>::success(report);
++}
++
++Result<VerificationReport> verify_repository(
++    const ObjectSink& sink, const VerificationExpectation& expectation,
++    const RootVerifier& verifier) {
++  if (zero(expectation.cluster_uuid)) {
++    return Result<VerificationReport>::failure(Errc::invalid_argument);
++  }
++  auto published = sink.published_root();
++  if (!published) return Result<VerificationReport>::failure(
++      published.error().code);
++  if (!published.value()) {
++    return Result<VerificationReport>::failure(Errc::missing_object);
++  }
++  VerificationReport report;
++  report.root_digest = *published.value();
++  std::set<Digest256> allowed;
++  std::set<Digest256> roots;
++  std::set<Digest256> content;
++  std::optional<inventory::BackupRoot> child;
++  std::optional<Digest256> current = published.value();
++  while (current) {
++    if (roots.size() >= 1024) {
++      return Result<VerificationReport>::failure(Errc::resource_limit);
++    }
++    if (!roots.insert(*current).second) {
++      return Result<VerificationReport>::failure(Errc::chain_cycle);
++    }
++    auto root_bytes = sink.get(*current);
++    if (!root_bytes) return Result<VerificationReport>::failure(
++        root_bytes.error().code);
++    if (!root_bytes.value()) {
++      return Result<VerificationReport>::failure(
++          Errc::missing_object, 0, inventory::digest_hex(*current));
++    }
++    if (inventory::digest(*root_bytes.value()) != *current) {
++      return Result<VerificationReport>::failure(
++          Errc::corrupt_object, 0, inventory::digest_hex(*current));
++    }
++    auto root = inventory::decode_root(*root_bytes.value());
++    if (!root) {
++      return Result<VerificationReport>::failure(Errc::malformed_inventory);
++    }
++    if (root.value().state.cluster_uuid != expectation.cluster_uuid) {
++      return Result<VerificationReport>::failure(Errc::wrong_cluster);
++    }
++    if (!child && expectation.boundary &&
++        root.value().state.boundary != *expectation.boundary) {
++      return Result<VerificationReport>::failure(Errc::boundary_mismatch);
++    }
++    if (child &&
++        (child->parent_root != current ||
++         child->state.cluster_uuid != root.value().state.cluster_uuid ||
++         child->state.boundary.namespace_sequence <=
++             root.value().state.boundary.namespace_sequence)) {
++      return Result<VerificationReport>::failure(Errc::parent_mismatch);
++    }
++    auto signing = inventory::root_signing_bytes(root.value());
++    if (!signing ||
++        !verifier.verify(root.value().signature.signer_id, signing.value(),
++                         root.value().signature.bytes)) {
++      return Result<VerificationReport>::failure(Errc::invalid_signature);
++    }
++    auto inventory_bytes = sink.get(root.value().inventory_digest);
++    if (!inventory_bytes) return Result<VerificationReport>::failure(
++        inventory_bytes.error().code);
++    if (!inventory_bytes.value()) {
++      return Result<VerificationReport>::failure(
++          Errc::missing_object, 0,
++          inventory::digest_hex(root.value().inventory_digest));
++    }
++    if (inventory::digest(*inventory_bytes.value()) !=
++        root.value().inventory_digest) {
++      return Result<VerificationReport>::failure(Errc::corrupt_object);
++    }
++    auto document = inventory::decode_inventory(*inventory_bytes.value());
++    if (!document || document.value().state != root.value().state ||
++        document.value().parent_root != root.value().parent_root) {
++      return Result<VerificationReport>::failure(Errc::boundary_mismatch);
++    }
++    allowed.insert(*current);
++    allowed.insert(root.value().inventory_digest);
++    for (const auto& entry : document.value().entries) {
++      auto object = sink.get(entry.content_digest);
++      if (!object) return Result<VerificationReport>::failure(
++          object.error().code);
++      if (!object.value()) {
++        return Result<VerificationReport>::failure(
++            Errc::missing_object, report.logical_objects,
++            inventory::digest_hex(entry.content_digest));
++      }
++      if (object.value()->size() != entry.byte_length ||
++          inventory::digest(*object.value()) != entry.content_digest) {
++        return Result<VerificationReport>::failure(
++            Errc::corrupt_object, report.logical_objects,
++            inventory::digest_hex(entry.content_digest));
++      }
++      allowed.insert(entry.content_digest);
++      content.insert(entry.content_digest);
++      ++report.logical_objects;
++      report.bytes_verified += object.value()->size();
++    }
++    ++report.roots_verified;
++    child = std::move(root).value();
++    current = child->parent_root;
++  }
++  report.unique_content_objects = content.size();
++  if (expectation.reject_extra_objects) {
++    auto listed = sink.list();
++    if (!listed) return Result<VerificationReport>::failure(
++        listed.error().code);
++    for (const auto& object : listed.value()) {
++      if (!allowed.contains(object)) {
++        return Result<VerificationReport>::failure(
++            Errc::extra_object, 0, inventory::digest_hex(object));
++      }
++    }
++  }
++  return Result<VerificationReport>::success(report);
++}
++
++}  // namespace harnessfs::backup::exporter
+diff --git a/src/backup/export/hfs-module.cmake b/src/backup/export/hfs-module.cmake
+new file mode 100644
+index 0000000..5d2263a
+--- /dev/null
++++ b/src/backup/export/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME backup_export
++    TYPE STATIC_LIBRARY
++    SOURCES export.cc
++    MODULE_DEPENDENCIES backup_inventory repair_verify codec
++  )
++  target_include_directories(
++    hfs_backup_export
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/backup/inventory/hfs-module.cmake b/src/backup/inventory/hfs-module.cmake
+new file mode 100644
+index 0000000..1f6e3f0
+--- /dev/null
++++ b/src/backup/inventory/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME backup_inventory
++    TYPE STATIC_LIBRARY
++    SOURCES inventory.cc
++    MODULE_DEPENDENCIES manifest
++  )
++  target_include_directories(
++    hfs_backup_inventory
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/backup/inventory/inventory.cc b/src/backup/inventory/inventory.cc
+new file mode 100644
+index 0000000..709d149
+--- /dev/null
++++ b/src/backup/inventory/inventory.cc
+@@ -0,0 +1,463 @@
++#include <harnessfs/backup/inventory/inventory.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <array>
++#include <limits>
++
++namespace harnessfs::backup::inventory {
++namespace {
++
++constexpr std::array<Byte, 4> kInventoryMagic{'H', 'F', 'B', 'I'};
++constexpr std::array<Byte, 4> kRootMagic{'H', 'F', 'B', 'R'};
++constexpr std::size_t kMaximumTextBytes = 4096;
++constexpr std::size_t kMaximumSignatureBytes = 64U * 1024U;
++
++template <std::size_t Size>
++bool zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++bool known(ObjectKind kind) noexcept {
++  return kind >= ObjectKind::metadata_checkpoint &&
++         kind <= ObjectKind::content;
++}
++
++bool valid_text(std::string_view text) noexcept {
++  return !text.empty() && text.size() <= kMaximumTextBytes &&
++         std::find(text.begin(), text.end(), '\0') == text.end();
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++  void u16(std::uint16_t value) {
++    u8(static_cast<Byte>(value));
++    u8(static_cast<Byte>(value >> 8U));
++  }
++  void u32(std::uint32_t value) {
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      u8(static_cast<Byte>(value >> shift));
++    }
++  }
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<Byte>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<Byte, Size>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void raw(std::span<const Byte> value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void bytes(std::span<const Byte> value) {
++    u32(static_cast<std::uint32_t>(value.size()));
++    raw(value);
++  }
++  void string(std::string_view value) {
++    bytes(std::span<const Byte>(
++        reinterpret_cast<const Byte*>(value.data()), value.size()));
++  }
++  [[nodiscard]] Bytes finish() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const Byte> bytes) : bytes_(bytes) {}
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) return false;
++    value = bytes_[offset_++];
++    return true;
++  }
++  bool u16(std::uint16_t& value) {
++    if (remaining() < 2) return false;
++    value = static_cast<std::uint16_t>(bytes_[offset_]) |
++            static_cast<std::uint16_t>(bytes_[offset_ + 1]) << 8U;
++    offset_ += 2;
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    if (remaining() < 4) return false;
++    value = 0;
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      value |= static_cast<std::uint32_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++  bool u64(std::uint64_t& value) {
++    if (remaining() < 8) return false;
++    value = 0;
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      value |= static_cast<std::uint64_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++  template <std::size_t Size>
++  bool fixed(std::array<Byte, Size>& value) {
++    if (remaining() < Size) return false;
++    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_), Size,
++                value.begin());
++    offset_ += Size;
++    return true;
++  }
++  bool bytes(Bytes& value, std::size_t maximum) {
++    std::uint32_t size = 0;
++    if (!u32(size) || size > maximum || remaining() < size) return false;
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
++                 bytes_.begin() + static_cast<std::ptrdiff_t>(offset_ + size));
++    offset_ += size;
++    return true;
++  }
++  bool string(std::string& value, std::size_t maximum) {
++    Bytes bytes_value;
++    if (!bytes(bytes_value, maximum)) return false;
++    value.assign(reinterpret_cast<const char*>(bytes_value.data()),
++                 bytes_value.size());
++    return true;
++  }
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return bytes_.size() - offset_;
++  }
++  [[nodiscard]] std::size_t offset() const noexcept { return offset_; }
++
++ private:
++  std::span<const Byte> bytes_;
++  std::size_t offset_{};
++};
++
++void write_boundary(Writer& writer, const RecoveryBoundary& value) {
++  writer.u64(value.namespace_sequence);
++  writer.u64(value.checkpoint_index);
++  writer.u64(value.checkpoint_term);
++  writer.u64(value.membership_epoch);
++  writer.u64(value.raft_tail_first);
++  writer.u64(value.raft_tail_last);
++}
++
++bool read_boundary(Reader& reader, RecoveryBoundary& value) {
++  return reader.u64(value.namespace_sequence) &&
++         reader.u64(value.checkpoint_index) &&
++         reader.u64(value.checkpoint_term) &&
++         reader.u64(value.membership_epoch) &&
++         reader.u64(value.raft_tail_first) &&
++         reader.u64(value.raft_tail_last);
++}
++
++void write_state(Writer& writer, const BoundState& state) {
++  writer.fixed(state.cluster_uuid);
++  write_boundary(writer, state.boundary);
++  writer.u32(static_cast<std::uint32_t>(state.format_features.size()));
++  for (const auto& feature : state.format_features) writer.string(feature);
++  writer.bytes(state.policy_catalog);
++  writer.bytes(state.identities);
++}
++
++bool read_state(Reader& reader, BoundState& state) {
++  std::uint32_t feature_count = 0;
++  if (!reader.fixed(state.cluster_uuid) ||
++      !read_boundary(reader, state.boundary) ||
++      !reader.u32(feature_count) || feature_count > 65'536) {
++    return false;
++  }
++  state.format_features.reserve(feature_count);
++  for (std::uint32_t index = 0; index != feature_count; ++index) {
++    std::string feature;
++    if (!reader.string(feature, kMaximumTextBytes)) return false;
++    state.format_features.push_back(std::move(feature));
++  }
++  return reader.bytes(state.policy_catalog, kMaximumStateBytes) &&
++         reader.bytes(state.identities, kMaximumStateBytes);
++}
++
++void write_parent(Writer& writer, const std::optional<Digest256>& parent) {
++  writer.u8(parent ? 1 : 0);
++  if (parent) writer.fixed(*parent);
++}
++
++bool read_parent(Reader& reader, std::optional<Digest256>& parent) {
++  std::uint8_t present = 0;
++  if (!reader.u8(present) || present > 1) return false;
++  if (present != 0) {
++    Digest256 value{};
++    if (!reader.fixed(value)) return false;
++    parent = value;
++  }
++  return true;
++}
++
++void write_root_prefix(Writer& writer, const BackupRoot& root) {
++  writer.fixed(kRootMagic);
++  writer.u16(root.version);
++  write_state(writer, root.state);
++  write_parent(writer, root.parent_root);
++  writer.fixed(root.inventory_digest);
++  writer.string(root.signature.signer_id);
++}
++
++}  // namespace
++
++Errc validate_boundary(const RecoveryBoundary& value) noexcept {
++  if (value.namespace_sequence == 0 || value.checkpoint_index == 0 ||
++      value.checkpoint_term == 0 || value.membership_epoch == 0 ||
++      value.checkpoint_index > value.namespace_sequence) {
++    return Errc::invalid_boundary;
++  }
++  if (value.checkpoint_index == value.namespace_sequence) {
++    return value.raft_tail_first == 0 && value.raft_tail_last == 0
++               ? Errc::none
++               : Errc::invalid_boundary;
++  }
++  return value.raft_tail_first == value.checkpoint_index + 1 &&
++                 value.raft_tail_last == value.namespace_sequence
++             ? Errc::none
++             : Errc::invalid_boundary;
++}
++
++Errc validate_state(const BoundState& state) noexcept {
++  if (zero(state.cluster_uuid) ||
++      validate_boundary(state.boundary) != Errc::none ||
++      state.format_features.empty() || state.policy_catalog.empty() ||
++      state.identities.empty() ||
++      state.format_features.size() > 65'536 ||
++      state.policy_catalog.size() > kMaximumStateBytes ||
++      state.identities.size() > kMaximumStateBytes) {
++    return validate_boundary(state.boundary) != Errc::none
++               ? Errc::invalid_boundary
++               : Errc::invalid_argument;
++  }
++  for (std::size_t index = 0; index != state.format_features.size(); ++index) {
++    if (!valid_text(state.format_features[index]) ||
++        (index != 0 &&
++         state.format_features[index - 1] >= state.format_features[index])) {
++      return Errc::noncanonical;
++    }
++  }
++  return Errc::none;
++}
++
++Errc validate_inventory(const Inventory& value) noexcept {
++  if (value.version != kInventoryVersion) return Errc::unsupported_version;
++  if (const auto error = validate_state(value.state); error != Errc::none) {
++    return error;
++  }
++  if (value.parent_root && zero(*value.parent_root)) {
++    return Errc::invalid_argument;
++  }
++  if (value.entries.empty()) return Errc::empty_inventory;
++  if (value.entries.size() > kMaximumInventoryEntries) {
++    return Errc::resource_limit;
++  }
++  std::size_t checkpoints = 0;
++  std::size_t tails = 0;
++  std::size_t namespace_objects = 0;
++  for (std::size_t index = 0; index != value.entries.size(); ++index) {
++    const auto& entry = value.entries[index];
++    if (!known(entry.logical_id.kind) || zero(entry.logical_id.object_id) ||
++        entry.logical_id.generation == 0 || zero(entry.content_digest) ||
++        entry.byte_length == 0) {
++      return Errc::invalid_argument;
++    }
++    if (index != 0) {
++      if (entry.logical_id == value.entries[index - 1].logical_id) {
++        return Errc::duplicate_object;
++      }
++      if (entry.logical_id < value.entries[index - 1].logical_id) {
++        return Errc::noncanonical;
++      }
++    }
++    if (entry.logical_id.kind == ObjectKind::metadata_checkpoint) {
++      ++checkpoints;
++      if (entry.logical_id.generation !=
++              value.state.boundary.checkpoint_index ||
++          entry.logical_id.extent_index !=
++              value.state.boundary.checkpoint_term) {
++        return Errc::invalid_boundary;
++      }
++    } else if (entry.logical_id.kind == ObjectKind::raft_tail) {
++      ++tails;
++      if (entry.logical_id.generation !=
++              value.state.boundary.raft_tail_first ||
++          entry.logical_id.extent_index !=
++              value.state.boundary.raft_tail_last) {
++        return Errc::invalid_boundary;
++      }
++    } else if (entry.logical_id.kind == ObjectKind::namespace_metadata) {
++      ++namespace_objects;
++    }
++  }
++  const bool expects_tail = value.state.boundary.raft_tail_first != 0;
++  if (checkpoints != 1 || tails != (expects_tail ? 1U : 0U) ||
++      namespace_objects == 0) {
++    return Errc::invalid_boundary;
++  }
++  return Errc::none;
++}
++
++Errc validate_root(const BackupRoot& value) noexcept {
++  if (value.version != kRootVersion) return Errc::unsupported_version;
++  if (const auto error = validate_state(value.state); error != Errc::none) {
++    return error;
++  }
++  if ((value.parent_root && zero(*value.parent_root)) ||
++      zero(value.inventory_digest) ||
++      !valid_text(value.signature.signer_id) ||
++      value.signature.bytes.empty() ||
++      value.signature.bytes.size() > kMaximumSignatureBytes) {
++    return Errc::invalid_argument;
++  }
++  return Errc::none;
++}
++
++Result<Bytes> encode_inventory(const Inventory& value) {
++  if (const auto error = validate_inventory(value); error != Errc::none) {
++    return Result<Bytes>::failure(error);
++  }
++  Writer writer;
++  writer.fixed(kInventoryMagic);
++  writer.u16(value.version);
++  write_state(writer, value.state);
++  write_parent(writer, value.parent_root);
++  writer.u32(static_cast<std::uint32_t>(value.entries.size()));
++  for (const auto& entry : value.entries) {
++    writer.u8(static_cast<std::uint8_t>(entry.logical_id.kind));
++    writer.fixed(entry.logical_id.object_id);
++    writer.u64(entry.logical_id.generation);
++    writer.u64(entry.logical_id.extent_index);
++    writer.fixed(entry.content_digest);
++    writer.u64(entry.byte_length);
++  }
++  return Result<Bytes>::success(std::move(writer).finish());
++}
++
++Result<Inventory> decode_inventory(std::span<const Byte> bytes) {
++  Reader reader(bytes);
++  std::array<Byte, 4> magic{};
++  Inventory value;
++  std::uint32_t entry_count = 0;
++  if (!reader.fixed(magic) || magic != kInventoryMagic ||
++      !reader.u16(value.version)) {
++    return Result<Inventory>::failure(Errc::malformed, reader.offset());
++  }
++  if (value.version != kInventoryVersion) {
++    return Result<Inventory>::failure(Errc::unsupported_version, 4,
++                                      value.version);
++  }
++  if (!read_state(reader, value.state) ||
++      !read_parent(reader, value.parent_root) || !reader.u32(entry_count) ||
++      entry_count > kMaximumInventoryEntries) {
++    return Result<Inventory>::failure(Errc::malformed, reader.offset());
++  }
++  value.entries.reserve(entry_count);
++  for (std::uint32_t index = 0; index != entry_count; ++index) {
++    Entry entry;
++    std::uint8_t kind = 0;
++    if (!reader.u8(kind) ||
++        !reader.fixed(entry.logical_id.object_id) ||
++        !reader.u64(entry.logical_id.generation) ||
++        !reader.u64(entry.logical_id.extent_index) ||
++        !reader.fixed(entry.content_digest) ||
++        !reader.u64(entry.byte_length)) {
++      return Result<Inventory>::failure(Errc::malformed, reader.offset());
++    }
++    entry.logical_id.kind = static_cast<ObjectKind>(kind);
++    value.entries.push_back(entry);
++  }
++  if (reader.remaining() != 0) {
++    return Result<Inventory>::failure(Errc::noncanonical, reader.offset());
++  }
++  if (const auto error = validate_inventory(value); error != Errc::none) {
++    return Result<Inventory>::failure(error);
++  }
++  return Result<Inventory>::success(std::move(value));
++}
++
++Result<Bytes> root_signing_bytes(const BackupRoot& value) {
++  BackupRoot structural = value;
++  structural.signature.bytes = {1};
++  if (const auto error = validate_root(structural); error != Errc::none) {
++    return Result<Bytes>::failure(error);
++  }
++  Writer writer;
++  write_root_prefix(writer, value);
++  return Result<Bytes>::success(std::move(writer).finish());
++}
++
++Result<Bytes> encode_root(const BackupRoot& value) {
++  if (const auto error = validate_root(value); error != Errc::none) {
++    return Result<Bytes>::failure(error);
++  }
++  Writer writer;
++  write_root_prefix(writer, value);
++  writer.bytes(value.signature.bytes);
++  return Result<Bytes>::success(std::move(writer).finish());
++}
++
++Result<BackupRoot> decode_root(std::span<const Byte> bytes) {
++  Reader reader(bytes);
++  std::array<Byte, 4> magic{};
++  BackupRoot value;
++  if (!reader.fixed(magic) || magic != kRootMagic ||
++      !reader.u16(value.version)) {
++    return Result<BackupRoot>::failure(Errc::malformed, reader.offset());
++  }
++  if (value.version != kRootVersion) {
++    return Result<BackupRoot>::failure(Errc::unsupported_version, 4,
++                                       value.version);
++  }
++  if (!read_state(reader, value.state) ||
++      !read_parent(reader, value.parent_root) ||
++      !reader.fixed(value.inventory_digest) ||
++      !reader.string(value.signature.signer_id, kMaximumTextBytes) ||
++      !reader.bytes(value.signature.bytes, kMaximumSignatureBytes) ||
++      reader.remaining() != 0) {
++    return Result<BackupRoot>::failure(Errc::malformed, reader.offset());
++  }
++  if (const auto error = validate_root(value); error != Errc::none) {
++    return Result<BackupRoot>::failure(error);
++  }
++  return Result<BackupRoot>::success(std::move(value));
++}
++
++Digest256 digest(std::span<const Byte> bytes) noexcept {
++  return manifest::blake3_256(bytes);
++}
++
++std::string digest_hex(const Digest256& value) {
++  static constexpr char alphabet[] = "0123456789abcdef";
++  std::string result(64, '0');
++  for (std::size_t index = 0; index != value.size(); ++index) {
++    result[index * 2] = alphabet[value[index] >> 4U];
++    result[index * 2 + 1] = alphabet[value[index] & 0x0fU];
++  }
++  return result;
++}
++
++Result<Digest256> parse_digest(std::string_view text) {
++  if (text.size() != 64) {
++    return Result<Digest256>::failure(Errc::invalid_argument);
++  }
++  auto nibble = [](char value) -> int {
++    if (value >= '0' && value <= '9') return value - '0';
++    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
++    return -1;
++  };
++  Digest256 result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    const int high = nibble(text[index * 2]);
++    const int low = nibble(text[index * 2 + 1]);
++    if (high < 0 || low < 0) {
++      return Result<Digest256>::failure(Errc::invalid_argument, index * 2);
++    }
++    result[index] = static_cast<Byte>((high << 4) | low);
++  }
++  return Result<Digest256>::success(result);
++}
++
++}  // namespace harnessfs::backup::inventory
+diff --git a/src/cli/extensions/HFS-C-0035/backup_command.cc b/src/cli/extensions/HFS-C-0035/backup_command.cc
+new file mode 100644
+index 0000000..2511ac5
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0035/backup_command.cc
+@@ -0,0 +1,97 @@
++#include <harnessfs/backup/inventory/inventory.hpp>
++#include <harnessfs/control/control.hpp>
++
++#include <charconv>
++#include <ostream>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::backup {
++namespace {
++
++int usage(std::ostream& error, std::string_view detail = {}) {
++  if (!detail.empty()) error << "hfs: invalid_argument: " << detail << '\n';
++  error << "usage: hfs backup create DESTINATION --sequence N "
++           "[--incremental [--parent ROOT_DIGEST]] --plan\n";
++  return 2;
++}
++
++bool parse_sequence(std::string_view text, std::uint64_t& value) {
++  const auto [end, error] =
++      std::from_chars(text.data(), text.data() + text.size(), value);
++  return error == std::errc{} && end == text.data() + text.size() &&
++         value != 0;
++}
++
++int command(control::Arguments arguments, std::ostream& output,
++            std::ostream& error) {
++  if (arguments.size() < 4 || arguments[0] != "create" ||
++      arguments[1].starts_with("--")) {
++    return usage(error);
++  }
++  const std::string destination(arguments[1]);
++  if (destination.empty() ||
++      destination.find_first_of("\n\r\"") != std::string::npos) {
++    return usage(error, "invalid destination");
++  }
++  std::uint64_t sequence = 0;
++  bool plan = false;
++  bool incremental = false;
++  std::string parent;
++  for (std::size_t index = 2; index != arguments.size(); ++index) {
++    if (arguments[index] == "--plan") {
++      if (plan) return usage(error, "duplicate --plan");
++      plan = true;
++    } else if (arguments[index] == "--incremental") {
++      if (incremental) return usage(error, "duplicate --incremental");
++      incremental = true;
++    } else if (arguments[index] == "--sequence" ||
++               arguments[index] == "--parent") {
++      if (index + 1 == arguments.size() ||
++          arguments[index + 1].starts_with("--")) {
++        return usage(error, "missing option value");
++      }
++      const auto option = arguments[index++];
++      const auto value = arguments[index];
++      if (option == "--sequence") {
++        if (sequence != 0 || !parse_sequence(value, sequence)) {
++          return usage(error, "invalid or duplicate --sequence");
++        }
++      } else {
++        if (!parent.empty() || !inventory::parse_digest(value)) {
++          return usage(error, "invalid or duplicate --parent");
++        }
++        parent = value;
++      }
++    } else {
++      return usage(error, "unknown option " + std::string(arguments[index]));
++    }
++  }
++  if (!plan || sequence == 0 || (!parent.empty() && !incremental)) {
++    return usage(error, "create requires --sequence and --plan; parent requires incremental");
++  }
++  output << "BACKUP_CREATE_PLAN\n"
++         << "DESTINATION \"" << destination << "\"\n"
++         << "NAMESPACE_SEQUENCE " << sequence << '\n'
++         << "RECOVERY_BOUNDARY checkpoint-or-checkpoint-plus-exact-raft-tail\n"
++         << "INVENTORY complete-reachable-logical-graph-once\n"
++         << "SOURCE checksum-verified-replica-or-reconstructed-shards\n"
++         << "INCREMENTAL " << (incremental ? "yes" : "no") << '\n'
++         << "PARENT "
++         << (!parent.empty() ? parent : (incremental ? "published-root" : "none"))
++         << "\nLIVE_CLUSTER_MUTATIONS none\nNO_CHANGES_APPLIED\n";
++  return 0;
++}
++
++void install(control::CommandRegistry& registry, control::ControlPlane&) {
++  (void)registry.add(
++      "backup", "plan an immutable content-addressed full export",
++      [](control::Arguments arguments, std::ostream& output,
++         std::ostream& error) { return command(arguments, output, error); });
++}
++
++const control::ExtensionRegistration registration{
++    "community.backup-export-cli.v1", install};
++
++}  // namespace
++}  // namespace harnessfs::backup
+diff --git a/src/cli/extensions/HFS-C-0035/hfs-module.cmake b/src/cli/extensions/HFS-C-0035/hfs-module.cmake
+new file mode 100644
+index 0000000..767ce41
+--- /dev/null
++++ b/src/cli/extensions/HFS-C-0035/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  function(hfs_c0035_install_cli_extension)
++    target_sources(
++      hfs_hfs
++      PRIVATE
++        "${HFS_REPOSITORY_ROOT}/src/cli/extensions/HFS-C-0035/backup_command.cc"
++    )
++    target_link_libraries(hfs_hfs PRIVATE hfs_backup_inventory)
++  endfunction()
++  cmake_language(DEFER CALL hfs_c0035_install_cli_extension)
++endif()
+diff --git a/src/control/extensions/HFS-C-0035/hfs-module.cmake b/src/control/extensions/HFS-C-0035/hfs-module.cmake
+new file mode 100644
+index 0000000..8fbe5bf
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0035/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME backup_repository
++    TYPE STATIC_LIBRARY
++    SOURCES repository.cc
++    MODULE_DEPENDENCIES backup_export backup_inventory
++  )
++  target_include_directories(
++    hfs_backup_repository
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/control/extensions/HFS-C-0035/repository.cc b/src/control/extensions/HFS-C-0035/repository.cc
+new file mode 100644
+index 0000000..d0e4c08
+--- /dev/null
++++ b/src/control/extensions/HFS-C-0035/repository.cc
+@@ -0,0 +1,513 @@
++#include <harnessfs/backup/export/export.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cerrno>
++#include <cstring>
++#include <fcntl.h>
++#include <limits>
++#include <mutex>
++#include <string>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++namespace harnessfs::backup::exporter {
++namespace {
++
++constexpr std::uint64_t kMaximumRepositoryObject = 1024ULL * 1024ULL * 1024ULL;
++constexpr std::array<std::uint8_t, 4> kProgressMagic{'H', 'F', 'B', 'P'};
++std::atomic<std::uint64_t> temporary_counter{};
++
++bool zero(const Digest256& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++std::string system_detail(std::string_view operation, int error = errno) {
++  return std::string(operation) + ": " + std::strerror(error);
++}
++
++Result<std::optional<Bytes>> read_file(const std::filesystem::path& path,
++                                       std::uint64_t maximum) {
++  std::error_code error;
++  const auto size = std::filesystem::file_size(path, error);
++  if (error) {
++    if (error == std::errc::no_such_file_or_directory) {
++      return Result<std::optional<Bytes>>::success(std::nullopt);
++    }
++    return Result<std::optional<Bytes>>::failure(Errc::sink_io, 0,
++                                                 error.message());
++  }
++  if (size > maximum || size > std::numeric_limits<std::size_t>::max()) {
++    return Result<std::optional<Bytes>>::failure(Errc::resource_limit);
++  }
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
++  if (descriptor < 0) {
++    return Result<std::optional<Bytes>>::failure(
++        Errc::sink_io, 0, system_detail("open"));
++  }
++  Bytes bytes(static_cast<std::size_t>(size));
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const ssize_t count = ::read(descriptor, bytes.data() + offset,
++                                 bytes.size() - offset);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      const int saved = count < 0 ? errno : EIO;
++      ::close(descriptor);
++      return Result<std::optional<Bytes>>::failure(
++          Errc::sink_io, 0, system_detail("read", saved));
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  if (::close(descriptor) != 0) {
++    return Result<std::optional<Bytes>>::failure(
++        Errc::sink_io, 0, system_detail("close"));
++  }
++  return Result<std::optional<Bytes>>::success(std::move(bytes));
++}
++
++Result<bool> fsync_directory(const std::filesystem::path& directory) {
++  const int descriptor =
++      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (descriptor < 0) {
++    return Result<bool>::failure(Errc::sink_io, 0,
++                                 system_detail("open directory"));
++  }
++  const int status = ::fsync(descriptor);
++  const int saved = errno;
++  ::close(descriptor);
++  return status == 0
++             ? Result<bool>::success(true)
++             : Result<bool>::failure(Errc::sink_io, 0,
++                                     system_detail("fsync directory", saved));
++}
++
++std::filesystem::path temporary_for(const std::filesystem::path& target) {
++  return target.string() + ".tmp-" + std::to_string(::getpid()) + "-" +
++         std::to_string(temporary_counter.fetch_add(1));
++}
++
++class RepositoryLock {
++ public:
++  explicit RepositoryLock(const std::filesystem::path& path) {
++    descriptor_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
++    if (descriptor_ >= 0 && ::flock(descriptor_, LOCK_EX) != 0) {
++      error_ = errno;
++      ::close(descriptor_);
++      descriptor_ = -1;
++    } else if (descriptor_ < 0) {
++      error_ = errno;
++    }
++  }
++  ~RepositoryLock() {
++    if (descriptor_ >= 0) {
++      (void)::flock(descriptor_, LOCK_UN);
++      (void)::close(descriptor_);
++    }
++  }
++  RepositoryLock(const RepositoryLock&) = delete;
++  RepositoryLock& operator=(const RepositoryLock&) = delete;
++  [[nodiscard]] bool locked() const noexcept { return descriptor_ >= 0; }
++  [[nodiscard]] int error() const noexcept { return error_; }
++
++ private:
++  int descriptor_{-1};
++  int error_{};
++};
++
++Result<std::filesystem::path> write_temporary(
++    const std::filesystem::path& target, std::span<const std::uint8_t> bytes) {
++  const auto temporary = temporary_for(target);
++  const int descriptor = ::open(temporary.c_str(),
++                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
++  if (descriptor < 0) {
++    return Result<std::filesystem::path>::failure(
++        Errc::sink_io, 0, system_detail("create temporary"));
++  }
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const ssize_t count = ::write(descriptor, bytes.data() + offset,
++                                  bytes.size() - offset);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      const int saved = count < 0 ? errno : EIO;
++      ::close(descriptor);
++      ::unlink(temporary.c_str());
++      return Result<std::filesystem::path>::failure(
++          Errc::sink_io, 0, system_detail("write", saved));
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  if (::fsync(descriptor) != 0) {
++    const int saved = errno;
++    ::close(descriptor);
++    ::unlink(temporary.c_str());
++    return Result<std::filesystem::path>::failure(
++        Errc::sink_io, 0, system_detail("fsync", saved));
++  }
++  if (::close(descriptor) != 0) {
++    const int saved = errno;
++    ::unlink(temporary.c_str());
++    return Result<std::filesystem::path>::failure(
++        Errc::sink_io, 0, system_detail("close", saved));
++  }
++  return Result<std::filesystem::path>::success(temporary);
++}
++
++Result<bool> atomic_replace(const std::filesystem::path& target,
++                            std::span<const std::uint8_t> bytes) {
++  auto temporary = write_temporary(target, bytes);
++  if (!temporary) return Result<bool>::failure(
++      temporary.error().code, 0, temporary.error().detail);
++  if (::rename(temporary.value().c_str(), target.c_str()) != 0) {
++    const int saved = errno;
++    ::unlink(temporary.value().c_str());
++    return Result<bool>::failure(Errc::sink_io, 0,
++                                 system_detail("rename", saved));
++  }
++  return fsync_directory(target.parent_path());
++}
++
++void append_u64(Bytes& bytes, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++void append_u32(Bytes& bytes, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes.push_back(static_cast<std::uint8_t>(value >> shift));
++  }
++}
++std::uint64_t read_u64(std::span<const std::uint8_t> bytes,
++                       std::size_t offset) noexcept {
++  std::uint64_t value = 0;
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    value |= static_cast<std::uint64_t>(bytes[offset++]) << shift;
++  }
++  return value;
++}
++std::uint32_t read_u32(std::span<const std::uint8_t> bytes,
++                       std::size_t offset) noexcept {
++  std::uint32_t value = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(bytes[offset++]) << shift;
++  }
++  return value;
++}
++
++bool valid_progress(const ProgressState& state) noexcept {
++  if (zero(state.session) ||
++      state.completed.size() > inventory::kMaximumInventoryEntries ||
++      !std::is_sorted(state.completed.begin(), state.completed.end()) ||
++      std::adjacent_find(state.completed.begin(), state.completed.end()) !=
++          state.completed.end()) {
++    return false;
++  }
++  for (const auto& object : state.completed) {
++    if (object.kind < inventory::ObjectKind::metadata_checkpoint ||
++        object.kind > inventory::ObjectKind::content ||
++        zero(object.object_id) || object.generation == 0) {
++      return false;
++    }
++  }
++  return true;
++}
++
++Bytes encode_progress(const ProgressState& state) {
++  constexpr std::size_t fixed_bytes = 4 + 2 + 32 + 4 + 32;
++  constexpr std::size_t entry_bytes = 1 + 32 + 8 + 8;
++  Bytes bytes;
++  bytes.reserve(fixed_bytes + state.completed.size() * entry_bytes);
++  bytes.insert(bytes.end(), kProgressMagic.begin(), kProgressMagic.end());
++  bytes.push_back(1);
++  bytes.push_back(0);
++  bytes.insert(bytes.end(), state.session.begin(), state.session.end());
++  append_u32(bytes, static_cast<std::uint32_t>(state.completed.size()));
++  for (const auto& object : state.completed) {
++    bytes.push_back(static_cast<std::uint8_t>(object.kind));
++    bytes.insert(bytes.end(), object.object_id.begin(), object.object_id.end());
++    append_u64(bytes, object.generation);
++    append_u64(bytes, object.extent_index);
++  }
++  const auto checksum = inventory::digest(bytes);
++  bytes.insert(bytes.end(), checksum.begin(), checksum.end());
++  return bytes;
++}
++
++Result<ProgressState> decode_progress(std::span<const std::uint8_t> bytes) {
++  constexpr std::size_t header = 4 + 2 + 32 + 4;
++  constexpr std::size_t entry_size = 1 + 32 + 8 + 8;
++  if (bytes.size() < header + 32 ||
++      !std::equal(kProgressMagic.begin(), kProgressMagic.end(), bytes.begin()) ||
++      bytes[4] != 1 || bytes[5] != 0) {
++    return Result<ProgressState>::failure(Errc::progress_conflict);
++  }
++  const std::uint32_t count = read_u32(bytes, 38);
++  if (count > inventory::kMaximumInventoryEntries ||
++      bytes.size() != header + static_cast<std::size_t>(count) * entry_size +
++                          32) {
++    return Result<ProgressState>::failure(Errc::progress_conflict);
++  }
++  const auto payload = bytes.first(bytes.size() - 32);
++  Digest256 supplied{};
++  std::copy_n(bytes.end() - 32, 32, supplied.begin());
++  if (inventory::digest(payload) != supplied) {
++    return Result<ProgressState>::failure(Errc::progress_conflict);
++  }
++  ProgressState state;
++  std::copy_n(bytes.begin() + 6, 32, state.session.begin());
++  std::size_t offset = header;
++  state.completed.reserve(count);
++  for (std::uint32_t index = 0; index != count; ++index) {
++    LogicalObjectId object;
++    object.kind = static_cast<inventory::ObjectKind>(bytes[offset++]);
++    std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset), 32,
++                object.object_id.begin());
++    offset += 32;
++    object.generation = read_u64(bytes, offset);
++    offset += 8;
++    object.extent_index = read_u64(bytes, offset);
++    offset += 8;
++    state.completed.push_back(object);
++  }
++  if (!valid_progress(state)) {
++    return Result<ProgressState>::failure(Errc::progress_conflict);
++  }
++  return Result<ProgressState>::success(std::move(state));
++}
++
++}  // namespace
++
++struct DirectoryObjectSink::Impl {
++  std::filesystem::path repository;
++  std::filesystem::path objects;
++  std::filesystem::path root;
++  mutable std::mutex mutex;
++};
++
++DirectoryObjectSink::DirectoryObjectSink(std::unique_ptr<Impl> impl)
++    : impl_(std::move(impl)) {}
++DirectoryObjectSink::~DirectoryObjectSink() = default;
++
++Result<std::unique_ptr<DirectoryObjectSink>> DirectoryObjectSink::open(
++    std::filesystem::path repository, bool create) {
++  if (repository.empty()) {
++    return Result<std::unique_ptr<DirectoryObjectSink>>::failure(
++        Errc::invalid_argument);
++  }
++  auto impl = std::make_unique<Impl>();
++  impl->repository = std::move(repository);
++  impl->objects = impl->repository / "objects";
++  impl->root = impl->repository / "published-root";
++  std::error_code error;
++  if (create) {
++    std::filesystem::create_directories(impl->objects, error);
++  }
++  if (error || !std::filesystem::is_directory(impl->objects, error)) {
++    return Result<std::unique_ptr<DirectoryObjectSink>>::failure(
++        Errc::sink_io, 0, error ? error.message() : "objects is not a directory");
++  }
++  return Result<std::unique_ptr<DirectoryObjectSink>>::success(
++      std::unique_ptr<DirectoryObjectSink>(
++          new DirectoryObjectSink(std::move(impl))));
++}
++
++Result<std::optional<Bytes>> DirectoryObjectSink::get(
++    const Digest256& address) const {
++  if (zero(address)) {
++    return Result<std::optional<Bytes>>::failure(Errc::invalid_argument);
++  }
++  return read_file(impl_->objects / inventory::digest_hex(address),
++                   kMaximumRepositoryObject);
++}
++
++Result<bool> DirectoryObjectSink::put(
++    const Digest256& address, std::span<const std::uint8_t> bytes) {
++  if (zero(address) || inventory::digest(bytes) != address) {
++    return Result<bool>::failure(Errc::content_mismatch);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto target = impl_->objects / inventory::digest_hex(address);
++  auto present = read_file(target, kMaximumRepositoryObject);
++  if (!present) return Result<bool>::failure(
++      present.error().code, 0, present.error().detail);
++  if (present.value()) {
++    return *present.value() == Bytes(bytes.begin(), bytes.end())
++               ? Result<bool>::success(false)
++               : Result<bool>::failure(Errc::immutable_conflict);
++  }
++  auto temporary = write_temporary(target, bytes);
++  if (!temporary) return Result<bool>::failure(
++      temporary.error().code, 0, temporary.error().detail);
++  if (::link(temporary.value().c_str(), target.c_str()) != 0) {
++    const int saved = errno;
++    ::unlink(temporary.value().c_str());
++    if (saved == EEXIST) {
++      auto raced = read_file(target, kMaximumRepositoryObject);
++      return raced && raced.value() &&
++                     *raced.value() == Bytes(bytes.begin(), bytes.end())
++                 ? Result<bool>::success(false)
++                 : Result<bool>::failure(Errc::immutable_conflict);
++    }
++    return Result<bool>::failure(Errc::sink_io, 0,
++                                 system_detail("link", saved));
++  }
++  ::unlink(temporary.value().c_str());
++  auto synced = fsync_directory(impl_->objects);
++  return synced ? Result<bool>::success(true)
++                : Result<bool>::failure(synced.error().code, 0,
++                                        synced.error().detail);
++}
++
++Result<std::vector<Digest256>> DirectoryObjectSink::list() const {
++  std::vector<Digest256> result;
++  std::error_code error;
++  for (std::filesystem::directory_iterator iterator(impl_->objects, error), end;
++       !error && iterator != end; iterator.increment(error)) {
++    if (!iterator->is_regular_file(error)) {
++      return Result<std::vector<Digest256>>::failure(Errc::extra_object);
++    }
++    auto parsed = inventory::parse_digest(iterator->path().filename().string());
++    if (!parsed) {
++      return Result<std::vector<Digest256>>::failure(
++          Errc::extra_object, 0, iterator->path().filename().string());
++    }
++    result.push_back(parsed.value());
++  }
++  if (error) {
++    return Result<std::vector<Digest256>>::failure(Errc::sink_io, 0,
++                                                   error.message());
++  }
++  std::sort(result.begin(), result.end());
++  if (std::adjacent_find(result.begin(), result.end()) != result.end()) {
++    return Result<std::vector<Digest256>>::failure(Errc::extra_object);
++  }
++  return Result<std::vector<Digest256>>::success(std::move(result));
++}
++
++Result<std::optional<Digest256>> DirectoryObjectSink::published_root() const {
++  auto bytes = read_file(impl_->root, 65);
++  if (!bytes) return Result<std::optional<Digest256>>::failure(
++      bytes.error().code, 0, bytes.error().detail);
++  if (!bytes.value()) {
++    return Result<std::optional<Digest256>>::success(std::nullopt);
++  }
++  if (bytes.value()->size() != 65 || bytes.value()->back() != '\n') {
++    return Result<std::optional<Digest256>>::failure(Errc::corrupt_object);
++  }
++  const std::string text(bytes.value()->begin(), bytes.value()->end() - 1);
++  auto parsed = inventory::parse_digest(text);
++  if (!parsed) {
++    return Result<std::optional<Digest256>>::failure(Errc::corrupt_object);
++  }
++  return Result<std::optional<Digest256>>::success(parsed.value());
++}
++
++Result<bool> DirectoryObjectSink::publish_root(
++    const Digest256& address, const std::optional<Digest256>& parent) {
++  std::lock_guard lock(impl_->mutex);
++  RepositoryLock repository_lock(impl_->repository / ".publish-lock");
++  if (!repository_lock.locked()) {
++    return Result<bool>::failure(
++        Errc::sink_io, 0,
++        system_detail("lock repository", repository_lock.error()));
++  }
++  auto object = get(address);
++  if (!object) {
++    return Result<bool>::failure(object.error().code, 0,
++                                 object.error().detail);
++  }
++  if (!object.value()) {
++    return Result<bool>::failure(Errc::missing_object);
++  }
++  if (inventory::digest(*object.value()) != address) {
++    return Result<bool>::failure(Errc::corrupt_object);
++  }
++  auto current = published_root();
++  if (!current) return Result<bool>::failure(
++      current.error().code, 0, current.error().detail);
++  if (current.value() == address) return Result<bool>::success(false);
++  if (current.value() != parent) {
++    return Result<bool>::failure(Errc::parent_mismatch);
++  }
++  const std::string text = inventory::digest_hex(address) + "\n";
++  return atomic_replace(
++      impl_->root,
++      std::span<const std::uint8_t>(
++          reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
++}
++
++struct FileProgressStore::Impl {
++  std::filesystem::path path;
++  mutable std::mutex mutex;
++};
++
++FileProgressStore::FileProgressStore(std::unique_ptr<Impl> impl)
++    : impl_(std::move(impl)) {}
++FileProgressStore::~FileProgressStore() = default;
++
++Result<std::unique_ptr<FileProgressStore>> FileProgressStore::open(
++    std::filesystem::path path) {
++  if (path.empty() || path.parent_path().empty()) {
++    return Result<std::unique_ptr<FileProgressStore>>::failure(
++        Errc::invalid_argument);
++  }
++  std::error_code error;
++  std::filesystem::create_directories(path.parent_path(), error);
++  if (error) {
++    return Result<std::unique_ptr<FileProgressStore>>::failure(
++        Errc::progress_io, 0, error.message());
++  }
++  auto impl = std::make_unique<Impl>();
++  impl->path = std::move(path);
++  return Result<std::unique_ptr<FileProgressStore>>::success(
++      std::unique_ptr<FileProgressStore>(new FileProgressStore(std::move(impl))));
++}
++
++Result<std::optional<ProgressState>> FileProgressStore::load() const {
++  std::lock_guard lock(impl_->mutex);
++  constexpr std::uint64_t maximum =
++      4 + 2 + 32 + 4 + inventory::kMaximumInventoryEntries * 49ULL + 32;
++  auto bytes = read_file(impl_->path, maximum);
++  if (!bytes) return Result<std::optional<ProgressState>>::failure(
++      Errc::progress_io, 0, bytes.error().detail);
++  if (!bytes.value()) {
++    return Result<std::optional<ProgressState>>::success(std::nullopt);
++  }
++  auto decoded = decode_progress(*bytes.value());
++  if (!decoded) {
++    return Result<std::optional<ProgressState>>::failure(decoded.error().code);
++  }
++  return Result<std::optional<ProgressState>>::success(
++      std::move(decoded).value());
++}
++
++Result<bool> FileProgressStore::store(const ProgressState& state) {
++  if (!valid_progress(state)) {
++    return Result<bool>::failure(Errc::progress_conflict);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto bytes = encode_progress(state);
++  auto stored = atomic_replace(impl_->path, bytes);
++  return stored ? Result<bool>::success(true)
++                : Result<bool>::failure(Errc::progress_io, 0,
++                                        stored.error().detail);
++}
++
++Result<bool> FileProgressStore::clear() {
++  std::lock_guard lock(impl_->mutex);
++  if (::unlink(impl_->path.c_str()) != 0) {
++    if (errno == ENOENT) return Result<bool>::success(false);
++    return Result<bool>::failure(Errc::progress_io, 0,
++                                 system_detail("unlink progress"));
++  }
++  auto synced = fsync_directory(impl_->path.parent_path());
++  return synced ? Result<bool>::success(true)
++                : Result<bool>::failure(Errc::progress_io, 0,
++                                        synced.error().detail);
++}
++
++}  // namespace harnessfs::backup::exporter
+diff --git a/tests/cpp/backup/export/backup_cli_contract.cmake b/tests/cpp/backup/export/backup_cli_contract.cmake
+new file mode 100644
+index 0000000..8532a16
+--- /dev/null
++++ b/tests/cpp/backup/export/backup_cli_contract.cmake
+@@ -0,0 +1,25 @@
++if(NOT DEFINED HFS_CLI)
++  message(FATAL_ERROR "HFS_CLI is required")
++endif()
++execute_process(
++  COMMAND "${HFS_CLI}" backup create ssh://backup/harnessfs --sequence 42
++          --incremental --plan
++  RESULT_VARIABLE status
++  OUTPUT_VARIABLE output
++  ERROR_VARIABLE error
++)
++if(NOT status EQUAL 0)
++  message(FATAL_ERROR "backup plan failed: ${status}\n${output}\n${error}")
++endif()
++foreach(required
++    "NAMESPACE_SEQUENCE 42"
++    "RECOVERY_BOUNDARY checkpoint-or-checkpoint-plus-exact-raft-tail"
++    "INVENTORY complete-reachable-logical-graph-once"
++    "SOURCE checksum-verified-replica-or-reconstructed-shards"
++    "LIVE_CLUSTER_MUTATIONS none"
++    "NO_CHANGES_APPLIED")
++  string(FIND "${output}" "${required}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "backup plan omitted '${required}':\n${output}")
++  endif()
++endforeach()
+diff --git a/tests/cpp/backup/export/backup_export_contract_test.cc b/tests/cpp/backup/export/backup_export_contract_test.cc
+new file mode 100644
+index 0000000..a8f8e12
+--- /dev/null
++++ b/tests/cpp/backup/export/backup_export_contract_test.cc
+@@ -0,0 +1,469 @@
++#include <harnessfs/backup/export/export.hpp>
++#include <harnessfs/manifest/manifest.hpp>
++
++#include "../../repair/verify/test_support.hpp"
++
++#include <algorithm>
++#include <cstdint>
++#include <exception>
++#include <filesystem>
++#include <iostream>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++#include <unistd.h>
++
++namespace backup = harnessfs::backup;
++namespace exporter = harnessfs::backup::exporter;
++namespace inventory = harnessfs::backup::inventory;
++namespace verify = harnessfs::repair::verify;
++namespace support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++#define REQUIRE(condition)                                                     \
++  do {                                                                         \
++    if (!(condition)) {                                                        \
++      throw std::runtime_error(std::string("requirement failed: ") +          \
++                               #condition + " at line " +                    \
++                               std::to_string(__LINE__));                       \
++    }                                                                          \
++  } while (false)
++
++inventory::BoundState state(std::uint64_t sequence = 12) {
++  inventory::BoundState result;
++  result.cluster_uuid = support::uuid(1);
++  if (sequence == 12) {
++    result.boundary = {12, 10, 3, 7, 11, 12};
++  } else {
++    result.boundary = {sequence, sequence, 4, 8, 0, 0};
++  }
++  result.format_features = {"manifest.v1", "persistent.v1", "raft.v1"};
++  result.policy_catalog = support::bytes("raid6=/datasets;rep3=/hot");
++  result.identities = support::bytes("uid:1000=builder;node:1=storage");
++  return result;
++}
++
++exporter::ReachableObject object(
++    inventory::ObjectKind kind, std::uint64_t generation,
++    std::uint64_t extent, std::uint8_t seed, std::string_view text,
++    harnessfs::codec::MatrixId matrix =
++        harnessfs::codec::MatrixId::rep2_v1) {
++  auto fixture = support::fixture(matrix, seed, text);
++  fixture.expected.record = {support::digest(seed), generation, extent};
++  for (auto& candidate : fixture.candidates) {
++    candidate->receipt.object_id = fixture.expected.record.object_id;
++    candidate->receipt.data_generation = generation;
++    candidate->receipt.extent_index = extent;
++  }
++  return {{kind, fixture.expected.record.object_id, generation, extent},
++          std::move(fixture.expected), std::move(fixture.candidates), {}};
++}
++
++exporter::PinnedBackup image(std::uint64_t sequence = 12) {
++  exporter::PinnedBackup result;
++  result.state = state(sequence);
++  if (sequence == 12) {
++    result.reachable_objects = {
++        object(inventory::ObjectKind::content, 4, 0, 45,
++               "cold-logical-object-with-reconstruction",
++               harnessfs::codec::MatrixId::pq_2_2_v1),
++        object(inventory::ObjectKind::namespace_metadata, 12, 1, 43,
++               "namespace-image"),
++        object(inventory::ObjectKind::metadata_checkpoint, 10, 3, 41,
++               "checkpoint-at-ten"),
++        object(inventory::ObjectKind::manifest_block, 4, 0, 44,
++               "manifest-block"),
++        object(inventory::ObjectKind::raft_tail, 11, 12, 42,
++               "raft-entries-eleven-through-twelve"),
++    };
++    auto& content = result.reachable_objects[0];
++    auto& metadata = result.reachable_objects[1];
++    auto& checkpoint = result.reachable_objects[2];
++    auto& manifest = result.reachable_objects[3];
++    auto& tail = result.reachable_objects[4];
++    checkpoint.references = {tail.logical_id};
++    tail.references = {metadata.logical_id};
++    metadata.references = {manifest.logical_id};
++    manifest.references = {content.logical_id};
++    result.roots = {checkpoint.logical_id};
++    // Two unavailable/bad shards force the exporter to derive the logical
++    // object from the remaining checksum-verified 2+2 shards.
++    result.reachable_objects.front().candidates[0]->payload[0] ^= 0x80U;
++    result.reachable_objects.front().candidates[1].reset();
++  } else {
++    result.reachable_objects = {
++        object(inventory::ObjectKind::metadata_checkpoint, sequence, 4, 51,
++               "new-checkpoint"),
++        object(inventory::ObjectKind::namespace_metadata, sequence, 1, 52,
++               "new-namespace-image"),
++        object(inventory::ObjectKind::content, 5, 0, 53,
++               "new-content"),
++    };
++    result.reachable_objects[0].references = {
++        result.reachable_objects[1].logical_id};
++    result.reachable_objects[1].references = {
++        result.reachable_objects[2].logical_id};
++    result.roots = {result.reachable_objects[0].logical_id};
++  }
++  return result;
++}
++
++class FixedSource final : public exporter::Source {
++ public:
++  explicit FixedSource(exporter::PinnedBackup value)
++      : value_(std::move(value)) {}
++  exporter::Result<exporter::PinnedBackup> pin(
++      std::uint64_t expected) override {
++    ++pins;
++    if (expected != value_.state.boundary.namespace_sequence) {
++      return exporter::Result<exporter::PinnedBackup>::failure(
++          exporter::Errc::boundary_mismatch);
++    }
++    return exporter::Result<exporter::PinnedBackup>::success(value_);
++  }
++  int pins{};
++
++ private:
++  exporter::PinnedBackup value_;
++};
++
++class TestSignature final : public exporter::RootSigner,
++                            public exporter::RootVerifier {
++ public:
++  explicit TestSignature(std::uint8_t key = 0x5a) : key_(key) {}
++  std::string_view signer_id() const noexcept override {
++    return "test-backup-key-v1";
++  }
++  exporter::Result<inventory::Bytes> sign(
++      std::span<const std::uint8_t> canonical) const override {
++    inventory::Bytes input{key_};
++    input.insert(input.end(), canonical.begin(), canonical.end());
++    const auto value = inventory::digest(input);
++    return exporter::Result<inventory::Bytes>::success(
++        {value.begin(), value.end()});
++  }
++  bool verify(std::string_view signer,
++              std::span<const std::uint8_t> canonical,
++              std::span<const std::uint8_t> signature) const noexcept override {
++    auto expected = sign(canonical);
++    return signer == signer_id() && expected &&
++           std::equal(expected.value().begin(), expected.value().end(),
++                      signature.begin(), signature.end());
++  }
++
++ private:
++  std::uint8_t key_;
++};
++
++class FailingSink final : public exporter::ObjectSink {
++ public:
++  FailingSink(exporter::ObjectSink& sink, std::size_t fail_after)
++      : sink_(sink), remaining_(fail_after) {}
++  exporter::Result<std::optional<inventory::Bytes>> get(
++      const inventory::Digest256& address) const override {
++    return sink_.get(address);
++  }
++  exporter::Result<bool> put(
++      const inventory::Digest256& address,
++      std::span<const std::uint8_t> bytes) override {
++    if (remaining_ == 0) {
++      return exporter::Result<bool>::failure(exporter::Errc::sink_io);
++    }
++    --remaining_;
++    return sink_.put(address, bytes);
++  }
++  exporter::Result<std::vector<inventory::Digest256>> list() const override {
++    return sink_.list();
++  }
++  exporter::Result<std::optional<inventory::Digest256>> published_root()
++      const override {
++    return sink_.published_root();
++  }
++  exporter::Result<bool> publish_root(
++      const inventory::Digest256& root,
++      const std::optional<inventory::Digest256>& parent) override {
++    return sink_.publish_root(root, parent);
++  }
++
++ private:
++  exporter::ObjectSink& sink_;
++  std::size_t remaining_;
++};
++
++struct Completed {
++  exporter::MemoryObjectSink sink;
++  exporter::MemoryProgressStore progress;
++  FixedSource source{image()};
++  TestSignature signature;
++  exporter::ExportReport report;
++};
++
++void complete(Completed& value) {
++  exporter::Exporter engine;
++  auto result = engine.run({12, std::nullopt}, value.source, value.sink,
++                           value.progress, value.signature);
++  REQUIRE(result);
++  value.report = result.value();
++}
++
++exporter::VerificationExpectation expected(
++    const inventory::BoundState& bound = state()) {
++  return {bound.cluster_uuid, bound.boundary, true};
++}
++
++void exact_boundary_verified_sources_and_determinism() {
++  Completed first;
++  complete(first);
++  REQUIRE(first.source.pins == 1);
++  REQUIRE(first.report.logical_objects == 5);
++  REQUIRE(first.report.objects_written == 5);
++  REQUIRE(first.report.bytes_verified != 0);
++  REQUIRE(!first.progress.load().value());
++  auto published = first.sink.published_root();
++  REQUIRE(published && published.value() == first.report.root_digest);
++  auto verified = exporter::verify_repository(first.sink, expected(),
++                                               first.signature);
++  REQUIRE(verified);
++  REQUIRE(verified.value().roots_verified == 1);
++  REQUIRE(verified.value().logical_objects == 5);
++
++  Completed second;
++  complete(second);
++  REQUIRE(second.report.root_digest == first.report.root_digest);
++  REQUIRE(second.report.inventory_digest == first.report.inventory_digest);
++
++  auto inventory_bytes = first.sink.get(first.report.inventory_digest);
++  REQUIRE(inventory_bytes && inventory_bytes.value());
++  auto decoded = inventory::decode_inventory(*inventory_bytes.value());
++  REQUIRE(decoded);
++  REQUIRE(std::is_sorted(decoded.value().entries.begin(),
++                         decoded.value().entries.end()));
++  REQUIRE(decoded.value().state == state());
++}
++
++void interruption_resumes_without_publishing_a_partial_root() {
++  exporter::MemoryObjectSink sink;
++  exporter::MemoryProgressStore progress;
++  FixedSource source(image());
++  TestSignature signature;
++  FailingSink interrupted(sink, 2);
++  exporter::Exporter engine;
++  auto failed = engine.run({12, std::nullopt}, source, interrupted, progress,
++                           signature);
++  REQUIRE(!failed && failed.error().code == exporter::Errc::sink_io);
++  REQUIRE(!sink.published_root().value());
++  auto checkpoint = progress.load();
++  REQUIRE(checkpoint && checkpoint.value());
++  REQUIRE(checkpoint.value()->completed.size() == 2);
++
++  auto resumed = engine.run({12, std::nullopt}, source, sink, progress,
++                            signature);
++  REQUIRE(resumed);
++  REQUIRE(resumed.value().objects_resumed >= 2);
++  REQUIRE(sink.published_root().value() == resumed.value().root_digest);
++  REQUIRE(!progress.load().value());
++}
++
++void mounted_repository_and_progress_survive_process_reopen() {
++  const auto directory = std::filesystem::temp_directory_path() /
++                         ("hfs-backup-contract-" +
++                          std::to_string(static_cast<long long>(::getpid())));
++  std::error_code ignored;
++  std::filesystem::remove_all(directory, ignored);
++  auto sink = exporter::DirectoryObjectSink::open(directory / "repository",
++                                                   true);
++  auto progress = exporter::FileProgressStore::open(directory / "state" /
++                                                     "export.progress");
++  REQUIRE(sink && progress);
++  FixedSource source(image());
++  TestSignature signature;
++  exporter::Exporter engine;
++  FailingSink interrupted(*sink.value(), 2);
++  auto failed = engine.run({12, std::nullopt}, source, interrupted,
++                           *progress.value(), signature);
++  REQUIRE(!failed && failed.error().code == exporter::Errc::sink_io);
++  REQUIRE(progress.value()->load().value()->completed.size() == 2);
++  progress.value().reset();
++
++  auto reopened_progress = exporter::FileProgressStore::open(
++      directory / "state" / "export.progress");
++  REQUIRE(reopened_progress);
++  auto resumed = engine.run({12, std::nullopt}, source, *sink.value(),
++                            *reopened_progress.value(), signature);
++  REQUIRE(resumed && resumed.value().objects_resumed >= 2);
++  sink.value().reset();
++  reopened_progress.value().reset();
++
++  auto reopened_sink = exporter::DirectoryObjectSink::open(
++      directory / "repository", false);
++  REQUIRE(reopened_sink);
++  auto verified = exporter::verify_repository(*reopened_sink.value(),
++                                               expected(), signature);
++  REQUIRE(verified && verified.value().logical_objects == 5);
++  reopened_sink.value().reset();
++  std::filesystem::remove_all(directory, ignored);
++  REQUIRE(!ignored);
++}
++
++void parent_chain_is_complete_and_repository_strict() {
++  Completed base;
++  complete(base);
++  FixedSource next(image(15));
++  exporter::Exporter engine;
++  auto child = engine.run({15, base.report.root_digest}, next, base.sink,
++                          base.progress, base.signature);
++  REQUIRE(child);
++  auto expectation = expected(state(15));
++  auto verified = exporter::verify_repository(base.sink, expectation,
++                                               base.signature);
++  REQUIRE(verified);
++  REQUIRE(verified.value().roots_verified == 2);
++  REQUIRE(verified.value().logical_objects == 8);
++
++  const auto junk = support::bytes("unreferenced-object");
++  const auto junk_digest = inventory::digest(junk);
++  REQUIRE(base.sink.put(junk_digest, junk));
++  auto extra = exporter::verify_repository(base.sink, expectation,
++                                            base.signature);
++  REQUIRE(!extra && extra.error().code == exporter::Errc::extra_object);
++}
++
++void missing_corrupt_wrong_cluster_boundary_and_signature_fail() {
++  {
++    Completed value;
++    complete(value);
++    const auto missing =
++        value.source.pin(12).value().reachable_objects.front()
++            .expectation.content_root;
++    value.sink.erase_for_test(missing);
++    auto result = exporter::verify_repository(value.sink, expected(),
++                                               value.signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::missing_object);
++  }
++  {
++    Completed value;
++    complete(value);
++    value.sink.corrupt_for_test(value.report.inventory_digest);
++    auto result = exporter::verify_repository(value.sink, expected(),
++                                               value.signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::corrupt_object);
++  }
++  {
++    Completed value;
++    complete(value);
++    auto wrong = expected();
++    wrong.cluster_uuid = support::uuid(99);
++    auto result = exporter::verify_repository(value.sink, wrong,
++                                               value.signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::wrong_cluster);
++  }
++  {
++    Completed value;
++    complete(value);
++    auto wrong = expected();
++    wrong.boundary->checkpoint_term++;
++    auto result = exporter::verify_repository(value.sink, wrong,
++                                               value.signature);
++    REQUIRE(!result && result.error().code ==
++                           exporter::Errc::boundary_mismatch);
++  }
++  {
++    Completed value;
++    complete(value);
++    TestSignature wrong_key(0x33);
++    auto result = exporter::verify_repository(value.sink, expected(),
++                                               wrong_key);
++    REQUIRE(!result && result.error().code ==
++                           exporter::Errc::invalid_signature);
++  }
++}
++
++void duplicate_empty_and_unrecoverable_sources_fail_closed() {
++  exporter::Exporter engine;
++  exporter::MemoryObjectSink sink;
++  exporter::MemoryProgressStore progress;
++  TestSignature signature;
++  {
++    auto duplicate = image();
++    duplicate.reachable_objects.push_back(duplicate.reachable_objects.back());
++    FixedSource source(std::move(duplicate));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::duplicate_object);
++  }
++  {
++    auto empty = image();
++    empty.reachable_objects.clear();
++    FixedSource source(std::move(empty));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::empty_backup);
++  }
++  {
++    auto lost = image();
++    auto& cold = lost.reachable_objects.front();
++    for (auto& candidate : cold.candidates) candidate.reset();
++    FixedSource source(std::move(lost));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code ==
++                           exporter::Errc::insufficient_verified_sources);
++  }
++  {
++    auto incomplete = image();
++    auto missing = incomplete.reachable_objects.front().logical_id;
++    missing.object_id = support::digest(0xee);
++    incomplete.reachable_objects[3].references = {missing};
++    FixedSource source(std::move(incomplete));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::invalid_record);
++  }
++  {
++    auto with_unreachable = image();
++    with_unreachable.reachable_objects[3].references.clear();
++    FixedSource source(std::move(with_unreachable));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::invalid_record);
++  }
++  {
++    auto cyclic = image();
++    cyclic.reachable_objects[0].references = {cyclic.roots.front()};
++    FixedSource source(std::move(cyclic));
++    auto result = engine.run({12, std::nullopt}, source, sink, progress,
++                             signature);
++    REQUIRE(!result && result.error().code == exporter::Errc::invalid_record);
++  }
++}
++
++using Test = std::pair<const char*, void (*)()>;
++
++}  // namespace
++
++int main() {
++  const std::vector<Test> tests{
++      {"exact export", exact_boundary_verified_sources_and_determinism},
++      {"resume", interruption_resumes_without_publishing_a_partial_root},
++      {"durable repository",
++       mounted_repository_and_progress_survive_process_reopen},
++      {"parent chain", parent_chain_is_complete_and_repository_strict},
++      {"verification failures",
++       missing_corrupt_wrong_cluster_boundary_and_signature_fail},
++      {"source failures", duplicate_empty_and_unrecoverable_sources_fail_closed},
++  };
++  for (const auto& [name, test] : tests) {
++    try {
++      test();
++    } catch (const std::exception& exception) {
++      std::cerr << name << ": " << exception.what() << '\n';
++      return 1;
++    }
++  }
++  std::cout << tests.size() << " backup export contract tests passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/backup/export/hfs-module.cmake b/tests/cpp/backup/export/hfs-module.cmake
+new file mode 100644
+index 0000000..4c39266
+--- /dev/null
++++ b/tests/cpp/backup/export/hfs-module.cmake
+@@ -0,0 +1,24 @@
++hfs_add_cpp_module(
++  NAME backup_export_contract
++  TYPE TEST
++  SOURCES backup_export_contract_test.cc
++  MODULE_DEPENDENCIES backup_export backup_inventory backup_repository
++                      repair_verify codec manifest
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.backup_export_contract
++    PROPERTIES LABELS "cpp;unit;backup;export;disaster-recovery" TIMEOUT 30
++  )
++  add_test(
++    NAME cpp.backup_cli_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/backup_cli_contract.cmake"
++  )
++  set_tests_properties(
++    cpp.backup_cli_contract
++    PROPERTIES LABELS "cpp;unit;backup;cli;plan-first" TIMEOUT 30
++  )
++endif()

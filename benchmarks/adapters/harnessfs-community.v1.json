@@ -1,0 +1,28 @@
+{
+  "schema_version": "harnessfs.system-adapter.v1",
+  "id": "harnessfs-community",
+  "role": "candidate",
+  "version": "0.1.0+cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "environment": "benchmarks/environment/community-reference.v1.json",
+  "configuration": {
+    "layout": "REP2",
+    "required_stable_members": 2,
+    "degraded_writes": "blocked",
+    "client_write_cache": "disabled",
+    "server_write_cache": "nvme-write-cache-disabled",
+    "mount_options": ["direct_io", "writeback_cache=off"]
+  },
+  "command_plan": [
+    ["hfs", "init", "--config", "{config}", "--apply", "{plan_sha256}"],
+    ["hfs", "mount", "--options", "direct_io,writeback_cache=off", "{mount}"],
+    ["hfs", "debug", "cache", "drop", "--all", "--wait", "--generation-out", "{cache_proof}"],
+    ["hfs", "inspect", "durability", "--path", "{fixture}", "--require", "rep2,all-stable", "--json"],
+    ["hfs", "inspect", "metadata", "--path", "{fixture}", "--require-quorum-commit", "--json"]
+  ],
+  "positive_proof": {
+    "stable_write": "receipt.layout=REP2 and receipt.stable_members=2 and receipt.all_required_members=true",
+    "protection": "manifest.layout=REP2 and manifest.tolerated_storage_failures=1",
+    "metadata": "namespace.commit_index<=namespace.durable_commit_index and directory_fsync=true",
+    "cache_reset": "exit=0 and generation_after>generation_before"
+  }
+}

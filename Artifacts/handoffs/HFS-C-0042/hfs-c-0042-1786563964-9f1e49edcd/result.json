@@ -1,0 +1,288 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/cases/HFS-C-0042/io_uring.v1.json",
+    "src/client/fast_path_dispatch/HFS-C-0042.cc",
+    "src/client/fast_path_dispatch/HFS-C-0042.hpp",
+    "src/client/io_uring/hfs-module.cmake",
+    "src/client/io_uring/io_uring.cc",
+    "src/client/io_uring/io_uring.hpp",
+    "tests/cpp/client/io_uring/hfs-module.cmake",
+    "tests/cpp/client/io_uring/io_uring_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0042-1786563964-9f1e49edcd",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault"
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "benchmark"
+    }
+  ],
+  "completed_at_epoch": 1786575823,
+  "item_id": "HFS-C-0042",
+  "loc_report": {
+    "additions": 964,
+    "current_patch": {
+      "additions": 946,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 35,
+          "deletions": 0,
+          "path": "benchmarks/cases/HFS-C-0042/io_uring.v1.json"
+        },
+        {
+          "additions": 159,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0042.cc"
+        },
+        {
+          "additions": 58,
+          "deletions": 0,
+          "path": "src/client/fast_path_dispatch/HFS-C-0042.hpp"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "src/client/io_uring/hfs-module.cmake"
+        },
+        {
+          "additions": 391,
+          "deletions": 0,
+          "path": "src/client/io_uring/io_uring.cc"
+        },
+        {
+          "additions": 134,
+          "deletions": 0,
+          "path": "src/client/io_uring/io_uring.hpp"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "tests/cpp/client/io_uring/hfs-module.cmake"
+        },
+        {
+          "additions": 132,
+          "deletions": 0,
+          "path": "tests/cpp/client/io_uring/io_uring_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "2ad833f3c2e675c1923b4621f84db0209bef2ff892f6afc08984f2d475ff2fd8"
+    },
+    "deletions": 18,
+    "events": [
+      {
+        "additions": 909,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 35,
+            "deletions": 0,
+            "path": "benchmarks/cases/HFS-C-0042/io_uring.v1.json"
+          },
+          {
+            "additions": 146,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0042.cc"
+          },
+          {
+            "additions": 58,
+            "deletions": 0,
+            "path": "src/client/fast_path_dispatch/HFS-C-0042.hpp"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "src/client/io_uring/hfs-module.cmake"
+          },
+          {
+            "additions": 391,
+            "deletions": 0,
+            "path": "src/client/io_uring/io_uring.cc"
+          },
+          {
+            "additions": 134,
+            "deletions": 0,
+            "path": "src/client/io_uring/io_uring.hpp"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "tests/cpp/client/io_uring/hfs-module.cmake"
+          },
+          {
+            "additions": 108,
+            "deletions": 0,
+            "path": "tests/cpp/client/io_uring/io_uring_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "e0fc772da93d22a8414a4a1de51db8d5dfdf7b0131f02218b97f059284c7fc74",
+        "total": 909
+      },
+      {
+        "additions": 55,
+        "attempt": 1,
+        "deletions": 18,
+        "files": [
+          {
+            "additions": 30,
+            "deletions": 17,
+            "path": "src/client/fast_path_dispatch/HFS-C-0042.cc"
+          },
+          {
+            "additions": 25,
+            "deletions": 1,
+            "path": "tests/cpp/client/io_uring/io_uring_contract_test.cc"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "2ad833f3c2e675c1923b4621f84db0209bef2ff892f6afc08984f2d475ff2fd8",
+        "total": 73
+      },
+      {
+        "additions": 0,
+        "attempt": 2,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "2ad833f3c2e675c1923b4621f84db0209bef2ff892f6afc08984f2d475ff2fd8",
+        "total": 0
+      }
+    ],
+    "files": [
+      {
+        "additions": 35,
+        "deletions": 0,
+        "path": "benchmarks/cases/HFS-C-0042/io_uring.v1.json"
+      },
+      {
+        "additions": 176,
+        "deletions": 17,
+        "path": "src/client/fast_path_dispatch/HFS-C-0042.cc"
+      },
+      {
+        "additions": 58,
+        "deletions": 0,
+        "path": "src/client/fast_path_dispatch/HFS-C-0042.hpp"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "src/client/io_uring/hfs-module.cmake"
+      },
+      {
+        "additions": 391,
+        "deletions": 0,
+        "path": "src/client/io_uring/io_uring.cc"
+      },
+      {
+        "additions": 134,
+        "deletions": 0,
+        "path": "src/client/io_uring/io_uring.hpp"
+      },
+      {
+        "additions": 20,
+        "deletions": 0,
+        "path": "tests/cpp/client/io_uring/hfs-module.cmake"
+      },
+      {
+        "additions": 133,
+        "deletions": 1,
+        "path": "tests/cpp/client/io_uring/io_uring_contract_test.cc"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4300,
+    "total": 982
+  },
+  "patch_sha256": "2ad833f3c2e675c1923b4621f84db0209bef2ff892f6afc08984f2d475ff2fd8",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786563964-9f1e49edcd",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

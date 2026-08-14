@@ -1,0 +1,105 @@
+{
+  "acceptance": "for every preregistered healthy/repair and cold/warm Community cell, public evidence reports p50/p95/p99, throughput, CPU cycles/byte, memory, network bytes/logical byte, EC amplification, repair progress and rebuild time, foreground latency during repair, and exact readable/writable/self-healing state; all applicable Design \u00a76 and Community benchmark-contract thresholds pass, and any missing cell, hidden failed run, or unmet threshold blocks `[x]`",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+  "changed_canonical_product_paths": [
+    "Artifacts/evidence/HFS-C-0055/performance-repair-matrix.json",
+    "tests/release/HFS-C-0055/Cargo.lock",
+    "tests/release/HFS-C-0055/Cargo.toml",
+    "tests/release/HFS-C-0055/README.md",
+    "tests/release/HFS-C-0055/hfs-module.cmake",
+    "tests/release/HFS-C-0055/src/lib.rs"
+  ],
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0055/performance-repair-matrix.json",
+    "tests/release/HFS-C-0055/Cargo.lock",
+    "tests/release/HFS-C-0055/Cargo.toml",
+    "tests/release/HFS-C-0055/README.md",
+    "tests/release/HFS-C-0055/hfs-module.cmake",
+    "tests/release/HFS-C-0055/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0055-1786656488-21177f418b",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<authenticated card, handoff, ownership, preimage, and patch verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "Immutable card hash matched 93b8f03bc5a079b9479126fa4c36603e9e1dcd1b0e456fe2f1851949875d7a1b; authenticated_integration_supersessions returned errors=[]; all six patch paths matched the exact owned paths and absent preimages; the blueprint preimage matched e05ac93381a556e881af189ebc6b3db58330ebd88069f8bf6bc16589b2991b2d; and git apply --check --binary passed."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "benchmark",
+      "result": "Fresh exact card validation passed all 5 analysis_contract tests: deterministic report reproduction, p50/p95/p99 and throughput/resource summaries, paired bootstrap oracle, complete-cell detection, tamper detection, retained failed outcomes, and durability-label fail-closed checks."
+    }
+  ],
+  "deliverable": "public environment-qualified two-to-four-node performance, resource, and repair matrix",
+  "handoff_digest": "1f2e49c3271f109dba5dc19a2d298394b67c706260bf8a799be292024f1b6331",
+  "integration_card_sha256": "93b8f03bc5a079b9479126fa4c36603e9e1dcd1b0e456fe2f1851949875d7a1b",
+  "integration_id": "master-hfs-c-0055-1786659351-6e9de385",
+  "item_id": "HFS-C-0055",
+  "loc_report": {
+    "additions": 377,
+    "deletions": 0,
+    "effective_planned_max": 1950,
+    "errors": [],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "patch_sha256": "35c06579780601624401eb97635d6dabd564e7172a050dba378a7e7f92d1be26",
+    "planned_max": 1950,
+    "total": 377,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0055/1786659351-6e9de385/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0055/1786659351-6e9de385/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0055/1786659351-6e9de385/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0055/1786659351-6e9de385/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0055/1786659351-6e9de385/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "validated_at": "2026-08-14T06:25:00Z",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "worker_claim_sha256": "740db9400dc5baa68937d9d78502347755779f31b36ea6c478bb76dd9532c0d9",
+  "worker_loc_auditor_sha256": "bc4f329ea2471cb68fa44ec5aaa9fd0a1998f457fb6dee0d1eeb93a6365c1069",
+  "worker_patch_sha256": "35c06579780601624401eb97635d6dabd564e7172a050dba378a7e7f92d1be26",
+  "worker_result_sha256": "ee49eaa49605707994bd33e800a6c90f4598abd2586e7a271717a6493db6af92"
+}

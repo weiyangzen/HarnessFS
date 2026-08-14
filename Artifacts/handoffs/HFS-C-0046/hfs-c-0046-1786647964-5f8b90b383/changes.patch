@@ -1,0 +1,331 @@
+diff --git a/Artifacts/evidence/HFS-C-0046/acceptance.yaml b/Artifacts/evidence/HFS-C-0046/acceptance.yaml
+new file mode 100644
+index 0000000..d955755
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0046/acceptance.yaml
+@@ -0,0 +1,110 @@
++{
++  "schema_version": 3,
++  "status": "accepted",
++  "acceptance_decision": "accepted",
++  "acceptance_satisfied": true,
++  "item_id": "HFS-C-0046",
++  "claim_id": "hfs-c-0046-1786647964-5f8b90b383",
++  "integration_id": "hfs-c-0046-1786647964-5f8b90b383",
++  "active_phase": "community",
++  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
++  "authority_epoch": "hfs-community-75239429-a70a-41a7-b15d-65748cde63ef",
++  "blueprint_generation": 10,
++  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
++  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
++  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
++  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
++  "acceptance": "io_uring, immutable local-NVMe passthrough, and adaptive hedged reads retain a nonempty eligible path, paired/bootstrap improvement gates, no release-threshold regression, one semantic fallback, and complete POSIX/failure/security coverage; optional-path deferral remains bounded by HFS-C-0045",
++  "deliverable": "integrated Community optimization acceptance and evidence-backed optional-path deferral manifest",
++  "reason": "The M4 fixture contract, fresh C++ Release build, complete 105-test C++ unit matrix, publication crash matrix, benchmark analysis, and privileged isolated POSIX profile all passed. POSIX evidence is from a fresh initialized file-backed store and pinned xfstests revision acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509: native probes passed, all eight fixed fsx seeds completed 20,000 operations each, and both exact-order iterations passed all 22 reviewed cases with zero skips.",
++  "changed_paths": [
++    "tests/acceptance/m4/hfs-module.cmake",
++    "tests/acceptance/m4/m4_fast_path_contract.cmake",
++    "Artifacts/evidence/HFS-C-0046/acceptance.yaml"
++  ],
++  "fixture_digests": {
++    "benchmarks/cases/HFS-C-0042/io_uring.v1.json": "4f8464c33a4ff418fa5b3e1049a9ea50532e5d874da26b074b711b63e4c6f6b4",
++    "benchmarks/cases/HFS-C-0043/passthrough.v1.json": "1abe8449eaf726fc5b1240d76f78e36596b7121834fd3a396af844e1c5efec6d",
++    "benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json": "8a2332226331d9a7b147e66de860e027000ff5265bea99c8006dca32069e88d7",
++    "benchmarks/protocol/community-preregistration.v1.json": "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7",
++    "Artifacts/evidence/HFS-C-0045/acceptance.yaml": "a9a2d62ec3a808ddb80cb9ae37429a5885e14a8a39ce91c1ef8005fd1d437cb3"
++  },
++  "dependency_evidence": {
++    "HFS-C-0042": "sha256:45a359501a17fb243600062aa5b817014befb946d5901de95bda8a53ee5710a3@Artifacts/evidence/HFS-C-0042/acceptance.yaml",
++    "HFS-C-0043": "sha256:13f386d8f7ca184bea6265c2f937d635e3b5dbe33fcb138e6d626ac4aa0f88f8@Artifacts/evidence/HFS-C-0043/acceptance.yaml",
++    "HFS-C-0044": "sha256:14fc871ed7cefc3eaea8c98c710980bde694777ca077548c2cc9d7760edab05f@Artifacts/evidence/HFS-C-0044/acceptance.yaml",
++    "HFS-C-0045": "sha256:a9a2d62ec3a808ddb80cb9ae37429a5885e14a8a39ce91c1ef8005fd1d437cb3@Artifacts/evidence/HFS-C-0045/acceptance.yaml"
++  },
++  "posix": {
++    "status": "pass",
++    "store": "/tmp/hfs-c0046-posix-fresh-root8",
++    "target": "/tmp/hfs-c0046-posix-target.root8",
++    "xfstests_root": "/tmp/hfs-c0043-xfstests-built.3Ro4cR",
++    "xfstests_revision": "acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509",
++    "fsx_repetitions": 8,
++    "fsx_operations_each": 20000,
++    "xfstests_cases": 22,
++    "xfstests_iterations": 2,
++    "artifacts_root": "/tmp/hfs-c0046-posix-artifacts.root8",
++    "summary": "/tmp/hfs-c0046-posix-artifacts.root8/summary.tsv",
++    "summary_sha256": "b60c12b2a64005fa606ce47d70f2b72c137096bd964daef4d4c7452352a00fba",
++    "xfstests_log": "/tmp/hfs-c0046-posix-artifacts.root8/xfstests.log",
++    "xfstests_log_sha256": "bba926d8527c7c15ca5278ed621238c05ca991b9197a1d11bb0b9892e6129a5a",
++    "xfstests_check_log_sha256": "d730c3d8632beedf8cdfc68461332a12c4db87f0aa4fd84503674c25b6baa4aa",
++    "native_probes_sha256": "d81a9aa533797c0c38ddc869cf988dae0d4d629c914e9ae99982168f1a7ab83b",
++    "upstream_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
++    "fsx_source_digest_sha256": "65337b7211a281d759856e0da822067265b64f94184083a8259acf13e0d61454"
++  },
++  "commands": [
++    {
++      "profile": "cpp-build",
++      "argv": ["tools/build/run-profile", "--build-root", "/tmp/hfs-c0046-build2.D1NXHV", "cpp-build"],
++      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
++      "exit_code": 0,
++      "result": "Fresh offline Release build reached 100% for the complete registered C++20 graph."
++    },
++    {
++      "profile": "cpp-unit",
++      "argv": ["tools/build/run-profile", "--build-root", "/tmp/hfs-c0046-build2.D1NXHV", "cpp-unit"],
++      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
++      "exit_code": 0,
++      "result": "All 105/105 C++ tests passed, including acceptance.m4_fast_path and the three fast-path contract tests."
++    },
++    {
++      "profile": "posix",
++      "argv": ["/tmp/hfs-c0046-build2.D1NXHV/cpp-unit/tree/hfs_posix_profile", "run", "--target", "/tmp/hfs-c0046-posix-target.root8", "--xfstests-root", "/tmp/hfs-c0043-xfstests-built.3Ro4cR", "--xfstests-config", "/tmp/hfs-c0046-posix-config.root8", "--artifacts", "/tmp/hfs-c0046-posix-artifacts.root8"],
++      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
++      "exit_code": 0,
++      "result": "Fresh privileged isolated profile passed native probes, all 8 fsx seeds at 20,000 operations each, and both exact-order xfstests iterations with all 22 cases and zero skips."
++    },
++    {
++      "profile": "fault",
++      "argv": ["ctest", "--test-dir", "/tmp/hfs-c0046-build.fbbdAD/rust-unit/tree", "--output-on-failure", "-R", "^rust\\.publication_crash_matrix$"],
++      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
++      "exit_code": 0,
++      "result": "rust.publication_crash_matrix passed 1/1."
++    },
++    {
++      "profile": "benchmark",
++      "argv": ["cargo", "test", "--manifest-path", "benchmarks/analysis/Cargo.toml", "--locked", "--offline", "--test", "analysis_contract", "--", "--test-threads=1"],
++      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
++      "exit_code": 0,
++      "resolved_target_dir": "/tmp/hfs-c0046-bench-target.repair",
++      "result": "Fresh locked offline analysis_contract passed 5/5; a writable external Cargo target was required because materialized generated target files are read-only."
++    }
++  ],
++  "repair_lineage": {
++    "prior_attempt": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0046/1786647964-5f8b90b383/repair-history/attempt-001/result.json",
++    "prior_status": "failed",
++    "prior_blocker": "unprivileged POSIX namespace could not run the root-required full xfstests profile",
++    "current_attempt": "privileged isolated POSIX rerun with fresh store and genuine xfs_io"
++  },
++  "loc_report": {
++    "metric": "canonical_handwritten_delta_ploc_v1",
++    "planned_max": 1900,
++    "max_exclusive": 5000,
++    "result_path": "result.json",
++    "auditor_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0046/1786647964-5f8b90b383/loc_auditor.json"
++  },
++  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0046/1786647964-5f8b90b383/worker_commands.json"
++}
+diff --git a/tests/acceptance/m4/hfs-module.cmake b/tests/acceptance/m4/hfs-module.cmake
+new file mode 100644
+index 0000000..372c437
+--- /dev/null
++++ b/tests/acceptance/m4/hfs-module.cmake
+@@ -0,0 +1,15 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_test(
++    NAME acceptance.m4_fast_path
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
++            "-DHFS_TEST_DIRECTORY=${CMAKE_BINARY_DIR}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/m4_fast_path_contract.cmake"
++  )
++  set_tests_properties(
++    acceptance.m4_fast_path
++    PROPERTIES LABELS "cpp;integration;community-production;fast-path"
++               TIMEOUT 120
++  )
++endif()
+diff --git a/tests/acceptance/m4/m4_fast_path_contract.cmake b/tests/acceptance/m4/m4_fast_path_contract.cmake
+new file mode 100644
+index 0000000..2885c27
+--- /dev/null
++++ b/tests/acceptance/m4/m4_fast_path_contract.cmake
+@@ -0,0 +1,188 @@
++cmake_minimum_required(VERSION 3.20)
++
++foreach(required HFS_SOURCE_ROOT HFS_TEST_DIRECTORY HFS_CTEST_COMMAND)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++file(REAL_PATH "${HFS_SOURCE_ROOT}" HFS_SOURCE_ROOT)
++file(REAL_PATH "${HFS_TEST_DIRECTORY}" HFS_TEST_DIRECTORY)
++
++function(require_file relative)
++  if(NOT EXISTS "${HFS_SOURCE_ROOT}/${relative}")
++    message(FATAL_ERROR "M4 fixture is missing: ${relative}")
++  endif()
++endfunction()
++
++function(require_sha256 relative expected)
++  require_file("${relative}")
++  file(SHA256 "${HFS_SOURCE_ROOT}/${relative}" observed)
++  if(NOT observed STREQUAL "${expected}")
++    message(FATAL_ERROR "M4 fixture digest drifted: ${relative}")
++  endif()
++endfunction()
++
++function(read_json relative output)
++  require_file("${relative}")
++  file(READ "${HFS_SOURCE_ROOT}/${relative}" bytes)
++  set(${output} "${bytes}" PARENT_SCOPE)
++endfunction()
++
++function(require_json_string json path expected)
++  string(REPLACE "." ";" path_parts "${path}")
++  string(JSON observed ERROR_VARIABLE json_error GET "${json}" ${path_parts})
++  if(json_error OR NOT observed STREQUAL "${expected}")
++    message(FATAL_ERROR "JSON field ${path} is not '${expected}'")
++  endif()
++endfunction()
++
++function(require_json_true json path)
++  string(REPLACE "." ";" path_parts "${path}")
++  string(JSON observed ERROR_VARIABLE json_error GET "${json}" ${path_parts})
++  if(json_error OR NOT observed)
++    message(FATAL_ERROR "JSON field ${path} must be true")
++  endif()
++endfunction()
++
++function(require_json_count json path expected)
++  string(REPLACE "." ";" path_parts "${path}")
++  string(JSON observed ERROR_VARIABLE json_error LENGTH "${json}" ${path_parts})
++  if(json_error OR NOT observed EQUAL ${expected})
++    message(FATAL_ERROR "JSON field ${path} must contain ${expected} entries")
++  endif()
++endfunction()
++
++# The three case manifests are the immutable bridge between the optional
++# implementations and the single semantic Community path.  Binding their
++# bytes here prevents a test-only retune from silently changing admission.
++require_sha256(
++  benchmarks/cases/HFS-C-0042/io_uring.v1.json
++  4f8464c33a4ff418fa5b3e1049a9ea50532e5d874da26b074b711b63e4c6f6b4
++)
++require_sha256(
++  benchmarks/cases/HFS-C-0043/passthrough.v1.json
++  1abe8449eaf726fc5b1240d76f78e36596b7121834fd3a396af844e1c5efec6d
++)
++require_sha256(
++  benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json
++  8a2332226331d9a7b147e66de860e027000ff5265bea99c8006dca32069e88d7
++)
++require_sha256(
++  benchmarks/protocol/community-preregistration.v1.json
++  16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7
++)
++
++read_json(benchmarks/cases/HFS-C-0042/io_uring.v1.json io_uring)
++require_json_string("${io_uring}" schema_version harnessfs.fast-path-case.v1)
++require_json_string("${io_uring}" case_id HFS-C-0042/io_uring)
++require_json_string("${io_uring}" transport fuse-over-io_uring)
++require_json_string("${io_uring}" semantic_implementation
++                    harnessfs-community-low-level-fuse-v1)
++require_json_string("${io_uring}" capability_gate.kernel_minimum 6.14.0)
++require_json_string("${io_uring}" capability_gate.libfuse_minimum 3.18.2)
++require_json_string("${io_uring}" capability_gate.fallback traditional-/dev/fuse)
++require_json_string("${io_uring}" correctness.profile posix)
++require_json_string("${io_uring}" correctness.required
++                    same-operation-and-fault-matrix-as-traditional-fuse)
++require_json_string("${io_uring}" correctness.content_verification
++                    required-before-timing-admission)
++require_json_true("${io_uring}" measurement.paired)
++require_json_true("${io_uring}" measurement.admission.nonempty_eligible_success_path)
++require_json_true("${io_uring}" measurement.admission.improvement_required)
++require_json_true("${io_uring}" measurement.admission.no_regression_outside_fast_path)
++require_json_string("${io_uring}" measurement.admission.confidence_interval
++                    paired-95-percent-bootstrap)
++require_json_count("${io_uring}" measurement.cache_states 2)
++require_json_count("${io_uring}" measurement.conditions 4)
++
++read_json(benchmarks/cases/HFS-C-0043/passthrough.v1.json passthrough)
++require_json_string("${passthrough}" schema_version harnessfs.passthrough-fixture.v1)
++require_json_string("${passthrough}" item_id HFS-C-0043)
++require_json_string("${passthrough}" storage local-nvme)
++require_json_true("${passthrough}" generation.complete)
++require_json_true("${passthrough}" generation.immutable)
++require_json_string("${passthrough}" expected.route fast_path)
++require_json_true("${passthrough}" expected.byte_identical)
++require_json_string("${passthrough}" expected.recall revoke-before-ack)
++require_json_string("${passthrough}" expected.generation_change reject-old)
++require_json_string("${passthrough}" expected.process_failure connection-unavailable)
++
++read_json(benchmarks/cases/HFS-C-0044/adaptive-hedge.v1.json hedged)
++require_json_string("${hedged}" case_id HFS-C-0044-adaptive-hedge)
++require_json_count("${hedged}" layout_cases 2)
++require_json_string("${hedged}" layout_cases.0.layout HOT)
++require_json_string("${hedged}" layout_cases.0.verification
++                    primary_rejected_backup_verified)
++require_json_string("${hedged}" layout_cases.1.layout COLD)
++require_json_string("${hedged}" layout_cases.1.verification
++                    shard_0_rejected_shards_1_2_verified)
++string(JSON hot_bytes GET "${hedged}" layout_cases 0 expected_physical_bytes)
++string(JSON cold_bytes GET "${hedged}" layout_cases 1 expected_physical_bytes)
++if(NOT hot_bytes EQUAL 8 OR NOT cold_bytes EQUAL 9)
++  message(FATAL_ERROR "hedged-read amplification fixture changed")
++endif()
++
++read_json(benchmarks/protocol/community-preregistration.v1.json protocol)
++require_json_true("${protocol}" immutable)
++require_json_string("${protocol}" identity.algorithm sha256)
++require_json_string("${protocol}" competitive_oracle.bootstrap_algorithm
++                    paired-percentile-splitmix64-v1)
++require_json_string("${protocol}" competitive_oracle.superiority
++                    ci_lower_strictly_greater_than_positive_margin)
++require_json_string("${protocol}" competitive_oracle.regression
++                    ci_upper_strictly_less_than_negative_margin)
++require_json_true("${protocol}" competitive_oracle.release_admission.individual_and_tail_results_remain_gates)
++require_json_true("${protocol}" competitive_oracle.release_admission.local_nvme_excluded_from_distributed_competitive_wins)
++require_json_string("${protocol}" fairness.local_nvme_role
++                    single_host_hardware_ceiling_excluded_from_distributed_wins)
++require_json_string("${protocol}" omission_policy.missing_cell
++                    incomplete_release_gate)
++require_json_string("${protocol}" omission_policy.failed_or_timed_out_run
++                    incomplete_release_gate)
++require_json_count("${protocol}" workloads 16)
++require_json_count("${protocol}" conditions 4)
++require_json_count("${protocol}" cache_states 2)
++
++set(real_workloads)
++set(micro_workloads)
++math(EXPR workload_last 15)
++foreach(index RANGE 0 ${workload_last})
++  string(JSON workload_class GET "${protocol}" workloads ${index} class)
++  string(JSON workload_id GET "${protocol}" workloads ${index} id)
++  if(workload_class STREQUAL "real")
++    list(APPEND real_workloads "${workload_id}")
++  elseif(workload_class STREQUAL "micro")
++    list(APPEND micro_workloads "${workload_id}")
++  else()
++    message(FATAL_ERROR "unknown preregistered workload class: ${workload_id}")
++  endif()
++endforeach()
++list(LENGTH real_workloads real_count)
++list(LENGTH micro_workloads micro_count)
++if(NOT real_count EQUAL 12 OR NOT micro_count EQUAL 4)
++  message(FATAL_ERROR "preregistered real/micro workload partition changed")
++endif()
++
++# HFS-C-0045 is the sole authority for optional-path deferral.  The digest
++# check makes the boundary explicit without importing any private Enterprise
++# implementation or changing the Community phase graph.
++require_sha256(
++  Artifacts/evidence/HFS-C-0045/acceptance.yaml
++  a9a2d62ec3a808ddb80cb9ae37429a5885e14a8a39ce91c1ef8005fd1d437cb3
++)
++read_json(Artifacts/evidence/HFS-C-0045/acceptance.yaml deferral)
++require_json_true("${deferral}" acceptance_satisfied)
++require_json_string("${deferral}" acceptance_decision accepted)
++require_json_count("${deferral}" changed_paths 0)
++string(JSON deferral_text GET "${deferral}" acceptance)
++string(JSON deferral_deliverable GET "${deferral}" deliverable)
++if(NOT deferral_deliverable STREQUAL
++   "public measurement dossier handing RDMA, SPDK, and kernel-front-end candidates to the Enterprise phase; no candidate is admitted to Community")
++  message(FATAL_ERROR "HFS-C-0045 deliverable is not the sealed optional-path dossier")
++endif()
++
++message(STATUS
++  "M4 fast-path fixture gate passed: io_uring, immutable local-NVMe "
++  "passthrough, and adaptive hedged reads retain one semantic fallback and "
++  "a sealed paired/bootstrap admission protocol")

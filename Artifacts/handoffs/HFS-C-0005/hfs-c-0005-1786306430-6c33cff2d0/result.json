@@ -1,0 +1,161 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json"
+  ],
+  "claim_id": "hfs-c-0005-1786306430-6c33cff2d0",
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-unit"
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-smoke"
+    },
+    {
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "profile": "planner-clean"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.planner_reference$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "planner-reference"
+    }
+  ],
+  "completed_at_epoch": 1786306645,
+  "item_id": "HFS-C-0005",
+  "loc_report": {
+    "additions": 96,
+    "current_patch": {
+      "additions": 94,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 94,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json"
+        }
+      ],
+      "patch_sha256": "6bd4dc1846cf30a751c522b3865d1197e13cd488475f696cfe97563db5d56d5b"
+    },
+    "deletions": 2,
+    "events": [
+      {
+        "additions": 2,
+        "attempt": -1,
+        "deletions": 2,
+        "files": [
+          {
+            "additions": 2,
+            "deletions": 2,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "structural_generation": 2,
+        "total": 4
+      },
+      {
+        "additions": 94,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 94,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "6bd4dc1846cf30a751c522b3865d1197e13cd488475f696cfe97563db5d56d5b",
+        "total": 94
+      }
+    ],
+    "files": [
+      {
+        "additions": 94,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json"
+      },
+      {
+        "additions": 2,
+        "deletions": 2,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+    "planned_max": 1200,
+    "total": 98
+  },
+  "patch_sha256": "6bd4dc1846cf30a751c522b3865d1197e13cd488475f696cfe97563db5d56d5b",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786306430-6c33cff2d0",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "self_tested",
+  "validation_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb"
+}

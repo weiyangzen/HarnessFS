@@ -1,0 +1,335 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/restore/restore.hpp",
+    "src/cli/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0087/restore_command.cc",
+    "src/control/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0087/restore_contract.cc",
+    "src/restore/hfs-module.cmake",
+    "src/restore/restore.cc",
+    "tests/disaster_recovery/restore/hfs-module.cmake",
+    "tests/disaster_recovery/restore/restore_cli_contract.cmake",
+    "tests/disaster_recovery/restore/restore_contract_test.cc",
+    "tools/disaster_recovery/hfs-module.cmake",
+    "tools/disaster_recovery/runner.cc"
+  ],
+  "claim_id": "hfs-c-0087-1786437071-90301f147f",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: clean Release configure and all registered C++20 product targets built, including restore, restore_control, hfs, and hfs-disaster-recovery-runner",
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: clean Debug configure/build and 77 of 77 registered tests passed; disaster-recovery label contained four passing tests",
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^snapshot-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: 1 of 1 snapshot-fault test passed",
+      "profile": "snapshot-fault"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^rebalance-GC-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: 1 of 1 rebalance-GC-fault test passed",
+      "profile": "rebalance-GC-fault"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^fencing-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: 2 of 2 fencing-fault tests passed, covering the existing capability matrix and disaster restore fencing/idempotency",
+      "profile": "fencing-fault"
+    }
+  ],
+  "completed_at_epoch": 1786438302,
+  "item_id": "HFS-C-0087",
+  "loc_report": {
+    "additions": 1819,
+    "current_patch": {
+      "additions": 1819,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 280,
+          "deletions": 0,
+          "path": "include/harnessfs/restore/restore.hpp"
+        },
+        {
+          "additions": 10,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0087/hfs-module.cmake"
+        },
+        {
+          "additions": 128,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0087/restore_command.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0087/hfs-module.cmake"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/control/extensions/HFS-C-0087/restore_contract.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/restore/hfs-module.cmake"
+        },
+        {
+          "additions": 581,
+          "deletions": 0,
+          "path": "src/restore/restore.cc"
+        },
+        {
+          "additions": 30,
+          "deletions": 0,
+          "path": "tests/disaster_recovery/restore/hfs-module.cmake"
+        },
+        {
+          "additions": 74,
+          "deletions": 0,
+          "path": "tests/disaster_recovery/restore/restore_cli_contract.cmake"
+        },
+        {
+          "additions": 594,
+          "deletions": 0,
+          "path": "tests/disaster_recovery/restore/restore_contract_test.cc"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "tools/disaster_recovery/hfs-module.cmake"
+        },
+        {
+          "additions": 69,
+          "deletions": 0,
+          "path": "tools/disaster_recovery/runner.cc"
+        }
+      ],
+      "patch_sha256": "37a57ca0e904df02fb03216add13babf36de997f32d223894deac72638a42feb"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1819,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 280,
+            "deletions": 0,
+            "path": "include/harnessfs/restore/restore.hpp"
+          },
+          {
+            "additions": 10,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0087/hfs-module.cmake"
+          },
+          {
+            "additions": 128,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0087/restore_command.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0087/hfs-module.cmake"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/control/extensions/HFS-C-0087/restore_contract.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/restore/hfs-module.cmake"
+          },
+          {
+            "additions": 581,
+            "deletions": 0,
+            "path": "src/restore/restore.cc"
+          },
+          {
+            "additions": 30,
+            "deletions": 0,
+            "path": "tests/disaster_recovery/restore/hfs-module.cmake"
+          },
+          {
+            "additions": 74,
+            "deletions": 0,
+            "path": "tests/disaster_recovery/restore/restore_cli_contract.cmake"
+          },
+          {
+            "additions": 594,
+            "deletions": 0,
+            "path": "tests/disaster_recovery/restore/restore_contract_test.cc"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tools/disaster_recovery/hfs-module.cmake"
+          },
+          {
+            "additions": 69,
+            "deletions": 0,
+            "path": "tools/disaster_recovery/runner.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "37a57ca0e904df02fb03216add13babf36de997f32d223894deac72638a42feb",
+        "total": 1819
+      }
+    ],
+    "files": [
+      {
+        "additions": 280,
+        "deletions": 0,
+        "path": "include/harnessfs/restore/restore.hpp"
+      },
+      {
+        "additions": 10,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0087/hfs-module.cmake"
+      },
+      {
+        "additions": 128,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0087/restore_command.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0087/hfs-module.cmake"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/control/extensions/HFS-C-0087/restore_contract.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/restore/hfs-module.cmake"
+      },
+      {
+        "additions": 581,
+        "deletions": 0,
+        "path": "src/restore/restore.cc"
+      },
+      {
+        "additions": 30,
+        "deletions": 0,
+        "path": "tests/disaster_recovery/restore/hfs-module.cmake"
+      },
+      {
+        "additions": 74,
+        "deletions": 0,
+        "path": "tests/disaster_recovery/restore/restore_cli_contract.cmake"
+      },
+      {
+        "additions": 594,
+        "deletions": 0,
+        "path": "tests/disaster_recovery/restore/restore_contract_test.cc"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "tools/disaster_recovery/hfs-module.cmake"
+      },
+      {
+        "additions": 69,
+        "deletions": 0,
+        "path": "tools/disaster_recovery/runner.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "991e026dc479b9e2631423dd0b5054bd517adaa9824dae3c0be468dd494df0dc",
+    "planned_max": 4600,
+    "total": 1819
+  },
+  "patch_sha256": "37a57ca0e904df02fb03216add13babf36de997f32d223894deac72638a42feb",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786437071-90301f147f",
+  "schema_version": 2,
+  "spec_digest": "480c67e3b21379c6520b60ecb3c780ef8c45c5e49bce8dd50cc979798ae3af69",
+  "status": "self_tested",
+  "validation_registry_digest": "268e9881311bdfeece6b2ad42bf2651b609fde49cbffe76d95fab7ed3918f82a"
+}

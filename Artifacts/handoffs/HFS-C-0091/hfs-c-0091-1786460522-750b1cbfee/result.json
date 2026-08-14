@@ -1,0 +1,651 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "NOTICE",
+    "SECURITY.md",
+    "provenance/README.md",
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/README.md",
+    "sbom/community-components.v1.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tests/release/licensing/README.md",
+    "tests/release/sbom/README.md",
+    "tests/release/sbom/fixtures/duplicate.json",
+    "tests/release/sbom/fixtures/malformed.json",
+    "tests/release/sbom/fixtures/missing.json",
+    "tests/release/sbom/fixtures/unlicensed.json",
+    "tools/release/license/README.md",
+    "tools/release/license/policy.v1.json",
+    "tools/release/sbom/Cargo.lock",
+    "tools/release/sbom/Cargo.toml",
+    "tools/release/sbom/hfs-module.cmake",
+    "tools/release/sbom/src/hash.rs",
+    "tools/release/sbom/src/json.rs",
+    "tools/release/sbom/src/lib.rs",
+    "tools/release/sbom/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0091-1786460522-750b1cbfee",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package"
+    }
+  ],
+  "completed_at_epoch": 1786461249,
+  "item_id": "HFS-C-0091",
+  "loc_report": {
+    "additions": 3912,
+    "current_patch": {
+      "additions": 3290,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 18,
+          "deletions": 0,
+          "path": "CONTRIBUTING.md"
+        },
+        {
+          "additions": 201,
+          "deletions": 0,
+          "path": "LICENSE"
+        },
+        {
+          "additions": 31,
+          "deletions": 0,
+          "path": "NOTICE"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "SECURITY.md"
+        },
+        {
+          "additions": 29,
+          "deletions": 0,
+          "path": "provenance/README.md"
+        },
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "provenance/harnessfs-community.source.intoto.json"
+        },
+        {
+          "additions": 20,
+          "deletions": 0,
+          "path": "sbom/README.md"
+        },
+        {
+          "additions": 100,
+          "deletions": 0,
+          "path": "sbom/community-components.v1.json"
+        },
+        {
+          "additions": 1203,
+          "deletions": 0,
+          "path": "sbom/harnessfs-community.spdx.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/release/licensing/README.md"
+        },
+        {
+          "additions": 5,
+          "deletions": 0,
+          "path": "tests/release/sbom/README.md"
+        },
+        {
+          "additions": 35,
+          "deletions": 0,
+          "path": "tests/release/sbom/fixtures/duplicate.json"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tests/release/sbom/fixtures/malformed.json"
+        },
+        {
+          "additions": 24,
+          "deletions": 0,
+          "path": "tests/release/sbom/fixtures/missing.json"
+        },
+        {
+          "additions": 25,
+          "deletions": 0,
+          "path": "tests/release/sbom/fixtures/unlicensed.json"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "tools/release/license/README.md"
+        },
+        {
+          "additions": 42,
+          "deletions": 0,
+          "path": "tools/release/license/policy.v1.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tools/release/sbom/Cargo.lock"
+        },
+        {
+          "additions": 17,
+          "deletions": 0,
+          "path": "tools/release/sbom/Cargo.toml"
+        },
+        {
+          "additions": 22,
+          "deletions": 0,
+          "path": "tools/release/sbom/hfs-module.cmake"
+        },
+        {
+          "additions": 157,
+          "deletions": 0,
+          "path": "tools/release/sbom/src/hash.rs"
+        },
+        {
+          "additions": 289,
+          "deletions": 0,
+          "path": "tools/release/sbom/src/json.rs"
+        },
+        {
+          "additions": 931,
+          "deletions": 0,
+          "path": "tools/release/sbom/src/lib.rs"
+        },
+        {
+          "additions": 87,
+          "deletions": 0,
+          "path": "tools/release/sbom/src/main.rs"
+        }
+      ],
+      "patch_sha256": "0a875d9086ea55f025d60f0f12db9929b562111496c41a44e1c5f88f84ca9989"
+    },
+    "deletions": 636,
+    "events": [
+      {
+        "additions": 3045,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 18,
+            "deletions": 0,
+            "path": "CONTRIBUTING.md"
+          },
+          {
+            "additions": 201,
+            "deletions": 0,
+            "path": "LICENSE"
+          },
+          {
+            "additions": 19,
+            "deletions": 0,
+            "path": "NOTICE"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "SECURITY.md"
+          },
+          {
+            "additions": 23,
+            "deletions": 0,
+            "path": "provenance/README.md"
+          },
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "provenance/harnessfs-community.source.intoto.json"
+          },
+          {
+            "additions": 18,
+            "deletions": 0,
+            "path": "sbom/README.md"
+          },
+          {
+            "additions": 62,
+            "deletions": 0,
+            "path": "sbom/community-components.v1.json"
+          },
+          {
+            "additions": 1150,
+            "deletions": 0,
+            "path": "sbom/harnessfs-community.spdx.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/release/licensing/README.md"
+          },
+          {
+            "additions": 5,
+            "deletions": 0,
+            "path": "tests/release/sbom/README.md"
+          },
+          {
+            "additions": 31,
+            "deletions": 0,
+            "path": "tests/release/sbom/fixtures/duplicate.json"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tests/release/sbom/fixtures/malformed.json"
+          },
+          {
+            "additions": 22,
+            "deletions": 0,
+            "path": "tests/release/sbom/fixtures/missing.json"
+          },
+          {
+            "additions": 23,
+            "deletions": 0,
+            "path": "tests/release/sbom/fixtures/unlicensed.json"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tools/release/license/README.md"
+          },
+          {
+            "additions": 40,
+            "deletions": 0,
+            "path": "tools/release/license/policy.v1.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tools/release/sbom/Cargo.lock"
+          },
+          {
+            "additions": 17,
+            "deletions": 0,
+            "path": "tools/release/sbom/Cargo.toml"
+          },
+          {
+            "additions": 22,
+            "deletions": 0,
+            "path": "tools/release/sbom/hfs-module.cmake"
+          },
+          {
+            "additions": 157,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/hash.rs"
+          },
+          {
+            "additions": 289,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/json.rs"
+          },
+          {
+            "additions": 814,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/lib.rs"
+          },
+          {
+            "additions": 80,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/main.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "c07625c8645fdea5d0629463038ce872f5266306413aaa8deac8106cebd2de86",
+        "total": 3045
+      },
+      {
+        "additions": 582,
+        "attempt": 1,
+        "deletions": 550,
+        "files": [
+          {
+            "additions": 3,
+            "deletions": 3,
+            "path": "provenance/harnessfs-community.source.intoto.json"
+          },
+          {
+            "additions": 579,
+            "deletions": 547,
+            "path": "sbom/harnessfs-community.spdx.json"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "467b22e8ef1ae4d9e034641960495740e325330bd3420ce5b8919fada6ee1bd8",
+        "total": 1132
+      },
+      {
+        "additions": 239,
+        "attempt": 1,
+        "deletions": 82,
+        "files": [
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "provenance/README.md"
+          },
+          {
+            "additions": 4,
+            "deletions": 4,
+            "path": "provenance/harnessfs-community.source.intoto.json"
+          },
+          {
+            "additions": 3,
+            "deletions": 1,
+            "path": "sbom/README.md"
+          },
+          {
+            "additions": 15,
+            "deletions": 3,
+            "path": "sbom/community-components.v1.json"
+          },
+          {
+            "additions": 29,
+            "deletions": 22,
+            "path": "sbom/harnessfs-community.spdx.json"
+          },
+          {
+            "additions": 6,
+            "deletions": 2,
+            "path": "tests/release/sbom/fixtures/duplicate.json"
+          },
+          {
+            "additions": 3,
+            "deletions": 1,
+            "path": "tests/release/sbom/fixtures/missing.json"
+          },
+          {
+            "additions": 3,
+            "deletions": 1,
+            "path": "tests/release/sbom/fixtures/unlicensed.json"
+          },
+          {
+            "additions": 1,
+            "deletions": 1,
+            "path": "tools/release/license/README.md"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tools/release/license/policy.v1.json"
+          },
+          {
+            "additions": 154,
+            "deletions": 40,
+            "path": "tools/release/sbom/src/lib.rs"
+          },
+          {
+            "additions": 14,
+            "deletions": 7,
+            "path": "tools/release/sbom/src/main.rs"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "31e1d927dfeb9c7004f881d3cdeae3a292abc5a5b1cffd5d4d686d5be2291f38",
+        "total": 321
+      },
+      {
+        "additions": 46,
+        "attempt": 1,
+        "deletions": 4,
+        "files": [
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "NOTICE"
+          },
+          {
+            "additions": 29,
+            "deletions": 3,
+            "path": "sbom/community-components.v1.json"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tools/release/license/policy.v1.json"
+          },
+          {
+            "additions": 4,
+            "deletions": 1,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 4,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 4,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "49c5f29ca4409b023e41b1b338c5df34a5033a9fe917c916a6fc867e83185906"
+            },
+            "output_sha256": "d13a5e496f89ff52cf121ed420a258eedc87e996ae7fc9727fc09c94cbfc2365",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 587,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 573,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "49c5f29ca4409b023e41b1b338c5df34a5033a9fe917c916a6fc867e83185906"
+            },
+            "output_sha256": "509fd4d43d39519827c87692307e6a11dec6dd0b146d5640cab43ccd81b07513",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "0a875d9086ea55f025d60f0f12db9929b562111496c41a44e1c5f88f84ca9989",
+        "physical_additions": 637,
+        "physical_deletions": 581,
+        "physical_total": 1218,
+        "total": 50
+      }
+    ],
+    "files": [
+      {
+        "additions": 18,
+        "deletions": 0,
+        "path": "CONTRIBUTING.md"
+      },
+      {
+        "additions": 201,
+        "deletions": 0,
+        "path": "LICENSE"
+      },
+      {
+        "additions": 31,
+        "deletions": 0,
+        "path": "NOTICE"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "SECURITY.md"
+      },
+      {
+        "additions": 29,
+        "deletions": 0,
+        "path": "provenance/README.md"
+      },
+      {
+        "additions": 22,
+        "deletions": 7,
+        "path": "provenance/harnessfs-community.source.intoto.json"
+      },
+      {
+        "additions": 21,
+        "deletions": 1,
+        "path": "sbom/README.md"
+      },
+      {
+        "additions": 106,
+        "deletions": 6,
+        "path": "sbom/community-components.v1.json"
+      },
+      {
+        "additions": 1758,
+        "deletions": 569,
+        "path": "sbom/harnessfs-community.spdx.json"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/release/licensing/README.md"
+      },
+      {
+        "additions": 5,
+        "deletions": 0,
+        "path": "tests/release/sbom/README.md"
+      },
+      {
+        "additions": 37,
+        "deletions": 2,
+        "path": "tests/release/sbom/fixtures/duplicate.json"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tests/release/sbom/fixtures/malformed.json"
+      },
+      {
+        "additions": 25,
+        "deletions": 1,
+        "path": "tests/release/sbom/fixtures/missing.json"
+      },
+      {
+        "additions": 26,
+        "deletions": 1,
+        "path": "tests/release/sbom/fixtures/unlicensed.json"
+      },
+      {
+        "additions": 12,
+        "deletions": 1,
+        "path": "tools/release/license/README.md"
+      },
+      {
+        "additions": 42,
+        "deletions": 0,
+        "path": "tools/release/license/policy.v1.json"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tools/release/sbom/Cargo.lock"
+      },
+      {
+        "additions": 17,
+        "deletions": 0,
+        "path": "tools/release/sbom/Cargo.toml"
+      },
+      {
+        "additions": 22,
+        "deletions": 0,
+        "path": "tools/release/sbom/hfs-module.cmake"
+      },
+      {
+        "additions": 157,
+        "deletions": 0,
+        "path": "tools/release/sbom/src/hash.rs"
+      },
+      {
+        "additions": 289,
+        "deletions": 0,
+        "path": "tools/release/sbom/src/json.rs"
+      },
+      {
+        "additions": 972,
+        "deletions": 41,
+        "path": "tools/release/sbom/src/lib.rs"
+      },
+      {
+        "additions": 94,
+        "deletions": 7,
+        "path": "tools/release/sbom/src/main.rs"
+      }
+    ],
+    "generated_output_loc_policy": {
+      "classification": "deterministic_generated_output_v1",
+      "generator_paths": [
+        "tools/release/sbom/src/lib.rs"
+      ],
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ],
+      "required_validation_profiles": [
+        "rust-unit"
+      ],
+      "schema_version": 1
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "991e026dc479b9e2631423dd0b5054bd517adaa9824dae3c0be468dd494df0dc",
+    "planned_max": 4500,
+    "total": 4548
+  },
+  "patch_sha256": "0a875d9086ea55f025d60f0f12db9929b562111496c41a44e1c5f88f84ca9989",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786460522-750b1cbfee",
+  "schema_version": 2,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "status": "self_tested",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+}

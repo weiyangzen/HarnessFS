@@ -1,0 +1,1338 @@
+diff --git a/include/harnessfs/client/statfs/statfs.hpp b/include/harnessfs/client/statfs/statfs.hpp
+new file mode 100644
+index 0000000..b70c054
+--- /dev/null
++++ b/include/harnessfs/client/statfs/statfs.hpp
+@@ -0,0 +1,284 @@
++#pragma once
++
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include <harnessfs/client/core/core.hpp>
++
++namespace harnessfs::client::statfs {
++
++enum class LayoutKind : std::uint8_t {
++  hot,
++  cold,
++};
++
++struct Geometry {
++  std::uint8_t k{};
++  std::uint8_t m{};
++
++  [[nodiscard]] constexpr std::uint8_t width() const noexcept {
++    return static_cast<std::uint8_t>(k + m);
++  }
++
++  friend constexpr bool operator==(const Geometry&, const Geometry&) = default;
++};
++
++// used_bytes includes committed data, staging generations, metadata, and
++// segment overhead. repair_reserved_bytes is the topology-derived survivor
++// reservation, not an estimate based on a fixed percentage. Ordinary writes
++// may use bytes only below both that reservation and the critical watermark.
++struct DeviceState {
++  std::string node_id;
++  std::string device_id;
++  std::uint64_t total_bytes{};
++  std::uint64_t used_bytes{};
++  std::uint64_t repair_reserved_bytes{};
++  std::uint8_t critical_watermark_percent{90};
++  bool eligible{true};
++
++  friend bool operator==(const DeviceState&, const DeviceState&) = default;
++};
++
++struct TopologySnapshot {
++  std::uint64_t generation{};
++  std::vector<DeviceState> devices;
++  Geometry hot{1, 2};
++  Geometry cold{2, 2};
++
++  friend bool operator==(const TopologySnapshot&, const TopologySnapshot&) =
++      default;
++};
++
++// Usage is always present, even when neither limit is configured. This lets a
++// directory mount report an effective total consistently after a quota is
++// installed, reduced below current usage, or removed.
++struct QuotaSnapshot {
++  std::uint64_t generation{};
++  std::uint64_t logical_used_bytes{};
++  std::uint64_t raw_used_bytes{};
++  std::optional<std::uint64_t> logical_limit_bytes;
++  std::optional<std::uint64_t> raw_limit_bytes;
++
++  friend bool operator==(const QuotaSnapshot&, const QuotaSnapshot&) = default;
++};
++
++struct CapacitySnapshot {
++  std::uint64_t event_sequence{};
++  TopologySnapshot topology;
++  QuotaSnapshot quota;
++
++  friend bool operator==(const CapacitySnapshot&, const CapacitySnapshot&) =
++      default;
++};
++
++struct MountOptions {
++  std::uint32_t block_size{4096};
++  std::uint32_t name_max{255};
++  std::uint64_t files{};
++  std::uint64_t free_files{};
++
++  friend bool operator==(const MountOptions&, const MountOptions&) = default;
++};
++
++enum class CapacityErrc : std::uint8_t {
++  none,
++  empty_topology,
++  invalid_device,
++  duplicate_device,
++  invalid_geometry,
++  invalid_mount_options,
++  capacity_overflow,
++};
++
++enum class Limit : std::uint32_t {
++  none = 0,
++  physical = 1U << 0U,
++  watermark = 1U << 1U,
++  repair_reserve = 1U << 2U,
++  topology_balance = 1U << 3U,
++  logical_quota = 1U << 4U,
++  raw_quota = 1U << 5U,
++  unavailable_topology = 1U << 6U,
++};
++
++[[nodiscard]] constexpr Limit operator|(Limit left, Limit right) noexcept {
++  return static_cast<Limit>(static_cast<std::uint32_t>(left) |
++                            static_cast<std::uint32_t>(right));
++}
++
++[[nodiscard]] constexpr Limit operator&(Limit left, Limit right) noexcept {
++  return static_cast<Limit>(static_cast<std::uint32_t>(left) &
++                            static_cast<std::uint32_t>(right));
++}
++
++constexpr Limit& operator|=(Limit& left, Limit right) noexcept {
++  left = left | right;
++  return left;
++}
++
++[[nodiscard]] constexpr bool has_limit(Limit set, Limit value) noexcept {
++  return (set & value) != Limit::none;
++}
++
++enum class Exhaustion : std::uint8_t {
++  none,
++  physical,
++  quota,
++  physical_and_quota,
++};
++
++struct RawCapacity {
++  // Discovered capacity includes temporarily ineligible devices. The eligible
++  // fields and writable_headroom_bytes are the admission-facing values.
++  std::uint64_t discovered_total_bytes{};
++  std::uint64_t discovered_used_bytes{};
++  std::uint64_t discovered_free_bytes{};
++  std::uint64_t eligible_total_bytes{};
++  std::uint64_t eligible_used_bytes{};
++  std::uint64_t eligible_free_bytes{};
++  std::uint64_t watermark_headroom_bytes{};
++  std::uint64_t repair_headroom_bytes{};
++  std::uint64_t ordinary_headroom_bytes{};
++  std::uint64_t writable_headroom_bytes{};
++
++  friend bool operator==(const RawCapacity&, const RawCapacity&) = default;
++};
++
++struct LayoutCapacity {
++  LayoutKind layout{LayoutKind::hot};
++  Geometry geometry;
++  std::uint64_t placement_raw_total_bytes{};
++  std::uint64_t logical_capacity_bytes{};
++  std::uint64_t placement_raw_free_bytes{};
++  std::uint64_t watermark_raw_free_bytes{};
++  std::uint64_t repair_raw_free_bytes{};
++  std::uint64_t ordinary_raw_free_bytes{};
++  std::uint64_t physical_logical_free_bytes{};
++  std::uint64_t quota_raw_remaining_bytes{};
++  std::uint64_t quota_logical_remaining_bytes{};
++  std::uint64_t available_raw_bytes{};
++  std::uint64_t available_logical_bytes{};
++  std::uint64_t effective_logical_total_bytes{};
++  std::uint64_t stranded_free_bytes{};
++  Limit constraints{Limit::none};
++  Limit limiting_cause{Limit::none};
++  Exhaustion exhaustion{Exhaustion::none};
++
++  friend bool operator==(const LayoutCapacity&, const LayoutCapacity&) =
++      default;
++};
++
++struct CapacityReport {
++  std::uint64_t event_sequence{};
++  std::uint64_t topology_generation{};
++  std::uint64_t quota_generation{};
++  RawCapacity raw;
++  LayoutCapacity hot;
++  LayoutCapacity cold;
++  std::uint64_t conservative_logical_free_bytes{};
++  std::uint64_t conservative_logical_total_bytes{};
++  Limit constraints{Limit::none};
++  Exhaustion exhaustion{Exhaustion::none};
++  core::ModelStatfs mount;
++
++  friend bool operator==(const CapacityReport& left,
++                         const CapacityReport& right) {
++    return left.event_sequence == right.event_sequence &&
++           left.topology_generation == right.topology_generation &&
++           left.quota_generation == right.quota_generation &&
++           left.raw == right.raw && left.hot == right.hot &&
++           left.cold == right.cold &&
++           left.conservative_logical_free_bytes ==
++               right.conservative_logical_free_bytes &&
++           left.conservative_logical_total_bytes ==
++               right.conservative_logical_total_bytes &&
++           left.constraints == right.constraints &&
++           left.exhaustion == right.exhaustion &&
++           left.mount.blocks == right.mount.blocks &&
++           left.mount.free_blocks == right.mount.free_blocks &&
++           left.mount.available_blocks == right.mount.available_blocks &&
++           left.mount.files == right.mount.files &&
++           left.mount.free_files == right.mount.free_files &&
++           left.mount.block_size == right.mount.block_size &&
++           left.mount.name_max == right.mount.name_max;
++  }
++};
++
++struct Computation {
++  CapacityReport report;
++  CapacityErrc error{CapacityErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == CapacityErrc::none;
++  }
++};
++
++[[nodiscard]] const char* to_string(CapacityErrc error) noexcept;
++[[nodiscard]] const char* to_string(Limit limit) noexcept;
++[[nodiscard]] const char* to_string(Exhaustion exhaustion) noexcept;
++
++// The calculation is deterministic and independent of input device order.
++// Available mount blocks are always rounded down; no partial block is exposed
++// as writable. f_bfree is physical-policy free space before directory quota,
++// while f_bavail additionally observes logical and raw directory quotas.
++[[nodiscard]] Computation compute(const CapacitySnapshot& snapshot,
++                                  MountOptions options = {});
++[[nodiscard]] bool validate_report(const CapacitySnapshot& snapshot,
++                                   MountOptions options,
++                                   const CapacityReport& report) noexcept;
++
++struct DeviceCharge {
++  std::string device_id;
++  std::uint64_t raw_bytes{};
++
++  friend bool operator==(const DeviceCharge&, const DeviceCharge&) = default;
++};
++
++struct TrackerResult {
++  std::shared_ptr<class CapacityTracker> tracker;
++  CapacityErrc error{CapacityErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == CapacityErrc::none;
++  }
++};
++
++// CapacityTracker applies committed observations atomically. Event sequences,
++// topology generations, and quota generations reject stale updates. reconcile
++// replaces accumulated deltas with an authoritative snapshot and therefore
++// converges exactly to compute(authoritative_snapshot).
++class CapacityTracker final {
++ public:
++  [[nodiscard]] static TrackerResult open(CapacitySnapshot initial,
++                                          MountOptions options = {});
++  ~CapacityTracker();
++
++  CapacityTracker(const CapacityTracker&) = delete;
++  CapacityTracker& operator=(const CapacityTracker&) = delete;
++
++  [[nodiscard]] CapacitySnapshot snapshot() const;
++  [[nodiscard]] CapacityReport report() const;
++
++  [[nodiscard]] int record_allocation(
++      std::uint64_t event_sequence, LayoutKind layout,
++      std::uint64_t logical_bytes, const std::vector<DeviceCharge>& charges);
++  [[nodiscard]] int record_release(
++      std::uint64_t event_sequence, std::uint64_t logical_bytes,
++      const std::vector<DeviceCharge>& charges);
++  [[nodiscard]] int replace_topology(std::uint64_t event_sequence,
++                                     TopologySnapshot topology);
++  [[nodiscard]] int replace_quota(std::uint64_t event_sequence,
++                                  QuotaSnapshot quota);
++  [[nodiscard]] int reconcile(CapacitySnapshot authoritative);
++
++ private:
++  struct Impl;
++  CapacityTracker(CapacitySnapshot initial, MountOptions options,
++                  CapacityReport report);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::statfs
+diff --git a/src/client/statfs/hfs-module.cmake b/src/client/statfs/hfs-module.cmake
+new file mode 100644
+index 0000000..79d4d0e
+--- /dev/null
++++ b/src/client/statfs/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_statfs
++  TYPE STATIC_LIBRARY
++  SOURCES statfs.cc
++  MODULE_DEPENDENCIES client_core
++)
++
++if(HFS_ENABLE_CPP)
++  target_include_directories(
++    hfs_client_statfs
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/client/statfs/statfs.cc b/src/client/statfs/statfs.cc
+new file mode 100644
+index 0000000..850b01d
+--- /dev/null
++++ b/src/client/statfs/statfs.cc
+@@ -0,0 +1,620 @@
++#include <harnessfs/client/statfs/statfs.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <utility>
++
++namespace harnessfs::client::statfs {
++namespace {
++
++constexpr std::uint64_t kUnlimited =
++    std::numeric_limits<std::uint64_t>::max();
++
++bool add(std::uint64_t& target, std::uint64_t value) {
++  if (value > kUnlimited - target) return false;
++  target += value;
++  return true;
++}
++
++std::uint64_t remaining(std::optional<std::uint64_t> limit,
++                        std::uint64_t used) {
++  if (!limit) return kUnlimited;
++  return used >= *limit ? 0 : *limit - used;
++}
++
++std::uint64_t percentage(std::uint64_t value, std::uint8_t percent) {
++  return (value / 100U) * percent +
++         ((value % 100U) * percent) / 100U;
++}
++
++std::uint64_t ratio_floor(std::uint64_t value, std::uint8_t numerator,
++                          std::uint8_t denominator) {
++  return (value / denominator) * numerator +
++         ((value % denominator) * numerator) / denominator;
++}
++
++std::uint64_t ratio_floor_capped(std::uint64_t value,
++                                 std::uint8_t numerator,
++                                 std::uint8_t denominator) {
++  const std::uint64_t quotient = value / denominator;
++  if (quotient > kUnlimited / numerator) return kUnlimited;
++  const std::uint64_t whole = quotient * numerator;
++  const std::uint64_t part =
++      ((value % denominator) * numerator) / denominator;
++  return part > kUnlimited - whole ? kUnlimited : whole + part;
++}
++
++std::uint64_t ratio_ceil_capped(std::uint64_t value,
++                                std::uint8_t numerator,
++                                std::uint8_t denominator) {
++  const auto floor = ratio_floor_capped(value, numerator, denominator);
++  if (floor == kUnlimited) return floor;
++  const auto remainder_product = (value % denominator) * numerator;
++  return remainder_product % denominator == 0 ? floor : floor + 1U;
++}
++
++bool valid_geometry(Geometry geometry, LayoutKind layout) {
++  const auto width = static_cast<unsigned>(geometry.k) + geometry.m;
++  return geometry.k >= 1 && geometry.k <= 4 && geometry.m >= 1 &&
++         geometry.m <= 2 && width <= 6 &&
++         (layout != LayoutKind::hot || geometry.k == 1);
++}
++
++CapacityErrc validate_input(const CapacitySnapshot& snapshot,
++                            MountOptions options) {
++  if (snapshot.topology.devices.empty()) return CapacityErrc::empty_topology;
++  if (!valid_geometry(snapshot.topology.hot, LayoutKind::hot) ||
++      !valid_geometry(snapshot.topology.cold, LayoutKind::cold)) {
++    return CapacityErrc::invalid_geometry;
++  }
++  if (options.block_size == 0 ||
++      (options.block_size & (options.block_size - 1U)) != 0 ||
++      options.name_max == 0 || options.free_files > options.files) {
++    return CapacityErrc::invalid_mount_options;
++  }
++  std::set<std::string> device_ids;
++  for (const auto& device : snapshot.topology.devices) {
++    if (device.node_id.empty() || device.device_id.empty() ||
++        device.total_bytes == 0 || device.used_bytes > device.total_bytes ||
++        device.repair_reserved_bytes > device.total_bytes ||
++        device.critical_watermark_percent == 0 ||
++        device.critical_watermark_percent > 100) {
++      return CapacityErrc::invalid_device;
++    }
++    if (!device_ids.insert(device.device_id).second) {
++      return CapacityErrc::duplicate_device;
++    }
++  }
++  return CapacityErrc::none;
++}
++
++struct NodeCapacity {
++  std::uint64_t total{};
++  std::uint64_t free{};
++  std::uint64_t watermark{};
++  std::uint64_t repair{};
++  std::uint64_t ordinary{};
++};
++
++struct Stages {
++  std::map<std::string, NodeCapacity> nodes;
++  bool watermark_reduces{};
++  bool repair_reduces{};
++};
++
++bool accumulate_device(const DeviceState& device, RawCapacity& raw,
++                       Stages& stages) {
++  const auto free = device.total_bytes - device.used_bytes;
++  if (!add(raw.discovered_total_bytes, device.total_bytes) ||
++      !add(raw.discovered_used_bytes, device.used_bytes) ||
++      !add(raw.discovered_free_bytes, free)) {
++    return false;
++  }
++  if (!device.eligible) return true;
++
++  const auto watermark_ceiling =
++      percentage(device.total_bytes, device.critical_watermark_percent);
++  const auto watermark = device.used_bytes >= watermark_ceiling
++                             ? 0
++                             : watermark_ceiling - device.used_bytes;
++  const auto repair_ceiling =
++      device.total_bytes - device.repair_reserved_bytes;
++  const auto repair = device.used_bytes >= repair_ceiling
++                          ? 0
++                          : repair_ceiling - device.used_bytes;
++  const auto ordinary = std::min(watermark, repair);
++
++  if (!add(raw.eligible_total_bytes, device.total_bytes) ||
++      !add(raw.eligible_used_bytes, device.used_bytes) ||
++      !add(raw.eligible_free_bytes, free) ||
++      !add(raw.watermark_headroom_bytes, watermark) ||
++      !add(raw.repair_headroom_bytes, repair) ||
++      !add(raw.ordinary_headroom_bytes, ordinary)) {
++    return false;
++  }
++  auto& node = stages.nodes[device.node_id];
++  if (!add(node.total, device.total_bytes) || !add(node.free, free) ||
++      !add(node.watermark, watermark) || !add(node.repair, repair) ||
++      !add(node.ordinary, ordinary)) {
++    return false;
++  }
++  stages.watermark_reduces |= watermark < free;
++  stages.repair_reduces |= repair < free;
++  return true;
++}
++
++std::vector<std::uint64_t> values(const Stages& stages,
++                                  std::uint64_t NodeCapacity::*field) {
++  std::vector<std::uint64_t> output;
++  output.reserve(stages.nodes.size());
++  for (const auto& [_, node] : stages.nodes) output.push_back(node.*field);
++  return output;
++}
++
++std::uint64_t balanced_raw(const std::vector<std::uint64_t>& capacities,
++                           std::uint8_t width) {
++  if (capacities.size() < width) return 0;
++  std::uint64_t sum = 0;
++  for (const auto capacity : capacities) {
++    // validate_input's caller checked aggregate sums through accumulate_device.
++    sum += capacity;
++  }
++  std::uint64_t low = 0;
++  std::uint64_t high = sum / width;
++  while (low < high) {
++    const auto midpoint = low + (high - low) / 2U + 1U;
++    std::uint64_t supplied = 0;
++    for (const auto capacity : capacities) {
++      supplied += std::min(capacity, midpoint);
++    }
++    if (supplied >= midpoint * width) {
++      low = midpoint;
++    } else {
++      high = midpoint - 1U;
++    }
++  }
++  return low * width;
++}
++
++Limit physical_causes(const LayoutCapacity& endpoint,
++                      const RawCapacity& raw, const Stages& stages) {
++  Limit result = Limit::none;
++  if (endpoint.placement_raw_free_bytes < endpoint.placement_raw_total_bytes) {
++    result |= Limit::physical;
++  }
++  if (stages.watermark_reduces &&
++      endpoint.ordinary_raw_free_bytes < endpoint.placement_raw_free_bytes) {
++    result |= Limit::watermark;
++  }
++  if (stages.repair_reduces &&
++      endpoint.ordinary_raw_free_bytes < endpoint.placement_raw_free_bytes) {
++    result |= Limit::repair_reserve;
++  }
++  if (stages.nodes.size() < endpoint.geometry.width()) {
++    result |= Limit::unavailable_topology;
++  }
++  if (endpoint.placement_raw_free_bytes < raw.eligible_free_bytes ||
++      endpoint.ordinary_raw_free_bytes < raw.ordinary_headroom_bytes) {
++    result |= Limit::topology_balance;
++  }
++  return result;
++}
++
++LayoutCapacity endpoint(LayoutKind kind, Geometry geometry,
++                        const CapacitySnapshot& snapshot,
++                        const RawCapacity& raw, const Stages& stages) {
++  LayoutCapacity result;
++  result.layout = kind;
++  result.geometry = geometry;
++  const auto width = geometry.width();
++  result.placement_raw_total_bytes =
++      balanced_raw(values(stages, &NodeCapacity::total), width);
++  result.logical_capacity_bytes =
++      ratio_floor(result.placement_raw_total_bytes, geometry.k, width);
++  result.placement_raw_free_bytes =
++      balanced_raw(values(stages, &NodeCapacity::free), width);
++  result.watermark_raw_free_bytes =
++      balanced_raw(values(stages, &NodeCapacity::watermark), width);
++  result.repair_raw_free_bytes =
++      balanced_raw(values(stages, &NodeCapacity::repair), width);
++  result.ordinary_raw_free_bytes =
++      balanced_raw(values(stages, &NodeCapacity::ordinary), width);
++  result.physical_logical_free_bytes =
++      ratio_floor(result.ordinary_raw_free_bytes, geometry.k, width);
++  result.quota_raw_remaining_bytes =
++      remaining(snapshot.quota.raw_limit_bytes, snapshot.quota.raw_used_bytes);
++  result.quota_logical_remaining_bytes = remaining(
++      snapshot.quota.logical_limit_bytes, snapshot.quota.logical_used_bytes);
++  const auto raw_quota_logical =
++      ratio_floor(result.quota_raw_remaining_bytes, geometry.k, width);
++  result.available_logical_bytes =
++      std::min({result.physical_logical_free_bytes, raw_quota_logical,
++                result.quota_logical_remaining_bytes});
++  result.available_raw_bytes = std::min(
++      {result.ordinary_raw_free_bytes, result.quota_raw_remaining_bytes,
++       ratio_ceil_capped(result.quota_logical_remaining_bytes, width,
++                         geometry.k)});
++  result.effective_logical_total_bytes = snapshot.quota.logical_used_bytes;
++  (void)add(result.effective_logical_total_bytes,
++            result.available_logical_bytes);
++  result.stranded_free_bytes =
++      raw.eligible_free_bytes - result.placement_raw_free_bytes;
++
++  result.constraints = physical_causes(result, raw, stages);
++  if (snapshot.quota.raw_limit_bytes &&
++      raw_quota_logical < result.physical_logical_free_bytes) {
++    result.constraints |= Limit::raw_quota;
++  }
++  if (snapshot.quota.logical_limit_bytes &&
++      result.quota_logical_remaining_bytes <
++          std::min(result.physical_logical_free_bytes, raw_quota_logical)) {
++    result.constraints |= Limit::logical_quota;
++  }
++
++  if (result.available_logical_bytes == result.physical_logical_free_bytes) {
++    result.limiting_cause |= physical_causes(result, raw, stages);
++    if (result.limiting_cause == Limit::none) {
++      result.limiting_cause = Limit::physical;
++    }
++  }
++  if (snapshot.quota.raw_limit_bytes &&
++      result.available_logical_bytes == raw_quota_logical) {
++    result.limiting_cause |= Limit::raw_quota;
++  }
++  if (snapshot.quota.logical_limit_bytes &&
++      result.available_logical_bytes ==
++          result.quota_logical_remaining_bytes) {
++    result.limiting_cause |= Limit::logical_quota;
++  }
++
++  const bool physical_empty = result.physical_logical_free_bytes == 0;
++  const bool quota_empty =
++      (snapshot.quota.logical_limit_bytes &&
++       result.quota_logical_remaining_bytes == 0) ||
++      (snapshot.quota.raw_limit_bytes && raw_quota_logical == 0);
++  if (physical_empty && quota_empty) {
++    result.exhaustion = Exhaustion::physical_and_quota;
++  } else if (physical_empty) {
++    result.exhaustion = Exhaustion::physical;
++  } else if (quota_empty) {
++    result.exhaustion = Exhaustion::quota;
++  }
++  return result;
++}
++
++int errno_for(CapacityErrc error) {
++  switch (error) {
++    case CapacityErrc::none: return 0;
++    case CapacityErrc::capacity_overflow: return EOVERFLOW;
++    case CapacityErrc::empty_topology:
++    case CapacityErrc::invalid_device:
++    case CapacityErrc::duplicate_device:
++    case CapacityErrc::invalid_geometry:
++    case CapacityErrc::invalid_mount_options: return EINVAL;
++  }
++  return EINVAL;
++}
++
++const LayoutCapacity& select(const CapacityReport& report, LayoutKind layout) {
++  return layout == LayoutKind::hot ? report.hot : report.cold;
++}
++
++}  // namespace
++
++const char* to_string(CapacityErrc error) noexcept {
++  switch (error) {
++    case CapacityErrc::none: return "none";
++    case CapacityErrc::empty_topology: return "empty-topology";
++    case CapacityErrc::invalid_device: return "invalid-device";
++    case CapacityErrc::duplicate_device: return "duplicate-device";
++    case CapacityErrc::invalid_geometry: return "invalid-geometry";
++    case CapacityErrc::invalid_mount_options: return "invalid-mount-options";
++    case CapacityErrc::capacity_overflow: return "capacity-overflow";
++  }
++  return "unknown";
++}
++
++const char* to_string(Limit limit) noexcept {
++  switch (limit) {
++    case Limit::none: return "none";
++    case Limit::physical: return "physical";
++    case Limit::watermark: return "watermark";
++    case Limit::repair_reserve: return "repair-reserve";
++    case Limit::topology_balance: return "topology-balance";
++    case Limit::logical_quota: return "logical-quota";
++    case Limit::raw_quota: return "raw-quota";
++    case Limit::unavailable_topology: return "unavailable-topology";
++  }
++  return "multiple";
++}
++
++const char* to_string(Exhaustion exhaustion) noexcept {
++  switch (exhaustion) {
++    case Exhaustion::none: return "none";
++    case Exhaustion::physical: return "physical";
++    case Exhaustion::quota: return "quota";
++    case Exhaustion::physical_and_quota: return "physical-and-quota";
++  }
++  return "unknown";
++}
++
++Computation compute(const CapacitySnapshot& snapshot, MountOptions options) {
++  Computation output;
++  output.error = validate_input(snapshot, options);
++  if (output.error != CapacityErrc::none) return output;
++
++  Stages stages;
++  for (const auto& device : snapshot.topology.devices) {
++    if (!accumulate_device(device, output.report.raw, stages)) {
++      output.error = CapacityErrc::capacity_overflow;
++      return output;
++    }
++  }
++  output.report.event_sequence = snapshot.event_sequence;
++  output.report.topology_generation = snapshot.topology.generation;
++  output.report.quota_generation = snapshot.quota.generation;
++  output.report.hot = endpoint(LayoutKind::hot, snapshot.topology.hot, snapshot,
++                               output.report.raw, stages);
++  output.report.cold = endpoint(LayoutKind::cold, snapshot.topology.cold,
++                                snapshot, output.report.raw, stages);
++  if (output.report.hot.available_logical_bytes >
++          kUnlimited - snapshot.quota.logical_used_bytes ||
++      output.report.cold.available_logical_bytes >
++          kUnlimited - snapshot.quota.logical_used_bytes) {
++    output.error = CapacityErrc::capacity_overflow;
++    return output;
++  }
++  output.report.raw.writable_headroom_bytes =
++      std::min(output.report.hot.available_raw_bytes,
++               output.report.cold.available_raw_bytes);
++  output.report.conservative_logical_free_bytes =
++      std::min(output.report.hot.available_logical_bytes,
++               output.report.cold.available_logical_bytes);
++  output.report.conservative_logical_total_bytes =
++      snapshot.quota.logical_used_bytes;
++  if (!add(output.report.conservative_logical_total_bytes,
++           output.report.conservative_logical_free_bytes)) {
++    output.error = CapacityErrc::capacity_overflow;
++    return output;
++  }
++  output.report.constraints =
++      output.report.hot.constraints | output.report.cold.constraints;
++  const bool physical_empty =
++      output.report.hot.exhaustion == Exhaustion::physical ||
++      output.report.hot.exhaustion == Exhaustion::physical_and_quota ||
++      output.report.cold.exhaustion == Exhaustion::physical ||
++      output.report.cold.exhaustion == Exhaustion::physical_and_quota;
++  const bool quota_empty =
++      output.report.hot.exhaustion == Exhaustion::quota ||
++      output.report.hot.exhaustion == Exhaustion::physical_and_quota ||
++      output.report.cold.exhaustion == Exhaustion::quota ||
++      output.report.cold.exhaustion == Exhaustion::physical_and_quota;
++  if (physical_empty && quota_empty) {
++    output.report.exhaustion = Exhaustion::physical_and_quota;
++  } else if (physical_empty) {
++    output.report.exhaustion = Exhaustion::physical;
++  } else if (quota_empty) {
++    output.report.exhaustion = Exhaustion::quota;
++  }
++
++  const auto physical_logical_free =
++      std::min(output.report.hot.physical_logical_free_bytes,
++               output.report.cold.physical_logical_free_bytes);
++  const auto free_blocks = physical_logical_free / options.block_size;
++  const auto available_blocks =
++      output.report.conservative_logical_free_bytes / options.block_size;
++  const auto used_blocks = snapshot.quota.logical_used_bytes == 0
++                               ? 0
++                               : 1U + (snapshot.quota.logical_used_bytes - 1U) /
++                                            options.block_size;
++  std::uint64_t blocks = used_blocks;
++  if (!add(blocks, free_blocks)) {
++    output.error = CapacityErrc::capacity_overflow;
++    return output;
++  }
++  output.report.mount = {blocks, free_blocks, available_blocks,
++                         options.files, options.free_files,
++                         options.block_size, options.name_max};
++  return output;
++}
++
++bool validate_report(const CapacitySnapshot& snapshot, MountOptions options,
++                     const CapacityReport& report) noexcept {
++  try {
++    const auto expected = compute(snapshot, options);
++    return expected && expected.report == report &&
++           report.mount.available_blocks <= report.mount.free_blocks &&
++           report.mount.free_blocks <= report.mount.blocks &&
++           report.conservative_logical_free_bytes <=
++               report.conservative_logical_total_bytes;
++  } catch (...) {
++    return false;
++  }
++}
++
++struct CapacityTracker::Impl {
++  mutable std::mutex mutex;
++  CapacitySnapshot state;
++  MountOptions options;
++  CapacityReport current;
++};
++
++CapacityTracker::CapacityTracker(CapacitySnapshot initial, MountOptions options,
++                                 CapacityReport report)
++    : impl_(std::make_unique<Impl>()) {
++  impl_->state = std::move(initial);
++  impl_->options = options;
++  impl_->current = std::move(report);
++}
++
++CapacityTracker::~CapacityTracker() = default;
++
++TrackerResult CapacityTracker::open(CapacitySnapshot initial,
++                                    MountOptions options) {
++  auto calculated = compute(initial, options);
++  if (!calculated) return {{}, calculated.error};
++  return {std::shared_ptr<CapacityTracker>(new CapacityTracker(
++              std::move(initial), options, std::move(calculated.report))),
++          CapacityErrc::none};
++}
++
++CapacitySnapshot CapacityTracker::snapshot() const {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state;
++}
++
++CapacityReport CapacityTracker::report() const {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->current;
++}
++
++int CapacityTracker::record_allocation(
++    std::uint64_t event_sequence, LayoutKind layout,
++    std::uint64_t logical_bytes, const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  if (event_sequence <= impl_->state.event_sequence) return ESTALE;
++  if (logical_bytes == 0 || charges.empty()) return EINVAL;
++  const auto& endpoint_now = select(impl_->current, layout);
++  std::uint64_t raw_bytes = 0;
++  std::set<std::string> charged;
++  for (const auto& charge : charges) {
++    if (charge.device_id.empty() || charge.raw_bytes == 0 ||
++        !charged.insert(charge.device_id).second ||
++        !add(raw_bytes, charge.raw_bytes)) {
++      return EINVAL;
++    }
++  }
++  if (logical_bytes > endpoint_now.quota_logical_remaining_bytes ||
++      raw_bytes > endpoint_now.quota_raw_remaining_bytes) {
++    return EDQUOT;
++  }
++  if (logical_bytes > endpoint_now.physical_logical_free_bytes ||
++      raw_bytes > endpoint_now.ordinary_raw_free_bytes ||
++      logical_bytes > ratio_floor(raw_bytes, endpoint_now.geometry.k,
++                                  endpoint_now.geometry.width())) {
++    return ENOSPC;
++  }
++
++  auto candidate = impl_->state;
++  for (const auto& charge : charges) {
++    const auto device = std::find_if(
++        candidate.topology.devices.begin(), candidate.topology.devices.end(),
++        [&](const auto& value) { return value.device_id == charge.device_id; });
++    if (device == candidate.topology.devices.end() || !device->eligible ||
++        charge.raw_bytes > device->total_bytes - device->used_bytes) {
++      return ENOSPC;
++    }
++    const auto watermark_ceiling = percentage(
++        device->total_bytes, device->critical_watermark_percent);
++    const auto repair_ceiling =
++        device->total_bytes - device->repair_reserved_bytes;
++    const auto ceiling = std::min(watermark_ceiling, repair_ceiling);
++    if (device->used_bytes > ceiling ||
++        charge.raw_bytes > ceiling - device->used_bytes) {
++      return ENOSPC;
++    }
++    device->used_bytes += charge.raw_bytes;
++  }
++  if (!add(candidate.quota.logical_used_bytes, logical_bytes) ||
++      !add(candidate.quota.raw_used_bytes, raw_bytes)) {
++    return EOVERFLOW;
++  }
++  candidate.event_sequence = event_sequence;
++  const auto calculated = compute(candidate, impl_->options);
++  if (!calculated) return errno_for(calculated.error);
++  impl_->state = std::move(candidate);
++  impl_->current = calculated.report;
++  return 0;
++}
++
++int CapacityTracker::record_release(
++    std::uint64_t event_sequence, std::uint64_t logical_bytes,
++    const std::vector<DeviceCharge>& charges) {
++  std::lock_guard lock(impl_->mutex);
++  if (event_sequence <= impl_->state.event_sequence) return ESTALE;
++  if (logical_bytes == 0 || charges.empty()) return EINVAL;
++  auto candidate = impl_->state;
++  std::uint64_t raw_bytes = 0;
++  std::set<std::string> released;
++  for (const auto& charge : charges) {
++    if (charge.device_id.empty() || charge.raw_bytes == 0 ||
++        !released.insert(charge.device_id).second ||
++        !add(raw_bytes, charge.raw_bytes)) {
++      return EINVAL;
++    }
++    const auto device = std::find_if(
++        candidate.topology.devices.begin(), candidate.topology.devices.end(),
++        [&](const auto& value) { return value.device_id == charge.device_id; });
++    if (device == candidate.topology.devices.end() ||
++        charge.raw_bytes > device->used_bytes) {
++      return EINVAL;
++    }
++    device->used_bytes -= charge.raw_bytes;
++  }
++  if (logical_bytes > candidate.quota.logical_used_bytes ||
++      raw_bytes > candidate.quota.raw_used_bytes) {
++    return EINVAL;
++  }
++  candidate.quota.logical_used_bytes -= logical_bytes;
++  candidate.quota.raw_used_bytes -= raw_bytes;
++  candidate.event_sequence = event_sequence;
++  const auto calculated = compute(candidate, impl_->options);
++  if (!calculated) return errno_for(calculated.error);
++  impl_->state = std::move(candidate);
++  impl_->current = calculated.report;
++  return 0;
++}
++
++int CapacityTracker::replace_topology(std::uint64_t event_sequence,
++                                      TopologySnapshot topology) {
++  std::lock_guard lock(impl_->mutex);
++  if (event_sequence <= impl_->state.event_sequence ||
++      topology.generation <= impl_->state.topology.generation) {
++    return ESTALE;
++  }
++  auto candidate = impl_->state;
++  candidate.event_sequence = event_sequence;
++  candidate.topology = std::move(topology);
++  const auto calculated = compute(candidate, impl_->options);
++  if (!calculated) return errno_for(calculated.error);
++  impl_->state = std::move(candidate);
++  impl_->current = calculated.report;
++  return 0;
++}
++
++int CapacityTracker::replace_quota(std::uint64_t event_sequence,
++                                   QuotaSnapshot quota) {
++  std::lock_guard lock(impl_->mutex);
++  if (event_sequence <= impl_->state.event_sequence ||
++      quota.generation <= impl_->state.quota.generation) {
++    return ESTALE;
++  }
++  auto candidate = impl_->state;
++  candidate.event_sequence = event_sequence;
++  candidate.quota = std::move(quota);
++  const auto calculated = compute(candidate, impl_->options);
++  if (!calculated) return errno_for(calculated.error);
++  impl_->state = std::move(candidate);
++  impl_->current = calculated.report;
++  return 0;
++}
++
++int CapacityTracker::reconcile(CapacitySnapshot authoritative) {
++  std::lock_guard lock(impl_->mutex);
++  if (authoritative.event_sequence < impl_->state.event_sequence ||
++      authoritative.topology.generation < impl_->state.topology.generation ||
++      authoritative.quota.generation < impl_->state.quota.generation) {
++    return ESTALE;
++  }
++  const auto calculated = compute(authoritative, impl_->options);
++  if (!calculated) return errno_for(calculated.error);
++  impl_->state = std::move(authoritative);
++  impl_->current = calculated.report;
++  return 0;
++}
++
++}  // namespace harnessfs::client::statfs
+diff --git a/tests/cpp/client/statfs/hfs-module.cmake b/tests/cpp/client/statfs/hfs-module.cmake
+new file mode 100644
+index 0000000..ed4d327
+--- /dev/null
++++ b/tests/cpp/client/statfs/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_statfs_contract
++  TYPE TEST
++  SOURCES statfs_contract_test.cc
++  MODULE_DEPENDENCIES client_statfs
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_statfs_contract
++    PROPERTIES LABELS "cpp;unit;client-statfs;capacity" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/statfs/statfs_contract_test.cc b/tests/cpp/client/statfs/statfs_contract_test.cc
+new file mode 100644
+index 0000000..e569e7c
+--- /dev/null
++++ b/tests/cpp/client/statfs/statfs_contract_test.cc
+@@ -0,0 +1,378 @@
++#include <harnessfs/client/statfs/statfs.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <cstdint>
++#include <iostream>
++#include <limits>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace capacity = harnessfs::client::statfs;
++
++namespace {
++
++int failures;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++capacity::DeviceState device(std::string node, std::string id,
++                             std::uint64_t total, std::uint64_t used,
++                             std::uint64_t repair,
++                             std::uint8_t watermark = 90,
++                             bool eligible = true) {
++  return {std::move(node), std::move(id), total, used, repair, watermark,
++          eligible};
++}
++
++capacity::CapacitySnapshot heterogeneous() {
++  capacity::CapacitySnapshot snapshot;
++  snapshot.event_sequence = 7;
++  snapshot.topology.generation = 11;
++  snapshot.topology.hot = {1, 2};
++  snapshot.topology.cold = {2, 2};
++  snapshot.topology.devices = {
++      device("a", "a0", 1000, 100, 100),
++      device("a", "a1", 500, 50, 50),
++      device("b", "b0", 1000, 100, 100),
++      device("c", "c0", 2000, 200, 200),
++      device("d", "d0", 500, 50, 50),
++  };
++  snapshot.quota = {13, 100, 200, 700, 1400};
++  return snapshot;
++}
++
++void positive_heterogeneous_report_is_internally_consistent() {
++  const auto snapshot = heterogeneous();
++  const auto result = capacity::compute(snapshot, {1, 255, 1000, 750});
++  CHECK(result);
++  if (!result) return;
++  const auto& report = result.report;
++  CHECK(report.event_sequence == 7);
++  CHECK(report.topology_generation == 11);
++  CHECK(report.quota_generation == 13);
++  CHECK(report.raw.discovered_total_bytes == 5000);
++  CHECK(report.raw.discovered_used_bytes == 500);
++  CHECK(report.raw.discovered_free_bytes == 4500);
++  CHECK(report.raw.discovered_total_bytes ==
++        report.raw.discovered_used_bytes + report.raw.discovered_free_bytes);
++  CHECK(report.raw.eligible_total_bytes == 5000);
++  CHECK(report.raw.eligible_free_bytes == 4500);
++  CHECK(report.raw.watermark_headroom_bytes == 4000);
++  CHECK(report.raw.repair_headroom_bytes == 4000);
++  CHECK(report.raw.ordinary_headroom_bytes == 4000);
++  CHECK(report.raw.writable_headroom_bytes == 1200);
++
++  CHECK(report.hot.placement_raw_total_bytes == 4500);
++  CHECK(report.hot.logical_capacity_bytes == 1500);
++  CHECK(report.hot.placement_raw_free_bytes == 4050);
++  CHECK(report.hot.repair_raw_free_bytes == 3600);
++  CHECK(report.hot.ordinary_raw_free_bytes == 3600);
++  CHECK(report.hot.physical_logical_free_bytes == 1200);
++  CHECK(report.hot.quota_raw_remaining_bytes == 1200);
++  CHECK(report.hot.quota_logical_remaining_bytes == 600);
++  CHECK(report.hot.available_raw_bytes == 1200);
++  CHECK(report.hot.available_logical_bytes == 400);
++  CHECK(report.hot.effective_logical_total_bytes == 500);
++  CHECK(capacity::has_limit(report.hot.constraints,
++                            capacity::Limit::raw_quota));
++  CHECK(capacity::has_limit(report.hot.limiting_cause,
++                            capacity::Limit::raw_quota));
++
++  CHECK(report.cold.placement_raw_total_bytes == 2000);
++  CHECK(report.cold.logical_capacity_bytes == 1000);
++  CHECK(report.cold.placement_raw_free_bytes == 1800);
++  CHECK(report.cold.repair_raw_free_bytes == 1600);
++  CHECK(report.cold.ordinary_raw_free_bytes == 1600);
++  CHECK(report.cold.physical_logical_free_bytes == 800);
++  CHECK(report.cold.available_raw_bytes == 1200);
++  CHECK(report.cold.available_logical_bytes == 600);
++  CHECK(report.cold.stranded_free_bytes == 2700);
++  CHECK(capacity::has_limit(report.cold.limiting_cause,
++                            capacity::Limit::raw_quota));
++  CHECK(capacity::has_limit(report.cold.limiting_cause,
++                            capacity::Limit::logical_quota));
++
++  CHECK(report.conservative_logical_free_bytes == 400);
++  CHECK(report.conservative_logical_total_bytes == 500);
++  CHECK(report.mount.block_size == 1);
++  CHECK(report.mount.blocks == 900);
++  CHECK(report.mount.free_blocks == 800);
++  CHECK(report.mount.available_blocks == 400);
++  CHECK(report.mount.available_blocks <= report.mount.free_blocks);
++  CHECK(report.mount.free_blocks <= report.mount.blocks);
++  CHECK(report.mount.files == 1000 && report.mount.free_files == 750);
++  CHECK(capacity::validate_report(snapshot, {1, 255, 1000, 750}, report));
++
++  auto tampered = report;
++  ++tampered.mount.available_blocks;
++  CHECK(!capacity::validate_report(snapshot, {1, 255, 1000, 750}, tampered));
++}
++
++capacity::CapacitySnapshot near_full() {
++  capacity::CapacitySnapshot snapshot;
++  snapshot.event_sequence = 1;
++  snapshot.topology.generation = 1;
++  snapshot.topology.hot = {1, 1};
++  snapshot.topology.cold = {1, 2};
++  snapshot.topology.devices = {
++      device("a", "a", 1000, 899, 50),
++      device("b", "b", 1000, 899, 50),
++      device("c", "c", 1000, 899, 50),
++  };
++  snapshot.quota.generation = 1;
++  return snapshot;
++}
++
++void event_updates_move_headroom_in_the_right_direction_and_converge() {
++  auto opened = capacity::CapacityTracker::open(near_full(), {1});
++  CHECK(opened);
++  if (!opened) return;
++  auto tracker = opened.tracker;
++  const auto initial = tracker->report();
++  CHECK(initial.conservative_logical_free_bytes == 1);
++  CHECK(initial.exhaustion == capacity::Exhaustion::none);
++
++  const std::vector<capacity::DeviceCharge> stripe{{"a", 1}, {"b", 1},
++                                                    {"c", 1}};
++  CHECK(tracker->record_allocation(2, capacity::LayoutKind::cold, 1, stripe) ==
++        0);
++  const auto allocated = tracker->report();
++  CHECK(allocated.raw.discovered_used_bytes ==
++        initial.raw.discovered_used_bytes + 3);
++  CHECK(allocated.conservative_logical_free_bytes == 0);
++  CHECK(allocated.mount.available_blocks == 0);
++  CHECK(allocated.exhaustion == capacity::Exhaustion::physical);
++  CHECK(tracker->record_allocation(2, capacity::LayoutKind::cold, 1, stripe) ==
++        ESTALE);
++
++  CHECK(tracker->record_release(3, 1, stripe) == 0);
++  const auto released = tracker->report();
++  CHECK(released.conservative_logical_free_bytes ==
++        initial.conservative_logical_free_bytes);
++  CHECK(released.raw.discovered_used_bytes ==
++        initial.raw.discovered_used_bytes);
++
++  auto tight = tracker->snapshot().quota;
++  tight.generation = 2;
++  tight.logical_limit_bytes = 0;
++  CHECK(tracker->replace_quota(4, tight) == 0);
++  const auto quota_full = tracker->report();
++  CHECK(quota_full.exhaustion == capacity::Exhaustion::quota);
++  CHECK(quota_full.mount.free_blocks == 1);
++  CHECK(quota_full.mount.available_blocks == 0);
++  CHECK(capacity::has_limit(quota_full.constraints,
++                            capacity::Limit::logical_quota));
++  CHECK(tracker->record_allocation(5, capacity::LayoutKind::cold, 1, stripe) ==
++        EDQUOT);
++
++  tight.generation = 3;
++  tight.logical_limit_bytes = 1000;
++  CHECK(tracker->replace_quota(5, tight) == 0);
++  CHECK(tracker->report().conservative_logical_free_bytes == 1);
++
++  auto expanded = tracker->snapshot().topology;
++  expanded.generation = 2;
++  for (auto& value : expanded.devices) value.used_bytes = 800;
++  CHECK(tracker->replace_topology(6, expanded) == 0);
++  CHECK(tracker->report().conservative_logical_free_bytes == 100);
++
++  auto unavailable = expanded;
++  unavailable.generation = 3;
++  unavailable.devices.back().eligible = false;
++  CHECK(tracker->replace_topology(7, unavailable) == 0);
++  CHECK(tracker->report().conservative_logical_free_bytes == 0);
++  CHECK(capacity::has_limit(tracker->report().cold.constraints,
++                            capacity::Limit::unavailable_topology));
++
++  auto authoritative = tracker->snapshot();
++  authoritative.event_sequence = 8;
++  authoritative.topology.generation = 4;
++  for (auto& value : authoritative.topology.devices) {
++    value.eligible = true;
++    value.used_bytes = 850;
++  }
++  const auto independently_recomputed = capacity::compute(authoritative, {1});
++  CHECK(independently_recomputed);
++  CHECK(tracker->reconcile(authoritative) == 0);
++  CHECK(tracker->report() == independently_recomputed.report);
++  CHECK(tracker->report().conservative_logical_free_bytes == 50);
++  CHECK(tracker->reconcile(near_full()) == ESTALE);
++}
++
++void watermark_repair_and_quota_constraints_remain_distinct() {
++  auto snapshot = near_full();
++  snapshot.event_sequence = 10;
++  for (auto& value : snapshot.topology.devices) {
++    value.used_bytes = 700;
++    value.repair_reserved_bytes = 250;
++  }
++  auto repair_limited = capacity::compute(snapshot, {1});
++  CHECK(repair_limited);
++  CHECK(repair_limited.report.raw.eligible_free_bytes == 900);
++  CHECK(repair_limited.report.raw.watermark_headroom_bytes == 600);
++  CHECK(repair_limited.report.raw.repair_headroom_bytes == 150);
++  CHECK(repair_limited.report.raw.ordinary_headroom_bytes == 150);
++  CHECK(repair_limited.report.conservative_logical_free_bytes == 50);
++  CHECK(capacity::has_limit(repair_limited.report.constraints,
++                            capacity::Limit::repair_reserve));
++
++  for (auto& value : snapshot.topology.devices) {
++    value.repair_reserved_bytes = 50;
++  }
++  auto watermark_limited = capacity::compute(snapshot, {1});
++  CHECK(watermark_limited);
++  CHECK(watermark_limited.report.raw.watermark_headroom_bytes == 600);
++  CHECK(watermark_limited.report.raw.repair_headroom_bytes == 750);
++  CHECK(watermark_limited.report.conservative_logical_free_bytes == 200);
++  CHECK(capacity::has_limit(watermark_limited.report.constraints,
++                            capacity::Limit::watermark));
++
++  snapshot.quota.generation = 2;
++  snapshot.quota.logical_used_bytes = 10;
++  snapshot.quota.raw_used_bytes = 30;
++  snapshot.quota.logical_limit_bytes = 10;
++  snapshot.quota.raw_limit_bytes.reset();
++  const auto logical_quota = capacity::compute(snapshot, {1});
++  CHECK(logical_quota);
++  CHECK(logical_quota.report.exhaustion == capacity::Exhaustion::quota);
++  CHECK(logical_quota.report.mount.free_blocks == 200);
++  CHECK(logical_quota.report.mount.available_blocks == 0);
++  CHECK(!capacity::has_limit(logical_quota.report.constraints,
++                             capacity::Limit::raw_quota));
++
++  snapshot.quota.logical_limit_bytes.reset();
++  snapshot.quota.raw_limit_bytes = 30;
++  const auto raw_quota = capacity::compute(snapshot, {1});
++  CHECK(raw_quota);
++  CHECK(raw_quota.report.exhaustion == capacity::Exhaustion::quota);
++  CHECK(capacity::has_limit(raw_quota.report.constraints,
++                            capacity::Limit::raw_quota));
++
++  for (auto& value : snapshot.topology.devices) value.used_bytes = 900;
++  snapshot.quota.logical_limit_bytes = 10;
++  const auto both = capacity::compute(snapshot, {1});
++  CHECK(both);
++  CHECK(both.report.exhaustion == capacity::Exhaustion::physical_and_quota);
++}
++
++std::uint64_t brute_force_raw(const std::vector<std::uint64_t>& capacities,
++                              std::uint8_t width) {
++  if (capacities.size() < width) return 0;
++  std::uint64_t sum = 0;
++  for (const auto value : capacities) sum += value;
++  std::uint64_t best = 0;
++  for (std::uint64_t line = 0; line <= sum / width; ++line) {
++    std::uint64_t supplied = 0;
++    for (const auto value : capacities) supplied += std::min(value, line);
++    if (supplied >= line * width) best = line;
++  }
++  return best * width;
++}
++
++void small_heterogeneous_grid_matches_independent_water_filling() {
++  const std::vector<std::uint64_t> sizes{1, 2, 5, 9};
++  for (std::size_t node_count = 2; node_count <= 4; ++node_count) {
++    std::size_t cases = 1;
++    for (std::size_t index = 0; index < node_count; ++index) {
++      cases *= sizes.size();
++    }
++    for (std::size_t encoded = 0; encoded < cases; ++encoded) {
++      auto value = encoded;
++      capacity::CapacitySnapshot snapshot;
++      snapshot.topology.hot = {1, 1};
++      snapshot.topology.cold =
++          {static_cast<std::uint8_t>(node_count - 1), 1};
++      std::vector<std::uint64_t> selected;
++      for (std::size_t index = 0; index < node_count; ++index) {
++        const auto bytes = sizes[value % sizes.size()];
++        value /= sizes.size();
++        selected.push_back(bytes);
++        snapshot.topology.devices.push_back(device(
++            "n" + std::to_string(index), "d" + std::to_string(index),
++            bytes, 0, 0, 100));
++      }
++      auto calculated = capacity::compute(snapshot, {1});
++      CHECK(calculated);
++      if (!calculated) continue;
++      CHECK(calculated.report.hot.placement_raw_total_bytes ==
++            brute_force_raw(selected, 2));
++      CHECK(calculated.report.cold.placement_raw_total_bytes ==
++            brute_force_raw(selected,
++                            static_cast<std::uint8_t>(node_count)));
++      CHECK(capacity::validate_report(snapshot, {1}, calculated.report));
++
++      std::reverse(snapshot.topology.devices.begin(),
++                   snapshot.topology.devices.end());
++      CHECK(capacity::compute(snapshot, {1}).report == calculated.report);
++    }
++  }
++}
++
++void malformed_and_overflowing_inputs_fail_closed() {
++  auto snapshot = near_full();
++  snapshot.topology.devices[0].used_bytes = 1001;
++  CHECK(capacity::compute(snapshot).error ==
++        capacity::CapacityErrc::invalid_device);
++  snapshot = near_full();
++  snapshot.topology.devices[1].device_id = "a";
++  CHECK(capacity::compute(snapshot).error ==
++        capacity::CapacityErrc::duplicate_device);
++  snapshot = near_full();
++  snapshot.topology.cold = {0, 2};
++  CHECK(capacity::compute(snapshot).error ==
++        capacity::CapacityErrc::invalid_geometry);
++  snapshot = near_full();
++  CHECK(capacity::compute(snapshot, {3}).error ==
++        capacity::CapacityErrc::invalid_mount_options);
++
++  snapshot = near_full();
++  snapshot.topology.devices = {
++      device("a", "a", std::numeric_limits<std::uint64_t>::max(), 0, 0,
++             100),
++      device("b", "b", 1, 0, 0, 100),
++  };
++  snapshot.topology.hot = {1, 1};
++  snapshot.topology.cold = {1, 1};
++  CHECK(capacity::compute(snapshot, {1}).error ==
++        capacity::CapacityErrc::capacity_overflow);
++
++  snapshot = near_full();
++  for (auto& value : snapshot.topology.devices) value.eligible = false;
++  const auto unavailable = capacity::compute(snapshot, {1});
++  CHECK(unavailable);
++  CHECK(unavailable.report.conservative_logical_free_bytes == 0);
++  CHECK(unavailable.report.exhaustion == capacity::Exhaustion::physical);
++  CHECK(capacity::has_limit(unavailable.report.constraints,
++                            capacity::Limit::unavailable_topology));
++  CHECK(std::string_view(capacity::to_string(capacity::CapacityErrc::none)) ==
++        "none");
++  CHECK(std::string_view(capacity::to_string(
++            capacity::Exhaustion::physical_and_quota)) ==
++        "physical-and-quota");
++}
++
++}  // namespace
++
++int main() {
++  positive_heterogeneous_report_is_internally_consistent();
++  event_updates_move_headroom_in_the_right_direction_and_converge();
++  watermark_repair_and_quota_constraints_remain_distinct();
++  small_heterogeneous_grid_matches_independent_water_filling();
++  malformed_and_overflowing_inputs_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " statfs contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "client statfs capacity contract passed\n";
++  return 0;
++}

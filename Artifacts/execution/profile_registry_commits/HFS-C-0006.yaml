@@ -1,0 +1,51 @@
+{
+  "acceptance_transaction_path": "m/0006/1786309364-72a32484/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0006/acceptance.yaml",
+  "accepted_evidence_sha256": "e0fe4ec33fe033c276d9e7570e4326b3001df6782aa9bbdbd27ff0f257f29d2a",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "claim_id": "hfs-c-0006-1786307050-18befeaef4",
+  "committed_at": "2026-08-09T21:08:52+00:00",
+  "integration_card_sha256": "a92c36f560ed7ee8b13aeae336409788cda5282bff76c953eb0e5d30b735f6b2",
+  "integration_id": "master-hfs-c-0006-1786309364-72a32484",
+  "item_id": "HFS-C-0006",
+  "new_registry_digest": "cf538a9d62783a413d2e75f0c5515985ef5cd788dc4d6ad7d154599972a8af5c",
+  "old_registry_digest": "b2661e19edf335929e5abb0dad0b7d365ee5238f0dd302668515592b9183284e",
+  "profile_entries": {
+    "placement-property": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/placement/planner.hpp",
+        "src/placement/planner.cc",
+        "tests/cpp/placement/planner_contract_test.cc"
+      ],
+      "oracle": "exit 0; exactly cpp.placement_contract passes its exhaustive two-, three-, and four-node capacity grid and its arbitrary-N RAID5/RAID6 property matrix, proving deterministic tables, one shard per node, device and node capacity accounting, width<=6, load error<=1 byte, exact Community N=2..4 certification gates, and plan-only N>=5 authority",
+      "producer": "HFS-C-0006"
+    }
+  },
+  "profile_names": [
+    "placement-property"
+  ],
+  "record_digest": "42e554d773b397b38cfd26fedab573c884b874b5dbcc89e86c9398d8b648c7fe",
+  "registry_after_sha256": "1b1e85be1accefd5f08622ec48ce9a6f0b6d919c70905cdb11fe6ad3186524d8",
+  "registry_before_sha256": "cca6443cebcb7cdd8d212e7baddbd2c76257e92137fdcd2217f6f317846a37fa",
+  "schema_version": 1,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "committed"
+}

@@ -1,0 +1,110 @@
+{
+  "active_phase": "community",
+  "app_server_workers": "forbidden",
+  "authoritative_blueprint": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-1c7c21bc-c9fe-48c2-a2ae-738de7b82624",
+  "authority_pin_keys": [
+    "release_run_id",
+    "active_phase",
+    "authoritative_path",
+    "authority_epoch",
+    "blueprint_generation",
+    "blueprint_digest",
+    "validation_registry_digest",
+    "spec_digest"
+  ],
+  "base_validation_registry_digest": "573d12346e3fc9df4b7b4f85f0fb667af15278bd9f7878d878b0b9367d29cef6",
+  "blueprint_digest_algorithm": "canonical_authority_text_v2",
+  "blueprint_generation": 1,
+  "blueprint_structural_digest": "95c1e37f4ffc2194d5071f276adc6e51bf1e1cc09e531c73703b30a506c32317",
+  "bootstrap_setup_card_path": "Artifacts/execution/bootstrap/setup_card.json",
+  "canonical_repo": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "3398edb8344c2137074d7f856b63ff9e7731c23b27d7be82f9e651a0db2f280c",
+  "caps": {
+    "authenticated_live": 12,
+    "integration": 1,
+    "launch_fanout": 4,
+    "logical_claims": 12,
+    "running_turns": 12,
+    "starting": 12,
+    "validator_cpu": 8
+  },
+  "claim_schema": "harnessfs-community-claim-authority-v2",
+  "codex_binary": "/home/sansha/.local/node_modules/.bin/codex",
+  "codex_process_isolation": "one_process_tree_per_claim",
+  "codex_state_isolation": "one_writable_home_per_claim",
+  "community_id_ledger_digest": "fd3b46623a95042bf2f5b3fee6d88c7024c9aa78b1b18302831d441d38d95d00",
+  "community_id_ledger_path": "Artifacts/execution/id_reservations.yaml",
+  "completion": {
+    "evidence": "Artifacts/evidence",
+    "final_item": "HFS-C-0060",
+    "gantt": "Docs/HarnessFS_Community_Gantt.md",
+    "handoffs": "Artifacts/handoffs",
+    "status": "Artifacts/execution/status.yaml"
+  },
+  "enterprise_spec_digest": "71ce87790d9c53147dda5786a38ee993a653d018a53e577948892c2697ec29bb",
+  "enterprise_spec_path": "Artifacts/enterprise/execution/spec.yaml",
+  "git_branch": "main",
+  "git_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "graph_wals": {
+    "community": {
+      "digest": "e3af77c20aae49fd13d820c4f86811d332ee066b4639861472ca16e335d06d49",
+      "path": "Artifacts/execution/graph_mutations/0-1.wal"
+    },
+    "enterprise": {
+      "digest": "2f286c4247948db432cdab66fa0cb751da49cda6a287052880cdd184ba65d622",
+      "path": "Artifacts/enterprise/execution/graph_mutations/0-1.wal"
+    }
+  },
+  "host_admission": {
+    "max_load_per_cpu": 0.9,
+    "max_process_fraction": 0.8,
+    "min_available_memory_bytes_per_lane": 1073741824,
+    "min_free_disk_bytes": 214748364800
+  },
+  "master_schema": "harnessfs-community-master-authority-v2",
+  "old_run_archive_digest": "a2ab354335025528a04117bf2958605c067246716a602ffdccab10060da34730",
+  "old_run_archive_path": "Artifacts/execution/run_history/legacy-preauthority-1f36c4fd36b0c80c/manifest.json",
+  "project": "HarnessFS Community",
+  "release_run_id": "community-20260809T142137Z-d179a6dd22",
+  "remote_validation": {
+    "bytes_each": 1099511627776,
+    "host": "192.168.50.220",
+    "local_storage_file": "/home/sansha/.local/share/harnessfs-community/storage/node-local.img",
+    "namespace": "/hfs",
+    "remote_storage_file": "/home/sansha/.local/share/harnessfs-community/storage/node-remote.img",
+    "ssh_key": "/home/sansha/.ssh/harnessfs_execution_ed25519",
+    "user": "sansha"
+  },
+  "result_schema": "harnessfs-community-result-authority-v2",
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_mode": "community_only",
+  "runtime_root": "/home/sansha/.local/state/hfc/d179a6dd22",
+  "scheduler": {
+    "cadence_seconds": 120,
+    "claim_deadline_seconds": 21600,
+    "cron_marker": "HARNESSFS_COMMUNITY_EXECUTION_V1",
+    "startup_deadline_seconds": 90,
+    "tick_budget_seconds": 105
+  },
+  "schema_version": 2,
+  "sealed_successor_digest": "01b7134076c2efd97af1725d84458e154b39a9c4073aa306a419f596c627362e",
+  "sealed_successor_path": "Artifacts/enterprise/execution/sealed_successor.yaml",
+  "selector_digest": "bd90798b206598ff3e6c4a5f1aaf45319a23d479db42a7c8b2d0c1085168ed41",
+  "selector_path": "Artifacts/execution/blueprint_state.yaml",
+  "source_snapshot_path": "Artifacts/execution/bootstrap/source_snapshot.json",
+  "spec_core_digest": "5989c1887a678a27b9894594a44b25c72d236af52117c440d02315f9e9aebc06",
+  "spec_digest": "408ce1a475ad92ff7337ecaf4833fee9d02e6a6b675400678862dbf6b1a391a5",
+  "tmux_binary": "/usr/bin/tmux",
+  "validation_registry_path": "Artifacts/execution/validation_registry.yaml",
+  "worker_goal_command": "/goal",
+  "worker_transport": "tmux_codex_tui"
+}

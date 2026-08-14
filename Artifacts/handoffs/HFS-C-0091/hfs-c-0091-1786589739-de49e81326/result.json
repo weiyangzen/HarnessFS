@@ -1,0 +1,197 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tools/release/sbom/.gitignore",
+    "tools/release/sbom/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0091-1786589739-de49e81326",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0091-validation.HtzrBn",
+      "result": "Fresh isolated offline Rust build profile passed; all 17 registered locked Rust tool targets built successfully."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0091-validation.HtzrBn",
+      "result": "Fresh isolated offline Rust unit profile passed 19/19 tests, including rust.community_release and package.community_release_metadata."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0091-validation.HtzrBn",
+      "result": "Exact package-label selector passed 5/5 tests in the freshly configured C++ unit tree, including package.community_release_metadata."
+    }
+  ],
+  "completed_at_epoch": 1786590576,
+  "item_id": "HFS-C-0091",
+  "loc_report": {
+    "additions": 10,
+    "current_patch": {
+      "additions": 1822,
+      "deletions": 1525,
+      "files": [
+        {
+          "additions": 3,
+          "deletions": 3,
+          "path": "provenance/harnessfs-community.source.intoto.json"
+        },
+        {
+          "additions": 1809,
+          "deletions": 1521,
+          "path": "sbom/harnessfs-community.spdx.json"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tools/release/sbom/.gitignore"
+        },
+        {
+          "additions": 9,
+          "deletions": 1,
+          "path": "tools/release/sbom/src/lib.rs"
+        }
+      ],
+      "patch_sha256": "379c93b9a20526c27fac22c3d34b805efac25a41930a38e7799abd639c4b2b79"
+    },
+    "deletions": 1,
+    "events": [
+      {
+        "additions": 10,
+        "attempt": 0,
+        "deletions": 1,
+        "files": [
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tools/release/sbom/.gitignore"
+          },
+          {
+            "additions": 9,
+            "deletions": 1,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 3,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 3,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "bcdb2b9cd96d0035476237008bc5536e3dd79c8c55d56b5c67cc102e99511e5c"
+            },
+            "output_sha256": "65311109824716bf5bf88f0ac5d2d196c968924427bb0a70a1667ea7fcd090b9",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 1809,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 1521,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "bcdb2b9cd96d0035476237008bc5536e3dd79c8c55d56b5c67cc102e99511e5c"
+            },
+            "output_sha256": "b3c50425741d3076a96163d03ae2b55567d19ec5091049f22fe2aec6a24f5e0a",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "379c93b9a20526c27fac22c3d34b805efac25a41930a38e7799abd639c4b2b79",
+        "physical_additions": 1822,
+        "physical_deletions": 1525,
+        "physical_total": 3347,
+        "total": 11
+      }
+    ],
+    "files": [
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tools/release/sbom/.gitignore"
+      },
+      {
+        "additions": 9,
+        "deletions": 1,
+        "path": "tools/release/sbom/src/lib.rs"
+      }
+    ],
+    "generated_output_loc_policy": {
+      "classification": "deterministic_generated_output_v1",
+      "generator_paths": [
+        "tools/release/sbom/src/lib.rs"
+      ],
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ],
+      "required_validation_profiles": [
+        "rust-unit"
+      ],
+      "schema_version": 1
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4600,
+    "total": 11
+  },
+  "patch_sha256": "379c93b9a20526c27fac22c3d34b805efac25a41930a38e7799abd639c4b2b79",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786589739-de49e81326",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

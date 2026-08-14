@@ -1,0 +1,187 @@
+diff --git a/benchmarks/analysis/src/lib.rs b/benchmarks/analysis/src/lib.rs
+index fccd919..d26b63c 100644
+--- a/benchmarks/analysis/src/lib.rs
++++ b/benchmarks/analysis/src/lib.rs
+@@ -12,6 +12,10 @@ use std::fmt;
+ pub const SCHEMA_VERSION: &str = "harnessfs-community-evidence-v1";
+ pub const SEALED_PROTOCOL_SHA256: &str =
+     "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7";
++/// The randomization seed is part of the sealed community protocol.  Keeping
++/// it here prevents a bundle from silently selecting a different oracle while
++/// retaining the same protocol digest.
++pub const SEALED_BOOTSTRAP_SEED: u64 = 75_239_429;
+ pub const STABLE_DURABILITY: &str = "stable-all-required-members-v1";
+ pub const BOOTSTRAP_RESAMPLES: usize = 10_000;
+ pub const PRACTICAL_MARGIN: f64 = 0.05;
+@@ -386,9 +390,15 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     if manifest.protocol_sha256 != anchor.protocol_sha256 { issue(issues, "protocol_changed", "protocol_sha256", "evidence is not bound to the sealed protocol"); }
+     if manifest.preregistration_sha256 != anchor.preregistration_sha256 { issue(issues, "preregistration_changed", "preregistration_sha256", "run preregistration digest differs from the trusted seal"); }
+     if manifest.protocol_sha256.to_hex() != SEALED_PROTOCOL_SHA256 { issue(issues, "protocol_changed", "protocol_sha256", "protocol digest is not the immutable community seal"); }
++    if manifest.sealed_at == 0 || manifest.scored_results_not_before == 0 || manifest.observed_at == 0 {
++        issue(issues, "protocol_changed", "timestamp_order", "seal and observation timestamps must be positive");
++    }
+     if manifest.sealed_at >= manifest.scored_results_not_before { issue(issues, "protocol_changed", "timestamp_order", "scored results must be strictly after the protocol seal"); }
+     if manifest.observed_at < manifest.scored_results_not_before { issue(issues, "post_result_protocol_change", "observed_at", "result was observed before scored_results_not_before"); }
+     if manifest.bootstrap_seed == 0 { issue(issues, "invalid_oracle", "bootstrap_seed", "bootstrap seed must be non-zero"); }
++    if manifest.bootstrap_seed != SEALED_BOOTSTRAP_SEED {
++        issue(issues, "protocol_changed", "bootstrap_seed", "bootstrap seed differs from the sealed community protocol");
++    }
+     if manifest.repetitions == 0 { issue(issues, "incomplete", "repetitions", "at least one independently reset block is required"); }
+     if manifest.practical_margin_ppm != 50_000 { issue(issues, "protocol_changed", "practical_margin", "practical margin must remain the sealed 0.05"); }
+     if manifest.systems.len() != expected_systems().len() { issue(issues, "altered_systems", "systems", "the sealed five-system order is required"); }
+@@ -398,6 +408,8 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+             _ => issue(issues, "altered_systems", index.to_string(), format!("expected {id} with role {}", role.as_str())),
+         }
+     }
++    if manifest.cells.is_empty() { issue(issues, "incomplete", "cells", "at least one benchmark cell is required"); }
++    if manifest.blocks.is_empty() { issue(issues, "incomplete", "blocks", "at least one paired reset block is required"); }
+     let mut cell_ids = BTreeSet::new();
+     for cell in &manifest.cells {
+         if !cell_ids.insert(cell.id) { issue(issues, "duplicate_cell", cell.id.to_hex(), "cell identity occurs more than once"); }
+@@ -411,6 +423,12 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+         if !cell_set.contains(&block.cell_id) { issue(issues, "altered_block", block.id.clone(), "block references an unknown cell"); }
+         if !block_ids.insert((block.cell_id, block.id.clone())) { issue(issues, "duplicate_repetition", block.id.clone(), "paired block occurs more than once"); }
+         if block.id != block.derived_id().to_hex() { issue(issues, "altered_repetition", block.id.clone(), "block id does not match repetition and fault identity"); }
++        if block.repetition >= manifest.repetitions && manifest.repetitions != 0 {
++            issue(issues, "altered_repetition", block.id.clone(), "block repetition is outside the sealed repetition range");
++        }
++    }
++    if manifest.blocks.windows(2).any(|pair| (pair[0].cell_id, pair[0].id.as_str()) > (pair[1].cell_id, pair[1].id.as_str())) {
++        issue(issues, "altered_blocks", "order", "blocks must use canonical cell and block-id order");
+     }
+     for cell in &manifest.cells {
+         let cell_blocks: Vec<_> = manifest.blocks.iter().filter(|b| b.cell_id == cell.id).collect();
+@@ -425,11 +443,20 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     let allowed = ["qualified:distributed-performance", "qualified:design-thresholds", "diagnostic:local-nvme-ceiling"];
+     for claim in &manifest.claims { if !allowed.contains(&claim.as_str()) { issue(issues, "unsupported_claim", claim.clone(), "claim is not defined by the sealed oracle"); } }
+     if !manifest.claims.iter().any(|c| c == "qualified:distributed-performance") { issue(issues, "unsupported_claim", "qualified:distributed-performance", "distributed performance claim is not explicitly registered"); }
++    if !manifest.cells.iter().any(|cell| cell.workload_class == WorkloadClass::Real) {
++        issue(issues, "incomplete", "real_workloads", "at least one real workload is required for the composite oracle");
++    }
+ }
+ 
+ fn metric_summary(cell_id: Digest, system: &str, samples: &[&Sample]) -> CellSummary {
+     let metrics = REQUIRED_METRICS.iter().map(|metric| {
+         let values: Vec<u64> = samples.iter().filter_map(|s| s.metrics.get(*metric).copied()).collect();
++        // `metric_summary` is only called for complete groups by `analyze`,
++        // but retaining a total fallback makes the reporting layer robust when
++        // a caller constructs a Bundle directly instead of parsing bytes.
++        if values.is_empty() {
++            return MetricSummary { metric: (*metric).into(), mean: 0.0, p50: 0, p95: 0, p99: 0, max: 0 };
++        }
+         let mut sorted = values.clone(); sorted.sort_unstable();
+         let percentile = |p: f64| -> u64 { let rank = (p * sorted.len() as f64).ceil() as usize; sorted[rank.saturating_sub(1).min(sorted.len() - 1)] };
+         MetricSummary { metric: (*metric).into(), mean: values.iter().map(|v| *v as f64).sum::<f64>() / values.len() as f64,
+@@ -474,6 +501,9 @@ fn paired_ratio(samples: &[(&Sample, &Sample)], direction: Direction) -> f64 {
+ }
+ 
+ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (f64, f64, f64) {
++    if groups.is_empty() || groups.iter().any(|(_, pairs)| pairs.is_empty()) {
++        return (f64::NAN, f64::NAN, f64::NAN);
++    }
+     let point = groups.iter().map(|(cell,pairs)| paired_ratio(pairs, cell.direction).ln()).sum::<f64>() / groups.len() as f64;
+     let point = point.exp();
+     let mut values = Vec::with_capacity(BOOTSTRAP_RESAMPLES);
+@@ -482,7 +512,11 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+         for (cell, pairs) in groups {
+             let mut rng = SplitMix64(seed_for(seed.wrapping_add(draw as u64), &[&cell.id.to_hex()]));
+             let mut h=0f64; let mut c=0f64;
+-            for _ in 0..pairs.len() { let i=(rng.next()%pairs.len() as u64) as usize; h += pairs[i].0.metrics["elapsed_ms"] as f64; c += pairs[i].1.metrics["elapsed_ms"] as f64; }
++            for _ in 0..pairs.len() {
++                let i = unbiased_index(&mut rng, pairs.len());
++                h += pairs[i].0.metrics["elapsed_ms"] as f64;
++                c += pairs[i].1.metrics["elapsed_ms"] as f64;
++            }
+             logarithms.push((c/h).ln());
+         }
+         values.push((logarithms.iter().sum::<f64>() / logarithms.len() as f64).exp());
+@@ -492,6 +526,12 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+ 
+ fn fmt_num(value: f64) -> String { format!("{value:.9}") }
+ fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
++fn markdown_cell(value: &str) -> String {
++    // Raw evidence is intentionally retained in Markdown.  Escape the small
++    // set of table/control characters so an outcome cannot forge report rows
++    // or headings while remaining byte-reproducible.
++    value.replace('\\', "\\\\").replace('|', "\\|").replace('`', "\\`").replace('\n', "\\n").replace('\r', "\\r")
++}
+ 
+ /// Analyze a parsed bundle.  Envelope checksum failures are returned as an
+ /// error by `Bundle::from_bytes`; semantic incompleteness is deliberately
+@@ -581,6 +621,10 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+         }
+         if groups.len() != real_cells.len() { issue(&mut issues, "missing_composite_input", competitor.id.clone(), "all real workloads are required for the composite"); continue; }
+         let (ratio, lo, hi) = composite_ci(&groups, bundle.manifest.bootstrap_seed ^ field_digest("competitor", &[&competitor.id]).0[0] as u64);
++        if !ratio.is_finite() || !lo.is_finite() || !hi.is_finite() {
++            issue(&mut issues, "invalid_composite", competitor.id.clone(), "composite bootstrap produced a non-finite result");
++            continue;
++        }
+         let threshold = match competitor.id.as_str() { "nfsv4.2" => 1.10, _ => 1.00 };
+         let at_least_one = comparisons.iter().filter(|c| c.competitor == competitor.id && real_cells.iter().any(|cell| cell.id == c.cell_id)).any(|c| c.ci_lower >= 1.15);
+         let pass = lo >= threshold && at_least_one && real_cells.iter().all(|cell| comparisons.iter().find(|c| c.competitor == competitor.id && c.cell_id == cell.id).map(|c| c.ratio >= 0.80).unwrap_or(false));
+@@ -602,14 +646,20 @@ pub fn render_public_report(report: &Report, bundle: &Bundle) -> String {
+     out.push_str(&format!("- Schema: `{SCHEMA_VERSION}`\n- Evidence bundle SHA-256: `{}`\n- Manifest SHA-256: `{}`\n- Sealed protocol SHA-256: `{}`\n- Decision: **{}**\n\n", report.bundle_sha256, report.manifest_sha256, bundle.manifest.protocol_sha256, if report.pass { "PASS" } else { "FAIL" }));
+     out.push_str("Local NVMe is a single-host hardware ceiling and is excluded from distributed competitive wins; its durability label is shown, never inferred.\n\n");
+     out.push_str("## Claims\n\n");
+-    for claim in &report.claims { out.push_str(&format!("- `{claim}`\n")); }
++    for claim in &report.claims { out.push_str(&format!("- `{}`\n", markdown_cell(claim))); }
+     if report.claims.is_empty() { out.push_str("- (none)\n"); }
+     out.push_str("\n## Completeness and retained outcomes\n\n");
+     if report.issues.is_empty() { out.push_str("No completeness, protocol, correctness, durability, or oracle issues.\n\n"); }
+     else { out.push_str("| kind | key | detail |\n|---|---|---|\n"); for i in &report.issues { out.push_str(&format!("| `{}` | `{}` | {} |\n", i.kind, i.key, i.detail)); } out.push('\n'); }
+     out.push_str("Every raw outcome, parser input, digest, status, and metric remains visible below.\n\n| run | system | cell | block | status | correctness | durability | raw outcome | parser input | metrics |\n|---|---|---|---|---|---|---|---|---|---|\n");
+     let mut samples: Vec<_> = bundle.samples.iter().collect(); samples.sort_by_key(|s| s.run_id);
+-    for s in samples { let metrics=REQUIRED_METRICS.iter().map(|m| format!("{}={}",m,s.metrics.get(*m).copied().unwrap_or(0))).collect::<Vec<_>>().join(","); out.push_str(&format!("| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` (`{}`) | `{}` (`{}`) | `{}` |\n", s.run_id,s.system,s.cell_id,s.block_id,s.status.as_str(),s.correctness,s.durability_profile,visible(&s.raw_outcome),s.raw_sha256(),visible(&s.parser_input),s.parser_input_sha256(),metrics)); }
++    for s in samples {
++        let metrics=REQUIRED_METRICS.iter().map(|m| format!("{}={}",m,s.metrics.get(*m).copied().unwrap_or(0))).collect::<Vec<_>>().join(",");
++        out.push_str(&format!("| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` (`{}`) | `{}` (`{}`) | `{}` |\n",
++            s.run_id, markdown_cell(&s.system), s.cell_id, markdown_cell(&s.block_id), s.status.as_str(),
++            s.correctness, markdown_cell(&s.durability_profile), markdown_cell(&visible(&s.raw_outcome)),
++            s.raw_sha256(), markdown_cell(&visible(&s.parser_input)), s.parser_input_sha256(), metrics));
++    }
+     out.push_str("\n## Metric summaries\n\n| cell | system | metric | mean | p50 | p95 | p99 | max |\n|---|---|---|---:|---:|---:|---:|---:|\n");
+     for summary in &report.summaries { for metric in &summary.metrics { out.push_str(&format!("| `{}` | `{}` | `{}` | {} | {} | {} | {} | {} |\n",summary.cell_id,summary.system,metric.metric,fmt_num(metric.mean),metric.p50,metric.p95,metric.p99,metric.max)); } }
+     out.push_str("\n## Paired 95% intervals (competitor / HarnessFS, or the higher-is-better inverse)\n\n| cell | competitor | point ratio | CI lower | CI upper | practical label |\n|---|---|---:|---:|---:|---|\n");
+diff --git a/tests/benchmark/analysis/analysis_contract.rs b/tests/benchmark/analysis/analysis_contract.rs
+index bfb4f09..375b5a4 100644
+--- a/tests/benchmark/analysis/analysis_contract.rs
++++ b/tests/benchmark/analysis/analysis_contract.rs
+@@ -117,3 +117,38 @@ fn failed_outcomes_unsupported_claims_and_local_durability_never_silently_pass()
+     let mut claim = fixture(); claim.manifest.claims.push("harnessfs_wins_everything".into()); let report = analyze(&Bundle::from_bytes(&claim.to_bytes()).unwrap(), &anchor(&claim)); assert!(has_issue(&report, "unsupported_claim"));
+     let mut local = fixture(); local.samples.iter_mut().find(|s| s.system == "local-nvme").unwrap().durability_profile = STABLE_DURABILITY.into(); let report = analyze(&Bundle::from_bytes(&local.to_bytes()).unwrap(), &anchor(&local)); assert!(has_issue(&report, "local_nvme_durability_mislabel")); assert!(!report.comparisons.iter().any(|c| c.competitor == "local-nvme"));
+ }
++
++#[test]
++fn malformed_empty_matrix_is_reported_without_panicking() {
++    let mut empty_cells = fixture();
++    empty_cells.manifest.cells.clear();
++    let parsed = Bundle::from_bytes(&empty_cells.to_bytes()).expect("checksummed malformed bundle");
++    let report = analyze(&parsed, &anchor(&parsed));
++    assert!(!report.pass);
++    assert!(has_issue(&report, "incomplete"));
++    assert!(has_issue(&report, "invalid_composite"));
++
++    let mut extra_block = fixture();
++    let cell_id = extra_block.manifest.cells[0].id;
++    let mut block = BlockSpec { cell_id, id: String::new(), repetition: 99, fault_identity: "extra".into() };
++    block.id = block.derived_id().to_hex();
++    extra_block.manifest.blocks.push(block);
++    let parsed = Bundle::from_bytes(&extra_block.to_bytes()).expect("checksummed malformed bundle");
++    let report = analyze(&parsed, &anchor(&parsed));
++    assert!(has_issue(&report, "altered_repetition"));
++    assert!(has_issue(&report, "missing_run"));
++    assert!(!report.pass);
++}
++
++#[test]
++fn public_report_escapes_untrusted_table_content() {
++    let mut bundle = fixture();
++    bundle.samples[0].raw_outcome = b"raw|row`\nnext".to_vec();
++    bundle.samples[0].parser_input = b"parser|input".to_vec();
++    let parsed = Bundle::from_bytes(&bundle.to_bytes()).expect("canonical escaped fixture");
++    let report = analyze(&parsed, &anchor(&parsed));
++    assert!(report.markdown.contains("raw\\|row\\`"));
++    assert!(report.markdown.contains("\\\\nnext"));
++    assert!(report.markdown.contains("parser\\|input"));
++    validate_report(&report.markdown).expect("escaped report checksum");
++}

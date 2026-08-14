@@ -1,0 +1,19 @@
+HFS_NAMESPACE_HISTORY_V1
+meta id=unlink-complete-matrix operation=unlink
+initial path=/success inode=40
+initial path=/concurrent inode=41
+initial path=/lost inode=42
+initial path=/stable inode=43
+op call=unlink-success request=unlink-1 kind=unlink path=/success target=- inode=- invoke=1 respond=2 result=ok phase=steady retry=false
+op call=unlink-failed request=unlink-2 kind=unlink path=/missing target=- inode=- invoke=3 respond=4 result=noent phase=steady retry=false
+op call=unlink-concurrent-a request=unlink-3 kind=unlink path=/concurrent target=- inode=- invoke=5 respond=9 result=ok phase=steady retry=false
+op call=unlink-concurrent-b request=unlink-4 kind=unlink path=/concurrent target=- inode=- invoke=6 respond=8 result=noent phase=steady retry=false
+op call=unlink-lost request=unlink-5 kind=unlink path=/lost target=- inode=- invoke=10 respond=12 result=lost phase=steady retry=false
+op call=unlink-retry request=unlink-5 kind=unlink path=/lost target=- inode=- invoke=13 respond=14 result=ok phase=steady retry=true
+event kind=election-start at=15
+op call=unlink-election request=unlink-6 kind=unlink path=/stable target=- inode=- invoke=16 respond=17 result=unavailable phase=election retry=false
+event kind=election-commit at=18
+event kind=partition-start at=19
+op call=unlink-minority request=unlink-7 kind=unlink path=/stable target=- inode=- invoke=20 respond=21 result=unavailable phase=minority retry=false
+event kind=partition-heal at=22
+final path=/stable inode=43

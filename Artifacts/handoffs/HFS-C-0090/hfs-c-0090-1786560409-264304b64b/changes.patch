@@ -1,0 +1,328 @@
+diff --git a/benchmarks/analysis/src/lib.rs b/benchmarks/analysis/src/lib.rs
+index fccd919..c6274bc 100644
+--- a/benchmarks/analysis/src/lib.rs
++++ b/benchmarks/analysis/src/lib.rs
+@@ -363,7 +363,19 @@ fn take_u32(lines: &[&str], at: &mut usize, tag: &str) -> Result<u32, AnalysisEr
+ fn take_count(lines: &[&str], at: &mut usize, tag: &str) -> Result<usize, AnalysisError> { let value = take_u64(lines, at, tag)?; usize::try_from(value).map_err(|_| invalid("record count exceeds platform size")) }
+ fn parse_metrics(value: &str) -> Result<BTreeMap<String, u64>, AnalysisError> {
+     let mut result = BTreeMap::new();
+-    for item in value.split(',') { let mut pair = item.split('='); let name = pair.next().ok_or_else(|| invalid("malformed metric"))?; let number = pair.next().ok_or_else(|| invalid("malformed metric"))?; if pair.next().is_some() || !REQUIRED_METRICS.contains(&name) || result.insert(name.to_string(), number.parse().map_err(|_| invalid("metric is not an integer"))?).is_some() { return Err(invalid("metric set is malformed")); } }
++    if value.is_empty() { return Err(invalid("metric set is empty")); }
++    for item in value.split(',') {
++        let mut pair = item.split('=');
++        let name = pair.next().ok_or_else(|| invalid("malformed metric"))?;
++        let number = pair.next().ok_or_else(|| invalid("malformed metric"))?;
++        if pair.next().is_some() || name.is_empty() || !REQUIRED_METRICS.contains(&name) {
++            return Err(invalid("metric set is malformed"));
++        }
++        let value = number.parse().map_err(|_| invalid("metric is not an integer"))?;
++        if result.insert(name.to_string(), value).is_some() {
++            return Err(invalid("metric set is malformed"));
++        }
++    }
+     Ok(result)
+ }
+ 
+@@ -392,6 +404,11 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+     if manifest.repetitions == 0 { issue(issues, "incomplete", "repetitions", "at least one independently reset block is required"); }
+     if manifest.practical_margin_ppm != 50_000 { issue(issues, "protocol_changed", "practical_margin", "practical margin must remain the sealed 0.05"); }
+     if manifest.systems.len() != expected_systems().len() { issue(issues, "altered_systems", "systems", "the sealed five-system order is required"); }
++    let mut system_ids = BTreeSet::new();
++    for system in &manifest.systems {
++        if system.id.is_empty() { issue(issues, "altered_systems", "systems", "system identity must not be empty"); }
++        if !system_ids.insert(system.id.clone()) { issue(issues, "duplicate_system", system.id.clone(), "system identity occurs more than once"); }
++    }
+     for (index, (id, role)) in expected_systems().iter().enumerate() {
+         match manifest.systems.get(index) {
+             Some(system) if system.id == *id && system.role == *role => {},
+@@ -422,6 +439,10 @@ fn validate_manifest(manifest: &Manifest, anchor: &TrustAnchor, issues: &mut Vec
+         if !threshold_ids.insert(threshold.id.clone()) { issue(issues, "duplicate_threshold", threshold.id.clone(), "threshold occurs more than once"); }
+         if !cell_set.contains(&threshold.cell_id) || !REQUIRED_METRICS.contains(&threshold.metric.as_str()) { issue(issues, "unsupported_threshold", threshold.id.clone(), "threshold target is not a sealed cell/metric"); }
+     }
++    let mut claim_ids = BTreeSet::new();
++    for claim in &manifest.claims {
++        if !claim_ids.insert(claim.clone()) { issue(issues, "duplicate_claim", claim.clone(), "claim occurs more than once"); }
++    }
+     let allowed = ["qualified:distributed-performance", "qualified:design-thresholds", "diagnostic:local-nvme-ceiling"];
+     for claim in &manifest.claims { if !allowed.contains(&claim.as_str()) { issue(issues, "unsupported_claim", claim.clone(), "claim is not defined by the sealed oracle"); } }
+     if !manifest.claims.iter().any(|c| c == "qualified:distributed-performance") { issue(issues, "unsupported_claim", "qualified:distributed-performance", "distributed performance claim is not explicitly registered"); }
+@@ -446,12 +467,26 @@ fn unbiased_index(generator: &mut SplitMix64, bound: usize) -> usize {
+     let bound = bound as u64; let threshold = bound.wrapping_neg() % bound;
+     loop { let candidate = generator.next(); if candidate >= threshold { return (candidate % bound) as usize; } }
+ }
+-fn ci_bounds(values: &mut [f64]) -> (f64, f64) { values.sort_by(|a,b| a.partial_cmp(b).unwrap()); let lower=(0.025 * values.len() as f64).floor() as usize; let upper=(0.975 * values.len() as f64).ceil() as usize - 1; (values[lower], values[upper]) }
++fn ci_bounds(values: &mut [f64]) -> Result<(f64, f64), AnalysisError> {
++    if values.is_empty() || values.iter().any(|value| !value.is_finite()) {
++        return Err(invalid("confidence interval contains no finite resamples"));
++    }
++    values.sort_by(|a, b| a.total_cmp(b));
++    let lower = (0.025 * values.len() as f64).floor() as usize;
++    let upper = (0.975 * values.len() as f64).ceil() as usize - 1;
++    Ok((values[lower.min(values.len() - 1)], values[upper.min(values.len() - 1)]))
++}
+ 
+ /// Paired percentile bootstrap from the sealed protocol.  The same sampled
+ /// index is applied to both systems; no unpaired or analytic interval is used.
+ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Direction, seed: u64, margin: f64) -> Result<(f64, f64, f64, String), AnalysisError> {
+     if harnessfs.len() != competitor.len() || harnessfs.is_empty() { return Err(invalid("paired bootstrap requires equal non-empty samples")); }
++    if BOOTSTRAP_RESAMPLES < 10_000 || !margin.is_finite() || margin <= 0.0 || margin >= 1.0 {
++        return Err(invalid("paired bootstrap margin or resample policy is invalid"));
++    }
++    if harnessfs.iter().chain(competitor).any(|value| *value == 0) {
++        return Err(invalid("paired bootstrap samples must be strictly positive"));
++    }
+     let mut effects = Vec::with_capacity(BOOTSTRAP_RESAMPLES); let mut rng = SplitMix64(seed);
+     for _ in 0..BOOTSTRAP_RESAMPLES {
+         let mut left=0f64; let mut right=0f64;
+@@ -462,7 +497,7 @@ pub fn paired_bootstrap_ci(harnessfs: &[u64], competitor: &[u64], direction: Dir
+     }
+     let point = match direction { Direction::Lower => competitor.iter().map(|v|*v as f64).sum::<f64>() / harnessfs.iter().map(|v|*v as f64).sum::<f64>() - 1.0,
+         Direction::Higher => harnessfs.iter().map(|v|*v as f64).sum::<f64>() / competitor.iter().map(|v|*v as f64).sum::<f64>() - 1.0 };
+-    let (lower, upper) = ci_bounds(&mut effects);
++    let (lower, upper) = ci_bounds(&mut effects)?;
+     let label = if lower > margin { "harnessfs_superior" } else if upper < -margin { "harnessfs_regression" } else if lower >= -margin && upper <= margin { "tie" } else { "inconclusive" };
+     Ok((point, lower, upper, label.into()))
+ }
+@@ -473,8 +508,12 @@ fn paired_ratio(samples: &[(&Sample, &Sample)], direction: Direction) -> f64 {
+     match direction { Direction::Lower => right / left, Direction::Higher => left / right }
+ }
+ 
+-fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (f64, f64, f64) {
++fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> Result<(f64, f64, f64), AnalysisError> {
++    if groups.is_empty() || groups.iter().any(|(_, pairs)| pairs.is_empty()) {
++        return Err(invalid("composite requires complete non-empty workload pairs"));
++    }
+     let point = groups.iter().map(|(cell,pairs)| paired_ratio(pairs, cell.direction).ln()).sum::<f64>() / groups.len() as f64;
++    if !point.is_finite() { return Err(invalid("composite point estimate is non-finite")); }
+     let point = point.exp();
+     let mut values = Vec::with_capacity(BOOTSTRAP_RESAMPLES);
+     for draw in 0..BOOTSTRAP_RESAMPLES {
+@@ -482,16 +521,27 @@ fn composite_ci(groups: &[(&CellSpec, Vec<(&Sample, &Sample)>)], seed: u64) -> (
+         for (cell, pairs) in groups {
+             let mut rng = SplitMix64(seed_for(seed.wrapping_add(draw as u64), &[&cell.id.to_hex()]));
+             let mut h=0f64; let mut c=0f64;
+-            for _ in 0..pairs.len() { let i=(rng.next()%pairs.len() as u64) as usize; h += pairs[i].0.metrics["elapsed_ms"] as f64; c += pairs[i].1.metrics["elapsed_ms"] as f64; }
++            for _ in 0..pairs.len() {
++                let i=unbiased_index(&mut rng, pairs.len());
++                h += pairs[i].0.metrics["elapsed_ms"] as f64;
++                c += pairs[i].1.metrics["elapsed_ms"] as f64;
++            }
++            if h <= 0.0 || c <= 0.0 { return Err(invalid("composite samples must be strictly positive")); }
+             logarithms.push((c/h).ln());
+         }
+-        values.push((logarithms.iter().sum::<f64>() / logarithms.len() as f64).exp());
++        let value = (logarithms.iter().sum::<f64>() / logarithms.len() as f64).exp();
++        if !value.is_finite() { return Err(invalid("composite resample is non-finite")); }
++        values.push(value);
+     }
+-    let (lower, upper)=ci_bounds(&mut values); (point,lower,upper)
++    let (lower, upper)=ci_bounds(&mut values)?;
++    Ok((point,lower,upper))
+ }
+ 
+ fn fmt_num(value: f64) -> String { format!("{value:.9}") }
+ fn visible(bytes: &[u8]) -> String { bytes.iter().map(|b| match b { b'\\' => "\\\\".into(), b'\n' => "\\n".into(), b'\r' => "\\r".into(), b'\t' => "\\t".into(), 0x20..=0x7e => (*b as char).to_string(), _ => format!("\\x{b:02x}") }).collect() }
++fn markdown_text(value: &str) -> String {
++    value.replace('\\', "\\\\").replace('|', "\\|").replace('`', "\\`").replace('\n', "\\n").replace('\r', "\\r")
++}
+ 
+ /// Analyze a parsed bundle.  Envelope checksum failures are returned as an
+ /// error by `Bundle::from_bytes`; semantic incompleteness is deliberately
+@@ -504,11 +554,18 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+     let systems: BTreeMap<_, _> = bundle.manifest.systems.iter().map(|s| (s.id.as_str(), s.role)).collect();
+     let cells: BTreeMap<_, _> = bundle.manifest.cells.iter().map(|c| (c.id, c)).collect();
+     let blocks: BTreeMap<_, _> = bundle.manifest.blocks.iter().map(|b| ((b.cell_id, b.id.as_str()), b)).collect();
++    // Always analyze in canonical run-id order.  This keeps a report stable
++    // even when a caller constructs a Bundle directly instead of round
++    // tripping it through the canonical parser first.
++    let mut ordered_samples: Vec<&Sample> = bundle.samples.iter().collect();
++    ordered_samples.sort_by_key(|sample| sample.run_id);
+     let mut seen = BTreeSet::new();
++    let mut seen_run_ids = BTreeSet::new();
+     let mut valid_samples: BTreeMap<(String, Digest), Vec<&Sample>> = BTreeMap::new();
+-    for sample in &bundle.samples {
++    for sample in ordered_samples {
+         let key = sample_key(sample);
+         if !seen.insert(key.clone()) { issue(&mut issues, "duplicate_run", key.clone(), "run identity occurs more than once"); }
++        if !seen_run_ids.insert(sample.run_id) { issue(&mut issues, "duplicate_run_id", sample.run_id.to_hex(), "run digest occurs more than once"); }
+         if sample.run_id != sample.derived_run_id() { issue(&mut issues, "altered_run", key.clone(), "run id does not match its paired axes"); }
+         let cell = cells.get(&sample.cell_id);
+         if cell.is_none() { issue(&mut issues, "altered_cell", key.clone(), "sample references an unknown cell"); }
+@@ -543,6 +600,11 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+     let summary_map: BTreeMap<_, _> = summaries.iter().map(|s| ((s.system.as_str(), s.cell_id), s)).collect();
+     let mut comparisons = Vec::new();
+     for cell in &bundle.manifest.cells {
++        if !REQUIRED_METRICS.contains(&cell.primary_metric.as_str()) {
++            // validate_manifest has already recorded the actionable issue;
++            // never index a metric map using an untrusted manifest field.
++            continue;
++        }
+         let hfs = valid_samples.get(&("harnessfs-community".into(), cell.id));
+         if hfs.is_none() { continue; }
+         for competitor in bundle.manifest.systems.iter().filter(|s| s.role == SystemRole::DistributedCompetitor) {
+@@ -569,6 +631,36 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+     }
+     thresholds.sort_by_key(|t| t.id.clone());
+     let real_cells: Vec<_> = bundle.manifest.cells.iter().filter(|c| c.workload_class == WorkloadClass::Real).collect();
++
++    // The floor is against the fastest correctness-equivalent distributed
++    // competitor for each real workload, not against every competitor in
++    // isolation.  For a lower-is-better metric the fastest value is the
++    // minimum; for a higher-is-better metric it is the maximum.  A missing or
++    // failed sample is intentionally left to the matrix/comparison issues
++    // above instead of being imputed here.
++    let mut floor_pass = true;
++    for cell in &real_cells {
++        if !REQUIRED_METRICS.contains(&cell.primary_metric.as_str()) { continue; }
++        let candidate = valid_samples.get(&("harnessfs-community".into(), cell.id));
++        let Some(candidate) = candidate else { continue; };
++        let Some(candidate_mean) = sample_mean(candidate, &cell.primary_metric) else { continue; };
++        let mut competitor_means = Vec::new();
++        for competitor in bundle.manifest.systems.iter().filter(|s| s.role == SystemRole::DistributedCompetitor) {
++            let Some(samples) = valid_samples.get(&(competitor.id.clone(), cell.id)) else { competitor_means.clear(); break; };
++            let Some(mean) = sample_mean(samples, &cell.primary_metric) else { competitor_means.clear(); break; };
++            competitor_means.push(mean);
++        }
++        if competitor_means.is_empty() { continue; }
++        let fastest = match cell.direction {
++            Direction::Lower => competitor_means.iter().copied().fold(f64::INFINITY, f64::min),
++            Direction::Higher => competitor_means.iter().copied().fold(f64::NEG_INFINITY, f64::max),
++        };
++        let ratio = candidate_mean / fastest;
++        if !ratio.is_finite() || ratio < 0.80 {
++            floor_pass = false;
++            issue(&mut issues, "real_workload_floor", cell.id.to_hex(), format!("candidate/fastest equivalent ratio {ratio:.9} is below the sealed 0.80 floor"));
++        }
++    }
+     let mut composites = Vec::new();
+     for competitor in bundle.manifest.systems.iter().filter(|s| s.role == SystemRole::DistributedCompetitor) {
+         let mut groups = Vec::new();
+@@ -580,10 +672,17 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+             }
+         }
+         if groups.len() != real_cells.len() { issue(&mut issues, "missing_composite_input", competitor.id.clone(), "all real workloads are required for the composite"); continue; }
+-        let (ratio, lo, hi) = composite_ci(&groups, bundle.manifest.bootstrap_seed ^ field_digest("competitor", &[&competitor.id]).0[0] as u64);
++        let composite_seed = bundle.manifest.bootstrap_seed ^ field_digest("competitor", &[&competitor.id]).0[0] as u64;
++        let (ratio, lo, hi) = match composite_ci(&groups, composite_seed) {
++            Ok(values) => values,
++            Err(error) => {
++                issue(&mut issues, "invalid_composite", competitor.id.clone(), error.to_string());
++                continue;
++            }
++        };
+         let threshold = match competitor.id.as_str() { "nfsv4.2" => 1.10, _ => 1.00 };
+         let at_least_one = comparisons.iter().filter(|c| c.competitor == competitor.id && real_cells.iter().any(|cell| cell.id == c.cell_id)).any(|c| c.ci_lower >= 1.15);
+-        let pass = lo >= threshold && at_least_one && real_cells.iter().all(|cell| comparisons.iter().find(|c| c.competitor == competitor.id && c.cell_id == cell.id).map(|c| c.ratio >= 0.80).unwrap_or(false));
++        let pass = lo >= threshold && at_least_one && floor_pass && real_cells.iter().all(|cell| comparisons.iter().any(|c| c.competitor == competitor.id && c.cell_id == cell.id));
+         composites.push(Composite { competitor: competitor.id.clone(), ratio, ci_lower: lo, ci_upper: hi, pass });
+     }
+     composites.sort_by_key(|c| c.competitor.clone());
+@@ -595,21 +694,33 @@ pub fn analyze(bundle: &Bundle, anchor: &TrustAnchor) -> Report {
+ 
+ fn aggregate_from_summary(summary: &MetricSummary, aggregate: Aggregate) -> Option<f64> { Some(match aggregate { Aggregate::Mean => summary.mean, Aggregate::Max => summary.max as f64, Aggregate::P50 => summary.p50 as f64, Aggregate::P95 => summary.p95 as f64, Aggregate::P99 => summary.p99 as f64 }) }
+ 
++fn sample_mean(samples: &[&Sample], metric: &str) -> Option<f64> {
++    if samples.is_empty() || !REQUIRED_METRICS.contains(&metric) { return None; }
++    let mut total = 0.0;
++    for sample in samples {
++        let value = *sample.metrics.get(metric)? as f64;
++        if !value.is_finite() || value <= 0.0 { return None; }
++        total += value;
++    }
++    let mean = total / samples.len() as f64;
++    mean.is_finite().then_some(mean)
++}
++
+ pub fn render_public_report(report: &Report, bundle: &Bundle) -> String {
+     let mut out = String::new();
+     out.push_str("# HarnessFS Community Benchmark Evidence\n\n");
+     out.push_str("This report is reproducible from the checksum-bound evidence bundle. No aggregate replaces a raw outcome.\n\n");
+-    out.push_str(&format!("- Schema: `{SCHEMA_VERSION}`\n- Evidence bundle SHA-256: `{}`\n- Manifest SHA-256: `{}`\n- Sealed protocol SHA-256: `{}`\n- Decision: **{}**\n\n", report.bundle_sha256, report.manifest_sha256, bundle.manifest.protocol_sha256, if report.pass { "PASS" } else { "FAIL" }));
++    out.push_str(&format!("- Schema: `{SCHEMA_VERSION}`\n- Evidence bundle SHA-256: `{}`\n- Manifest SHA-256: `{}`\n- Sealed protocol SHA-256: `{}`\n- Bootstrap: `{BOOTSTRAP_RESAMPLES}` paired percentile resamples, seed `{}`\n- Practical margin: `{:.6}` signed relative effect\n- Decision: **{}**\n\n", report.bundle_sha256, report.manifest_sha256, bundle.manifest.protocol_sha256, bundle.manifest.bootstrap_seed, bundle.manifest.practical_margin_ppm as f64 / 1_000_000.0, if report.pass { "PASS" } else { "FAIL" }));
+     out.push_str("Local NVMe is a single-host hardware ceiling and is excluded from distributed competitive wins; its durability label is shown, never inferred.\n\n");
+     out.push_str("## Claims\n\n");
+-    for claim in &report.claims { out.push_str(&format!("- `{claim}`\n")); }
++    for claim in &report.claims { out.push_str(&format!("- `{}`\n", markdown_text(claim))); }
+     if report.claims.is_empty() { out.push_str("- (none)\n"); }
+     out.push_str("\n## Completeness and retained outcomes\n\n");
+     if report.issues.is_empty() { out.push_str("No completeness, protocol, correctness, durability, or oracle issues.\n\n"); }
+-    else { out.push_str("| kind | key | detail |\n|---|---|---|\n"); for i in &report.issues { out.push_str(&format!("| `{}` | `{}` | {} |\n", i.kind, i.key, i.detail)); } out.push('\n'); }
++    else { out.push_str("| kind | key | detail |\n|---|---|---|\n"); for i in &report.issues { out.push_str(&format!("| `{}` | `{}` | {} |\n", markdown_text(&i.kind), markdown_text(&i.key), markdown_text(&i.detail))); } out.push('\n'); }
+     out.push_str("Every raw outcome, parser input, digest, status, and metric remains visible below.\n\n| run | system | cell | block | status | correctness | durability | raw outcome | parser input | metrics |\n|---|---|---|---|---|---|---|---|---|---|\n");
+     let mut samples: Vec<_> = bundle.samples.iter().collect(); samples.sort_by_key(|s| s.run_id);
+-    for s in samples { let metrics=REQUIRED_METRICS.iter().map(|m| format!("{}={}",m,s.metrics.get(*m).copied().unwrap_or(0))).collect::<Vec<_>>().join(","); out.push_str(&format!("| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` (`{}`) | `{}` (`{}`) | `{}` |\n", s.run_id,s.system,s.cell_id,s.block_id,s.status.as_str(),s.correctness,s.durability_profile,visible(&s.raw_outcome),s.raw_sha256(),visible(&s.parser_input),s.parser_input_sha256(),metrics)); }
++    for s in samples { let metrics=REQUIRED_METRICS.iter().map(|m| format!("{}={}",m,s.metrics.get(*m).copied().unwrap_or(0))).collect::<Vec<_>>().join(","); out.push_str(&format!("| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | `{}` (`{}`) | `{}` (`{}`) | `{}` |\n", s.run_id,markdown_text(&s.system),s.cell_id,markdown_text(&s.block_id),s.status.as_str(),s.correctness,markdown_text(&s.durability_profile),markdown_text(&visible(&s.raw_outcome)),s.raw_sha256(),markdown_text(&visible(&s.parser_input)),s.parser_input_sha256(),metrics)); }
+     out.push_str("\n## Metric summaries\n\n| cell | system | metric | mean | p50 | p95 | p99 | max |\n|---|---|---|---:|---:|---:|---:|---:|\n");
+     for summary in &report.summaries { for metric in &summary.metrics { out.push_str(&format!("| `{}` | `{}` | `{}` | {} | {} | {} | {} | {} |\n",summary.cell_id,summary.system,metric.metric,fmt_num(metric.mean),metric.p50,metric.p95,metric.p99,metric.max)); } }
+     out.push_str("\n## Paired 95% intervals (competitor / HarnessFS, or the higher-is-better inverse)\n\n| cell | competitor | point ratio | CI lower | CI upper | practical label |\n|---|---|---:|---:|---:|---|\n");
+@@ -622,7 +733,9 @@ pub fn render_public_report(report: &Report, bundle: &Bundle) -> String {
+ }
+ 
+ pub fn validate_report(markdown: &str) -> Result<(), AnalysisError> {
+-    let marker = "\nReport SHA-256: `"; let start = markdown.rfind(marker).ok_or_else(|| invalid("report checksum marker is missing"))? + marker.len();
++    let marker = "\nReport SHA-256: `";
++    if markdown.matches(marker).count() != 1 { return Err(invalid("report checksum marker must occur exactly once")); }
++    let start = markdown.rfind(marker).ok_or_else(|| invalid("report checksum marker is missing"))? + marker.len();
+     let end = markdown[start..].find("`\n").ok_or_else(|| invalid("report checksum terminator is missing"))? + start;
+     let stored = Digest::from_hex(&markdown[start..end])?;
+     if sha256(markdown[..start-marker.len()].as_bytes()) != stored { return Err(integrity("public report checksum mismatch")); }
+diff --git a/benchmarks/evidence/community-evidence-v1.schema.json b/benchmarks/evidence/community-evidence-v1.schema.json
+index df82e8c..010a72e 100644
+--- a/benchmarks/evidence/community-evidence-v1.schema.json
++++ b/benchmarks/evidence/community-evidence-v1.schema.json
+@@ -22,12 +22,34 @@
+       "properties": {
+         "protocol_sha256": {"$ref": "#/$defs/digest"}, "preregistration_sha256": {"$ref": "#/$defs/digest"},
+         "sealed_at": {"$ref": "#/$defs/positive"}, "scored_results_not_before": {"$ref": "#/$defs/positive"}, "observed_at": {"$ref": "#/$defs/positive"},
+-        "repetitions": {"$ref": "#/$defs/positive"}, "bootstrap_resamples": {"const": 10000}, "bootstrap_seed": {"type": "integer", "minimum": 0},
+-        "practical_margin": {"type": "number", "const": 0.05}, "systems": {"type": "array", "minItems": 5},
+-        "cells": {"type": "array", "minItems": 1}, "blocks": {"type": "array", "minItems": 1}, "thresholds": {"type": "array"},
++        "repetitions": {"$ref": "#/$defs/positive"}, "bootstrap_resamples": {"const": 10000}, "bootstrap_seed": {"type": "integer", "minimum": 1},
++        "practical_margin": {"type": "number", "const": 0.05}, "systems": {"type": "array", "minItems": 5, "items": {"$ref": "#/$defs/system"}},
++        "cells": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cell"}}, "blocks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/block"}}, "thresholds": {"type": "array", "items": {"$ref": "#/$defs/threshold"}},
+         "claims": {"type": "array", "items": {"type": "string"}}
+       }
+     },
++    "system": {
++      "type": "object", "additionalProperties": false, "required": ["id", "role"],
++      "properties": {"id": {"type": "string", "minLength": 1}, "role": {"enum": ["candidate", "distributed-competitor", "hardware-ceiling"]}}
++    },
++    "cell": {
++      "type": "object", "additionalProperties": false,
++      "required": ["id", "topology", "storage_count", "workload", "workload_class", "cache_state", "condition", "direction", "primary_metric"],
++      "properties": {
++        "id": {"$ref": "#/$defs/digest"}, "topology": {"type": "string", "minLength": 1}, "storage_count": {"type": "integer", "minimum": 2},
++        "workload": {"type": "string", "minLength": 1}, "workload_class": {"enum": ["real", "macro", "micro"]},
++        "cache_state": {"type": "string", "minLength": 1}, "condition": {"type": "string", "minLength": 1},
++        "direction": {"enum": ["lower", "higher"]}, "primary_metric": {"type": "string", "minLength": 1}
++      }
++    },
++    "block": {
++      "type": "object", "additionalProperties": false, "required": ["cell_id", "id", "repetition", "fault_identity"],
++      "properties": {"cell_id": {"$ref": "#/$defs/digest"}, "id": {"type": "string", "minLength": 1}, "repetition": {"type": "integer", "minimum": 0}, "fault_identity": {"type": "string", "minLength": 1}}
++    },
++    "threshold": {
++      "type": "object", "additionalProperties": false, "required": ["id", "cell_id", "metric", "aggregate", "operator", "value"],
++      "properties": {"id": {"type": "string", "minLength": 1}, "cell_id": {"$ref": "#/$defs/digest"}, "metric": {"type": "string", "minLength": 1}, "aggregate": {"enum": ["mean", "max", "p50", "p95", "p99"]}, "operator": {"enum": ["lte", "gte"]}, "value": {"type": "integer", "minimum": 0}}
++    },
+     "sample": {
+       "type": "object", "additionalProperties": false,
+       "required": ["run_id", "cell_id", "system", "block_id", "status", "correctness", "durability_profile", "observed_at", "raw_outcome", "raw_sha256", "parser_input", "parser_input_sha256", "metrics"],
+@@ -38,8 +60,15 @@
+         "durability_profile": {"type": "string", "minLength": 1}, "observed_at": {"$ref": "#/$defs/positive"},
+         "raw_outcome": {"type": "string"}, "raw_sha256": {"$ref": "#/$defs/digest"},
+         "parser_input": {"type": "string"}, "parser_input_sha256": {"$ref": "#/$defs/digest"},
+-        "metrics": {"type": "object", "additionalProperties": {"type": "number", "finite": true}}
++        "metrics": {
++          "type": "object", "additionalProperties": false,
++          "required": ["elapsed_ms", "throughput", "latency_p50_ns", "latency_p95_ns", "latency_p99_ns", "cpu_time_ms", "cpu_cycles_per_byte", "peak_rss_bytes", "network_bytes_per_logical_byte", "ec_amplification", "rebuild_time_ms", "foreground_latency_p99_under_repair_ns"],
++          "properties": {
++            "elapsed_ms": {"$ref": "#/$defs/metric"}, "throughput": {"$ref": "#/$defs/metric"}, "latency_p50_ns": {"$ref": "#/$defs/metric"}, "latency_p95_ns": {"$ref": "#/$defs/metric"}, "latency_p99_ns": {"$ref": "#/$defs/metric"}, "cpu_time_ms": {"$ref": "#/$defs/metric"}, "cpu_cycles_per_byte": {"$ref": "#/$defs/metric"}, "peak_rss_bytes": {"$ref": "#/$defs/metric"}, "network_bytes_per_logical_byte": {"$ref": "#/$defs/metric"}, "ec_amplification": {"$ref": "#/$defs/metric"}, "rebuild_time_ms": {"$ref": "#/$defs/metric"}, "foreground_latency_p99_under_repair_ns": {"$ref": "#/$defs/metric"}
++          }
++        }
+       }
+-    }
++    },
++    "metric": {"type": "integer", "minimum": 0}
+   }
+ }

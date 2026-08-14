@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/durable-receipt.v1.schema.json",
+  "title": "HarnessFS sealed-object durable receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "object_id", "data_generation", "extent_index",
+    "layout_epoch", "storage_node_uuid", "device_uuid", "shard_index", "k",
+    "m", "payload_length", "payload_blake3", "seal_sequence"
+  ],
+  "properties": {
+    "version": {"const": "1.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "data_generation": {"type": "integer", "minimum": 1},
+    "extent_index": {"type": "integer", "minimum": 0},
+    "layout_epoch": {"type": "integer", "minimum": 1},
+    "storage_node_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "device_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
+    "k": {"type": "integer", "minimum": 1, "maximum": 4},
+    "m": {"type": "integer", "minimum": 1, "maximum": 2},
+    "payload_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
+    "payload_blake3": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "seal_sequence": {"type": "integer", "minimum": 1}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSR",
+    "version": {"current": [1, 0], "accepted": [[1, 0]]},
+    "payloadBytes": 152,
+    "fieldOrder": [
+      ["cluster_uuid", "bytes", 16], ["object_id", "bytes", 32],
+      ["data_generation", "u64"], ["extent_index", "u64"],
+      ["layout_epoch", "u64"], ["storage_node_uuid", "bytes", 16],
+      ["device_uuid", "bytes", 16], ["shard_index", "u8"], ["k", "u8"],
+      ["m", "u8"], ["reserved", "u8", 0], ["payload_length", "u32"],
+      ["payload_blake3", "bytes", 32], ["seal_sequence", "u64"]
+    ],
+    "rules": ["k_plus_m_lte_6", "shard_index_lt_k_plus_m", "identities_nonzero"]
+  }
+}

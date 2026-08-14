@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "checker": "harnessfs-namespace-linearizability",
+  "independent_model": "sequential-path-inode-v1",
+  "all_histories_accepted": true,
+  "history_count": 4,
+  "required_cases": ["successful", "failed", "concurrent", "retry-after-lost-reply", "election", "partition"],
+  "histories": [
+    {"id": "create-complete-matrix", "operation": "create", "attempts": 8, "logical_requests": 7, "accepted": true, "coverage_complete": true, "linearization": ["create-success", "create-failed", "create-concurrent-a", "create-concurrent-b", "create-lost:applied-reply-lost", "create-retry:deduplicated", "create-election", "create-minority"]},
+    {"id": "rename-complete-matrix", "operation": "rename", "attempts": 8, "logical_requests": 7, "accepted": true, "coverage_complete": true, "linearization": ["rename-success", "rename-failed", "rename-concurrent-a", "rename-concurrent-b", "rename-lost:applied-reply-lost", "rename-retry:deduplicated", "rename-election", "rename-minority"]},
+    {"id": "link-complete-matrix", "operation": "link", "attempts": 8, "logical_requests": 7, "accepted": true, "coverage_complete": true, "linearization": ["link-success", "link-failed", "link-concurrent-a", "link-concurrent-b", "link-lost:applied-reply-lost", "link-retry:deduplicated", "link-election", "link-minority"]},
+    {"id": "unlink-complete-matrix", "operation": "unlink", "attempts": 8, "logical_requests": 7, "accepted": true, "coverage_complete": true, "linearization": ["unlink-success", "unlink-failed", "unlink-concurrent-a", "unlink-concurrent-b", "unlink-lost:applied-reply-lost", "unlink-retry:deduplicated", "unlink-election", "unlink-minority"]}
+  ],
+  "operation_coverage": {
+    "create": {"successful": true, "failed": true, "concurrent": true, "retry_after_lost_reply": true, "election": true, "partition": true},
+    "rename": {"successful": true, "failed": true, "concurrent": true, "retry_after_lost_reply": true, "election": true, "partition": true},
+    "link": {"successful": true, "failed": true, "concurrent": true, "retry_after_lost_reply": true, "election": true, "partition": true},
+    "unlink": {"successful": true, "failed": true, "concurrent": true, "retry_after_lost_reply": true, "election": true, "partition": true}
+  }
+}

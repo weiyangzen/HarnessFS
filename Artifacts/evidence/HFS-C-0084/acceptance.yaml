@@ -1,0 +1,276 @@
+{
+  "acceptance": "admitted writes make positive progress and charge exactly once; ENOSPC or quota failure occurs before staging when exact headroom is insufficient, every watermark fills and drains deterministically, retries release or retain the documented charge, and foreground writes never consume the frozen repair reserve",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/quota/admission/admission.hpp",
+    "include/harnessfs/quota/reserve/reserve.hpp",
+    "src/namespace/quota_integration/HFS-C-0084.cc",
+    "src/quota/admission/admission.cc",
+    "src/quota/admission/hfs-module.cmake",
+    "src/quota/reserve/hfs-module.cmake",
+    "src/quota/reserve/reserve.cc",
+    "tests/cpp/quota/admission/admission_contract_test.cc",
+    "tests/cpp/quota/admission/hfs-module.cmake",
+    "tests/cpp/quota/reserve/hfs-module.cmake",
+    "tests/cpp/quota/reserve/reserve_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/quota/admission/admission.hpp",
+    "include/harnessfs/quota/reserve/reserve.hpp",
+    "src/namespace/quota_integration/HFS-C-0084.cc",
+    "src/quota/admission/admission.cc",
+    "src/quota/admission/hfs-module.cmake",
+    "src/quota/reserve/hfs-module.cmake",
+    "src/quota/reserve/reserve.cc",
+    "tests/cpp/quota/admission/admission_contract_test.cc",
+    "tests/cpp/quota/admission/hfs-module.cmake",
+    "tests/cpp/quota/reserve/hfs-module.cmake",
+    "tests/cpp/quota/reserve/reserve_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0084-1786427234-d64d1d5654",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<immutable-card, recursive-handoff, ownership, preimage, dependency, authority, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 1faaad2bc77fd75523128469418302587a2b5a354430e7a390498548023b3c90. The handoff, claim, worker result, exact patch, and LOC auditor matched every recursive digest and authority pin. The patch declared exactly eleven unique owned paths; every product preimage and final evidence were absent as declared; the blueprint matched its pinned sha256 2384aa7bc3dbb8dc96426bf94689d1cd3a689ace30988ee83327c11d90bc1ea1; all four dependency manifests matched their claim-pinned acceptance digests; the canonical snapshot artifact bound source digest 442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee and Git HEAD cf74c55552df5fdec8fd51a3b9b6eba870f72030; and git apply --check passed before integration."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-cpp-build.pdJ7lf",
+      "result": "A fresh pinned-environment C++20 configure and aggregate product build reached 100%, including hfs_quota_reserve, hfs_quota_admission, and every registered product target; the profile reported validation profile 'cpp-build' passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-cpp-unit.Nsd4EH",
+      "result": "A separately fresh pinned-environment C++20 configure/build passed all 80/80 tests with zero failures, including cpp.quota_admission_contract, cpp.quota_reserve_contract, and the complete existing unit, fault, property, conformance, recovery, deployment, and build-contract suite; the profile reported validation profile 'cpp-unit' passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit-fixture",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-rust-unit.KYnWRa",
+      "result": "A fresh pinned-environment offline Rust configure/build passed all 9/9 registered tests with zero failures and materialized the fresh rust-unit tree used by the required isolated model replay."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "placement-property",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-cpp-unit.Nsd4EH",
+      "result": "The required isolated placement contract passed 1/1 from the fresh C++ unit tree with zero failures."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "model-replay",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-rust-unit.KYnWRa",
+      "result": "The required isolated Rust model replay passed 1/1 from the separately fresh offline rust-unit tree with zero failures."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.quota_(admission|reserve)_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "quota-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0084-master-cpp-unit.Nsd4EH",
+      "result": "The exact quota admission and reserve contracts passed 2/2 in isolation. Their nonempty scenarios prove positive raw progress and exactly-once logical/raw/physical charging; quota and ENOSPC-class rejection before operation creation or staging with exact boundary admission; deterministic fill/drain transitions through below-rebalance, rebalance, soft-pressure, high, critical, and full; atomic multi-device holds; unknown-outcome retention, definitive-failure release, terminal retry replay, and idempotent reclaim; and class-fixed urgent-repair access while foreground writes cannot consume either the per-device or cluster-frozen repair reserve."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0084/hfs-c-0084-1786427234-d64d1d5654/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0084/hfs-c-0084-1786427234-d64d1d5654/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0084/hfs-c-0084-1786427234-d64d1d5654/changes.patch"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent LOC replay returned valid=true and errors=[] with additions=1581, deletions=0, total=1581, total<=planned_max 4300, and total<max_exclusive 5000, reproducing the pinned immutable worker auditor sha256 cc9a8bc9bf928c2c694d8c13f07a3127e7f581d0769078528cf3551cbe5bffa5."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges, and every generation-10 selector pin matched."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<controller exact-postimage reconstruction, authenticated supersession, reverse-check, protected-surface, and candidate-absence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all eleven postimages byte-for-byte and mode-for-mode, authenticated_integration_supersessions returned exactly those eleven paths with errors=[], and git apply --reverse --check passed. HFS-C-0084 remained [_]; blueprint sha256 2384aa7bc3dbb8dc96426bf94689d1cd3a689ace30988ee83327c11d90bc1ea1 and validation-registry sha256 8608d6f61cabf5ab954bd96156d5ec874b5082d96e5febe5052dfa97edeb5c33 retained their declared bytes and authority digests; Git HEAD remained cf74c55552df5fdec8fd51a3b9b6eba870f72030; final evidence and acceptance candidate remained absent; no direct Master write targeted the controller-derived Gantt; and exactly the eleven granted canonical product paths were added."
+    }
+  ],
+  "deliverable": "pre-staging logical/raw quota admission, capacity watermarks, and a non-user-consumable urgent-repair reserve",
+  "handoff_digest": "76b683f37a8d084d00fad0870cf4c29f95d0ac7cc209ec0f81816f99e1b983bb",
+  "integration_card_sha256": "1faaad2bc77fd75523128469418302587a2b5a354430e7a390498548023b3c90",
+  "integration_id": "master-hfs-c-0084-1786428917-642e2736",
+  "item_id": "HFS-C-0084",
+  "loc_report": {
+    "additions": 1581,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 4300,
+    "total": 1581,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0084/1786428917-642e2736/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0084/1786428917-642e2736/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0084/1786428917-642e2736/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0084/1786428917-642e2736/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0084/1786428917-642e2736/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "validated_at": "2026-08-11T06:23:51Z",
+  "validation_registry_digest": "9e191b026e0fdded5d73339179c3561ad9ac26b3bee34e3d4c0fec904c0a3e7a",
+  "worker_claim_sha256": "7e0d61f04bc04ff64a4b47f43a3387aa2bc317ed9696b952559b865dc16402b3",
+  "worker_loc_auditor_sha256": "cc9a8bc9bf928c2c694d8c13f07a3127e7f581d0769078528cf3551cbe5bffa5",
+  "worker_patch_sha256": "bf130076dcad5ad5fdd0ceec8ddb7fa776900e9a7420a5565aed610ef7eae9b6",
+  "worker_result_sha256": "0eb85ecfb494dc8e7a0dded0129e6ea86216e12b4d60f10b4609de4fa7545f52"
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/community-preregistration-seal.v1.schema.json",
+  "title": "HarnessFS Community benchmark preregistration seal v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "manifest_path", "manifest_sha256", "manifest_schema_path",
+    "manifest_schema_sha256", "run_preregistration_schema_path", "run_preregistration_schema_sha256",
+    "scored_sample_schema_path", "scored_sample_schema_sha256",
+    "seal_schema_path", "seal_schema_sha256", "sealed_at", "scored_results_not_before",
+    "timestamp_order", "reseal"
+  ],
+  "properties": {
+    "schema_version": {"const": "harnessfs.community-benchmark-preregistration-seal.v1"},
+    "manifest_path": {"const": "benchmarks/protocol/community-preregistration.v1.json"},
+    "manifest_sha256": {"$ref": "#/$defs/digest"},
+    "manifest_schema_path": {"const": "benchmarks/protocol/community-preregistration.v1.schema.json"},
+    "manifest_schema_sha256": {"$ref": "#/$defs/digest"},
+    "run_preregistration_schema_path": {"const": "benchmarks/protocol/community-run-preregistration.v1.schema.json"},
+    "run_preregistration_schema_sha256": {"$ref": "#/$defs/digest"},
+    "scored_sample_schema_path": {"const": "benchmarks/protocol/community-scored-sample.v1.schema.json"},
+    "scored_sample_schema_sha256": {"$ref": "#/$defs/digest"},
+    "seal_schema_path": {"const": "benchmarks/protocol/community-preregistration-seal.v1.schema.json"},
+    "seal_schema_sha256": {"$ref": "#/$defs/digest"},
+    "sealed_at": {"$ref": "#/$defs/time"},
+    "scored_results_not_before": {"$ref": "#/$defs/time"},
+    "timestamp_order": {"const": "digests_then_sealed_at_then_scored_results_not_before_then_observed_at"},
+    "reseal": {"const": "forbidden"}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}
+  }
+}

@@ -1,0 +1,304 @@
+{
+  "acceptance": "on clean supported Ubuntu, install, upgrade, rollback, signature verification, two-through-four-node join, and abandoned-bootstrap cleanup pass; the package inventory contains only the `hfsd` executable and `hfs` CLI, with server, mount, and optional supervisor as modes/processes of that same `hfsd`, and rejects a shipped `hfs.ko` or any extra daemon, sidecar, web, mount, or supervisor product binary; storage node five, a fifth net member, and a role change that starts accepting shards return a stable plan-only `enterprise_required` result before mutation through both CLI and direct RPC, while clients and metadata-only witnesses do not count",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+  "changed_canonical_product_paths": [
+    "packaging/CMakeLists.txt",
+    "packaging/README.md",
+    "packaging/community-package-inventory.v1.json",
+    "packaging/debian/harnessfs.service",
+    "packaging/sbom.spdx.json",
+    "packaging/sign.cmake",
+    "packaging/verify.cmake",
+    "src/cli/extensions/HFS-C-0039/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0039/join_command.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.hpp",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/package/bootstrap_contract_test.cc",
+    "tests/package/hfs-module.cmake",
+    "tests/package/join_cli_contract_test.cmake",
+    "tests/package/package_contract_test.cmake"
+  ],
+  "changed_paths": [
+    "packaging/CMakeLists.txt",
+    "packaging/README.md",
+    "packaging/community-package-inventory.v1.json",
+    "packaging/debian/harnessfs.service",
+    "packaging/sbom.spdx.json",
+    "packaging/sign.cmake",
+    "packaging/verify.cmake",
+    "src/cli/extensions/HFS-C-0039/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0039/join_command.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.cc",
+    "src/control/extensions/HFS-C-0039/bootstrap.hpp",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/package/bootstrap_contract_test.cc",
+    "tests/package/hfs-module.cmake",
+    "tests/package/join_cli_contract_test.cmake",
+    "tests/package/package_contract_test.cmake"
+  ],
+  "claim_id": "hfs-c-0039-1786435082-96f8c52af3",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline immutable-card, handoff-digest, ownership, preimage, dependency-evidence, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 286dff437cacf5add21fe5b218d84c7bb4a6ab37ce01cb9548cf5503f9613471. Handoff, claim, worker result, patch, and LOC auditor matched every recursive digest and authority pin; all 16 unique patch paths were absent in their captured canonical preimages and covered by the exact ownership grant. All six dependency evidence files matched their pinned digests. Blueprint and registry bytes matched their card preimages, HFS-C-0039 remained [_], final evidence and the controller-generated candidate were absent, and git apply --check --binary passed before application."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "A fresh offline C++20 production configure and aggregate build passed to 100%, including hfs, hfsd, hfs_community_bootstrap, and every registered production target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "All 96 freshly configured and built C++ unit, package, property, model, fault, integration, upgrade, and build-contract tests passed, including cpp.community_bootstrap_contract, cli.community_join_contract, and package.community_deb_contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "Exactly 5/5 edition, checkpoint, membership, Raft fault-matrix, and Community bootstrap tests passed; bootstrap admission and durable pending-state recovery preserve the existing Raft safety surface."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "Exactly 3/3 control, CLI command-registration, and operator integration tests passed, preserving plan-only and guarded apply behavior."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "Exactly 4/4 Community DEB, upgrade contract, upgrade fault-matrix, and upgrade CLI tests passed; the DEB test performed real alternate-root install, upgrade, and explicit downgrade while established format and rollback gates remained green."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c-0039-master.szpLkh",
+      "result": "Exactly 3/3 package tests passed. The DEB contract proved two clean package builds and detached signatures are reproducible, offline verification accepts authentic bytes and rejects tampering, dpkg installs/upgrades/downgrades in a clean alternate Ubuntu root, and only hfs plus hfsd are executable product artifacts with no hfs.ko or sidecar/web/mount/supervisor binary. Bootstrap and join contracts proved durable PENDING-to-SERVING transition, single-use and expiring tokens across restart, two-through-four storage-node joins, abandoned-PENDING cleanup, non-counting clients and metadata witnesses, and stable pre-mutation enterprise_required plans for storage node five and storage-enabling role conversion through CLI and direct RPC."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0039/hfs-c-0039-1786435082-96f8c52af3/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0039/hfs-c-0039-1786435082-96f8c52af3/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0039/hfs-c-0039-1786435082-96f8c52af3/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 143d179727802f417868abe09140017b1e083f70f6bf2b847e490c71444341ae: additions=1611, deletions=0, total=1611, total<=4000, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; the pinned generation-10 selector matched and Enterprise remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline exact-postimage, reverse-patch, pending-item, profile-absence, and protected-surface audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "All 16 canonical postimages matched a fresh application of the immutable binary patch byte-for-byte and in executable mode, and git apply --reverse --check --binary passed. Blueprint sha256 5d3ff2b066096180f02ae1372368f1781d531eba43eb9e952def13dd48504aee and registry sha256 1760c2fef027f2f26b43d54a384aeb7a5ac9d6133a0a986b2869a2febd23b372 retained their exact card preimages; HFS-C-0039 remained [_], package remained absent from live profiles, and final evidence plus the controller-generated candidate remained absent. No unrelated canonical product path was edited."
+    }
+  ],
+  "deliverable": "reproducible signed Community package with PENDING-to-SERVING bootstrap, single-use join tokens, and the accepted public edition boundary",
+  "handoff_digest": "a67aaf9f306e6dc08a930c859f6779757422437e8d85395795566a281175601a",
+  "integration_card_sha256": "286dff437cacf5add21fe5b218d84c7bb4a6ab37ce01cb9548cf5503f9613471",
+  "integration_id": "master-hfs-c-0039-1786437071-090abbf4",
+  "item_id": "HFS-C-0039",
+  "loc_report": {
+    "additions": 1611,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 4000,
+    "total": 1611,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0039/1786437071-090abbf4/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "package": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build and declared source fixtures; writes only CTest logs, reproducible DEBs, isolated signing keys/signatures, and an alternate dpkg database/root beneath <fresh-build-root>/cpp-unit/tree/package-contract; source-tree bytes and the host package database remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "packaging/**",
+        "src/cli/extensions/HFS-C-0039/**",
+        "src/control/extensions/HFS-C-0039/**",
+        "tests/package/**",
+        "hfs and hfsd product targets from the registered cpp-unit build",
+        "host cmake, cpack, dpkg, dpkg-deb, dpkg-query, and openssl tools"
+      ],
+      "oracle": "exit 0; exactly cpp.community_bootstrap_contract, cli.community_join_contract, and package.community_deb_contract pass, proving reproducible Community DEB bytes and detached RSA/SHA-256 signatures, successful offline verification and tamper rejection, clean alternate-root install, supported upgrade and explicit rollback, and an inventory containing exactly the hfs CLI plus hfsd executable with server, mount, and optional supervisor represented only as hfsd modes/processes and no hfs.ko or extra daemon, sidecar, web, mount, or supervisor product binary; durable PENDING-to-SERVING bootstrap, restart-safe expiring single-use tokens, two-through-four storage-node joins, and confirmation-bound abandoned-PENDING cleanup pass; storage node five and storage-enabling role conversion return the same stable plan-only enterprise_required result before token lookup or mutation through direct RPC, while the CLI returns that boundary before mutation and clients plus metadata-only witnesses do not count toward the storage limit",
+      "producer": "HFS-C-0039"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "validated_at": "2026-08-11T08:40:42Z",
+  "validation_registry_digest": "268e9881311bdfeece6b2ad42bf2651b609fde49cbffe76d95fab7ed3918f82a",
+  "worker_claim_sha256": "586e029e32fcc45a8e23701b5723d94d15a8a25ee5839a6b8215cd89d4cc07fe",
+  "worker_loc_auditor_sha256": "143d179727802f417868abe09140017b1e083f70f6bf2b847e490c71444341ae",
+  "worker_patch_sha256": "d4e4f6b258e037aeb106e319004b51d77d51872583bb6d1f2e976841af705361",
+  "worker_result_sha256": "def8cd95fa9292facab0b9091d31e80b592873167ee87b035427d26185f71429"
+}

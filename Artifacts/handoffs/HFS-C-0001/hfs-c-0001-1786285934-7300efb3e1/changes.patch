@@ -1,0 +1,1171 @@
+diff --git a/Docs/decisions/build_system.md b/Docs/decisions/build_system.md
+new file mode 100644
+index 0000000..32f9e43
+--- /dev/null
++++ b/Docs/decisions/build_system.md
+@@ -0,0 +1,115 @@
++# Build and validation entry points
++
++Status: accepted bootstrap contract for HFS-C-0001.
++
++## Decision
++
++HarnessFS has one checked-in validation registry,
++`tools/build/validation_registry.v1.json`, and one driver,
++`tools/build/run-profile`. The registry schema and profile names are versioned;
++automation must invoke the driver instead of reproducing build commands.
++
++From a clean checkout, the complete bootstrap argv is:
++
++```sh
++tools/build/run-profile --build-root .hfs-build cpp-build
++tools/build/run-profile --build-root .hfs-build cpp-unit
++tools/build/run-profile --build-root .hfs-build rust-build
++tools/build/run-profile --build-root .hfs-build rust-unit
++```
++
++Each profile configures its own tree below the supplied build root, so profile
++order is irrelevant and source-tree state is never an input. The registry sets
++`LC_ALL=C`, `TZ=UTC`, `SOURCE_DATE_EPOCH=0`, and offline Cargo resolution for
++every command. The four frozen entries mean:
++
++- `cpp-build`: configure and build every C++20 product target;
++- `cpp-unit`: configure and build C++20 targets, then run all C++ unit and build
++  contract tests;
++- `rust-build`: configure and build every independently registered Rust tool;
++- `rust-unit`: configure and build the independent Rust tools, then run their
++  unit tests.
++
++The minimum build-system version is CMake 3.20. A C++20 compiler is required by
++the C++ profiles; Cargo and rustc are required by the Rust profiles. A missing
++tool is a hard configuration failure, never a skipped profile.
++
++## Module self-registration contract
++
++Shared build files are discovery infrastructure, not a list of product
++modules. CMake recursively discovers files named `hfs-module.cmake` below
++`src/`, `tests/`, and `tools/`, removes duplicates, and includes them in sorted
++repository-path order. A later item registers its targets by adding that
++manifest inside its own owned module directory. It must not edit
++`tools/build/CMakeLists.txt`, `tools/build/cmake/HfsModule.cmake`, or the
++validation registry merely to add a module.
++
++A C++ manifest calls:
++
++```cmake
++hfs_add_cpp_module(
++  NAME namespace_component
++  TYPE STATIC_LIBRARY # EXECUTABLE, INTERFACE_LIBRARY, or TEST are also valid
++  SOURCES component.cc
++  MODULE_DEPENDENCIES other_first_party_module
++  LOCKED_DEPENDENCIES pinned_external_name
++)
++```
++
++Names match `^[a-z][a-z0-9_]*$` and become `hfs_<name>` targets. Source paths
++are relative to the manifest directory and must remain inside the repository.
++`ROOT_RELATIVE` exists only for bootstrap or repository-wide modules whose
++claim explicitly owns root-relative sources. `MODULE_DEPENDENCIES` contains
++other registered HarnessFS names without the `hfs_` prefix. Dependency edges
++are resolved after every manifest is loaded, so sorted manifest order cannot
++silently change linkage. `TEST` targets register a `cpp.<name>` CTest and are
++omitted when tests are disabled. Every non-interface target compiles as strict
++C++20 with compiler extensions disabled.
++
++An isolated Rust tool keeps its manifest, source, and lockfile together and
++registers with:
++
++```cmake
++hfs_add_rust_tool(
++  NAME model_checker
++  MANIFEST Cargo.toml
++)
++```
++
++The manifest path is relative to `hfs-module.cmake`. A sibling `Cargo.lock` is
++mandatory. Build and test commands always use `--locked --offline` and a build
++tree target directory, preventing either dependency mutation or source-tree
++artifacts. Rust tools are independent crates rather than members of a shared
++workspace: adding one therefore never requires an unrelated shared
++`Cargo.toml` or `Cargo.lock` edit.
++
++The configure step fails when an enabled language has no registered modules,
++when a target name is duplicated, when a source escapes the repository, when a
++first-party dependency is absent, or when a Rust tool lacks its local lockfile.
++`cpp-unit` also creates a temporary item-local C++ module, configures and builds
++it, executes it, and proves the shared CMake entry point was byte-identical
++before and after. `rust-unit` performs the corresponding configure/build/hash
++proof with a new independently locked Rust crate. Together these are the
++executable oracle for the no-shared-file-edit contract.
++
++## Dependency policy
++
++`tools/build/dependencies.v1.json` is the C++ dependency lock and policy
++record. C++ modules cannot pass raw external linker names. Every external name
++must have one complete registry entry containing its logical name, provider,
++package, exact version, and imported target. The current bootstrap has no C++
++external dependencies. New pins are deliberate dependency-policy changes and
++must be owned and reviewed as such; module registration alone never weakens the
++deny-unregistered default.
++
++Each Rust tool owns a committed `Cargo.lock`. Network resolution is disabled by
++both the profile environment and Cargo argv. Consequently a missing cached or
++vendored crate fails instead of fetching mutable content. A future Rust tool
++with third-party crates must declare the crate source and checksum in its lock
++and supply the source through the release's pinned vendoring mechanism before
++these profiles can pass offline.
++
++Toolchain and supported-platform pins belong in release/packaging metadata;
++the build does not download compilers or execute package managers. This keeps
++the clean-tree argv deterministic and makes prerequisite drift visible at
++configuration time.
+diff --git a/src/build_smoke.cc b/src/build_smoke.cc
+new file mode 100644
+index 0000000..dc59014
+--- /dev/null
++++ b/src/build_smoke.cc
+@@ -0,0 +1,32 @@
++#include <array>
++#include <bit>
++#include <cstdint>
++#include <iostream>
++#include <span>
++
++namespace {
++
++consteval std::uint32_t build_fingerprint() {
++  constexpr std::array bytes{'H', 'a', 'r', 'n', 'e', 's', 's', 'F', 'S'};
++  std::uint32_t value = 2'166'136'261U;
++  for (const auto byte : std::span{bytes}) {
++    value ^= static_cast<std::uint8_t>(byte);
++    value *= 16'777'619U;
++  }
++  return value;
++}
++
++static_assert(sizeof(std::uint32_t) == 4);
++static_assert(std::endian::native == std::endian::little ||
++              std::endian::native == std::endian::big);
++
++}  // namespace
++
++int main() {
++  constexpr auto fingerprint = build_fingerprint();
++  if (fingerprint != 1'007'960'812U) {
++    return 1;
++  }
++  std::cout << "HarnessFS C++20 build smoke: ok\n";
++  return 0;
++}
+diff --git a/tests/cpp/build_smoke.cc b/tests/cpp/build_smoke.cc
+new file mode 100644
+index 0000000..ab47edf
+--- /dev/null
++++ b/tests/cpp/build_smoke.cc
+@@ -0,0 +1,25 @@
++#include <array>
++#include <bit>
++#include <cstdint>
++#include <span>
++
++namespace {
++
++consteval std::uint32_t fingerprint(std::span<const char> bytes) {
++  std::uint32_t value = 2'166'136'261U;
++  for (const auto byte : bytes) {
++    value ^= static_cast<std::uint8_t>(byte);
++    value *= 16'777'619U;
++  }
++  return value;
++}
++
++}  // namespace
++
++int main() {
++  constexpr std::array input{'H', 'a', 'r', 'n', 'e', 's', 's', 'F', 'S'};
++  static_assert(fingerprint(input) == 1'007'960'812U);
++  static_assert(std::endian::native == std::endian::little ||
++                std::endian::native == std::endian::big);
++  return fingerprint(input) == 1'007'960'812U ? 0 : 1;
++}
+diff --git a/tools/build/CMakeLists.txt b/tools/build/CMakeLists.txt
+new file mode 100644
+index 0000000..0620add
+--- /dev/null
++++ b/tools/build/CMakeLists.txt
+@@ -0,0 +1,68 @@
++cmake_minimum_required(VERSION 3.20)
++
++project(HarnessFS VERSION 0.1.0 LANGUAGES NONE)
++
++option(HFS_ENABLE_CPP "Configure registered C++20 modules" ON)
++option(HFS_ENABLE_RUST "Configure registered independent Rust tools" OFF)
++option(HFS_BUILD_TESTING "Configure registered unit tests" ON)
++
++if(NOT HFS_ENABLE_CPP AND NOT HFS_ENABLE_RUST)
++  message(FATAL_ERROR "at least one of HFS_ENABLE_CPP or HFS_ENABLE_RUST must be ON")
++endif()
++
++get_filename_component(HFS_REPOSITORY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
++set(HFS_REPOSITORY_ROOT "${HFS_REPOSITORY_ROOT}" CACHE INTERNAL
++    "HarnessFS repository root")
++
++if(HFS_ENABLE_CPP)
++  enable_language(CXX)
++  set(CMAKE_CXX_STANDARD 20)
++  set(CMAKE_CXX_STANDARD_REQUIRED ON)
++  set(CMAKE_CXX_EXTENSIONS OFF)
++endif()
++
++if(HFS_BUILD_TESTING)
++  enable_testing()
++endif()
++
++include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/HfsDependencies.cmake")
++include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/HfsModule.cmake")
++
++hfs_load_dependency_lock("${CMAKE_CURRENT_SOURCE_DIR}/dependencies.v1.json")
++hfs_initialize_module_targets()
++hfs_discover_modules()
++hfs_finalize_modules()
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_test(
++    NAME build.registry_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/registry_contract_test.cmake"
++  )
++  set_tests_properties(build.registry_contract PROPERTIES LABELS "cpp;build-contract")
++
++  add_test(
++    NAME build.module_self_registration
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            "-DHFS_CMAKE_COMMAND=${CMAKE_COMMAND}"
++            "-DHFS_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/self-registration"
++            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/self_registration_test.cmake"
++  )
++  set_tests_properties(build.module_self_registration
++                       PROPERTIES LABELS "cpp;build-contract" TIMEOUT 120)
++endif()
++
++if(HFS_ENABLE_RUST AND HFS_BUILD_TESTING)
++  add_test(
++    NAME build.rust_tool_self_registration
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            "-DHFS_CMAKE_COMMAND=${CMAKE_COMMAND}"
++            "-DHFS_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/rust-self-registration"
++            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/rust_self_registration_test.cmake"
++  )
++  set_tests_properties(build.rust_tool_self_registration
++                       PROPERTIES LABELS "rust;build-contract" TIMEOUT 120)
++endif()
+diff --git a/tools/build/cmake/HfsDependencies.cmake b/tools/build/cmake/HfsDependencies.cmake
+new file mode 100644
+index 0000000..2e6010a
+--- /dev/null
++++ b/tools/build/cmake/HfsDependencies.cmake
+@@ -0,0 +1,59 @@
++include_guard(GLOBAL)
++
++function(hfs_load_dependency_lock lock_path)
++  if(NOT EXISTS "${lock_path}")
++    message(FATAL_ERROR "dependency lock is missing: ${lock_path}")
++  endif()
++  file(READ "${lock_path}" lock_json)
++  string(JSON schema ERROR_VARIABLE json_error GET "${lock_json}" schema_version)
++  if(json_error OR NOT schema EQUAL 1)
++    message(FATAL_ERROR "dependency lock must have schema_version 1")
++  endif()
++  string(JSON cpp_count ERROR_VARIABLE json_error LENGTH "${lock_json}" cpp)
++  if(json_error)
++    message(FATAL_ERROR "dependency lock must contain a cpp array")
++  endif()
++
++  set(names)
++  if(cpp_count GREATER 0)
++    math(EXPR cpp_last "${cpp_count} - 1")
++    foreach(index RANGE 0 ${cpp_last})
++      foreach(field name provider package version target)
++        string(JSON value ERROR_VARIABLE json_error GET "${lock_json}" cpp ${index} ${field})
++        if(json_error OR value STREQUAL "")
++          message(FATAL_ERROR "C++ dependency ${index} has no '${field}' pin")
++        endif()
++        set("entry_${field}" "${value}")
++      endforeach()
++      if(entry_name IN_LIST names)
++        message(FATAL_ERROR "duplicate locked C++ dependency: ${entry_name}")
++      endif()
++      if(NOT entry_provider STREQUAL "cmake-config")
++        message(FATAL_ERROR
++          "locked dependency '${entry_name}' has unsupported provider '${entry_provider}'")
++      endif()
++      list(APPEND names "${entry_name}")
++      set_property(GLOBAL PROPERTY "HFS_LOCK_${entry_name}_PACKAGE" "${entry_package}")
++      set_property(GLOBAL PROPERTY "HFS_LOCK_${entry_name}_VERSION" "${entry_version}")
++      set_property(GLOBAL PROPERTY "HFS_LOCK_${entry_name}_TARGET" "${entry_target}")
++    endforeach()
++  endif()
++  set_property(GLOBAL PROPERTY HFS_LOCKED_DEPENDENCY_NAMES "${names}")
++endfunction()
++
++function(hfs_locked_dependency_target dependency output_variable)
++  get_property(names GLOBAL PROPERTY HFS_LOCKED_DEPENDENCY_NAMES)
++  if(NOT dependency IN_LIST names)
++    message(FATAL_ERROR
++      "undeclared C++ dependency '${dependency}'; add a complete pin to dependencies.v1.json")
++  endif()
++  get_property(package GLOBAL PROPERTY "HFS_LOCK_${dependency}_PACKAGE")
++  get_property(version GLOBAL PROPERTY "HFS_LOCK_${dependency}_VERSION")
++  get_property(target GLOBAL PROPERTY "HFS_LOCK_${dependency}_TARGET")
++  find_package("${package}" "${version}" EXACT CONFIG REQUIRED)
++  if(NOT TARGET "${target}")
++    message(FATAL_ERROR
++      "locked dependency '${dependency}' did not provide target '${target}'")
++  endif()
++  set("${output_variable}" "${target}" PARENT_SCOPE)
++endfunction()
+diff --git a/tools/build/cmake/HfsModule.cmake b/tools/build/cmake/HfsModule.cmake
+new file mode 100644
+index 0000000..c64f736
+--- /dev/null
++++ b/tools/build/cmake/HfsModule.cmake
+@@ -0,0 +1,230 @@
++include_guard(GLOBAL)
++include(CMakeParseArguments)
++
++function(hfs_initialize_module_targets)
++  set_property(GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS "")
++  set_property(GLOBAL PROPERTY HFS_RUST_TOOL_TARGETS "")
++  if(HFS_ENABLE_CPP)
++    add_custom_target(hfs_cpp_build)
++    if(HFS_BUILD_TESTING)
++      add_custom_target(hfs_cpp_tests)
++    endif()
++  endif()
++  if(HFS_ENABLE_RUST)
++    find_program(HFS_CARGO_EXECUTABLE NAMES cargo REQUIRED)
++    set(HFS_CARGO_EXECUTABLE "${HFS_CARGO_EXECUTABLE}" CACHE INTERNAL "Pinned Cargo driver")
++    add_custom_target(hfs_rust_build)
++  endif()
++endfunction()
++
++function(_hfs_validate_name name kind)
++  if(NOT name MATCHES "^[a-z][a-z0-9_]*$")
++    message(FATAL_ERROR
++      "${kind} name '${name}' must match ^[a-z][a-z0-9_]*$")
++  endif()
++endfunction()
++
++function(_hfs_resolve_module_path input root_relative output)
++  if(IS_ABSOLUTE "${input}")
++    message(FATAL_ERROR "module paths must be relative: ${input}")
++  endif()
++  if(root_relative)
++    set(base "${HFS_REPOSITORY_ROOT}")
++  else()
++    if(NOT DEFINED HFS_ACTIVE_MODULE_DIRECTORY)
++      message(FATAL_ERROR "module API called outside hfs-module.cmake discovery")
++    endif()
++    set(base "${HFS_ACTIVE_MODULE_DIRECTORY}")
++  endif()
++  get_filename_component(resolved "${base}/${input}" ABSOLUTE)
++  file(REAL_PATH "${HFS_REPOSITORY_ROOT}" repository_root)
++  file(REAL_PATH "${resolved}" resolved_real)
++  string(FIND "${resolved_real}/" "${repository_root}/" prefix_index)
++  if(NOT prefix_index EQUAL 0)
++    message(FATAL_ERROR "module path escapes the repository: ${input}")
++  endif()
++  set("${output}" "${resolved_real}" PARENT_SCOPE)
++endfunction()
++
++function(hfs_add_cpp_module)
++  set(options ROOT_RELATIVE)
++  set(one_value NAME TYPE)
++  set(multi_value SOURCES MODULE_DEPENDENCIES LOCKED_DEPENDENCIES)
++  cmake_parse_arguments(MODULE "${options}" "${one_value}" "${multi_value}" ${ARGN})
++  if(MODULE_UNPARSED_ARGUMENTS)
++    message(FATAL_ERROR "unknown hfs_add_cpp_module arguments: ${MODULE_UNPARSED_ARGUMENTS}")
++  endif()
++  if(NOT MODULE_NAME OR NOT MODULE_TYPE)
++    message(FATAL_ERROR "hfs_add_cpp_module requires NAME and TYPE")
++  endif()
++  _hfs_validate_name("${MODULE_NAME}" "C++ module")
++  if(NOT MODULE_TYPE MATCHES "^(EXECUTABLE|STATIC_LIBRARY|INTERFACE_LIBRARY|TEST)$")
++    message(FATAL_ERROR "C++ module '${MODULE_NAME}' has invalid TYPE '${MODULE_TYPE}'")
++  endif()
++  if(NOT HFS_ENABLE_CPP)
++    return()
++  endif()
++  if(MODULE_TYPE STREQUAL "TEST" AND NOT HFS_BUILD_TESTING)
++    return()
++  endif()
++
++  set(target "hfs_${MODULE_NAME}")
++  if(TARGET "${target}")
++    message(FATAL_ERROR "duplicate C++ module target: ${MODULE_NAME}")
++  endif()
++  set(resolved_sources)
++  foreach(source IN LISTS MODULE_SOURCES)
++    _hfs_resolve_module_path("${source}" "${MODULE_ROOT_RELATIVE}" resolved)
++    if(NOT EXISTS "${resolved}")
++      message(FATAL_ERROR "C++ module '${MODULE_NAME}' source is missing: ${source}")
++    endif()
++    list(APPEND resolved_sources "${resolved}")
++  endforeach()
++  if(NOT MODULE_TYPE STREQUAL "INTERFACE_LIBRARY" AND NOT resolved_sources)
++    message(FATAL_ERROR "C++ module '${MODULE_NAME}' requires at least one source")
++  endif()
++
++  if(MODULE_TYPE STREQUAL "EXECUTABLE" OR MODULE_TYPE STREQUAL "TEST")
++    add_executable("${target}" ${resolved_sources})
++  elseif(MODULE_TYPE STREQUAL "STATIC_LIBRARY")
++    add_library("${target}" STATIC ${resolved_sources})
++  else()
++    add_library("${target}" INTERFACE)
++  endif()
++
++  if(MODULE_TYPE STREQUAL "INTERFACE_LIBRARY")
++    target_compile_features("${target}" INTERFACE cxx_std_20)
++  else()
++    target_compile_features("${target}" PRIVATE cxx_std_20)
++    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
++      target_compile_options("${target}" PRIVATE -Wall -Wextra -Wpedantic -Werror)
++    endif()
++  endif()
++
++  set_property(TARGET "${target}" PROPERTY HFS_MODULE_DEPENDENCIES
++               "${MODULE_MODULE_DEPENDENCIES}")
++  foreach(dependency IN LISTS MODULE_LOCKED_DEPENDENCIES)
++    hfs_locked_dependency_target("${dependency}" dependency_target)
++    if(MODULE_TYPE STREQUAL "INTERFACE_LIBRARY")
++      target_link_libraries("${target}" INTERFACE "${dependency_target}")
++    else()
++      target_link_libraries("${target}" PRIVATE "${dependency_target}")
++    endif()
++  endforeach()
++  get_property(module_targets GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS)
++  list(APPEND module_targets "${target}")
++  set_property(GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS "${module_targets}")
++
++  if(MODULE_TYPE STREQUAL "TEST")
++    add_dependencies(hfs_cpp_tests "${target}")
++    add_test(NAME "cpp.${MODULE_NAME}" COMMAND "${target}")
++    set_tests_properties("cpp.${MODULE_NAME}" PROPERTIES LABELS "cpp;unit")
++  else()
++    add_dependencies(hfs_cpp_build "${target}")
++  endif()
++endfunction()
++
++function(hfs_add_rust_tool)
++  set(options ROOT_RELATIVE)
++  set(one_value NAME MANIFEST)
++  cmake_parse_arguments(TOOL "${options}" "${one_value}" "" ${ARGN})
++  if(TOOL_UNPARSED_ARGUMENTS OR NOT TOOL_NAME OR NOT TOOL_MANIFEST)
++    message(FATAL_ERROR "hfs_add_rust_tool requires only NAME and MANIFEST")
++  endif()
++  _hfs_validate_name("${TOOL_NAME}" "Rust tool")
++  if(NOT HFS_ENABLE_RUST)
++    return()
++  endif()
++  _hfs_resolve_module_path("${TOOL_MANIFEST}" "${TOOL_ROOT_RELATIVE}" manifest)
++  if(NOT EXISTS "${manifest}")
++    message(FATAL_ERROR "Rust tool '${TOOL_NAME}' manifest is missing: ${TOOL_MANIFEST}")
++  endif()
++  get_filename_component(crate_directory "${manifest}" DIRECTORY)
++  if(NOT EXISTS "${crate_directory}/Cargo.lock")
++    message(FATAL_ERROR
++      "Rust tool '${TOOL_NAME}' requires an item-local Cargo.lock beside Cargo.toml")
++  endif()
++
++  set(target "hfs_rust_${TOOL_NAME}")
++  if(TARGET "${target}")
++    message(FATAL_ERROR "duplicate Rust tool target: ${TOOL_NAME}")
++  endif()
++  set(cargo_arguments build --manifest-path "${manifest}" --locked --offline
++      --target-dir "${CMAKE_CURRENT_BINARY_DIR}/cargo/${TOOL_NAME}")
++  if(CMAKE_BUILD_TYPE STREQUAL "Release")
++    list(APPEND cargo_arguments --release)
++  endif()
++  add_custom_target("${target}"
++    COMMAND "${CMAKE_COMMAND}" -E env CARGO_NET_OFFLINE=true
++            "${HFS_CARGO_EXECUTABLE}" ${cargo_arguments}
++    WORKING_DIRECTORY "${crate_directory}"
++    COMMENT "Building locked Rust tool ${TOOL_NAME}"
++    VERBATIM
++  )
++  add_dependencies(hfs_rust_build "${target}")
++  get_property(tool_targets GLOBAL PROPERTY HFS_RUST_TOOL_TARGETS)
++  list(APPEND tool_targets "${target}")
++  set_property(GLOBAL PROPERTY HFS_RUST_TOOL_TARGETS "${tool_targets}")
++
++  if(HFS_BUILD_TESTING)
++    add_test(
++      NAME "rust.${TOOL_NAME}"
++      COMMAND "${CMAKE_COMMAND}" -E env CARGO_NET_OFFLINE=true
++              "${HFS_CARGO_EXECUTABLE}" test --manifest-path "${manifest}"
++              --locked --offline --target-dir
++              "${CMAKE_CURRENT_BINARY_DIR}/cargo/${TOOL_NAME}"
++    )
++    set_tests_properties("rust.${TOOL_NAME}"
++                         PROPERTIES LABELS "rust;unit" WORKING_DIRECTORY "${crate_directory}")
++  endif()
++endfunction()
++
++function(hfs_discover_modules)
++  set(manifests)
++  foreach(root src tests tools)
++    file(GLOB_RECURSE root_manifests CONFIGURE_DEPENDS LIST_DIRECTORIES false
++         "${HFS_REPOSITORY_ROOT}/${root}/hfs-module.cmake"
++         "${HFS_REPOSITORY_ROOT}/${root}/*/hfs-module.cmake")
++    list(APPEND manifests ${root_manifests})
++  endforeach()
++  list(REMOVE_DUPLICATES manifests)
++  list(SORT manifests)
++  if(NOT manifests)
++    message(FATAL_ERROR "no hfs-module.cmake manifests were discovered")
++  endif()
++  foreach(manifest IN LISTS manifests)
++    get_filename_component(HFS_ACTIVE_MODULE_DIRECTORY "${manifest}" DIRECTORY)
++    include("${manifest}")
++  endforeach()
++endfunction()
++
++function(hfs_finalize_modules)
++  if(HFS_ENABLE_CPP)
++    get_property(module_targets GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS)
++    if(NOT module_targets)
++      message(FATAL_ERROR "C++ was enabled but no C++ modules registered")
++    endif()
++    foreach(target IN LISTS module_targets)
++      get_property(dependencies TARGET "${target}" PROPERTY HFS_MODULE_DEPENDENCIES)
++      foreach(dependency IN LISTS dependencies)
++        set(dependency_target "hfs_${dependency}")
++        if(NOT TARGET "${dependency_target}")
++          message(FATAL_ERROR
++            "module '${target}' depends on unknown first-party module '${dependency}'")
++        endif()
++        get_target_property(target_type "${target}" TYPE)
++        if(target_type STREQUAL "INTERFACE_LIBRARY")
++          target_link_libraries("${target}" INTERFACE "${dependency_target}")
++        else()
++          target_link_libraries("${target}" PRIVATE "${dependency_target}")
++        endif()
++      endforeach()
++    endforeach()
++  endif()
++  if(HFS_ENABLE_RUST)
++    get_property(tool_targets GLOBAL PROPERTY HFS_RUST_TOOL_TARGETS)
++    if(NOT tool_targets)
++      message(FATAL_ERROR "Rust was enabled but no independent Rust tools registered")
++    endif()
++  endif()
++endfunction()
+diff --git a/tools/build/dependencies.v1.json b/tools/build/dependencies.v1.json
+new file mode 100644
+index 0000000..3cc3b12
+--- /dev/null
++++ b/tools/build/dependencies.v1.json
+@@ -0,0 +1,9 @@
++{
++  "schema_version": 1,
++  "policy": {
++    "cpp_resolution": "deny-unregistered",
++    "rust_resolution": "local-lockfile-offline",
++    "network_during_profiles": false
++  },
++  "cpp": []
++}
+diff --git a/tools/build/modules/bootstrap/hfs-module.cmake b/tools/build/modules/bootstrap/hfs-module.cmake
+new file mode 100644
+index 0000000..cb6234b
+--- /dev/null
++++ b/tools/build/modules/bootstrap/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME build_smoke
++  TYPE EXECUTABLE
++  ROOT_RELATIVE
++  SOURCES src/build_smoke.cc
++)
++
++hfs_add_cpp_module(
++  NAME build_smoke_unit
++  TYPE TEST
++  ROOT_RELATIVE
++  SOURCES tests/cpp/build_smoke.cc
++)
+diff --git a/tools/build/run-profile b/tools/build/run-profile
+new file mode 100755
+index 0000000..e142af8
+--- /dev/null
++++ b/tools/build/run-profile
+@@ -0,0 +1,78 @@
++#!/bin/sh
++
++set -eu
++
++usage() {
++    cat <<'EOF'
++usage: tools/build/run-profile [--build-root PATH] PROFILE
++       tools/build/run-profile --list
++
++Run one profile from tools/build/validation_registry.v1.json. Build output is
++written below PATH (default: .hfs-build); source files are never modified.
++EOF
++}
++
++script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
++source_root=$(CDPATH= cd -- "${script_dir}/../.." && pwd)
++build_root="${source_root}/.hfs-build"
++profile=
++list_only=0
++
++while [ "$#" -gt 0 ]; do
++    case "$1" in
++        --build-root)
++            if [ "$#" -lt 2 ]; then
++                echo "run-profile: --build-root requires a path" >&2
++                usage >&2
++                exit 2
++            fi
++            build_root=$2
++            shift 2
++            ;;
++        --list)
++            list_only=1
++            shift
++            ;;
++        -h|--help)
++            usage
++            exit 0
++            ;;
++        --*)
++            echo "run-profile: unknown option: $1" >&2
++            usage >&2
++            exit 2
++            ;;
++        *)
++            if [ -n "$profile" ]; then
++                echo "run-profile: exactly one profile is required" >&2
++                usage >&2
++                exit 2
++            fi
++            profile=$1
++            shift
++            ;;
++    esac
++done
++
++if [ "$list_only" -eq 1 ]; then
++    if [ -n "$profile" ]; then
++        echo "run-profile: --list does not accept a profile" >&2
++        exit 2
++    fi
++    exec cmake \
++        "-DHFS_SOURCE_ROOT=${source_root}" \
++        -DHFS_LIST_PROFILES=ON \
++        -P "${script_dir}/run_profile.cmake"
++fi
++
++if [ -z "$profile" ]; then
++    echo "run-profile: a profile is required" >&2
++    usage >&2
++    exit 2
++fi
++
++exec cmake \
++    "-DHFS_SOURCE_ROOT=${source_root}" \
++    "-DHFS_BUILD_ROOT=${build_root}" \
++    "-DHFS_PROFILE=${profile}" \
++    -P "${script_dir}/run_profile.cmake"
+diff --git a/tools/build/run_profile.cmake b/tools/build/run_profile.cmake
+new file mode 100644
+index 0000000..7e3ce84
+--- /dev/null
++++ b/tools/build/run_profile.cmake
+@@ -0,0 +1,107 @@
++cmake_minimum_required(VERSION 3.20)
++
++if(NOT DEFINED HFS_SOURCE_ROOT OR HFS_SOURCE_ROOT STREQUAL "")
++  message(FATAL_ERROR "HFS_SOURCE_ROOT is required")
++endif()
++
++file(REAL_PATH "${HFS_SOURCE_ROOT}" HFS_SOURCE_ROOT)
++set(registry_path "${HFS_SOURCE_ROOT}/tools/build/validation_registry.v1.json")
++if(NOT EXISTS "${registry_path}")
++  message(FATAL_ERROR "validation registry is missing: ${registry_path}")
++endif()
++
++file(READ "${registry_path}" registry)
++string(JSON schema_version ERROR_VARIABLE json_error GET "${registry}" schema_version)
++if(json_error OR NOT schema_version EQUAL 1)
++  message(FATAL_ERROR "validation registry must have schema_version 1")
++endif()
++
++string(JSON profile_count ERROR_VARIABLE json_error LENGTH "${registry}" profiles)
++if(json_error OR profile_count LESS 1)
++  message(FATAL_ERROR "validation registry contains no profiles")
++endif()
++
++if(DEFINED HFS_LIST_PROFILES AND HFS_LIST_PROFILES)
++  math(EXPR profile_last "${profile_count} - 1")
++  foreach(index RANGE 0 ${profile_last})
++    string(JSON name GET "${registry}" profiles ${index} name)
++    string(JSON description GET "${registry}" profiles ${index} description)
++    message("${name}\t${description}")
++  endforeach()
++  return()
++endif()
++
++if(NOT DEFINED HFS_PROFILE OR HFS_PROFILE STREQUAL "")
++  message(FATAL_ERROR "HFS_PROFILE is required")
++endif()
++if(NOT DEFINED HFS_BUILD_ROOT OR HFS_BUILD_ROOT STREQUAL "")
++  message(FATAL_ERROR "HFS_BUILD_ROOT is required")
++endif()
++
++get_filename_component(HFS_BUILD_ROOT "${HFS_BUILD_ROOT}" ABSOLUTE
++                       BASE_DIR "${HFS_SOURCE_ROOT}")
++file(MAKE_DIRECTORY "${HFS_BUILD_ROOT}")
++
++set(selected_index -1)
++set(seen_names)
++math(EXPR profile_last "${profile_count} - 1")
++foreach(index RANGE 0 ${profile_last})
++  string(JSON candidate GET "${registry}" profiles ${index} name)
++  if(candidate IN_LIST seen_names)
++    message(FATAL_ERROR "duplicate validation profile: ${candidate}")
++  endif()
++  list(APPEND seen_names "${candidate}")
++  if(candidate STREQUAL HFS_PROFILE)
++    set(selected_index ${index})
++  endif()
++endforeach()
++
++if(selected_index EQUAL -1)
++  list(JOIN seen_names ", " available)
++  message(FATAL_ERROR "unknown profile '${HFS_PROFILE}'; available: ${available}")
++endif()
++
++string(JSON step_count ERROR_VARIABLE json_error LENGTH "${registry}"
++       profiles ${selected_index} steps)
++if(json_error OR step_count LESS 1)
++  message(FATAL_ERROR "profile '${HFS_PROFILE}' contains no steps")
++endif()
++
++set(profile_build_root "${HFS_BUILD_ROOT}/${HFS_PROFILE}")
++file(MAKE_DIRECTORY "${profile_build_root}")
++math(EXPR step_last "${step_count} - 1")
++foreach(step_index RANGE 0 ${step_last})
++  string(JSON step_name GET "${registry}" profiles ${selected_index} steps
++         ${step_index} name)
++  string(JSON argument_count ERROR_VARIABLE json_error LENGTH "${registry}"
++         profiles ${selected_index} steps ${step_index} argv)
++  if(json_error OR argument_count LESS 1)
++    message(FATAL_ERROR "profile '${HFS_PROFILE}' step '${step_name}' has no argv")
++  endif()
++
++  set(command)
++  math(EXPR argument_last "${argument_count} - 1")
++  foreach(argument_index RANGE 0 ${argument_last})
++    string(JSON argument GET "${registry}" profiles ${selected_index} steps
++           ${step_index} argv ${argument_index})
++    string(REPLACE "{source}" "${HFS_SOURCE_ROOT}" argument "${argument}")
++    string(REPLACE "{build}" "${profile_build_root}" argument "${argument}")
++    string(REPLACE "{cmake}" "${CMAKE_COMMAND}" argument "${argument}")
++    list(APPEND command "${argument}")
++  endforeach()
++
++  message(STATUS "[${HFS_PROFILE}] ${step_name}")
++  execute_process(
++    COMMAND "${CMAKE_COMMAND}" -E env
++            "LC_ALL=C" "TZ=UTC" "SOURCE_DATE_EPOCH=0"
++            "CARGO_NET_OFFLINE=true" ${command}
++    WORKING_DIRECTORY "${HFS_SOURCE_ROOT}"
++    RESULT_VARIABLE result
++  )
++  if(NOT result EQUAL 0)
++    message(FATAL_ERROR
++      "profile '${HFS_PROFILE}' failed in step '${step_name}' (exit ${result})")
++  endif()
++endforeach()
++
++message(STATUS "validation profile '${HFS_PROFILE}' passed")
+diff --git a/tools/build/rust_smoke/Cargo.lock b/tools/build/rust_smoke/Cargo.lock
+new file mode 100644
+index 0000000..5e2e815
+--- /dev/null
++++ b/tools/build/rust_smoke/Cargo.lock
+@@ -0,0 +1,7 @@
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "hfs-build-smoke"
++version = "0.1.0"
+diff --git a/tools/build/rust_smoke/Cargo.toml b/tools/build/rust_smoke/Cargo.toml
+new file mode 100644
+index 0000000..ec715b0
+--- /dev/null
++++ b/tools/build/rust_smoke/Cargo.toml
+@@ -0,0 +1,7 @@
++[package]
++name = "hfs-build-smoke"
++version = "0.1.0"
++edition = "2021"
++publish = false
++
++[dependencies]
+diff --git a/tools/build/rust_smoke/hfs-module.cmake b/tools/build/rust_smoke/hfs-module.cmake
+new file mode 100644
+index 0000000..5c274c2
+--- /dev/null
++++ b/tools/build/rust_smoke/hfs-module.cmake
+@@ -0,0 +1,4 @@
++hfs_add_rust_tool(
++  NAME build_smoke
++  MANIFEST Cargo.toml
++)
+diff --git a/tools/build/rust_smoke/src/main.rs b/tools/build/rust_smoke/src/main.rs
+new file mode 100644
+index 0000000..07a9625
+--- /dev/null
++++ b/tools/build/rust_smoke/src/main.rs
+@@ -0,0 +1,38 @@
++use std::process::ExitCode;
++
++const fn build_fingerprint(bytes: &[u8]) -> u32 {
++    let mut value = 2_166_136_261_u32;
++    let mut index = 0;
++    while index < bytes.len() {
++        value ^= bytes[index] as u32;
++        value = value.wrapping_mul(16_777_619);
++        index += 1;
++    }
++    value
++}
++
++const EXPECTED_FINGERPRINT: u32 = 1_007_960_812;
++
++fn main() -> ExitCode {
++    if build_fingerprint(b"HarnessFS") != EXPECTED_FINGERPRINT {
++        eprintln!("HarnessFS Rust build smoke: fingerprint mismatch");
++        return ExitCode::FAILURE;
++    }
++    println!("HarnessFS Rust build smoke: ok");
++    ExitCode::SUCCESS
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{build_fingerprint, EXPECTED_FINGERPRINT};
++
++    #[test]
++    fn fingerprint_is_stable() {
++        assert_eq!(build_fingerprint(b"HarnessFS"), EXPECTED_FINGERPRINT);
++    }
++
++    #[test]
++    fn fingerprint_is_input_sensitive() {
++        assert_ne!(build_fingerprint(b"harnessfs"), EXPECTED_FINGERPRINT);
++    }
++}
+diff --git a/tools/build/tests/registry_contract_test.cmake b/tools/build/tests/registry_contract_test.cmake
+new file mode 100644
+index 0000000..a2f6a33
+--- /dev/null
++++ b/tools/build/tests/registry_contract_test.cmake
+@@ -0,0 +1,47 @@
++cmake_minimum_required(VERSION 3.20)
++
++if(NOT DEFINED HFS_SOURCE_ROOT)
++  message(FATAL_ERROR "HFS_SOURCE_ROOT is required")
++endif()
++file(READ "${HFS_SOURCE_ROOT}/tools/build/validation_registry.v1.json" registry)
++string(JSON schema GET "${registry}" schema_version)
++if(NOT schema EQUAL 1)
++  message(FATAL_ERROR "unexpected validation registry schema")
++endif()
++
++set(expected cpp-build cpp-unit rust-build rust-unit)
++string(JSON count LENGTH "${registry}" profiles)
++if(NOT count EQUAL 4)
++  message(FATAL_ERROR "validation registry must contain exactly four bootstrap profiles")
++endif()
++math(EXPR last "${count} - 1")
++set(actual)
++foreach(index RANGE 0 ${last})
++  string(JSON name GET "${registry}" profiles ${index} name)
++  list(APPEND actual "${name}")
++  string(JSON step_count LENGTH "${registry}" profiles ${index} steps)
++  if(step_count LESS 2)
++    message(FATAL_ERROR "profile '${name}' is not a complete configure/build entry")
++  endif()
++  string(JSON first_step GET "${registry}" profiles ${index} steps 0 name)
++  if(NOT first_step STREQUAL "configure")
++    message(FATAL_ERROR "profile '${name}' does not begin with configure")
++  endif()
++  if(name MATCHES "-unit$")
++    math(EXPR unit_index "${step_count} - 1")
++    string(JSON final_step GET "${registry}" profiles ${index} steps ${unit_index} name)
++    if(NOT final_step STREQUAL "unit")
++      message(FATAL_ERROR "unit profile '${name}' does not end with unit execution")
++    endif()
++  endif()
++endforeach()
++if(NOT actual STREQUAL expected)
++  message(FATAL_ERROR "validation profiles are not in their frozen order: ${actual}")
++endif()
++
++file(READ "${HFS_SOURCE_ROOT}/tools/build/dependencies.v1.json" dependencies)
++string(JSON network GET "${dependencies}" policy network_during_profiles)
++string(JSON rust_policy GET "${dependencies}" policy rust_resolution)
++if(network OR NOT rust_policy STREQUAL "local-lockfile-offline")
++  message(FATAL_ERROR "dependency policy no longer guarantees locked offline Rust builds")
++endif()
+diff --git a/tools/build/tests/rust_self_registration_test.cmake b/tools/build/tests/rust_self_registration_test.cmake
+new file mode 100644
+index 0000000..8c25bbf
+--- /dev/null
++++ b/tools/build/tests/rust_self_registration_test.cmake
+@@ -0,0 +1,70 @@
++cmake_minimum_required(VERSION 3.20)
++
++foreach(required HFS_SOURCE_ROOT HFS_CMAKE_COMMAND HFS_TEST_ROOT)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
++file(MAKE_DIRECTORY "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/tools" DESTINATION "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/src" DESTINATION "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/tests" DESTINATION "${HFS_TEST_ROOT}/source")
++
++set(fixture_source "${HFS_TEST_ROOT}/source")
++set(shared_build_file "${fixture_source}/tools/build/CMakeLists.txt")
++file(SHA256 "${shared_build_file}" hash_before)
++set(tool_directory "${fixture_source}/tools/fixture_rust")
++file(MAKE_DIRECTORY "${tool_directory}/src")
++file(WRITE "${tool_directory}/hfs-module.cmake" [=[
++hfs_add_rust_tool(
++  NAME fixture_rust
++  MANIFEST Cargo.toml
++)
++]=])
++file(WRITE "${tool_directory}/Cargo.toml" [=[
++[package]
++name = "hfs-fixture-rust"
++version = "0.1.0"
++edition = "2021"
++publish = false
++
++[dependencies]
++]=])
++file(WRITE "${tool_directory}/Cargo.lock" [=[
++# This file is automatically @generated by Cargo.
++# It is not intended for manual editing.
++version = 3
++
++[[package]]
++name = "hfs-fixture-rust"
++version = "0.1.0"
++]=])
++file(WRITE "${tool_directory}/src/main.rs" [=[
++fn main() {
++    println!("item-local Rust tool: ok");
++}
++]=])
++
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" -S "${fixture_source}/tools/build"
++          -B "${HFS_TEST_ROOT}/build" -DHFS_ENABLE_CPP=OFF
++          -DHFS_ENABLE_RUST=ON -DHFS_BUILD_TESTING=OFF
++  RESULT_VARIABLE configure_result
++)
++if(NOT configure_result EQUAL 0)
++  message(FATAL_ERROR "item-local Rust self-registration fixture did not configure")
++endif()
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" --build "${HFS_TEST_ROOT}/build"
++          --target hfs_rust_fixture_rust
++  RESULT_VARIABLE build_result
++)
++if(NOT build_result EQUAL 0)
++  message(FATAL_ERROR "self-registered Rust fixture target did not build")
++endif()
++file(SHA256 "${shared_build_file}" hash_after)
++if(NOT hash_before STREQUAL hash_after)
++  message(FATAL_ERROR "Rust self-registration modified a shared build file")
++endif()
+diff --git a/tools/build/tests/self_registration_test.cmake b/tools/build/tests/self_registration_test.cmake
+new file mode 100644
+index 0000000..c7fb3ea
+--- /dev/null
++++ b/tools/build/tests/self_registration_test.cmake
+@@ -0,0 +1,61 @@
++cmake_minimum_required(VERSION 3.20)
++
++foreach(required HFS_SOURCE_ROOT HFS_CMAKE_COMMAND HFS_TEST_ROOT)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
++file(MAKE_DIRECTORY "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/tools" DESTINATION "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/src" DESTINATION "${HFS_TEST_ROOT}/source")
++file(COPY "${HFS_SOURCE_ROOT}/tests" DESTINATION "${HFS_TEST_ROOT}/source")
++
++set(fixture_source "${HFS_TEST_ROOT}/source")
++set(shared_build_file "${fixture_source}/tools/build/CMakeLists.txt")
++file(SHA256 "${shared_build_file}" hash_before)
++file(MAKE_DIRECTORY "${fixture_source}/src/fixture_probe")
++file(WRITE "${fixture_source}/src/fixture_probe/hfs-module.cmake" [=[
++hfs_add_cpp_module(
++  NAME fixture_probe
++  TYPE EXECUTABLE
++  SOURCES fixture_probe.cc
++)
++]=])
++file(WRITE "${fixture_source}/src/fixture_probe/fixture_probe.cc" [=[
++#include <span>
++int main() {
++  constexpr int values[] = {1, 2, 3};
++  return std::span{values}.size() == 3 ? 0 : 1;
++}
++]=])
++
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" -S "${fixture_source}/tools/build"
++          -B "${HFS_TEST_ROOT}/build" -DHFS_ENABLE_CPP=ON
++          -DHFS_ENABLE_RUST=OFF -DHFS_BUILD_TESTING=OFF
++  RESULT_VARIABLE configure_result
++)
++if(NOT configure_result EQUAL 0)
++  message(FATAL_ERROR "item-local self-registration fixture did not configure")
++endif()
++execute_process(
++  COMMAND "${HFS_CMAKE_COMMAND}" --build "${HFS_TEST_ROOT}/build"
++          --target hfs_fixture_probe
++  RESULT_VARIABLE build_result
++)
++if(NOT build_result EQUAL 0)
++  message(FATAL_ERROR "self-registered fixture target did not build")
++endif()
++execute_process(
++  COMMAND "${HFS_TEST_ROOT}/build/hfs_fixture_probe"
++  RESULT_VARIABLE run_result
++)
++if(NOT run_result EQUAL 0)
++  message(FATAL_ERROR "self-registered fixture target did not run")
++endif()
++file(SHA256 "${shared_build_file}" hash_after)
++if(NOT hash_before STREQUAL hash_after)
++  message(FATAL_ERROR "self-registration modified a shared build file")
++endif()
+diff --git a/tools/build/validation_registry.v1.json b/tools/build/validation_registry.v1.json
+new file mode 100644
+index 0000000..71ece6a
+--- /dev/null
++++ b/tools/build/validation_registry.v1.json
+@@ -0,0 +1,93 @@
++{
++  "schema_version": 1,
++  "profiles": [
++    {
++      "name": "cpp-build",
++      "description": "Configure and build all registered C++20 product targets.",
++      "language": "cpp20",
++      "kind": "build",
++      "steps": [
++        {
++          "name": "configure",
++          "argv": [
++            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
++            "-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=ON",
++            "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=OFF"
++          ]
++        },
++        {
++          "name": "build",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_cpp_build"]
++        }
++      ]
++    },
++    {
++      "name": "cpp-unit",
++      "description": "Configure, build, and execute all registered C++20 unit tests.",
++      "language": "cpp20",
++      "kind": "unit",
++      "steps": [
++        {
++          "name": "configure",
++          "argv": [
++            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
++            "-DCMAKE_BUILD_TYPE=Debug", "-DHFS_ENABLE_CPP=ON",
++            "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=ON"
++          ]
++        },
++        {
++          "name": "build",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_cpp_build", "hfs_cpp_tests"]
++        },
++        {
++          "name": "unit",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
++        }
++      ]
++    },
++    {
++      "name": "rust-build",
++      "description": "Configure and build every independently locked Rust tool offline.",
++      "language": "rust",
++      "kind": "build",
++      "steps": [
++        {
++          "name": "configure",
++          "argv": [
++            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
++            "-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=OFF",
++            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=OFF"
++          ]
++        },
++        {
++          "name": "build",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_rust_build"]
++        }
++      ]
++    },
++    {
++      "name": "rust-unit",
++      "description": "Configure, build, and test every independently locked Rust tool offline.",
++      "language": "rust",
++      "kind": "unit",
++      "steps": [
++        {
++          "name": "configure",
++          "argv": [
++            "{cmake}", "-S", "{source}/tools/build", "-B", "{build}/tree",
++            "-DCMAKE_BUILD_TYPE=Debug", "-DHFS_ENABLE_CPP=OFF",
++            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=ON"
++          ]
++        },
++        {
++          "name": "build",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "hfs_rust_build"]
++        },
++        {
++          "name": "unit",
++          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
++        }
++      ]
++    }
++  ]
++}

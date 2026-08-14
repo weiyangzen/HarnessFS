@@ -1,0 +1,132 @@
+{
+  "schema_version": "harnessfs.benchmark-environment.v1",
+  "inventory_id": "community-reference-9955hx-25gbe-v1",
+  "operating_system": "Ubuntu 24.04.2 LTS",
+  "kernel_release": "6.8.0-65-generic",
+  "cpu": {
+    "model": "AMD Ryzen 9 9955HX",
+    "microcode": "0x0a704107",
+    "allowed_cpus": "2-9",
+    "allowed_numa_nodes": "0"
+  },
+  "memory": {
+    "installed_bytes": 103079215104,
+    "run_max_bytes": 17179869184,
+    "swap_max_bytes": 0
+  },
+  "network": {
+    "interface": "enp65s0f0np0",
+    "nic_model": "NVIDIA ConnectX-6 Lx",
+    "firmware": "26.43.2026",
+    "link_bits_per_second": 25000000000,
+    "run_max_bits_per_second": 10000000000,
+    "mtu_bytes": 9000,
+    "topology": "single nonblocking 25GbE leaf switch",
+    "allowed_peer_addresses": [
+      "10.88.0.10",
+      "10.88.0.11",
+      "10.88.0.12",
+      "10.88.0.13",
+      "10.88.0.14"
+    ]
+  },
+  "hosts": [
+    {"id": "hfs-bench-client-01", "address": "10.88.0.10", "role": "client"},
+    {"id": "hfs-bench-storage-01", "address": "10.88.0.11", "role": "storage"},
+    {"id": "hfs-bench-storage-02", "address": "10.88.0.12", "role": "storage"},
+    {"id": "hfs-bench-storage-03", "address": "10.88.0.13", "role": "storage"},
+    {"id": "hfs-bench-storage-04", "address": "10.88.0.14", "role": "storage"}
+  ],
+  "media": [
+    {
+      "id": "nvme-eui.0025385b01c00001",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-client-01"
+    },
+    {
+      "id": "nvme-eui.0025385b01c00002",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-client-01"
+    },
+    {
+      "id": "nvme-eui.0025385b01a00001",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-storage-01"
+    },
+    {
+      "id": "nvme-eui.0025385b01a00002",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-storage-02"
+    },
+    {
+      "id": "nvme-eui.0025385b01a00003",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-storage-03"
+    },
+    {
+      "id": "nvme-eui.0025385b01a00004",
+      "model": "Samsung PM9A3 1.92TB",
+      "firmware": "GDC5A02Q",
+      "bytes": 1920383410176,
+      "write_cache": "disabled",
+      "host": "hfs-bench-storage-04"
+    }
+  ],
+  "fixture_topology": {
+    "client_hosts": ["hfs-bench-client-01"],
+    "server_hosts": ["hfs-bench-storage-01", "hfs-bench-storage-02"],
+    "device_ids": ["nvme-eui.0025385b01a00001", "nvme-eui.0025385b01a00002"],
+    "filesystem_fill_percent": 50,
+    "scratch_max_bytes": 1099511627776,
+    "process_limit": 4096
+  },
+  "local_nvme_fixture": {
+    "host": "hfs-bench-client-01",
+    "device_ids": ["nvme-eui.0025385b01c00001", "nvme-eui.0025385b01c00002"],
+    "filesystem_fill_percent": 50
+  },
+  "enforcement": {
+    "scope_argv_prefix": [
+      "systemd-run", "--scope", "--quiet", "--wait", "--collect",
+      "--unit", "hfs-benchmark-{run_id}.scope",
+      "-p", "AllowedCPUs=2-9", "-p", "AllowedMemoryNodes=0",
+      "-p", "MemoryMax=17179869184", "-p", "MemorySwapMax=0",
+      "-p", "TasksMax=4096", "-p", "DevicePolicy=closed",
+      "-p", "DeviceAllow={device0} rw", "-p", "DeviceAllow={device1} rw",
+      "-p", "IPAddressDeny=any",
+      "-p", "IPAddressAllow=10.88.0.10", "-p", "IPAddressAllow=10.88.0.11",
+      "-p", "IPAddressAllow=10.88.0.12", "-p", "IPAddressAllow=10.88.0.13",
+      "-p", "IPAddressAllow=10.88.0.14",
+      "--"
+    ],
+    "network_argv": [
+      "tc", "qdisc", "replace", "dev", "enp65s0f0np0", "root", "tbf",
+      "rate", "10000000000bit", "burst", "1mb", "latency", "10ms"
+    ],
+    "scratch_project_argv": [
+      ["chattr", "-p", "8800", "{run_scratch}"],
+      ["xfs_quota", "-x", "-c", "limit -p bhard=1099511627776 8800", "{scratch_filesystem}"]
+    ],
+    "verify_scope_properties": [
+      "AllowedCPUs", "AllowedMemoryNodes", "MemoryMax", "MemorySwapMax",
+      "TasksMax", "DevicePolicy", "DeviceAllow", "IPAddressDeny", "IPAddressAllow"
+    ],
+    "verify_before_and_after_every_run": true,
+    "mismatch_disposition": "diagnostic_non_equivalent"
+  }
+}

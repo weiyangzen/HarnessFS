@@ -1,0 +1,329 @@
+{
+  "acceptance": "the built-in public implementation admits storage nodes two through four, does not count clients or metadata-only witnesses, preserves identity-safe one-for-one replacement without net expansion, and returns the same stable plan-only `enterprise_required` result for node five, later net expansion, or a storage-role conversion before Raft membership, device formatting, shard placement, or any mutation through CLI and direct RPC; ABI/version/malformed-extension tests prove an absent, incompatible, failed, or untrusted extension remains default-deny and cannot weaken Community mTLS, checksum, fencing, quorum, repair, backup, or plan-first invariants, and the Community build contains no closed source, proprietary verifier, key, or network license dependency",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+  "changed_canonical_product_paths": [
+    "Docs/decisions/edition_extension_abi.md",
+    "include/harnessfs/edition/admission.hpp",
+    "include/harnessfs/edition/decision.hpp",
+    "include/harnessfs/edition/extension.h",
+    "include/harnessfs/edition/rpc.hpp",
+    "src/cli/extensions/HFS-C-0036/admission_command.cc",
+    "src/cli/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0036/admission_rpc.cc",
+    "src/control/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/edition/community/decision.cc",
+    "src/edition/community/hfs-module.cmake",
+    "src/raft/membership/extensions/HFS-C-0036/admission.cc",
+    "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake",
+    "tests/cpp/edition/community/abi_c11_contract.c",
+    "tests/cpp/edition/community/cli_contract_test.cmake",
+    "tests/cpp/edition/community/edition_contract_test.cc",
+    "tests/cpp/edition/community/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "Docs/decisions/edition_extension_abi.md",
+    "include/harnessfs/edition/admission.hpp",
+    "include/harnessfs/edition/decision.hpp",
+    "include/harnessfs/edition/extension.h",
+    "include/harnessfs/edition/rpc.hpp",
+    "src/cli/extensions/HFS-C-0036/admission_command.cc",
+    "src/cli/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0036/admission_rpc.cc",
+    "src/control/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/edition/community/decision.cc",
+    "src/edition/community/hfs-module.cmake",
+    "src/raft/membership/extensions/HFS-C-0036/admission.cc",
+    "src/raft/membership/extensions/HFS-C-0036/hfs-module.cmake",
+    "tests/cpp/edition/community/abi_c11_contract.c",
+    "tests/cpp/edition/community/cli_contract_test.cmake",
+    "tests/cpp/edition/community/edition_contract_test.cc",
+    "tests/cpp/edition/community/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0036-1786419934-9f1b31fc7a",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, controller-identity, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable card matched sha256 dfd72ffa94bc469408703bcf2dcc8820a5ef8663a9049668cbbdd1f99ca5c663 and mode 0444. Handoff, claim, worker result, patch, and LOC-auditor hashes matched every recursive binding and authority pin. All 17 patch entries were the only changed entries, were covered by the seven owned path families, and were absent as declared. All four dependency evidence files retained their pinned accepted digests; HFS-C-0036 remained [_], final evidence/candidate/result were absent, the exact controller integration was live, and git apply --check --binary passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0036-master-exact.mqKFSy",
+      "result": "A fresh pinned-environment Release configure and full C++20 product build reached 100%, including hfs_edition_community, hfs_edition_membership, hfs_edition_admission_rpc, the admit-node CLI extension, and every registered product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0036-master-exact.mqKFSy",
+      "result": "The fresh Debug configure/build succeeded and all 71 of 71 registered unit, ABI, CLI, integration, property, model, fault, and build-contract tests passed; the three HFS-C-0036 edition tests all passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/tmp/hfs-c-0036-master-exact.mqKFSy",
+      "result": "Exactly 4 of 4 Raft-fault-labelled tests passed: cpp.edition_community_contract, cpp.raft_checkpoint_contract, cpp.raft_membership_contract, and cpp.raft_fault_matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration",
+      "resolved_build_root": "/tmp/hfs-c-0036-master-exact.mqKFSy",
+      "result": "Exactly 3 of 3 requested CLI/control integration tests passed: cpp.control_contract, cpp.cli_command_contract, and cli.operator_integration."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^edition-membership$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "edition-membership",
+      "resolved_build_root": "/tmp/hfs-c-0036-master-exact.mqKFSy",
+      "result": "Exactly 3 of 3 edition-membership tests passed. The C++ contract covers nodes two through four, role counting, fenced continuity, stable fifth/later/conversion denials, direct-RPC zero-mutation behavior, ABI trust/version/failure/malformed cases, and all Community proof/quorum invariants; the C11 header contract compiled with strict C11 warnings-as-errors; the CLI contract proved plan-only decisions and zero applied changes."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0036/hfs-c-0036-1786419934-9f1b31fc7a/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0036/hfs-c-0036-1786419934-9f1b31fc7a/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0036/hfs-c-0036-1786419934-9f1b31fc7a/changes.patch",
+        "--output",
+        "/tmp/hfs-c-0036-master-loc.VAwleI/report.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 e7fb4319c66cba6018b995d34e90d2ddccad0baaab42caec889e29f3bb637dd2: additions=1595, deletions=0, total=1595, total<=4750, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline fresh reconstruction, byte/mode comparison, authenticated supersession, controller exact-patch verification, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "A fresh empty root plus immutable patch sha256 37a9b31e0789f8cf9dd88d74470bff8ac16893a8452a05d70361e49299b39792 reconstructed all 17 files byte-for-byte and executable-bit-for-executable-bit. authenticated_integration_supersessions returned exactly the 17 postimages with errors=[], Controller.verify_integrated_worker_patch passed, and git apply --reverse --check --binary passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/ldd",
+        "<fresh-build-root>/cpp-build/tree/hfs",
+        "<plus static-link-manifest, source API/signature, and changed-file-type audits>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "open-source-dependency-audit",
+      "result": "The edition components are three plain Community static archives and the CLI link manifest contains only repository-owned static libraries. The shipped hfs dynamic dependencies are only libstdc++, libgcc_s, libc, libm, and the system loader. All 17 changed files are ASCII source, CMake, tests, or documentation, and scans found no network-license API, outbound URL/socket dependency, proprietary verifier, embedded private key, or closed-source artifact."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 10 has 103 nodes and 295 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 103 items, 295 edges, topological closure, single root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact-grant, authenticated-postimage, authority-preimage, pending-item, evidence, candidate, profile-absence, and dependency audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-preservation",
+      "result": "Only the 17 exact immutable-patch product/test/documentation paths were written by Master. Blueprint sha256 a593e75233879a3248a9b818d9e0b633de8cbb29906ca85a2a325558c0e93822 and registry file sha256 fe2a38aa76ffaea7fb19df01a93cffe191b049aa1e0f758d9c6ffc61835c383b retained their declared preimages; HFS-C-0036 remained [_], final evidence/candidate stayed absent, and edition-membership remained absent from the live registry. The derived Gantt was never written by Master; a synchronized external controller tick regenerated Gantt/state/status while validation ran, and the final audit observed those three controller surfaces read-only."
+    }
+  ],
+  "deliverable": "open-source default-deny edition decision interface, stable public extension ABI, and quorum-enforced official Community two-to-four-storage-node admission without a private entitlement verifier",
+  "handoff_digest": "c6b4bd9f6f2e05d804e709ca09d84c2c88c3ff61869503079b0c1a4e321e30be",
+  "integration_card_sha256": "dfd72ffa94bc469408703bcf2dcc8820a5ef8663a9049668cbbdd1f99ca5c663",
+  "integration_id": "master-hfs-c-0036-1786422607-ff35043a",
+  "item_id": "HFS-C-0036",
+  "loc_report": {
+    "additions": 1595,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4750,
+    "total": 1595,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0036/1786422607-ff35043a/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0036/1786422607-ff35043a/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0036/1786422607-ff35043a/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0036/1786422607-ff35043a/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0036/1786422607-ff35043a/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "edition-membership": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^edition-membership$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs and the C11 ABI compile output beneath that fresh build tree; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "Docs/decisions/edition_extension_abi.md",
+        "include/harnessfs/edition/**",
+        "src/edition/community/**",
+        "src/raft/membership/extensions/HFS-C-0036/**",
+        "src/control/extensions/HFS-C-0036/**",
+        "src/cli/extensions/HFS-C-0036/**",
+        "tests/cpp/edition/community/**"
+      ],
+      "oracle": "exit 0; exactly cpp.edition_community_contract, edition.abi_c11_contract, and edition.cli_contract pass, proving the built-in public decision admits storage nodes two through four without counting clients or metadata-only witnesses, preserves fenced identity-safe rejoin/replacement and shrink continuity without net expansion, returns stable plan-only enterprise_required for node five, later net expansion, and conversion to storage above four before any mutation through CLI or direct RPC, fails closed for absent, untrusted, incompatible, failed, unwinding, and malformed extensions, and retains Community-owned mTLS, checksum, fencing, Raft-quorum, repair-reserve, backup/recovery, and plan-first enforcement",
+      "producer": "HFS-C-0036"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "validated_at": "2026-08-11T04:45:40Z",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9",
+  "worker_claim_sha256": "9f5495189ac9fbca4026b7706a0d9aa19e04b41a515310920f643e98b78dab90",
+  "worker_loc_auditor_sha256": "e7fb4319c66cba6018b995d34e90d2ddccad0baaab42caec889e29f3bb637dd2",
+  "worker_patch_sha256": "37a9b31e0789f8cf9dd88d74470bff8ac16893a8452a05d70361e49299b39792",
+  "worker_result_sha256": "3182dc355bd1d9b162655d9e51e98dfa5dba63308922ab15bd37d207e9e61749"
+}

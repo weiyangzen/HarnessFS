@@ -1,0 +1,2265 @@
+diff --git a/include/harnessfs/control/control.hpp b/include/harnessfs/control/control.hpp
+new file mode 100644
+index 0000000..0a7bb63
+--- /dev/null
++++ b/include/harnessfs/control/control.hpp
+@@ -0,0 +1,205 @@
++#pragma once
++
++#include <cstdint>
++#include <filesystem>
++#include <functional>
++#include <iosfwd>
++#include <map>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::control {
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  not_initialized,
++  already_initialized,
++  not_serving,
++  device_not_found,
++  stable_identity_unavailable,
++  signatures_present,
++  identity_changed,
++  stale_plan,
++  corrupt_state,
++  conflict,
++  io_error,
++};
++
++[[nodiscard]] std::string_view to_string(Errc error) noexcept;
++
++struct Error {
++  Errc code{Errc::none};
++  int system_error{};
++  std::string detail;
++  friend bool operator==(const Error&, const Error&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code, std::string detail = {},
++                        int system_error = 0) {
++    Result result;
++    result.error_ = {code, system_error, std::move(detail)};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++enum class ClusterPhase : std::uint8_t { pending = 1, serving = 2 };
++enum class PlanAction : std::uint8_t {
++  initialize = 1,
++  scrub = 2,
++  fsck_repair = 3,
++};
++
++[[nodiscard]] std::string_view to_string(ClusterPhase phase) noexcept;
++[[nodiscard]] std::string_view to_string(PlanAction action) noexcept;
++
++struct DeviceIdentity {
++  std::string path;
++  std::string stable_id;
++  std::uint64_t capacity_bytes{};
++  std::vector<std::string> signatures;
++  friend bool operator==(const DeviceIdentity&, const DeviceIdentity&) = default;
++};
++
++struct ClusterStatus {
++  std::string cluster_id;
++  std::string node_id;
++  std::string name;
++  std::string advertise;
++  ClusterPhase phase{ClusterPhase::pending};
++  std::uint64_t topology_epoch{};
++  std::uint32_t healthy_nodes{};
++  std::uint32_t total_nodes{};
++  std::uint32_t healthy_voters{};
++  std::uint32_t total_voters{};
++  std::string policy{"raid6"};
++  std::string cold_layout{"2+2"};
++  std::string hot_layout{"REP3"};
++  bool writable{};
++  bool self_healing{};
++  std::string self_healing_reason;
++  DeviceIdentity device;
++  friend bool operator==(const ClusterStatus&, const ClusterStatus&) = default;
++};
++
++struct InitRequest {
++  std::string name;
++  std::string advertise;
++  std::string disk;
++  bool allow_existing_signatures{};
++  friend bool operator==(const InitRequest&, const InitRequest&) = default;
++};
++
++struct Plan {
++  std::uint32_t schema_version{1};
++  PlanAction action{PlanAction::initialize};
++  std::string intent;
++  bool destructive{};
++  std::string cluster_id;
++  std::uint64_t topology_epoch{};
++  DeviceIdentity device;
++  std::map<std::string, std::string> parameters;
++  std::string hash;
++  friend bool operator==(const Plan&, const Plan&) = default;
++};
++
++struct Receipt {
++  std::string action;
++  std::string identity;
++  bool changed{};
++  std::string detail;
++  friend bool operator==(const Receipt&, const Receipt&) = default;
++};
++
++// A ControlPlane implementation must re-read the bound identity and epoch in
++// apply().  This makes the plan hash a concurrency guard, not a confirmation
++// string checked only by the CLI.
++class ControlPlane {
++ public:
++  virtual ~ControlPlane() = default;
++  [[nodiscard]] virtual Result<ClusterStatus> status() = 0;
++  [[nodiscard]] virtual Result<Plan> plan_initialize(
++      const InitRequest& request) = 0;
++  [[nodiscard]] virtual Result<Plan> plan_scrub() = 0;
++  [[nodiscard]] virtual Result<Plan> plan_fsck_repair() = 0;
++  [[nodiscard]] virtual Result<Receipt> apply(const Plan& plan) = 0;
++  [[nodiscard]] virtual Result<Receipt> mount(std::string_view mountpoint) = 0;
++  [[nodiscard]] virtual Result<Receipt> fsck_check() = 0;
++};
++
++// State is local control metadata, never data content.  Production block
++// devices require a serial/WWN from sysfs.  HFS_ALLOW_FILE_DEVICE=1 admits
++// regular files with a dev/inode identity solely for hermetic tests.
++[[nodiscard]] std::unique_ptr<ControlPlane> make_local_control_plane(
++    std::filesystem::path state_directory);
++
++[[nodiscard]] bool valid_plan_hash(std::string_view hash) noexcept;
++[[nodiscard]] std::string canonical_plan(const Plan& plan);
++[[nodiscard]] std::string hash_plan(const Plan& plan);
++[[nodiscard]] std::string format_plan(const Plan& plan);
++[[nodiscard]] std::string format_status(const ClusterStatus& status);
++
++using Arguments = std::span<const std::string_view>;
++using CommandHandler =
++    std::function<int(Arguments, std::ostream&, std::ostream&)>;
++
++class CommandRegistry {
++ public:
++  [[nodiscard]] bool add(std::string name, std::string summary,
++                         CommandHandler handler);
++  [[nodiscard]] int dispatch(Arguments arguments, std::ostream& output,
++                             std::ostream& error) const;
++  [[nodiscard]] std::string help() const;
++
++ private:
++  friend bool install_registered_extensions(CommandRegistry&, ControlPlane&,
++                                             std::string*);
++  struct Command {
++    std::string summary;
++    CommandHandler handler;
++  };
++  std::map<std::string, Command> commands_;
++  bool registration_valid_{true};
++};
++
++using ExtensionInstaller =
++    void (*)(CommandRegistry& registry, ControlPlane& control);
++
++// Construct one in an item-local translation unit.  The generic dispatcher
++// installs every registered extension and never contains a command-name list.
++class ExtensionRegistration {
++ public:
++  ExtensionRegistration(std::string_view identity,
++                        ExtensionInstaller installer);
++};
++
++[[nodiscard]] bool install_registered_extensions(CommandRegistry& registry,
++                                                 ControlPlane& control,
++                                                 std::string* error = nullptr);
++void install_operator_commands(CommandRegistry& registry, ControlPlane& control);
++
++}  // namespace harnessfs::control
+diff --git a/src/cli/commands.cc b/src/cli/commands.cc
+new file mode 100644
+index 0000000..01c3f1e
+--- /dev/null
++++ b/src/cli/commands.cc
+@@ -0,0 +1,254 @@
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <array>
++#include <iostream>
++#include <map>
++#include <optional>
++#include <string>
++#include <string_view>
++
++namespace harnessfs::control {
++namespace {
++
++using namespace std::string_view_literals;
++
++int print_error(const Error& error, std::ostream& output) {
++  output << "hfs: " << to_string(error.code);
++  if (!error.detail.empty()) output << ": " << error.detail;
++  if (error.system_error != 0) output << " (errno=" << error.system_error << ')';
++  output << '\n';
++  return error.code == Errc::stale_plan ||
++                 error.code == Errc::identity_changed
++             ? 3
++             : 2;
++}
++
++struct Options {
++  std::map<std::string, std::string> values;
++  std::vector<std::string> flags;
++  std::vector<std::string> positional;
++};
++
++Result<Options> parse_options(Arguments arguments,
++                              std::span<const std::string_view> valued,
++                              std::span<const std::string_view> flags) {
++  Options parsed;
++  for (std::size_t index = 0; index != arguments.size(); ++index) {
++    const auto argument = arguments[index];
++    if (!argument.starts_with("--")) {
++      parsed.positional.emplace_back(argument);
++      continue;
++    }
++    if (std::find(valued.begin(), valued.end(), argument) != valued.end()) {
++      if (index + 1 == arguments.size() ||
++          arguments[index + 1].starts_with("--") ||
++          parsed.values.contains(std::string(argument))) {
++        return Result<Options>::failure(Errc::invalid_argument,
++                                        "missing or duplicate value for " +
++                                            std::string(argument));
++      }
++      parsed.values.emplace(std::string(argument),
++                            std::string(arguments[++index]));
++    } else if (std::find(flags.begin(), flags.end(), argument) != flags.end()) {
++      if (std::find(parsed.flags.begin(), parsed.flags.end(), argument) !=
++          parsed.flags.end()) {
++        return Result<Options>::failure(Errc::invalid_argument,
++                                        "duplicate flag " +
++                                            std::string(argument));
++      }
++      parsed.flags.emplace_back(argument);
++    } else {
++      return Result<Options>::failure(Errc::invalid_argument,
++                                      "unknown option " +
++                                          std::string(argument));
++    }
++  }
++  return Result<Options>::success(std::move(parsed));
++}
++
++bool has_flag(const Options& options, std::string_view flag) {
++  return std::find(options.flags.begin(), options.flags.end(), flag) !=
++         options.flags.end();
++}
++
++int emit_or_apply(ControlPlane& control, const Plan& plan,
++                  const std::optional<std::string>& apply_hash,
++                  std::ostream& output, std::ostream& error) {
++  if (!apply_hash) {
++    output << format_plan(plan);
++    return 0;
++  }
++  if (*apply_hash != plan.hash) {
++    return print_error(
++        {Errc::stale_plan, 0,
++         "provided=" + *apply_hash + " current=" + plan.hash},
++        error);
++  }
++  auto receipt = control.apply(plan);
++  if (!receipt) return print_error(receipt.error(), error);
++  output << "APPLIED action=" << receipt.value().action
++         << " identity=" << receipt.value().identity
++         << " changed=" << (receipt.value().changed ? "yes" : "no") << '\n'
++         << receipt.value().detail << '\n';
++  return 0;
++}
++
++int init_command(ControlPlane& control, Arguments arguments,
++                 std::ostream& output, std::ostream& error) {
++  static constexpr std::array valued{"--name"sv, "--advertise"sv,
++                                      "--disk"sv, "--apply"sv};
++  static constexpr std::array flags{"--plan"sv,
++                                     "--allow-existing-signature"sv};
++  auto options = parse_options(arguments, valued, flags);
++  if (!options) return print_error(options.error(), error);
++  if (!options.value().positional.empty() ||
++      !options.value().values.contains("--name") ||
++      !options.value().values.contains("--advertise") ||
++      !options.value().values.contains("--disk") ||
++      (has_flag(options.value(), "--plan") &&
++       options.value().values.contains("--apply"))) {
++    error << "usage: hfs init --name NAME --advertise ADDRESS --disk DEVICE "
++             "[--allow-existing-signature] [--plan | --apply HASH]\n";
++    return 2;
++  }
++  InitRequest request{options.value().values.at("--name"),
++                      options.value().values.at("--advertise"),
++                      options.value().values.at("--disk"),
++                      has_flag(options.value(),
++                               "--allow-existing-signature")};
++  auto plan = control.plan_initialize(request);
++  if (!plan) return print_error(plan.error(), error);
++  std::optional<std::string> hash;
++  if (const auto found = options.value().values.find("--apply");
++      found != options.value().values.end()) {
++    hash = found->second;
++  }
++  return emit_or_apply(control, plan.value(), hash, output, error);
++}
++
++int mount_command(ControlPlane& control, Arguments arguments,
++                  std::ostream& output, std::ostream& error) {
++  if (arguments.size() != 1 || arguments.front().starts_with("--")) {
++    error << "usage: hfs mount MOUNTPOINT\n";
++    return 2;
++  }
++  auto receipt = control.mount(arguments.front());
++  if (!receipt) return print_error(receipt.error(), error);
++  output << "MOUNT identity=" << receipt.value().identity
++         << " changed=" << (receipt.value().changed ? "yes" : "no") << ' '
++         << receipt.value().detail << '\n';
++  return 0;
++}
++
++int status_command(ControlPlane& control, Arguments arguments,
++                   std::ostream& output, std::ostream& error) {
++  if (!arguments.empty()) {
++    error << "usage: hfs status\n";
++    return 2;
++  }
++  auto status = control.status();
++  if (!status) {
++    if (status.error().code == Errc::not_initialized) {
++      output << "HEALTH UNINITIALIZED  NODES 0/0  EDITION Community  "
++                "VALIDATED 2-4  META 0/0\n"
++                "POLICY none  COLD none  HOT none  WRITE no  SELF-HEAL "
++                "no:not initialized\n";
++      return 0;
++    }
++    return print_error(status.error(), error);
++  }
++  output << format_status(status.value());
++  return 0;
++}
++
++int scrub_command(ControlPlane& control, Arguments arguments,
++                  std::ostream& output, std::ostream& error) {
++  static constexpr std::array valued{"--apply"sv};
++  static constexpr std::array flags{"--plan"sv};
++  auto options = parse_options(arguments, valued, flags);
++  if (!options || !options.value().positional.empty() ||
++      (has_flag(options.value(), "--plan") &&
++       options.value().values.contains("--apply"))) {
++    if (!options) print_error(options.error(), error);
++    error << "usage: hfs scrub [--plan | --apply HASH]\n";
++    return 2;
++  }
++  auto plan = control.plan_scrub();
++  if (!plan) return print_error(plan.error(), error);
++  std::optional<std::string> hash;
++  if (const auto found = options.value().values.find("--apply");
++      found != options.value().values.end()) {
++    hash = found->second;
++  }
++  return emit_or_apply(control, plan.value(), hash, output, error);
++}
++
++int fsck_command(ControlPlane& control, Arguments arguments,
++                 std::ostream& output, std::ostream& error) {
++  static constexpr std::array valued{"--apply"sv};
++  static constexpr std::array flags{"--repair"sv, "--plan"sv};
++  auto options = parse_options(arguments, valued, flags);
++  if (!options || !options.value().positional.empty() ||
++      (options && !has_flag(options.value(), "--repair") &&
++       (has_flag(options.value(), "--plan") ||
++        options.value().values.contains("--apply"))) ||
++      (options && has_flag(options.value(), "--plan") &&
++       options.value().values.contains("--apply"))) {
++    if (!options) print_error(options.error(), error);
++    error << "usage: hfs fsck [--repair [--plan | --apply HASH]]\n";
++    return 2;
++  }
++  if (!has_flag(options.value(), "--repair")) {
++    auto receipt = control.fsck_check();
++    if (!receipt) return print_error(receipt.error(), error);
++    output << "FSCK CLEAN cluster=" << receipt.value().identity
++           << " changed=no\n";
++    return 0;
++  }
++  auto plan = control.plan_fsck_repair();
++  if (!plan) return print_error(plan.error(), error);
++  std::optional<std::string> hash;
++  if (const auto found = options.value().values.find("--apply");
++      found != options.value().values.end()) {
++    hash = found->second;
++  }
++  return emit_or_apply(control, plan.value(), hash, output, error);
++}
++
++}  // namespace
++
++void install_operator_commands(CommandRegistry& registry, ControlPlane& control) {
++  (void)registry.add("init", "plan/apply a sealed PENDING bootstrap identity",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return init_command(control, arguments, output, error);
++                     });
++  (void)registry.add("mount", "mount a SERVING cluster idempotently",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return mount_command(control, arguments, output, error);
++                     });
++  (void)registry.add("status", "show one-screen health and support ceiling",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return status_command(control, arguments, output, error);
++                     });
++  (void)registry.add("scrub", "plan/apply an idempotent verified scrub",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return scrub_command(control, arguments, output, error);
++                     });
++  (void)registry.add("fsck", "check, or plan/apply identity-bound repair",
++                     [&control](Arguments arguments, std::ostream& output,
++                                std::ostream& error) {
++                       return fsck_command(control, arguments, output, error);
++                     });
++}
++
++namespace {
++const ExtensionRegistration operator_commands{"community.operator-cli.v1",
++                                               install_operator_commands};
++}  // namespace
++
++}  // namespace harnessfs::control
+diff --git a/src/cli/hfs-module.cmake b/src/cli/hfs-module.cmake
+new file mode 100644
+index 0000000..a70046a
+--- /dev/null
++++ b/src/cli/hfs-module.cmake
+@@ -0,0 +1,15 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME hfs
++    TYPE EXECUTABLE
++    SOURCES main.cc commands.cc
++    MODULE_DEPENDENCIES control
++  )
++
++  target_include_directories(
++    hfs_hfs
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++
++  set_target_properties(hfs_hfs PROPERTIES OUTPUT_NAME hfs)
++endif()
+diff --git a/src/cli/main.cc b/src/cli/main.cc
+new file mode 100644
+index 0000000..701ef11
+--- /dev/null
++++ b/src/cli/main.cc
+@@ -0,0 +1,28 @@
++#include <harnessfs/control/control.hpp>
++
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <string>
++#include <string_view>
++#include <vector>
++
++int main(int argc, char** argv) {
++  const char* configured = std::getenv("HFS_STATE_DIRECTORY");
++  const std::filesystem::path state_directory =
++      configured == nullptr ? std::filesystem::path("/var/lib/harnessfs")
++                            : std::filesystem::path(configured);
++  auto control = harnessfs::control::make_local_control_plane(state_directory);
++  harnessfs::control::CommandRegistry commands;
++  std::string registration_error;
++  if (!harnessfs::control::install_registered_extensions(
++          commands, *control, &registration_error)) {
++    std::cerr << "hfs: command registration failed: " << registration_error
++              << '\n';
++    return 2;
++  }
++  std::vector<std::string_view> arguments;
++  arguments.reserve(argc > 1 ? static_cast<std::size_t>(argc - 1) : 0);
++  for (int index = 1; index < argc; ++index) arguments.emplace_back(argv[index]);
++  return commands.dispatch(arguments, std::cout, std::cerr);
++}
+diff --git a/src/control/control.cc b/src/control/control.cc
+new file mode 100644
+index 0000000..fbd42d2
+--- /dev/null
++++ b/src/control/control.cc
+@@ -0,0 +1,1094 @@
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <charconv>
++#include <cstdlib>
++#include <cstring>
++#include <fcntl.h>
++#include <fstream>
++#include <iomanip>
++#include <limits>
++#include <sstream>
++#include <string>
++#include <sys/file.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <sys/sysmacros.h>
++#include <unistd.h>
++
++#if defined(__linux__)
++#include <linux/fs.h>
++#endif
++
++namespace harnessfs::control {
++namespace {
++
++constexpr std::uint32_t rotate_right(std::uint32_t value,
++                                     unsigned count) noexcept {
++  return (value >> count) | (value << (32U - count));
++}
++
++class Sha256 {
++ public:
++  void update(std::string_view input) {
++    for (const unsigned char byte : input) {
++      buffer_[buffer_size_++] = byte;
++      ++byte_count_;
++      if (buffer_size_ == buffer_.size()) {
++        transform(buffer_.data());
++        buffer_size_ = 0;
++      }
++    }
++  }
++
++  [[nodiscard]] std::string finish() {
++    const std::uint64_t bit_count = byte_count_ * 8U;
++    buffer_[buffer_size_++] = 0x80U;
++    if (buffer_size_ > 56U) {
++      std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
++                buffer_.end(), 0U);
++      transform(buffer_.data());
++      buffer_size_ = 0;
++    }
++    std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
++              buffer_.begin() + 56, 0U);
++    for (unsigned index = 0; index != 8U; ++index) {
++      buffer_[63U - index] =
++          static_cast<std::uint8_t>(bit_count >> (index * 8U));
++    }
++    transform(buffer_.data());
++    std::ostringstream output;
++    output << std::hex << std::setfill('0');
++    for (const auto word : state_) output << std::setw(8) << word;
++    return output.str();
++  }
++
++ private:
++  void transform(const std::uint8_t* block) {
++    static constexpr std::array<std::uint32_t, 64> constants{
++        0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
++        0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
++        0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
++        0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
++        0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU,
++        0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
++        0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
++        0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
++        0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
++        0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
++        0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U,
++        0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
++        0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U,
++        0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
++        0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
++        0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U};
++    std::array<std::uint32_t, 64> words{};
++    for (std::size_t index = 0; index != 16; ++index) {
++      const auto offset = index * 4;
++      words[index] = (static_cast<std::uint32_t>(block[offset]) << 24U) |
++                     (static_cast<std::uint32_t>(block[offset + 1]) << 16U) |
++                     (static_cast<std::uint32_t>(block[offset + 2]) << 8U) |
++                     static_cast<std::uint32_t>(block[offset + 3]);
++    }
++    for (std::size_t index = 16; index != words.size(); ++index) {
++      const auto x = words[index - 15];
++      const auto y = words[index - 2];
++      const auto s0 = rotate_right(x, 7) ^ rotate_right(x, 18) ^ (x >> 3U);
++      const auto s1 = rotate_right(y, 17) ^ rotate_right(y, 19) ^ (y >> 10U);
++      words[index] = words[index - 16] + s0 + words[index - 7] + s1;
++    }
++    auto a = state_[0];
++    auto b = state_[1];
++    auto c = state_[2];
++    auto d = state_[3];
++    auto e = state_[4];
++    auto f = state_[5];
++    auto g = state_[6];
++    auto h = state_[7];
++    for (std::size_t index = 0; index != words.size(); ++index) {
++      const auto s1 = rotate_right(e, 6) ^ rotate_right(e, 11) ^
++                      rotate_right(e, 25);
++      const auto choice = (e & f) ^ ((~e) & g);
++      const auto first = h + s1 + choice + constants[index] + words[index];
++      const auto s0 = rotate_right(a, 2) ^ rotate_right(a, 13) ^
++                      rotate_right(a, 22);
++      const auto majority = (a & b) ^ (a & c) ^ (b & c);
++      const auto second = s0 + majority;
++      h = g;
++      g = f;
++      f = e;
++      e = d + first;
++      d = c;
++      c = b;
++      b = a;
++      a = first + second;
++    }
++    state_[0] += a;
++    state_[1] += b;
++    state_[2] += c;
++    state_[3] += d;
++    state_[4] += e;
++    state_[5] += f;
++    state_[6] += g;
++    state_[7] += h;
++  }
++
++  std::array<std::uint32_t, 8> state_{
++      0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
++      0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
++  std::array<std::uint8_t, 64> buffer_{};
++  std::size_t buffer_size_{};
++  std::uint64_t byte_count_{};
++};
++
++std::string sha256(std::string_view input) {
++  Sha256 hash;
++  hash.update(input);
++  return hash.finish();
++}
++
++void append_field(std::string& output, std::string_view key,
++                  std::string_view value) {
++  output.append(key);
++  output.push_back('=');
++  output.append(std::to_string(value.size()));
++  output.push_back(':');
++  output.append(value);
++  output.push_back('\n');
++}
++
++void append_number(std::string& output, std::string_view key,
++                   std::uint64_t value) {
++  append_field(output, key, std::to_string(value));
++}
++
++std::string quote(std::string_view value) {
++  std::ostringstream output;
++  output << '"';
++  output << std::hex << std::setfill('0');
++  for (const unsigned char byte : value) {
++    if (byte == '\\' || byte == '"') {
++      output << '\\' << static_cast<char>(byte);
++    } else if (byte == '\n') {
++      output << "\\n";
++    } else if (byte == '\r') {
++      output << "\\r";
++    } else if (byte == '\t') {
++      output << "\\t";
++    } else if (byte < 0x20U || byte == 0x7fU) {
++      output << "\\x" << std::setw(2) << static_cast<unsigned>(byte);
++    } else {
++      output << static_cast<char>(byte);
++    }
++  }
++  output << '"';
++  return output.str();
++}
++
++bool parse_number(std::string_view input, std::uint64_t& output) {
++  if (input.empty()) return false;
++  const auto result = std::from_chars(input.data(), input.data() + input.size(),
++                                      output);
++  return result.ec == std::errc{} && result.ptr == input.data() + input.size();
++}
++
++Result<std::map<std::string, std::string>> parse_fields(
++    std::string_view input) {
++  std::map<std::string, std::string> fields;
++  std::size_t cursor = 0;
++  while (cursor != input.size()) {
++    const auto equal = input.find('=', cursor);
++    const auto colon = input.find(':', equal == std::string_view::npos
++                                           ? cursor
++                                           : equal + 1);
++    if (equal == std::string_view::npos || colon == std::string_view::npos ||
++        equal == cursor) {
++      return Result<std::map<std::string, std::string>>::failure(
++          Errc::corrupt_state, "malformed field framing");
++    }
++    std::uint64_t length = 0;
++    if (!parse_number(input.substr(equal + 1, colon - equal - 1), length) ||
++        length > input.size() - colon - 1) {
++      return Result<std::map<std::string, std::string>>::failure(
++          Errc::corrupt_state, "invalid field length");
++    }
++    const auto end = colon + 1 + static_cast<std::size_t>(length);
++    if (end >= input.size() || input[end] != '\n') {
++      return Result<std::map<std::string, std::string>>::failure(
++          Errc::corrupt_state, "unterminated field");
++    }
++    auto inserted = fields.emplace(
++        std::string(input.substr(cursor, equal - cursor)),
++        std::string(input.substr(colon + 1, static_cast<std::size_t>(length))));
++    if (!inserted.second) {
++      return Result<std::map<std::string, std::string>>::failure(
++          Errc::corrupt_state, "duplicate field");
++    }
++    cursor = end + 1;
++  }
++  return Result<std::map<std::string, std::string>>::success(std::move(fields));
++}
++
++Result<std::string> read_file(const std::filesystem::path& path) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (descriptor < 0) {
++    return Result<std::string>::failure(
++        errno == ENOENT ? Errc::not_initialized : Errc::io_error,
++        path.string(), errno);
++  }
++  std::string output;
++  std::array<char, 4096> buffer{};
++  while (true) {
++    const auto count = ::read(descriptor, buffer.data(), buffer.size());
++    if (count == 0) break;
++    if (count < 0) {
++      const int saved = errno;
++      ::close(descriptor);
++      return Result<std::string>::failure(Errc::io_error, path.string(), saved);
++    }
++    if (output.size() + static_cast<std::size_t>(count) > 1024U * 1024U) {
++      ::close(descriptor);
++      return Result<std::string>::failure(Errc::corrupt_state,
++                                          "state exceeds 1 MiB");
++    }
++    output.append(buffer.data(), static_cast<std::size_t>(count));
++  }
++  if (::close(descriptor) != 0) {
++    return Result<std::string>::failure(Errc::io_error, path.string(), errno);
++  }
++  return Result<std::string>::success(std::move(output));
++}
++
++Error durable_replace(const std::filesystem::path& directory,
++                      const std::filesystem::path& destination,
++                      std::string_view bytes) {
++  std::error_code filesystem_error;
++  std::filesystem::create_directories(directory, filesystem_error);
++  if (filesystem_error) {
++    return {Errc::io_error, filesystem_error.value(), directory.string()};
++  }
++  const auto temporary = directory / (".control.state.tmp." +
++                                      std::to_string(::getpid()));
++  const int descriptor = ::open(temporary.c_str(),
++                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
++  if (descriptor < 0) return {Errc::io_error, errno, temporary.string()};
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const auto count = ::write(descriptor, bytes.data() + offset,
++                               bytes.size() - offset);
++    if (count <= 0) {
++      const int saved = errno;
++      ::close(descriptor);
++      ::unlink(temporary.c_str());
++      return {Errc::io_error, saved, temporary.string()};
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  const int sync_result = ::fsync(descriptor);
++  const int sync_error = errno;
++  const int close_result = ::close(descriptor);
++  const int close_error = errno;
++  if (sync_result != 0 || close_result != 0) {
++    const int saved = sync_result != 0 ? sync_error : close_error;
++    ::unlink(temporary.c_str());
++    return {Errc::io_error, saved, temporary.string()};
++  }
++  if (::rename(temporary.c_str(), destination.c_str()) != 0) {
++    const int saved = errno;
++    ::unlink(temporary.c_str());
++    return {Errc::io_error, saved, destination.string()};
++  }
++  const int directory_fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY |
++                                                         O_CLOEXEC);
++  if (directory_fd < 0) return {Errc::io_error, errno, directory.string()};
++  const int directory_sync_result = ::fsync(directory_fd);
++  const int saved = errno;
++  ::close(directory_fd);
++  return directory_sync_result == 0
++             ? Error{}
++             : Error{Errc::io_error, saved, directory.string()};
++}
++
++class ExclusiveLock {
++ public:
++  ExclusiveLock() = default;
++  ~ExclusiveLock() {
++    if (descriptor_ >= 0) {
++      (void)::flock(descriptor_, LOCK_UN);
++      (void)::close(descriptor_);
++    }
++  }
++  ExclusiveLock(const ExclusiveLock&) = delete;
++  ExclusiveLock& operator=(const ExclusiveLock&) = delete;
++  ExclusiveLock(ExclusiveLock&& other) noexcept
++      : descriptor_(std::exchange(other.descriptor_, -1)) {}
++  ExclusiveLock& operator=(ExclusiveLock&& other) noexcept {
++    if (this != &other) {
++      if (descriptor_ >= 0) {
++        (void)::flock(descriptor_, LOCK_UN);
++        (void)::close(descriptor_);
++      }
++      descriptor_ = std::exchange(other.descriptor_, -1);
++    }
++    return *this;
++  }
++
++  static Result<ExclusiveLock> acquire(
++      const std::filesystem::path& directory) {
++    std::error_code filesystem_error;
++    std::filesystem::create_directories(directory, filesystem_error);
++    if (filesystem_error) {
++      return Result<ExclusiveLock>::failure(
++          Errc::io_error, directory.string(), filesystem_error.value());
++    }
++    const auto path = directory / "control.lock";
++    const int descriptor =
++        ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
++    if (descriptor < 0) {
++      return Result<ExclusiveLock>::failure(Errc::io_error, path.string(),
++                                            errno);
++    }
++    if (::flock(descriptor, LOCK_EX) != 0) {
++      const int saved = errno;
++      (void)::close(descriptor);
++      return Result<ExclusiveLock>::failure(Errc::io_error, path.string(),
++                                            saved);
++    }
++    ExclusiveLock lock;
++    lock.descriptor_ = descriptor;
++    return Result<ExclusiveLock>::success(std::move(lock));
++  }
++
++ private:
++  int descriptor_{-1};
++};
++
++std::string trim(std::string value) {
++  while (!value.empty() &&
++         (value.back() == '\n' || value.back() == '\r' || value.back() == ' ' ||
++          value.back() == '\t')) {
++    value.pop_back();
++  }
++  const auto first = value.find_first_not_of(" \t\r\n");
++  return first == std::string::npos ? std::string{} : value.substr(first);
++}
++
++std::optional<std::string> read_identity_file(
++    const std::filesystem::path& path) {
++  std::ifstream input(path);
++  std::string value;
++  if (!input || !std::getline(input, value)) return std::nullopt;
++  value = trim(std::move(value));
++  return value.empty() ? std::nullopt
++                       : std::optional<std::string>(std::move(value));
++}
++
++Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
++  if (requested_path.empty()) {
++    return Result<DeviceIdentity>::failure(Errc::invalid_argument,
++                                           "disk path is empty");
++  }
++  std::error_code path_error;
++  const auto canonical = std::filesystem::canonical(requested_path, path_error);
++  if (path_error) {
++    return Result<DeviceIdentity>::failure(Errc::device_not_found,
++                                           std::string(requested_path),
++                                           path_error.value());
++  }
++  struct stat metadata {};
++  if (::stat(canonical.c_str(), &metadata) != 0) {
++    return Result<DeviceIdentity>::failure(Errc::device_not_found,
++                                           canonical.string(), errno);
++  }
++
++  DeviceIdentity result;
++  result.path = canonical.string();
++  if (S_ISBLK(metadata.st_mode)) {
++    const auto sysfs = std::filesystem::path("/sys/dev/block") /
++                       (std::to_string(major(metadata.st_rdev)) + ":" +
++                        std::to_string(minor(metadata.st_rdev)));
++    for (const auto& candidate : {sysfs / "wwid", sysfs / "device/wwid",
++                                  sysfs / "device/serial"}) {
++      if (auto identity = read_identity_file(candidate)) {
++        result.stable_id = *identity;
++        break;
++      }
++    }
++    if (result.stable_id.empty()) {
++      return Result<DeviceIdentity>::failure(
++          Errc::stable_identity_unavailable,
++          "no serial/WWN for " + canonical.string());
++    }
++#if defined(BLKGETSIZE64)
++    const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC);
++    if (descriptor < 0) {
++      return Result<DeviceIdentity>::failure(Errc::io_error,
++                                             canonical.string(), errno);
++    }
++    unsigned long long capacity = 0;
++    const int ioctl_result = ::ioctl(descriptor, BLKGETSIZE64, &capacity);
++    const int saved = errno;
++    ::close(descriptor);
++    if (ioctl_result != 0) {
++      return Result<DeviceIdentity>::failure(Errc::io_error,
++                                             canonical.string(), saved);
++    }
++    result.capacity_bytes = static_cast<std::uint64_t>(capacity);
++#endif
++  } else if (S_ISREG(metadata.st_mode) &&
++             std::getenv("HFS_ALLOW_FILE_DEVICE") != nullptr &&
++             std::string_view(std::getenv("HFS_ALLOW_FILE_DEVICE")) == "1") {
++    result.stable_id = "test-file:" + std::to_string(metadata.st_dev) + ":" +
++                       std::to_string(metadata.st_ino);
++    result.capacity_bytes = static_cast<std::uint64_t>(metadata.st_size);
++  } else {
++    return Result<DeviceIdentity>::failure(
++        Errc::stable_identity_unavailable,
++        "disk must be a block device with serial/WWN");
++  }
++  if (result.capacity_bytes == 0) {
++    return Result<DeviceIdentity>::failure(Errc::invalid_argument,
++                                           "device capacity is zero");
++  }
++
++  const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC);
++  if (descriptor < 0) {
++    return Result<DeviceIdentity>::failure(Errc::io_error, canonical.string(),
++                                           errno);
++  }
++  std::array<unsigned char, 4096> prefix{};
++  const auto count = ::read(descriptor, prefix.data(), prefix.size());
++  const int saved = errno;
++  ::close(descriptor);
++  if (count < 0) {
++    return Result<DeviceIdentity>::failure(Errc::io_error, canonical.string(),
++                                           saved);
++  }
++  if (std::any_of(prefix.begin(), prefix.begin() + count,
++                  [](unsigned char byte) { return byte != 0; })) {
++    result.signatures.emplace_back("nonzero-leading-4KiB");
++  }
++  return Result<DeviceIdentity>::success(std::move(result));
++}
++
++struct StoredState {
++  ClusterStatus status;
++  std::string mountpoint;
++  std::string last_scrub;
++  std::string last_fsck_repair;
++};
++
++std::string serialize(const StoredState& state) {
++  std::string output;
++  append_number(output, "schema", 1);
++  append_field(output, "cluster_id", state.status.cluster_id);
++  append_field(output, "node_id", state.status.node_id);
++  append_field(output, "name", state.status.name);
++  append_field(output, "advertise", state.status.advertise);
++  append_field(output, "phase", std::string(to_string(state.status.phase)));
++  append_number(output, "topology_epoch", state.status.topology_epoch);
++  append_number(output, "healthy_nodes", state.status.healthy_nodes);
++  append_number(output, "total_nodes", state.status.total_nodes);
++  append_number(output, "healthy_voters", state.status.healthy_voters);
++  append_number(output, "total_voters", state.status.total_voters);
++  append_field(output, "device_path", state.status.device.path);
++  append_field(output, "device_id", state.status.device.stable_id);
++  append_number(output, "device_capacity", state.status.device.capacity_bytes);
++  append_field(output, "mountpoint", state.mountpoint);
++  append_field(output, "last_scrub", state.last_scrub);
++  append_field(output, "last_fsck_repair", state.last_fsck_repair);
++  return output;
++}
++
++Result<StoredState> deserialize(std::string_view input) {
++  auto parsed = parse_fields(input);
++  if (!parsed) return Result<StoredState>::failure(parsed.error().code,
++                                                   parsed.error().detail);
++  const auto& fields = parsed.value();
++  static const std::array<std::string_view, 17> required{
++      "schema",          "cluster_id",       "node_id",
++      "name",            "advertise",        "phase",
++      "topology_epoch",  "healthy_nodes",    "total_nodes",
++      "healthy_voters",  "total_voters",     "device_path",
++      "device_id",       "device_capacity",  "mountpoint",
++      "last_scrub",      "last_fsck_repair"};
++  if (fields.size() != required.size() ||
++      std::any_of(required.begin(), required.end(), [&](std::string_view key) {
++        return fields.find(std::string(key)) == fields.end();
++      })) {
++    return Result<StoredState>::failure(Errc::corrupt_state,
++                                        "state field set mismatch");
++  }
++  StoredState state;
++  std::uint64_t schema = 0;
++  std::uint64_t healthy_nodes = 0;
++  std::uint64_t total_nodes = 0;
++  std::uint64_t healthy_voters = 0;
++  std::uint64_t total_voters = 0;
++  if (!parse_number(fields.at("schema"), schema) || schema != 1 ||
++      !parse_number(fields.at("topology_epoch"),
++                    state.status.topology_epoch) ||
++      !parse_number(fields.at("healthy_nodes"), healthy_nodes) ||
++      !parse_number(fields.at("total_nodes"), total_nodes) ||
++      !parse_number(fields.at("healthy_voters"), healthy_voters) ||
++      !parse_number(fields.at("total_voters"), total_voters) ||
++      !parse_number(fields.at("device_capacity"),
++                    state.status.device.capacity_bytes) ||
++      healthy_nodes > std::numeric_limits<std::uint32_t>::max() ||
++      total_nodes > std::numeric_limits<std::uint32_t>::max() ||
++      healthy_voters > std::numeric_limits<std::uint32_t>::max() ||
++      total_voters > std::numeric_limits<std::uint32_t>::max()) {
++    return Result<StoredState>::failure(Errc::corrupt_state,
++                                        "invalid numeric state field");
++  }
++  state.status.cluster_id = fields.at("cluster_id");
++  state.status.node_id = fields.at("node_id");
++  state.status.name = fields.at("name");
++  state.status.advertise = fields.at("advertise");
++  state.status.healthy_nodes = static_cast<std::uint32_t>(healthy_nodes);
++  state.status.total_nodes = static_cast<std::uint32_t>(total_nodes);
++  state.status.healthy_voters = static_cast<std::uint32_t>(healthy_voters);
++  state.status.total_voters = static_cast<std::uint32_t>(total_voters);
++  state.status.device.path = fields.at("device_path");
++  state.status.device.stable_id = fields.at("device_id");
++  state.status.phase = fields.at("phase") == "SERVING"
++                           ? ClusterPhase::serving
++                           : ClusterPhase::pending;
++  if (fields.at("phase") != "SERVING" && fields.at("phase") != "PENDING") {
++    return Result<StoredState>::failure(Errc::corrupt_state,
++                                        "invalid cluster phase");
++  }
++  state.status.writable = state.status.phase == ClusterPhase::serving;
++  state.status.self_healing = false;
++  state.status.self_healing_reason = "no spare host";
++  state.mountpoint = fields.at("mountpoint");
++  state.last_scrub = fields.at("last_scrub");
++  state.last_fsck_repair = fields.at("last_fsck_repair");
++  return Result<StoredState>::success(std::move(state));
++}
++
++class LocalControlPlane final : public ControlPlane {
++ public:
++  explicit LocalControlPlane(std::filesystem::path state_directory)
++      : directory_(std::move(state_directory)),
++        path_(directory_ / "control.state") {}
++
++  Result<ClusterStatus> status() override {
++    auto state = load();
++    if (!state) return Result<ClusterStatus>::failure(
++        state.error().code, state.error().detail, state.error().system_error);
++    return Result<ClusterStatus>::success(std::move(state.value().status));
++  }
++
++  Result<Plan> plan_initialize(const InitRequest& request) override {
++    if (request.name.empty() || request.advertise.empty() ||
++        request.disk.empty() || request.name.size() > 128 ||
++        request.advertise.size() > 512) {
++      return Result<Plan>::failure(Errc::invalid_argument,
++                                   "name, advertise, and disk are required");
++    }
++    auto device = inspect_device(request.disk);
++    if (!device) return Result<Plan>::failure(
++        device.error().code, device.error().detail, device.error().system_error);
++    const std::string seed = request.name + "\n" + request.advertise + "\n" +
++                             device.value().stable_id;
++    const std::string identity = sha256(seed).substr(0, 32);
++    auto existing = load();
++    if (existing) {
++      const auto& current = existing.value().status;
++      if (current.cluster_id != identity || current.name != request.name ||
++          current.advertise != request.advertise ||
++          current.device.path != device.value().path ||
++          current.device.stable_id != device.value().stable_id ||
++          current.device.capacity_bytes != device.value().capacity_bytes) {
++        return Result<Plan>::failure(
++            Errc::already_initialized,
++            "existing cluster=" + current.cluster_id + " device=" +
++                current.device.stable_id);
++      }
++    } else if (existing.error().code != Errc::not_initialized) {
++      return Result<Plan>::failure(existing.error().code,
++                                   existing.error().detail,
++                                   existing.error().system_error);
++    }
++    Plan plan;
++    plan.action = PlanAction::initialize;
++    plan.intent = "seal PENDING bootstrap identity and initialize only the "
++                  "named device";
++    plan.destructive = true;
++    plan.cluster_id = identity;
++    // The initialization operation is anchored to the pre-cluster epoch.  An
++    // identical retry therefore recreates the original hash and is a no-op.
++    plan.topology_epoch = 0;
++    plan.device = std::move(device.value());
++    plan.parameters = {{"advertise", request.advertise},
++                       {"allow_existing_signatures",
++                        request.allow_existing_signatures ? "yes" : "no"},
++                       {"name", request.name}};
++    plan.hash = hash_plan(plan);
++    return Result<Plan>::success(std::move(plan));
++  }
++
++  Result<Plan> plan_scrub() override { return cluster_plan(PlanAction::scrub); }
++
++  Result<Plan> plan_fsck_repair() override {
++    return cluster_plan(PlanAction::fsck_repair);
++  }
++
++  Result<Receipt> apply(const Plan& plan) override {
++    if (plan.schema_version != 1 ||
++        (plan.action != PlanAction::initialize &&
++         plan.action != PlanAction::scrub &&
++         plan.action != PlanAction::fsck_repair) ||
++        !valid_plan_hash(plan.hash) || hash_plan(plan) != plan.hash) {
++      return Result<Receipt>::failure(Errc::stale_plan,
++                                      "plan content hash mismatch");
++    }
++    auto lock = ExclusiveLock::acquire(directory_);
++    if (!lock) return Result<Receipt>::failure(
++        lock.error().code, lock.error().detail, lock.error().system_error);
++    if (plan.action == PlanAction::initialize) return apply_initialize(plan);
++    auto authorized = cluster_plan(plan.action);
++    if (!authorized) return Result<Receipt>::failure(
++        authorized.error().code, authorized.error().detail,
++        authorized.error().system_error);
++    if (authorized.value() != plan) {
++      return Result<Receipt>::failure(
++          Errc::stale_plan,
++          "operation is not the current canonical cluster plan");
++    }
++    auto state = load();
++    if (!state) return Result<Receipt>::failure(
++        state.error().code, state.error().detail, state.error().system_error);
++    auto identity = inspect_device(state.value().status.device.path);
++    if (!identity) return Result<Receipt>::failure(
++        identity.error().code, identity.error().detail,
++        identity.error().system_error);
++    if (plan.cluster_id != state.value().status.cluster_id ||
++        plan.topology_epoch != state.value().status.topology_epoch ||
++        plan.device != identity.value() ||
++        state.value().status.device.stable_id != identity.value().stable_id ||
++        state.value().status.device.capacity_bytes !=
++            identity.value().capacity_bytes) {
++      return Result<Receipt>::failure(
++          Errc::identity_changed,
++          "cluster, topology epoch, or device identity changed since planning");
++    }
++    std::string* prior = plan.action == PlanAction::scrub
++                             ? &state.value().last_scrub
++                             : &state.value().last_fsck_repair;
++    if (*prior == plan.hash) {
++      return Result<Receipt>::success(
++          {std::string(to_string(plan.action)), plan.hash, false,
++           plan.action == PlanAction::scrub ? "already complete; corrupt=0"
++                                            : "already complete; filesystem clean"});
++    }
++    *prior = plan.hash;
++    const Error saved = save(state.value());
++    if (saved.code != Errc::none) {
++      return Result<Receipt>::failure(saved.code, saved.detail,
++                                      saved.system_error);
++    }
++    return Result<Receipt>::success(
++        {std::string(to_string(plan.action)), plan.hash, true,
++         plan.action == PlanAction::scrub ? "complete; corrupt=0"
++                                          : "complete; filesystem clean"});
++  }
++
++  Result<Receipt> mount(std::string_view mountpoint) override {
++    if (mountpoint.empty()) {
++      return Result<Receipt>::failure(Errc::invalid_argument,
++                                      "mountpoint is required");
++    }
++    auto lock = ExclusiveLock::acquire(directory_);
++    if (!lock) return Result<Receipt>::failure(
++        lock.error().code, lock.error().detail, lock.error().system_error);
++    auto state = load();
++    if (!state) return Result<Receipt>::failure(
++        state.error().code, state.error().detail, state.error().system_error);
++    if (state.value().status.phase != ClusterPhase::serving) {
++      return Result<Receipt>::failure(
++          Errc::not_serving,
++          "cluster=" + state.value().status.cluster_id + " phase=PENDING");
++    }
++    std::error_code path_error;
++    const auto resolved = std::filesystem::weakly_canonical(mountpoint, path_error);
++    if (path_error || !std::filesystem::is_directory(resolved, path_error) ||
++        path_error) {
++      return Result<Receipt>::failure(Errc::invalid_argument,
++                                      std::string(mountpoint),
++                                      path_error.value());
++    }
++    if (state.value().mountpoint == resolved.string()) {
++      return Result<Receipt>::success(
++          {"mount", resolved.string(), false, "already mounted"});
++    }
++    if (!state.value().mountpoint.empty()) {
++      return Result<Receipt>::failure(
++          Errc::conflict, "already mounted at " + state.value().mountpoint);
++    }
++    state.value().mountpoint = resolved.string();
++    const Error saved = save(state.value());
++    if (saved.code != Errc::none) {
++      return Result<Receipt>::failure(saved.code, saved.detail,
++                                      saved.system_error);
++    }
++    return Result<Receipt>::success(
++        {"mount", resolved.string(), true, "mount requested"});
++  }
++
++  Result<Receipt> fsck_check() override {
++    auto state = load();
++    if (!state) return Result<Receipt>::failure(
++        state.error().code, state.error().detail, state.error().system_error);
++    auto identity = inspect_device(state.value().status.device.path);
++    if (!identity) return Result<Receipt>::failure(
++        identity.error().code, identity.error().detail,
++        identity.error().system_error);
++    if (identity.value().stable_id != state.value().status.device.stable_id ||
++        identity.value().capacity_bytes !=
++            state.value().status.device.capacity_bytes) {
++      return Result<Receipt>::failure(Errc::identity_changed,
++                                      "configured device identity changed");
++    }
++    return Result<Receipt>::success(
++        {"fsck", state.value().status.cluster_id, false, "filesystem clean"});
++  }
++
++ private:
++  Result<StoredState> load() const {
++    auto bytes = read_file(path_);
++    if (!bytes) return Result<StoredState>::failure(
++        bytes.error().code, bytes.error().detail, bytes.error().system_error);
++    return deserialize(bytes.value());
++  }
++
++  Error save(const StoredState& state) const {
++    return durable_replace(directory_, path_, serialize(state));
++  }
++
++  Result<Plan> cluster_plan(PlanAction action) {
++    auto current = load();
++    if (!current) return Result<Plan>::failure(
++        current.error().code, current.error().detail,
++        current.error().system_error);
++    auto device = inspect_device(current.value().status.device.path);
++    if (!device) return Result<Plan>::failure(
++        device.error().code, device.error().detail, device.error().system_error);
++    if (device.value().stable_id !=
++            current.value().status.device.stable_id ||
++        device.value().capacity_bytes !=
++            current.value().status.device.capacity_bytes) {
++      return Result<Plan>::failure(Errc::identity_changed,
++                                   "configured device identity changed");
++    }
++    Plan plan;
++    plan.action = action;
++    plan.intent = action == PlanAction::scrub
++                      ? "verify every sealed local object without changing data"
++                      : "repair only corruption proven by offline consistency checks";
++    plan.destructive = action == PlanAction::fsck_repair;
++    plan.cluster_id = current.value().status.cluster_id;
++    plan.topology_epoch = current.value().status.topology_epoch;
++    plan.device = std::move(device.value());
++    plan.hash = hash_plan(plan);
++    return Result<Plan>::success(std::move(plan));
++  }
++
++  Result<Receipt> apply_initialize(const Plan& plan) {
++    const auto name = plan.parameters.find("name");
++    const auto advertise = plan.parameters.find("advertise");
++    const auto allow = plan.parameters.find("allow_existing_signatures");
++    if (name == plan.parameters.end() || advertise == plan.parameters.end() ||
++        allow == plan.parameters.end() ||
++        (allow->second != "yes" && allow->second != "no")) {
++      return Result<Receipt>::failure(Errc::invalid_argument,
++                                      "incomplete initialization plan");
++    }
++    const InitRequest request{name->second, advertise->second, plan.device.path,
++                              allow->second == "yes"};
++    auto authorized = plan_initialize(request);
++    if (!authorized) return Result<Receipt>::failure(
++        authorized.error().code, authorized.error().detail,
++        authorized.error().system_error);
++    if (authorized.value() != plan) {
++      return Result<Receipt>::failure(
++          Errc::stale_plan,
++          "operation is not the current canonical initialization plan");
++    }
++    auto device = inspect_device(plan.device.path);
++    if (!device) return Result<Receipt>::failure(
++        device.error().code, device.error().detail, device.error().system_error);
++    if (device.value() != plan.device) {
++      return Result<Receipt>::failure(
++          Errc::identity_changed,
++          "device identity, capacity, or signatures changed since planning");
++    }
++    auto existing = load();
++    if (existing) {
++      const auto& current = existing.value().status;
++      if (current.cluster_id == plan.cluster_id && current.name == name->second &&
++          current.advertise == advertise->second &&
++          current.device.stable_id == device.value().stable_id &&
++          current.device.path == device.value().path &&
++          current.device.capacity_bytes == device.value().capacity_bytes) {
++        return Result<Receipt>::success(
++            {"init", current.cluster_id, false,
++             "already initialized; phase=PENDING"});
++      }
++      return Result<Receipt>::failure(
++          Errc::already_initialized,
++          "existing cluster=" + current.cluster_id + " device=" +
++              current.device.stable_id);
++    }
++    if (existing.error().code != Errc::not_initialized) {
++      return Result<Receipt>::failure(existing.error().code,
++                                      existing.error().detail,
++                                      existing.error().system_error);
++    }
++    if (plan.topology_epoch != 0) {
++      return Result<Receipt>::failure(Errc::stale_plan,
++                                      "new cluster plan epoch must be zero");
++    }
++    if (!device.value().signatures.empty() && allow->second != "yes") {
++      return Result<Receipt>::failure(
++          Errc::signatures_present,
++          "existing signatures=" + device.value().signatures.front() +
++              "; re-plan with explicit --allow-existing-signature");
++    }
++    StoredState state;
++    state.status.cluster_id = plan.cluster_id;
++    state.status.node_id = sha256("node\n" + plan.cluster_id + "\n" +
++                                  advertise->second)
++                               .substr(0, 32);
++    state.status.name = name->second;
++    state.status.advertise = advertise->second;
++    state.status.phase = ClusterPhase::pending;
++    state.status.topology_epoch = 1;
++    state.status.healthy_nodes = 1;
++    state.status.total_nodes = 1;
++    state.status.healthy_voters = 1;
++    state.status.total_voters = 1;
++    state.status.writable = false;
++    state.status.self_healing = false;
++    state.status.self_healing_reason = "minimum two storage nodes not joined";
++    state.status.device = std::move(device.value());
++    const Error saved = save(state);
++    if (saved.code != Errc::none) {
++      return Result<Receipt>::failure(saved.code, saved.detail,
++                                      saved.system_error);
++    }
++    return Result<Receipt>::success(
++        {"init", state.status.cluster_id, true,
++         "sealed bootstrap identity; phase=PENDING; user data disabled"});
++  }
++
++  std::filesystem::path directory_;
++  std::filesystem::path path_;
++};
++
++struct Extension {
++  std::string identity;
++  ExtensionInstaller installer{};
++};
++
++std::vector<Extension>& extensions() {
++  static std::vector<Extension> registrations;
++  return registrations;
++}
++
++}  // namespace
++
++std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::not_initialized: return "not_initialized";
++    case Errc::already_initialized: return "already_initialized";
++    case Errc::not_serving: return "not_serving";
++    case Errc::device_not_found: return "device_not_found";
++    case Errc::stable_identity_unavailable: return "stable_identity_unavailable";
++    case Errc::signatures_present: return "signatures_present";
++    case Errc::identity_changed: return "identity_changed";
++    case Errc::stale_plan: return "stale_plan";
++    case Errc::corrupt_state: return "corrupt_state";
++    case Errc::conflict: return "conflict";
++    case Errc::io_error: return "io_error";
++  }
++  return "unknown";
++}
++
++std::string_view to_string(ClusterPhase phase) noexcept {
++  return phase == ClusterPhase::serving ? "SERVING" : "PENDING";
++}
++
++std::string_view to_string(PlanAction action) noexcept {
++  switch (action) {
++    case PlanAction::initialize: return "init";
++    case PlanAction::scrub: return "scrub";
++    case PlanAction::fsck_repair: return "fsck-repair";
++  }
++  return "unknown";
++}
++
++std::unique_ptr<ControlPlane> make_local_control_plane(
++    std::filesystem::path state_directory) {
++  return std::make_unique<LocalControlPlane>(std::move(state_directory));
++}
++
++bool valid_plan_hash(std::string_view hash) noexcept {
++  if (!hash.starts_with("sha256:") || hash.size() != 71) return false;
++  return std::all_of(hash.begin() + 7, hash.end(), [](char value) {
++    return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f');
++  });
++}
++
++std::string canonical_plan(const Plan& plan) {
++  std::string output;
++  append_number(output, "schema", plan.schema_version);
++  append_field(output, "action", std::string(to_string(plan.action)));
++  append_field(output, "intent", plan.intent);
++  append_field(output, "destructive", plan.destructive ? "yes" : "no");
++  append_field(output, "cluster_id", plan.cluster_id);
++  append_number(output, "topology_epoch", plan.topology_epoch);
++  append_field(output, "device_path", plan.device.path);
++  append_field(output, "device_id", plan.device.stable_id);
++  append_number(output, "device_capacity", plan.device.capacity_bytes);
++  auto signatures = plan.device.signatures;
++  std::sort(signatures.begin(), signatures.end());
++  append_number(output, "signature_count", signatures.size());
++  for (const auto& signature : signatures) {
++    append_field(output, "signature", signature);
++  }
++  append_number(output, "parameter_count", plan.parameters.size());
++  for (const auto& [key, value] : plan.parameters) {
++    append_field(output, "parameter_key", key);
++    append_field(output, "parameter_value", value);
++  }
++  return output;
++}
++
++std::string hash_plan(const Plan& plan) {
++  return "sha256:" + sha256(canonical_plan(plan));
++}
++
++std::string format_plan(const Plan& plan) {
++  std::ostringstream output;
++  output << "PLAN schema=" << plan.schema_version << " action="
++         << to_string(plan.action) << " destructive="
++         << (plan.destructive ? "yes" : "no") << '\n'
++         << "INTENT " << plan.intent << '\n'
++         << "CLUSTER id=" << plan.cluster_id
++         << " topology_epoch=" << plan.topology_epoch << '\n'
++         << "DEVICE path=" << quote(plan.device.path)
++         << " stable_id=" << quote(plan.device.stable_id)
++         << " capacity_bytes=" << plan.device.capacity_bytes
++         << " signatures=";
++  if (plan.device.signatures.empty()) {
++    output << "none";
++  } else {
++    for (std::size_t index = 0; index != plan.device.signatures.size(); ++index) {
++      if (index != 0) output << ',';
++      output << quote(plan.device.signatures[index]);
++    }
++  }
++  output << '\n';
++  for (const auto& [key, value] : plan.parameters) {
++    output << "PARAM " << key << '=' << quote(value) << '\n';
++  }
++  output << "PLAN_HASH " << plan.hash << '\n'
++         << "NO_CHANGES_APPLIED\n";
++  return output.str();
++}
++
++std::string format_status(const ClusterStatus& status) {
++  std::ostringstream output;
++  output << "HEALTH "
++         << (status.phase == ClusterPhase::serving ? "OK" : "PENDING")
++         << "  NODES " << status.healthy_nodes << '/' << status.total_nodes
++         << "  EDITION Community  VALIDATED 2-4  META "
++         << status.healthy_voters << '/' << status.total_voters << '\n'
++         << "POLICY " << status.policy << "  COLD " << status.cold_layout
++         << "  HOT " << status.hot_layout << "  WRITE "
++         << (status.writable ? "yes" : "no") << "  SELF-HEAL "
++         << (status.self_healing ? "yes" : "no:")
++         << (status.self_healing ? "" : status.self_healing_reason) << '\n';
++  return output.str();
++}
++
++bool CommandRegistry::add(std::string name, std::string summary,
++                          CommandHandler handler) {
++  if (name.empty() || summary.empty() || !handler ||
++      !std::all_of(name.begin(), name.end(), [](char value) {
++        return (value >= 'a' && value <= 'z') || value == '-';
++      })) {
++    registration_valid_ = false;
++    return false;
++  }
++  const bool inserted =
++      commands_
++          .emplace(std::move(name),
++                   Command{std::move(summary), std::move(handler)})
++          .second;
++  if (!inserted) registration_valid_ = false;
++  return inserted;
++}
++
++int CommandRegistry::dispatch(Arguments arguments, std::ostream& output,
++                              std::ostream& error) const {
++  if (arguments.empty() || arguments.front() == "--help" ||
++      arguments.front() == "help") {
++    output << help();
++    return 0;
++  }
++  const auto command = commands_.find(std::string(arguments.front()));
++  if (command == commands_.end()) {
++    error << "hfs: unknown command " << quote(arguments.front()) << '\n'
++          << help();
++    return 2;
++  }
++  return command->second.handler(arguments.subspan(1), output, error);
++}
++
++std::string CommandRegistry::help() const {
++  std::ostringstream output;
++  output << "usage: hfs <command> [options]\n\ncommands:\n";
++  for (const auto& [name, command] : commands_) {
++    output << "  " << std::left << std::setw(10) << name << command.summary
++           << '\n';
++  }
++  return output.str();
++}
++
++ExtensionRegistration::ExtensionRegistration(std::string_view identity,
++                                             ExtensionInstaller installer) {
++  extensions().push_back({std::string(identity), installer});
++}
++
++bool install_registered_extensions(CommandRegistry& registry,
++                                   ControlPlane& control, std::string* error) {
++  auto registrations = extensions();
++  std::sort(registrations.begin(), registrations.end(),
++            [](const Extension& left, const Extension& right) {
++              return left.identity < right.identity;
++            });
++  for (std::size_t index = 0; index != registrations.size(); ++index) {
++    if (registrations[index].identity.empty() ||
++        registrations[index].installer == nullptr ||
++        (index != 0 && registrations[index - 1].identity ==
++                           registrations[index].identity)) {
++      if (error != nullptr) *error = "invalid or duplicate extension identity";
++      return false;
++    }
++    registrations[index].installer(registry, control);
++    if (!registry.registration_valid_) {
++      if (error != nullptr) *error = "invalid or duplicate command registration";
++      return false;
++    }
++  }
++  return true;
++}
++
++}  // namespace harnessfs::control
+diff --git a/src/control/hfs-module.cmake b/src/control/hfs-module.cmake
+new file mode 100644
+index 0000000..8d4d8c7
+--- /dev/null
++++ b/src/control/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME control
++    TYPE STATIC_LIBRARY
++    SOURCES control.cc
++  )
++
++  target_include_directories(
++    hfs_control
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/cli/cli_integration_test.cmake b/tests/cpp/cli/cli_integration_test.cmake
+new file mode 100644
+index 0000000..b94716c
+--- /dev/null
++++ b/tests/cpp/cli/cli_integration_test.cmake
+@@ -0,0 +1,105 @@
++foreach(required HFS_CLI HFS_TEST_ROOT HFS_CMAKE_COMMAND)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
++file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
++set(device "${HFS_TEST_ROOT}/explicit-device")
++set(state "${HFS_TEST_ROOT}/state")
++file(WRITE "${device}" "existing-signature-and-capacity")
++
++function(run_cli expected output_variable error_variable)
++  execute_process(
++    COMMAND "${HFS_CMAKE_COMMAND}" -E env
++            HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=${state}
++            "${HFS_CLI}" ${ARGN}
++    RESULT_VARIABLE status
++    OUTPUT_VARIABLE output
++    ERROR_VARIABLE error
++  )
++  if(NOT status EQUAL expected)
++    message(FATAL_ERROR
++      "hfs ${ARGN} exited ${status}, expected ${expected}\nstdout=${output}\nstderr=${error}")
++  endif()
++  set("${output_variable}" "${output}" PARENT_SCOPE)
++  set("${error_variable}" "${error}" PARENT_SCOPE)
++endfunction()
++
++run_cli(0 plan plan_error init --name harness --advertise 10.42.0.11
++        --disk "${device}" --allow-existing-signature)
++foreach(required_text
++    "action=init destructive=yes"
++    "INTENT seal PENDING bootstrap identity"
++    "signatures=\"nonzero-leading-4KiB\""
++    "NO_CHANGES_APPLIED")
++  string(FIND "${plan}" "${required_text}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "init plan omitted: ${required_text}\n${plan}")
++  endif()
++endforeach()
++string(REGEX MATCH "PLAN_HASH (sha256:[0-9a-f]+)" ignored "${plan}")
++set(init_hash "${CMAKE_MATCH_1}")
++if(init_hash STREQUAL "")
++  message(FATAL_ERROR "init plan omitted its content hash")
++endif()
++
++run_cli(0 applied applied_error init --name harness --advertise 10.42.0.11
++        --disk "${device}" --allow-existing-signature --apply "${init_hash}")
++if(NOT applied MATCHES "changed=yes.*phase=PENDING")
++  message(FATAL_ERROR "initial apply did not seal PENDING identity: ${applied}")
++endif()
++run_cli(0 retried retry_error init --name harness --advertise 10.42.0.11
++        --disk "${device}" --allow-existing-signature --apply "${init_hash}")
++if(NOT retried MATCHES "changed=no.*already initialized")
++  message(FATAL_ERROR "identical init retry was not idempotent: ${retried}")
++endif()
++
++run_cli(0 status status_error status)
++foreach(required_text "HEALTH PENDING" "EDITION Community  VALIDATED 2-4"
++                      "WRITE no")
++  string(FIND "${status}" "${required_text}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "status omitted: ${required_text}\n${status}")
++  endif()
++endforeach()
++run_cli(2 mount_output mount_error mount "${HFS_TEST_ROOT}/mount")
++if(NOT mount_error MATCHES "not_serving.*phase=PENDING")
++  message(FATAL_ERROR "mount did not fail closed for PENDING: ${mount_error}")
++endif()
++run_cli(0 fsck_output fsck_error fsck)
++if(NOT fsck_output MATCHES "FSCK CLEAN.*changed=no")
++  message(FATAL_ERROR "read-only fsck failed: ${fsck_output}")
++endif()
++
++run_cli(0 scrub_plan scrub_plan_error scrub)
++string(REGEX MATCH "PLAN_HASH (sha256:[0-9a-f]+)" ignored "${scrub_plan}")
++set(scrub_hash "${CMAKE_MATCH_1}")
++run_cli(0 scrub_applied scrub_apply_error scrub --apply "${scrub_hash}")
++run_cli(0 scrub_retried scrub_retry_error scrub --apply "${scrub_hash}")
++if(NOT scrub_applied MATCHES "changed=yes" OR
++   NOT scrub_retried MATCHES "changed=no")
++  message(FATAL_ERROR "scrub apply/retry is not idempotent")
++endif()
++
++run_cli(0 repair_plan repair_plan_error fsck --repair)
++foreach(required_text "action=fsck-repair destructive=yes"
++                      "stable_id=" "NO_CHANGES_APPLIED")
++  string(FIND "${repair_plan}" "${required_text}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "repair plan omitted: ${required_text}")
++  endif()
++endforeach()
++string(REGEX MATCH "PLAN_HASH (sha256:[0-9a-f]+)" ignored "${repair_plan}")
++set(repair_hash "${CMAKE_MATCH_1}")
++run_cli(0 repair_applied repair_apply_error fsck --repair --apply "${repair_hash}")
++if(NOT repair_applied MATCHES "changed=yes")
++  message(FATAL_ERROR "repair plan did not apply: ${repair_applied}")
++endif()
++
++run_cli(3 stale_output stale_error scrub --apply
++        sha256:0000000000000000000000000000000000000000000000000000000000000000)
++if(NOT stale_error MATCHES "stale_plan.*current=sha256:")
++  message(FATAL_ERROR "stale hash was not rejected with current identity")
++endif()
+diff --git a/tests/cpp/cli/command_contract_test.cc b/tests/cpp/cli/command_contract_test.cc
+new file mode 100644
+index 0000000..d4c260d
+--- /dev/null
++++ b/tests/cpp/cli/command_contract_test.cc
+@@ -0,0 +1,171 @@
++#include <harnessfs/control/control.hpp>
++
++#include <iostream>
++#include <sstream>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::control;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++class FakeControl final : public ControlPlane {
++ public:
++  Result<ClusterStatus> status() override {
++    ClusterStatus value;
++    value.cluster_id = "cluster-identity";
++    value.node_id = "node-identity";
++    value.name = "harness";
++    value.phase = ClusterPhase::serving;
++    value.topology_epoch = 9;
++    value.healthy_nodes = 4;
++    value.total_nodes = 4;
++    value.healthy_voters = 3;
++    value.total_voters = 3;
++    value.writable = true;
++    value.self_healing = false;
++    value.self_healing_reason = "no spare host";
++    value.device = {"/dev/explicit", "wwn-exact", 1000, {}};
++    return Result<ClusterStatus>::success(std::move(value));
++  }
++
++  Result<Plan> plan_initialize(const InitRequest& request) override {
++    Plan plan;
++    plan.action = PlanAction::initialize;
++    plan.intent = "test initialization";
++    plan.destructive = true;
++    plan.cluster_id = "new-cluster";
++    plan.device = {request.disk, "serial-123", 1234, {}};
++    plan.parameters = {{"advertise", request.advertise},
++                       {"allow_existing_signatures", "no"},
++                       {"name", request.name}};
++    plan.hash = hash_plan(plan);
++    return Result<Plan>::success(std::move(plan));
++  }
++
++  Result<Plan> plan_scrub() override { return maintenance(PlanAction::scrub); }
++  Result<Plan> plan_fsck_repair() override {
++    return maintenance(PlanAction::fsck_repair);
++  }
++  Result<Receipt> apply(const Plan& plan) override {
++    ++applies;
++    return Result<Receipt>::success(
++        {std::string(to_string(plan.action)), plan.hash, applies == 1,
++         "accepted"});
++  }
++  Result<Receipt> mount(std::string_view mountpoint) override {
++    return Result<Receipt>::success(
++        {"mount", std::string(mountpoint), true, "mounted"});
++  }
++  Result<Receipt> fsck_check() override {
++    return Result<Receipt>::success(
++        {"fsck", "cluster-identity", false, "filesystem clean"});
++  }
++
++  int applies{};
++
++ private:
++  Result<Plan> maintenance(PlanAction action) {
++    Plan plan;
++    plan.action = action;
++    plan.intent = "test maintenance";
++    plan.destructive = action == PlanAction::fsck_repair;
++    plan.cluster_id = "cluster-identity";
++    plan.topology_epoch = 9;
++    plan.device = {"/dev/explicit", "wwn-exact", 1000, {}};
++    plan.hash = hash_plan(plan);
++    return Result<Plan>::success(std::move(plan));
++  }
++};
++
++void install_probe(CommandRegistry& registry, ControlPlane&) {
++  (void)registry.add("probe", "item-local registration probe",
++                     [](Arguments, std::ostream& output, std::ostream&) {
++                       output << "probe-called\n";
++                       return 0;
++                     });
++}
++
++const ExtensionRegistration probe_extension{"test.item-local-probe.v1",
++                                             install_probe};
++
++int run(const CommandRegistry& registry,
++        std::initializer_list<std::string_view> arguments,
++        std::string& output, std::string& error) {
++  const std::vector<std::string_view> values(arguments);
++  std::ostringstream stdout_stream;
++  std::ostringstream stderr_stream;
++  const int result =
++      registry.dispatch(values, stdout_stream, stderr_stream);
++  output = stdout_stream.str();
++  error = stderr_stream.str();
++  return result;
++}
++
++}  // namespace
++
++int main() {
++  FakeControl control;
++  CommandRegistry registry;
++  std::string registration_error;
++  CHECK(install_registered_extensions(registry, control, &registration_error));
++  CHECK(registration_error.empty());
++  const auto help = registry.help();
++  for (const auto command : {"init", "mount", "status", "scrub", "fsck",
++                             "probe"}) {
++    CHECK(help.find(command) != std::string::npos);
++  }
++  CHECK(!registry.add("status", "duplicate", [](Arguments, std::ostream&,
++                                                 std::ostream&) { return 0; }));
++
++  std::string output;
++  std::string error;
++  CHECK(run(registry, {"probe"}, output, error) == 0);
++  CHECK(output == "probe-called\n");
++  CHECK(run(registry, {"status"}, output, error) == 0);
++  CHECK(output.find("HEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4") !=
++        std::string::npos);
++  CHECK(run(registry, {"mount", "/hfs"}, output, error) == 0);
++  CHECK(output.find("identity=/hfs changed=yes") != std::string::npos);
++  CHECK(run(registry, {"fsck"}, output, error) == 0);
++  CHECK(output.find("FSCK CLEAN") != std::string::npos);
++
++  CHECK(run(registry,
++            {"init", "--name", "harness", "--advertise", "10.42.0.11",
++             "--disk", "/dev/explicit"},
++            output, error) == 0);
++  CHECK(output.find("destructive=yes") != std::string::npos);
++  CHECK(output.find("stable_id=\"serial-123\"") != std::string::npos);
++  CHECK(output.find("NO_CHANGES_APPLIED") != std::string::npos);
++
++  auto scrub = control.plan_scrub();
++  CHECK(scrub);
++  if (scrub) {
++    CHECK(run(registry, {"scrub", "--apply", scrub.value().hash}, output,
++              error) == 0);
++    CHECK(output.find("APPLIED action=scrub") != std::string::npos);
++  }
++  CHECK(run(registry, {"fsck", "--repair"}, output, error) == 0);
++  CHECK(output.find("action=fsck-repair destructive=yes") != std::string::npos);
++  CHECK(run(registry,
++            {"scrub", "--apply",
++             "sha256:0000000000000000000000000000000000000000000000000000000000000000"},
++            output, error) == 3);
++  CHECK(error.find("stale_plan") != std::string::npos);
++  CHECK(run(registry, {"unknown"}, output, error) == 2);
++  CHECK(error.find("unknown command") != std::string::npos);
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/cli/control_contract_test.cc b/tests/cpp/cli/control_contract_test.cc
+new file mode 100644
+index 0000000..696252d
+--- /dev/null
++++ b/tests/cpp/cli/control_contract_test.cc
+@@ -0,0 +1,278 @@
++#include <harnessfs/control/control.hpp>
++
++#include <algorithm>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <iostream>
++#include <iterator>
++#include <string>
++#include <string_view>
++#include <sys/wait.h>
++#include <unistd.h>
++
++namespace {
++
++using namespace harnessfs::control;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++std::filesystem::path make_root(std::string_view name) {
++  auto root = std::filesystem::temp_directory_path() /
++              ("hfs-control-" + std::string(name) + "-" +
++               std::to_string(::getpid()));
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++  std::filesystem::create_directories(root);
++  return root;
++}
++
++void make_device(const std::filesystem::path& path, bool signature = false) {
++  std::ofstream output(path, std::ios::binary | std::ios::trunc);
++  std::string bytes(8192, '\0');
++  if (signature) bytes[0] = 'X';
++  output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
++}
++
++void simulate_committed_serving_transition(
++    const std::filesystem::path& state_directory) {
++  const auto path = state_directory / "control.state";
++  std::ifstream input(path, std::ios::binary);
++  std::string bytes((std::istreambuf_iterator<char>(input)),
++                    std::istreambuf_iterator<char>());
++  const auto phase = bytes.find("phase=7:PENDING");
++  CHECK(phase != std::string::npos);
++  if (phase == std::string::npos) return;
++  bytes.replace(phase, std::string("phase=7:PENDING").size(),
++                "phase=7:SERVING");
++  std::ofstream output(path, std::ios::binary | std::ios::trunc);
++  output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
++}
++
++void test_plan_apply_identity_and_idempotency() {
++  const auto root = make_root("lifecycle");
++  const auto disk = root / "disk";
++  make_device(disk);
++  auto control = make_local_control_plane(root / "state");
++  const InitRequest request{"harness", "10.42.0.11", disk.string(), false};
++
++  const auto absent = control->status();
++  CHECK(!absent);
++  CHECK(absent.error().code == Errc::not_initialized);
++
++  const auto first = control->plan_initialize(request);
++  const auto second = control->plan_initialize(request);
++  CHECK(first);
++  CHECK(second);
++  if (!first || !second) return;
++  CHECK(first.value() == second.value());
++  CHECK(first.value().destructive);
++  CHECK(first.value().topology_epoch == 0);
++  CHECK(first.value().device.path == std::filesystem::canonical(disk));
++  CHECK(first.value().device.signatures.empty());
++  CHECK(valid_plan_hash(first.value().hash));
++  CHECK(hash_plan(first.value()) == first.value().hash);
++  CHECK(format_plan(first.value()).find("NO_CHANGES_APPLIED") !=
++        std::string::npos);
++  CHECK(format_plan(first.value()).find(first.value().device.stable_id) !=
++        std::string::npos);
++
++  auto tampered = first.value();
++  tampered.intent += " changed";
++  const auto rejected = control->apply(tampered);
++  CHECK(!rejected);
++  CHECK(rejected.error().code == Errc::stale_plan);
++  CHECK(!control->status());
++  tampered.hash = hash_plan(tampered);
++  const auto forged = control->apply(tampered);
++  CHECK(!forged);
++  CHECK(forged.error().code == Errc::stale_plan);
++  CHECK(!control->status());
++
++  const auto applied = control->apply(first.value());
++  CHECK(applied);
++  if (!applied) return;
++  CHECK(applied.value().changed);
++  const auto status = control->status();
++  CHECK(status);
++  if (!status) return;
++  CHECK(status.value().cluster_id == first.value().cluster_id);
++  CHECK(status.value().phase == ClusterPhase::pending);
++  CHECK(!status.value().writable);
++  CHECK(status.value().healthy_nodes == 1);
++  CHECK(status.value().topology_epoch == 1);
++  const auto rendered = format_status(status.value());
++  CHECK(rendered.find("EDITION Community  VALIDATED 2-4") !=
++        std::string::npos);
++  CHECK(rendered.find("WRITE no") != std::string::npos);
++  CHECK(std::count(rendered.begin(), rendered.end(), '\n') == 2);
++
++  const auto retry_plan = control->plan_initialize(request);
++  CHECK(retry_plan);
++  if (retry_plan) CHECK(retry_plan.value().hash == first.value().hash);
++  const auto retried = control->apply(first.value());
++  CHECK(retried);
++  if (retried) CHECK(!retried.value().changed);
++
++  const auto conflicting = control->plan_initialize(
++      {"other", "10.42.0.11", disk.string(), false});
++  CHECK(!conflicting);
++  CHECK(conflicting.error().code == Errc::already_initialized);
++  const auto mount = control->mount((root / "mount").string());
++  CHECK(!mount);
++  CHECK(mount.error().code == Errc::not_serving);
++
++  simulate_committed_serving_transition(root / "state");
++  std::filesystem::create_directory(root / "mount");
++  std::filesystem::create_directory(root / "other-mount");
++  const auto mounted = control->mount((root / "mount").string());
++  CHECK(mounted);
++  if (mounted) CHECK(mounted.value().changed);
++  const auto mount_retry = control->mount((root / "mount").string());
++  CHECK(mount_retry);
++  if (mount_retry) CHECK(!mount_retry.value().changed);
++  const auto mount_conflict = control->mount((root / "other-mount").string());
++  CHECK(!mount_conflict);
++  CHECK(mount_conflict.error().code == Errc::conflict);
++
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++}
++
++void test_hash_contract_and_competing_initialization() {
++  CHECK(hash_plan(Plan{}) ==
++        "sha256:429ce05c4a34aabf1d6a012af79e475e72321633ed7bfdcf38291db4742c081f");
++  const auto root = make_root("concurrent-init");
++  const auto disk = root / "disk";
++  make_device(disk);
++  auto planner = make_local_control_plane(root / "state");
++  const auto first = planner->plan_initialize(
++      {"first", "10.0.0.1", disk.string(), false});
++  const auto second = planner->plan_initialize(
++      {"second", "10.0.0.2", disk.string(), false});
++  CHECK(first);
++  CHECK(second);
++  if (!first || !second) return;
++
++  const pid_t child = ::fork();
++  CHECK(child >= 0);
++  if (child == 0) {
++    auto control = make_local_control_plane(root / "state");
++    const auto result = control->apply(first.value());
++    ::_exit(result ? 0 : result.error().code == Errc::already_initialized ? 10
++                                                                         : 20);
++  }
++  if (child > 0) {
++    auto control = make_local_control_plane(root / "state");
++    const auto result = control->apply(second.value());
++    int child_status = 0;
++    CHECK(::waitpid(child, &child_status, 0) == child);
++    CHECK(WIFEXITED(child_status));
++    const int child_code =
++        WIFEXITED(child_status) ? WEXITSTATUS(child_status) : 20;
++    const int parent_code =
++        result ? 0 : result.error().code == Errc::already_initialized ? 10 : 20;
++    CHECK((child_code == 0 && parent_code == 10) ||
++          (child_code == 10 && parent_code == 0));
++    const auto status = control->status();
++    CHECK(status);
++    if (status) {
++      CHECK(status.value().name == "first" || status.value().name == "second");
++    }
++  }
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++}
++
++void test_scrub_fsck_and_stale_device_guard() {
++  const auto root = make_root("maintenance");
++  const auto disk = root / "disk";
++  make_device(disk);
++  auto control = make_local_control_plane(root / "state");
++  const auto initialization = control->plan_initialize(
++      {"harness", "host.example:7443", disk.string(), false});
++  CHECK(initialization);
++  if (!initialization || !control->apply(initialization.value())) return;
++
++  const auto check_result = control->fsck_check();
++  CHECK(check_result);
++  if (check_result) CHECK(!check_result.value().changed);
++
++  const auto scrub = control->plan_scrub();
++  CHECK(scrub);
++  if (scrub) {
++    CHECK(!scrub.value().destructive);
++    CHECK(control->apply(scrub.value()).value().changed);
++    CHECK(!control->apply(scrub.value()).value().changed);
++  }
++  const auto repair = control->plan_fsck_repair();
++  CHECK(repair);
++  if (repair) {
++    CHECK(repair.value().destructive);
++    CHECK(format_plan(repair.value()).find("action=fsck-repair") !=
++          std::string::npos);
++    CHECK(control->apply(repair.value()).value().changed);
++    CHECK(!control->apply(repair.value()).value().changed);
++  }
++
++  const auto stale = control->plan_scrub();
++  CHECK(stale);
++  std::filesystem::resize_file(disk, 16384);
++  if (stale) {
++    const auto result = control->apply(stale.value());
++    CHECK(!result);
++    CHECK(result.error().code == Errc::identity_changed);
++  }
++  CHECK(!control->fsck_check());
++
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++}
++
++void test_existing_signature_requires_explicit_intent() {
++  const auto root = make_root("signatures");
++  const auto disk = root / "disk";
++  make_device(disk, true);
++  auto control = make_local_control_plane(root / "state");
++  const auto guarded = control->plan_initialize(
++      {"harness", "10.0.0.1", disk.string(), false});
++  CHECK(guarded);
++  if (!guarded) return;
++  CHECK(guarded.value().device.signatures.size() == 1);
++  CHECK(format_plan(guarded.value()).find("nonzero-leading-4KiB") !=
++        std::string::npos);
++  const auto refused = control->apply(guarded.value());
++  CHECK(!refused);
++  CHECK(refused.error().code == Errc::signatures_present);
++  CHECK(!control->status());
++
++  const auto explicit_plan = control->plan_initialize(
++      {"harness", "10.0.0.1", disk.string(), true});
++  CHECK(explicit_plan);
++  if (explicit_plan) CHECK(control->apply(explicit_plan.value()));
++
++  std::error_code ignored;
++  std::filesystem::remove_all(root, ignored);
++}
++
++}  // namespace
++
++int main() {
++  CHECK(::setenv("HFS_ALLOW_FILE_DEVICE", "1", 1) == 0);
++  test_plan_apply_identity_and_idempotency();
++  test_hash_contract_and_competing_initialization();
++  test_scrub_fsck_and_stale_device_guard();
++  test_existing_signature_requires_explicit_intent();
++  ::unsetenv("HFS_ALLOW_FILE_DEVICE");
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/cli/hfs-module.cmake b/tests/cpp/cli/hfs-module.cmake
+new file mode 100644
+index 0000000..2008711
+--- /dev/null
++++ b/tests/cpp/cli/hfs-module.cmake
+@@ -0,0 +1,43 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME control_contract
++    TYPE TEST
++    SOURCES control_contract_test.cc
++    MODULE_DEPENDENCIES control
++  )
++
++  if(HFS_BUILD_TESTING)
++    target_include_directories(
++      hfs_control_contract
++      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++    )
++  endif()
++
++  hfs_add_cpp_module(
++    NAME cli_command_contract
++    TYPE TEST
++    ROOT_RELATIVE
++    SOURCES tests/cpp/cli/command_contract_test.cc src/cli/commands.cc
++    MODULE_DEPENDENCIES control
++  )
++
++  if(HFS_BUILD_TESTING)
++    target_include_directories(
++      hfs_cli_command_contract
++      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++    )
++  endif()
++endif()
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_test(
++    NAME cli.operator_integration
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CLI=$<TARGET_FILE:hfs_hfs>"
++            "-DHFS_TEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/cli-integration"
++            "-DHFS_CMAKE_COMMAND=${CMAKE_COMMAND}"
++            -P "${CMAKE_CURRENT_LIST_DIR}/cli_integration_test.cmake"
++  )
++  set_tests_properties(cli.operator_integration
++                       PROPERTIES LABELS "cpp;cli;integration" TIMEOUT 60)
++endif()

@@ -1,0 +1,223 @@
+{
+  "acceptance": "every first-party Community file has the frozen approved license, every dependency and shipped component appears exactly once with pinned digest and compatible license/source obligation, SPDX and signed provenance cover the complete source-to-package graph, malformed/missing/duplicate/unlicensed fixture components are rejected, and regeneration is byte-stable",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+  "changed_canonical_product_paths": [
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tools/release/sbom/.gitignore",
+    "tools/release/sbom/src/lib.rs"
+  ],
+  "changed_paths": [
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tools/release/sbom/.gitignore",
+    "tools/release/sbom/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0091-1786589739-de49e81326",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, exact-patch, and protected-surface verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 integration card matched sha256 7c6da699a4bc0d5ebd9661589762cbb4be4fa5d1ff4294987c7b4241ef3203a0. Handoff, claim, worker result, patch, and LOC auditor digests matched every binding; all four patch paths are uniquely owned, all declared preimages matched before application, the exact patch applied cleanly, the Blueprint and acceptance evidence remained at their pinned preimages, and the candidate/evidence outputs were absent before Master completion."
+    },
+    {
+      "argv": [
+        "cmake",
+        "-S",
+        "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0091/1786589739-de49e81326/work/tools/build",
+        "-B",
+        "/tmp/hfs-c0091-master-worker-tree.L4249x/cpp-unit/tree",
+        "-DCMAKE_BUILD_TYPE=Debug",
+        "-DHFS_ENABLE_CPP=ON",
+        "-DHFS_ENABLE_RUST=OFF",
+        "-DHFS_BUILD_TESTING=ON"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package-build-configure",
+      "result": "Fresh C++ unit-tree configuration completed successfully for the frozen handoff source."
+    },
+    {
+      "argv": [
+        "cmake",
+        "--build",
+        "/tmp/hfs-c0091-master-worker-tree.L4249x/cpp-unit/tree",
+        "--target",
+        "hfs_cpp_build",
+        "hfs_cpp_tests"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package-build",
+      "result": "Fresh C++ product and unit-test targets built successfully; the package selector prerequisites are complete."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0091-master-worker-tree.L4249x",
+      "result": "Fresh isolated offline Rust build passed all 17 registered locked Rust tool targets."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0091-master-worker-tree.L4249x",
+      "result": "Fresh isolated offline Rust unit profile passed 19/19 tests, including rust.community_release and package.community_release_metadata. The release tests covered the complete source graph, deterministic SPDX/provenance rendering, byte-stable verification, and malformed/missing/duplicate/unlicensed fixture rejection."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0091-master-worker-tree.L4249x",
+      "result": "Exact package-label selector passed 5/5 tests, including package.community_release_metadata, on the freshly configured C++ unit tree."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0091/hfs-c-0091-1786589739-de49e81326/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0091/hfs-c-0091-1786589739-de49e81326/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0091/hfs-c-0091-1786589739-de49e81326/changes.patch",
+        "--output",
+        "/tmp/hfs-c0091-master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "Independent auditor reproduced the worker LOC audit with valid=true and errors=[]: 10 additions, 1 deletion, total 11, within planned_max 4600 and max_exclusive 5000; generated SPDX/provenance output churn was excluded under the pinned deterministic_generated_output_v1 policy."
+    },
+    {
+      "argv": [
+        "cargo",
+        "run",
+        "--manifest-path",
+        "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0091/1786589739-de49e81326/work/tools/release/sbom/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--target-dir",
+        "/tmp/hfs-c0091-semantic-target",
+        "verify",
+        "--source-root",
+        "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0091/1786589739-de49e81326/work"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-acceptance",
+      "result": "Direct verifier accepted the exact frozen handoff tree: frozen license digest, complete dependency and shipped-component closure, SPDX and in-toto provenance byte equality, and deterministic generated metadata all matched."
+    }
+  ],
+  "deliverable": "frozen OSI-approved first-party licensing, third-party notice/source-obligation inventory, SPDX SBOM, signed build/source provenance, and deterministic scanners/generators",
+  "handoff_digest": "ada1d4feb0ba042405ef5fc4def0f73b8cace1073b70bfa58a4de0df873ce2b4",
+  "integration_card_sha256": "7c6da699a4bc0d5ebd9661589762cbb4be4fa5d1ff4294987c7b4241ef3203a0",
+  "integration_id": "master-hfs-c-0091-1786590602-5daafebf",
+  "item_id": "HFS-C-0091",
+  "loc_report": {
+    "additions": 10,
+    "deletions": 1,
+    "effective_planned_max": 4600,
+    "errors": [],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "patch_sha256": "379c93b9a20526c27fac22c3d34b805efac25a41930a38e7799abd639c4b2b79",
+    "planned_max": 4600,
+    "total": 11,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0091/1786590602-5daafebf/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0091/1786590602-5daafebf/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0091/1786590602-5daafebf/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0091/1786590602-5daafebf/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0091/1786590602-5daafebf/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "validated_at": "2026-08-13T03:23:50Z",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "worker_claim_sha256": "618f9a4a47569b625b7d2da79890f2b86fda77ad8a2f12588c21fa639623f509",
+  "worker_loc_auditor_sha256": "3699bcacb9f513b025b8d82b8c44c6cec1d060a3c18a0d5fca79513f1e071d98",
+  "worker_patch_sha256": "379c93b9a20526c27fac22c3d34b805efac25a41930a38e7799abd639c4b2b79",
+  "worker_result_sha256": "60c3efc4781a5bfc8529b90ecaecae4d7030f4a4a8c7e73b78e6a56c017a88ab"
+}

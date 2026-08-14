@@ -1,0 +1,136 @@
+diff --git a/tests/test_harnessfs_execution_controller.py b/tests/test_harnessfs_execution_controller.py
+index 61d628e..4b8e48c 100644
+--- a/tests/test_harnessfs_execution_controller.py
++++ b/tests/test_harnessfs_execution_controller.py
+@@ -158,15 +158,15 @@ class BlueprintTests(unittest.TestCase):
+         state = {"claims": {}, "blocked_items": {}}
+         ready, blocked = c.ready_items(state)
+         self.assertEqual(
+-            {"HFS-C-0010", "HFS-C-0102", "HFS-C-0104"},
++            {"HFS-C-0010", "HFS-C-0021", "HFS-C-0102", "HFS-C-0105"},
+             set(state["scheduler_projection"]["dependency_clear_frontier"]),
+         )
+         self.assertEqual(
+-            {"HFS-C-0010", "HFS-C-0102", "HFS-C-0104"},
++            {"HFS-C-0010", "HFS-C-0102", "HFS-C-0105"},
+             set(state["scheduler_projection"]["worker_admission_frontier"]),
+         )
+         self.assertEqual(
+-            {"HFS-C-0010", "HFS-C-0102", "HFS-C-0104"},
++            {"HFS-C-0010", "HFS-C-0102", "HFS-C-0105"},
+             {item.item_id for item in ready},
+         )
+         self.assertNotIn("HFS-C-0102", blocked)
+@@ -1267,8 +1267,14 @@ class BoundaryTests(unittest.TestCase):
+         generation9_control_superseding = set()
+         generation9_control2_superseding = set()
+         generation10_superseding = set()
+-        generation10_control_superseding = set()
++        # Control-3 replaced the source-snapshot member that binds the v2 LOC
++        # auditor, rather than listing the nested auditor path as a top-level
++        # candidate member.  Seed that authenticated nested supersession before
++        # walking the selected control-11 chain backwards.
++        generation10_control_superseding = {"tools/harnessfs_loc_auditor.py"}
+         for control_rel, predecessor_schema, validator in (
++            (authority.COMMUNITY_GENERATION10_CONTROL11_WAL_REL, 43, authority._generation10_control11_wal_errors),
++            (authority.COMMUNITY_GENERATION10_CONTROL10_WAL_REL, 42, authority._generation10_control10_wal_errors),
+             (authority.COMMUNITY_GENERATION10_CONTROL9_WAL_REL, 41, authority._generation10_control9_wal_errors),
+             (authority.COMMUNITY_GENERATION10_CONTROL8_WAL_REL, 40, authority._generation10_control8_wal_errors),
+             (authority.COMMUNITY_GENERATION10_CONTROL7_WAL_REL, 39, authority._generation10_control7_wal_errors),
+@@ -2569,6 +2575,53 @@ class BoundaryTests(unittest.TestCase):
+         self.assertEqual("live_repair", claim["status"])
+         self.assertEqual([], state["events"])
+ 
++    def test_empty_prior_patch_repair_snapshots_materialized_writable_files(self):
++        with tempfile.TemporaryDirectory() as temp:
++            root = Path(temp)
++            task = root / "task"
++            work = task / "work"
++            source = work / "tests/fixture.py"
++            source.parent.mkdir(parents=True)
++            source.write_text("baseline\n")
++            controller.atomic_json(task / "result.json", {
++                "changed_paths": [],
++                "loc_report": {"events": [], "total": 0},
++            })
++            (task / "changes.patch").write_text("")
++            controller.atomic_json(task / "worker_commands.json", [])
++            item = controller.Item(
++                item_id="HFS-C-0105", title="fixture", mark="_",
++                fields={
++                    "depends_on": [], "owned_paths": ["tests/**"],
++                    "kind": "validation",
++                },
++                raw_fields={}, line=1,
++            )
++            claim = {
++                "item_id": item.item_id, "status": "repair_needed",
++                "task_root": str(task), "work_root": str(work),
++                "owned_paths": ["tests/**"],
++                "materialized_writable_files": ["tests/fixture.py"],
++                "repair_turns": 0, "retry_budget": 1,
++            }
++            state = {
++                "claims": {item.item_id: claim},
++                "repairs": {item.item_id: {"reason": "fixture"}}, "events": [],
++            }
++            c = object.__new__(controller.Controller)
++            c.items = {item.item_id: item}
++            launches = c.prepare_repairs(state)
++            self.assertEqual(1, len(launches))
++            history = task / "repair-history/attempt-001"
++            self.assertTrue((history / "preimage").is_dir())
++            self.assertEqual("baseline\n", (
++                history / "preimage/tests/fixture.py"
++            ).read_text())
++            self.assertEqual([{
++                "path": "tests/fixture.py", "existed": True,
++                "sha256": controller.sha256_file(source),
++            }], json.loads((history / "preimage.json").read_text()))
++
+     def test_interrupted_handoff_publish_is_recovered_without_duplicate(self):
+         with tempfile.TemporaryDirectory() as temp:
+             root = Path(temp)
+@@ -2695,7 +2748,15 @@ class BoundaryTests(unittest.TestCase):
+             repo = Path(temp)
+             (repo / "Docs").mkdir()
+             blueprint = repo / controller.BLUEPRINT_REL
+-            blueprint.write_bytes((ROOT / controller.BLUEPRINT_REL).read_bytes())
++            historical = (ROOT / controller.BLUEPRINT_REL).read_bytes()
++            current_mark = controller.parse_blueprint(
++                ROOT / controller.BLUEPRINT_REL
++            )["HFS-C-0104"].mark
++            historical = historical.replace(
++                f"- [{current_mark}] `HFS-C-0104`".encode(),
++                b"- [ ] `HFS-C-0104`", 1,
++            )
++            blueprint.write_bytes(historical)
+             (repo / "tools").mkdir()
+             shutil.copy2(ROOT / "tools/harnessfs_loc_auditor.py", repo / "tools/harnessfs_loc_auditor.py")
+             runtime = repo / "runtime"
+diff --git a/tools/harnessfs_execution_controller.py b/tools/harnessfs_execution_controller.py
+index 201849a..97b0b72 100755
+--- a/tools/harnessfs_execution_controller.py
++++ b/tools/harnessfs_execution_controller.py
+@@ -2427,13 +2427,19 @@ class Controller:
+             prior_result_path = Path(claim["task_root"]) / "result.json"
+             prior_result = load_json(prior_result_path, {})
+             preimage_entries: list[dict[str, Any]] = []
+-            for rel in prior_result.get("changed_paths", []):
++            preimage_paths = sorted(set(
++                prior_result.get("changed_paths", [])
++                + claim.get("materialized_writable_files", [])
++            ))
++            preimage_root = history / "preimage"
++            preimage_root.mkdir()
++            for rel in preimage_paths:
+                 if not path_allowed(rel, claim["owned_paths"]):
+                     raise ControllerError(f"{item_id}: repair preimage path escapes ownership: {rel}")
+                 source = Path(claim["work_root"]) / rel
+                 entry = {"path": rel, "existed": source.is_file()}
+                 if source.is_file():
+-                    target = history / "preimage" / rel
++                    target = preimage_root / rel
+                     target.parent.mkdir(parents=True, exist_ok=True)
+                     shutil.copy2(source, target)
+                     entry["sha256"] = sha256_file(source)

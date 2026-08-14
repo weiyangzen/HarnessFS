@@ -1,0 +1,57 @@
+{
+  "acceptance_transaction_path": "m/0068/1786323395-f704c8f0/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0068/acceptance.yaml",
+  "accepted_evidence_sha256": "47d116ce200e5c758ee0ca585b8936dae153c4d76895f26f3b7a57747a920b1a",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0068-1786322352-eef3864761",
+  "committed_at": "2026-08-10T01:04:35+00:00",
+  "integration_card_sha256": "c64f10425c2552b14f44195c65ebe04a63cc88fd3c9613d26ba202a8b0ec4235",
+  "integration_id": "master-hfs-c-0068-1786323395-f704c8f0",
+  "item_id": "HFS-C-0068",
+  "new_registry_digest": "368e25433a5e850cd44b0b32cf47a39cb28bf5520b6f9ec611728fdaaf638659",
+  "old_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "profile_entries": {
+    "storage-restart": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.store_(index|recovery)_contract$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning temporary segment/index fixtures beneath /tmp; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/store/index/index.hpp",
+        "include/harnessfs/store/recovery/recovery.hpp",
+        "include/harnessfs/store/segment/segment.hpp",
+        "src/store/index/**",
+        "src/store/recovery/**",
+        "src/store/segment/**",
+        "tests/cpp/store/index/**",
+        "tests/cpp/store/recovery/**",
+        "tests/cpp/store/segment/**"
+      ],
+      "oracle": "exit 0; exactly cpp.store_index_contract and cpp.store_recovery_contract pass, proving WAL-before-visibility replay, clean checkpoint restore, torn-tail crash recovery, deterministic sealed-footer rebuild with one-footer-at-a-time scan bounds, valid-record-only exposure, corrupt checkpoint/WAL/segment rejection, missing-segment fail-closed behavior, and healthy admit/read/checkpoint",
+      "producer": "HFS-C-0068"
+    }
+  },
+  "profile_names": [
+    "storage-restart"
+  ],
+  "record_digest": "21383671c9cd29a8b1842a7421c6c1bb4f22e293642a02fb5177d3a5e89c154f",
+  "registry_after_sha256": "5babfaede6be0880655c3cf68bdd5ff6ba3d7dc06d3e4ab34ebb4aaf17af88c0",
+  "registry_before_sha256": "9d8ddece6547b7824a89744ccbf604d2d6f7a074105dd3741ce181b3e1b5e12a",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

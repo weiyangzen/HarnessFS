@@ -1,0 +1,1819 @@
+diff --git a/include/harnessfs/rpc/frame/frame.hpp b/include/harnessfs/rpc/frame/frame.hpp
+new file mode 100644
+index 0000000..58b0094
+--- /dev/null
++++ b/include/harnessfs/rpc/frame/frame.hpp
+@@ -0,0 +1,160 @@
++#pragma once
++
++#include "harnessfs/rpc/version/version.hpp"
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::rpc::frame {
++
++using Byte = std::uint8_t;
++using Bytes = std::vector<Byte>;
++using Identifier = std::array<Byte, 16>;
++
++inline constexpr std::array<Byte, 4> kMagic{'H', 'F', 'S', 'R'};
++inline constexpr std::size_t kHeaderSize = 88;
++inline constexpr std::size_t kPayloadChecksumSize = 4;
++inline constexpr std::size_t kMaximumPayload = 1024U * 1024U;
++inline constexpr std::size_t kMaximumEncodedSize =
++    kHeaderSize + kMaximumPayload + kPayloadChecksumSize;
++
++enum class MessageType : std::uint16_t {
++  hello = 1,
++  hello_ack = 2,
++  request = 3,
++  response = 4,
++  error = 5,
++};
++
++enum class FrameErrc {
++  none = 0,
++  truncated,
++  bad_magic,
++  bad_header_size,
++  unsupported_version,
++  invalid_message_type,
++  invalid_flags,
++  invalid_field,
++  payload_too_large,
++  length_mismatch,
++  trailing_bytes,
++  header_checksum_mismatch,
++  payload_checksum_mismatch,
++};
++
++constexpr std::string_view to_string(FrameErrc error) noexcept {
++  switch (error) {
++    case FrameErrc::none:
++      return "none";
++    case FrameErrc::truncated:
++      return "truncated";
++    case FrameErrc::bad_magic:
++      return "bad_magic";
++    case FrameErrc::bad_header_size:
++      return "bad_header_size";
++    case FrameErrc::unsupported_version:
++      return "unsupported_version";
++    case FrameErrc::invalid_message_type:
++      return "invalid_message_type";
++    case FrameErrc::invalid_flags:
++      return "invalid_flags";
++    case FrameErrc::invalid_field:
++      return "invalid_field";
++    case FrameErrc::payload_too_large:
++      return "payload_too_large";
++    case FrameErrc::length_mismatch:
++      return "length_mismatch";
++    case FrameErrc::trailing_bytes:
++      return "trailing_bytes";
++    case FrameErrc::header_checksum_mismatch:
++      return "header_checksum_mismatch";
++    case FrameErrc::payload_checksum_mismatch:
++      return "payload_checksum_mismatch";
++  }
++  return "unknown";
++}
++
++struct FrameError {
++  FrameErrc code{FrameErrc::none};
++  std::size_t offset{};
++  std::uint64_t context{};
++
++  friend constexpr bool operator==(const FrameError&, const FrameError&) =
++      default;
++};
++
++struct Header {
++  version::Version protocol{};
++  MessageType message_type{MessageType::request};
++  std::uint32_t flags{};
++  std::uint64_t cluster_epoch{};
++  Identifier operation_id{};
++  std::uint64_t deadline_unix_nanos{};
++  Identifier session_id{};
++  std::uint64_t write_epoch{};
++  std::uint64_t object_generation{};
++  std::uint32_t payload_length{};
++  std::uint32_t header_crc32c{};
++
++  friend constexpr bool operator==(const Header&, const Header&) = default;
++};
++
++struct Frame {
++  Header header{};
++  Bytes payload;
++  std::uint32_t payload_crc32c{};
++
++  friend bool operator==(const Frame&, const Frame&) = default;
++};
++
++struct HeaderResult {
++  std::optional<Header> header;
++  FrameError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return header.has_value();
++  }
++};
++
++struct EncodeResult {
++  std::optional<Bytes> bytes;
++  FrameError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return bytes.has_value();
++  }
++};
++
++struct DecodeResult {
++  std::optional<Frame> frame;
++  FrameError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return frame.has_value();
++  }
++};
++
++[[nodiscard]] std::uint32_t crc32c(std::span<const Byte> input) noexcept;
++
++// Validates the fixed header, including its CRC and declared payload bound.
++// Callers may use this before allocating storage for a stream payload.
++[[nodiscard]] HeaderResult decode_header(
++    std::span<const Byte> input,
++    version::Range supported = version::kSupported,
++    std::size_t maximum_payload = kMaximumPayload) noexcept;
++
++[[nodiscard]] EncodeResult encode(
++    const Frame& frame,
++    std::size_t maximum_payload = kMaximumPayload);
++
++[[nodiscard]] DecodeResult decode(
++    std::span<const Byte> input,
++    version::Range supported = version::kSupported,
++    std::size_t maximum_payload = kMaximumPayload);
++
++}  // namespace harnessfs::rpc::frame
+diff --git a/include/harnessfs/rpc/service/daemon.hpp b/include/harnessfs/rpc/service/daemon.hpp
+new file mode 100644
+index 0000000..afdd3a7
+--- /dev/null
++++ b/include/harnessfs/rpc/service/daemon.hpp
+@@ -0,0 +1,71 @@
++#pragma once
++
++#include "harnessfs/rpc/service/service.hpp"
++
++#include <condition_variable>
++#include <cstddef>
++#include <deque>
++#include <future>
++#include <memory>
++#include <mutex>
++#include <stop_token>
++#include <thread>
++
++namespace harnessfs::rpc::service {
++
++enum class LifecycleState {
++  created,
++  running,
++  draining,
++  stopping,
++  stopped,
++};
++
++enum class ShutdownMode {
++  orderly,
++  forced,
++};
++
++struct DaemonConfig {
++  version::Range supported_versions{version::kSupported};
++  std::size_t maximum_payload{frame::kMaximumPayload};
++  std::size_t maximum_pending_calls{64};
++};
++
++class Daemon final : public Endpoint {
++ public:
++  explicit Daemon(Dispatcher dispatcher, DaemonConfig config = {});
++  ~Daemon() override;
++
++  Daemon(const Daemon&) = delete;
++  Daemon& operator=(const Daemon&) = delete;
++
++  [[nodiscard]] bool start();
++  void shutdown(ShutdownMode mode = ShutdownMode::orderly);
++
++  [[nodiscard]] LifecycleState state() const noexcept;
++  [[nodiscard]] std::size_t pending_calls() const noexcept;
++
++  [[nodiscard]] ConnectResult connect(version::Range peer) override;
++  [[nodiscard]] WireResult exchange(frame::Bytes request) override;
++
++ private:
++  struct Work {
++    explicit Work(frame::Bytes value) : request(std::move(value)) {}
++    frame::Bytes request;
++    std::promise<WireResult> completion;
++  };
++
++  void run(std::stop_token stop);
++  void fail_pending_locked(ServiceErrc error);
++
++  Server server_;
++  std::size_t maximum_pending_calls_;
++  mutable std::mutex mutex_;
++  std::condition_variable condition_;
++  std::deque<std::shared_ptr<Work>> queue_;
++  LifecycleState state_{LifecycleState::created};
++  std::jthread worker_;
++};
++
++}  // namespace harnessfs::rpc::service
+diff --git a/include/harnessfs/rpc/service/service.hpp b/include/harnessfs/rpc/service/service.hpp
+new file mode 100644
+index 0000000..0e3a218
+--- /dev/null
++++ b/include/harnessfs/rpc/service/service.hpp
+@@ -0,0 +1,171 @@
++#pragma once
++
++#include "harnessfs/rpc/frame/frame.hpp"
++#include "harnessfs/rpc/version/version.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <optional>
++#include <span>
++#include <stop_token>
++#include <string_view>
++#include <vector>
++
++namespace harnessfs::rpc::service {
++
++enum class ServiceErrc {
++  none = 0,
++  unavailable,
++  overloaded,
++  no_common_version,
++  not_connected,
++  malformed_frame,
++  deadline_exceeded,
++  unknown_operation,
++  handler_failed,
++  shutting_down,
++  invalid_response,
++};
++
++constexpr std::string_view to_string(ServiceErrc error) noexcept {
++  switch (error) {
++    case ServiceErrc::none:
++      return "none";
++    case ServiceErrc::unavailable:
++      return "unavailable";
++    case ServiceErrc::overloaded:
++      return "overloaded";
++    case ServiceErrc::no_common_version:
++      return "no_common_version";
++    case ServiceErrc::not_connected:
++      return "not_connected";
++    case ServiceErrc::malformed_frame:
++      return "malformed_frame";
++    case ServiceErrc::deadline_exceeded:
++      return "deadline_exceeded";
++    case ServiceErrc::unknown_operation:
++      return "unknown_operation";
++    case ServiceErrc::handler_failed:
++      return "handler_failed";
++    case ServiceErrc::shutting_down:
++      return "shutting_down";
++    case ServiceErrc::invalid_response:
++      return "invalid_response";
++  }
++  return "unknown";
++}
++
++struct ServiceError {
++  ServiceErrc code{ServiceErrc::none};
++  frame::FrameError frame_error{};
++};
++
++struct HandlerResult {
++  std::optional<frame::Bytes> payload;
++  ServiceErrc error{ServiceErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return payload.has_value();
++  }
++
++  static HandlerResult success(frame::Bytes value);
++  static HandlerResult failure(ServiceErrc error);
++};
++
++using Handler = std::function<HandlerResult(
++    const frame::Frame&, std::stop_token)>;
++
++class Dispatcher {
++ public:
++  explicit Dispatcher(std::size_t maximum_handlers = 256);
++
++  [[nodiscard]] bool register_handler(frame::Identifier operation,
++                                      Handler handler);
++  [[nodiscard]] HandlerResult dispatch(const frame::Frame& request,
++                                       std::stop_token stop) const;
++  [[nodiscard]] std::size_t size() const noexcept;
++
++ private:
++  struct Entry {
++    frame::Identifier operation;
++    Handler handler;
++  };
++
++  std::size_t maximum_handlers_;
++  std::vector<Entry> entries_;
++};
++
++struct WireResult {
++  std::optional<frame::Bytes> bytes;
++  ServiceError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return bytes.has_value();
++  }
++};
++
++struct ConnectResult {
++  std::optional<version::Version> selected;
++  ServiceError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return selected.has_value();
++  }
++};
++
++class Endpoint {
++ public:
++  virtual ~Endpoint() = default;
++  [[nodiscard]] virtual ConnectResult connect(version::Range peer) = 0;
++  [[nodiscard]] virtual WireResult exchange(frame::Bytes request) = 0;
++};
++
++class Server {
++ public:
++  Server(Dispatcher dispatcher,
++         version::Range supported = version::kSupported,
++         std::size_t maximum_payload = frame::kMaximumPayload);
++
++  [[nodiscard]] ConnectResult negotiate(version::Range peer) const noexcept;
++  [[nodiscard]] WireResult dispatch(std::span<const frame::Byte> request,
++                                    std::uint64_t now_unix_nanos,
++                                    std::stop_token stop = {}) const;
++  [[nodiscard]] version::Range supported_versions() const noexcept;
++  [[nodiscard]] std::size_t maximum_payload() const noexcept;
++
++ private:
++  Dispatcher dispatcher_;
++  version::Range supported_;
++  std::size_t maximum_payload_;
++};
++
++struct CallResult {
++  std::optional<frame::Frame> response;
++  ServiceError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return response.has_value();
++  }
++};
++
++class LoopbackClient {
++ public:
++  explicit LoopbackClient(Endpoint& endpoint,
++                          version::Range supported = version::kSupported);
++
++  [[nodiscard]] ConnectResult connect();
++  [[nodiscard]] bool connected() const noexcept;
++  [[nodiscard]] std::optional<version::Version> selected_version() const
++      noexcept;
++  [[nodiscard]] CallResult call(frame::Frame request);
++
++ private:
++  Endpoint& endpoint_;
++  version::Range supported_;
++  std::optional<version::Version> selected_;
++};
++
++[[nodiscard]] std::uint64_t system_now_unix_nanos() noexcept;
++
++}  // namespace harnessfs::rpc::service
+diff --git a/include/harnessfs/rpc/version/version.hpp b/include/harnessfs/rpc/version/version.hpp
+new file mode 100644
+index 0000000..1029daa
+--- /dev/null
++++ b/include/harnessfs/rpc/version/version.hpp
+@@ -0,0 +1,57 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++#include <string_view>
++
++namespace harnessfs::rpc::version {
++
++struct Version {
++  std::uint16_t major{};
++  std::uint16_t minor{};
++
++  friend constexpr bool operator==(const Version&, const Version&) = default;
++};
++
++struct Range {
++  Version minimum{};
++  Version maximum{};
++
++  friend constexpr bool operator==(const Range&, const Range&) = default;
++};
++
++inline constexpr Version kCurrent{1, 1};
++inline constexpr Range kSupported{{1, 0}, kCurrent};
++
++enum class NegotiationErrc {
++  none = 0,
++  invalid_range,
++  no_common_version,
++};
++
++constexpr std::string_view to_string(NegotiationErrc error) noexcept {
++  switch (error) {
++    case NegotiationErrc::none:
++      return "none";
++    case NegotiationErrc::invalid_range:
++      return "invalid_range";
++    case NegotiationErrc::no_common_version:
++      return "no_common_version";
++  }
++  return "unknown";
++}
++
++struct NegotiationResult {
++  std::optional<Version> selected;
++  NegotiationErrc error{NegotiationErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return selected.has_value();
++  }
++};
++
++[[nodiscard]] bool valid(Range range) noexcept;
++[[nodiscard]] bool contains(Range range, Version version) noexcept;
++[[nodiscard]] NegotiationResult negotiate(Range local, Range peer) noexcept;
++
++}  // namespace harnessfs::rpc::version
+diff --git a/src/daemon/core/daemon.cc b/src/daemon/core/daemon.cc
+new file mode 100644
+index 0000000..5e015e9
+--- /dev/null
++++ b/src/daemon/core/daemon.cc
+@@ -0,0 +1,139 @@
++#include "harnessfs/rpc/service/daemon.hpp"
++
++#include <utility>
++
++namespace harnessfs::rpc::service {
++namespace {
++
++WireResult failed(ServiceErrc error) {
++  return {std::nullopt, {error, {}}};
++}
++
++}  // namespace
++
++Daemon::Daemon(Dispatcher dispatcher, DaemonConfig config)
++    : server_(std::move(dispatcher), config.supported_versions,
++              config.maximum_payload),
++      maximum_pending_calls_(config.maximum_pending_calls) {}
++
++Daemon::~Daemon() { shutdown(ShutdownMode::forced); }
++
++bool Daemon::start() {
++  std::lock_guard lock(mutex_);
++  if (state_ != LifecycleState::created || maximum_pending_calls_ == 0 ||
++      !version::valid(server_.supported_versions())) {
++    return false;
++  }
++  state_ = LifecycleState::running;
++  try {
++    worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
++  } catch (...) {
++    state_ = LifecycleState::stopped;
++    throw;
++  }
++  return true;
++}
++
++void Daemon::shutdown(ShutdownMode mode) {
++  {
++    std::lock_guard lock(mutex_);
++    if (state_ == LifecycleState::created) {
++      state_ = LifecycleState::stopped;
++      return;
++    }
++    if (state_ == LifecycleState::stopped) {
++      return;
++    }
++    if (mode == ShutdownMode::forced) {
++      state_ = LifecycleState::stopping;
++      fail_pending_locked(ServiceErrc::shutting_down);
++      worker_.request_stop();
++    } else if (state_ == LifecycleState::running) {
++      state_ = LifecycleState::draining;
++    }
++  }
++  condition_.notify_all();
++  if (worker_.joinable()) {
++    worker_.join();
++  }
++}
++
++LifecycleState Daemon::state() const noexcept {
++  std::lock_guard lock(mutex_);
++  return state_;
++}
++
++std::size_t Daemon::pending_calls() const noexcept {
++  std::lock_guard lock(mutex_);
++  return queue_.size();
++}
++
++ConnectResult Daemon::connect(version::Range peer) {
++  std::lock_guard lock(mutex_);
++  if (state_ != LifecycleState::running) {
++    return {std::nullopt, {ServiceErrc::unavailable, {}}};
++  }
++  return server_.negotiate(peer);
++}
++
++WireResult Daemon::exchange(frame::Bytes request) {
++  if (request.size() > frame::kHeaderSize + server_.maximum_payload() +
++                           frame::kPayloadChecksumSize) {
++    return failed(ServiceErrc::malformed_frame);
++  }
++  auto work = std::make_shared<Work>(std::move(request));
++  auto future = work->completion.get_future();
++  {
++    std::lock_guard lock(mutex_);
++    if (state_ != LifecycleState::running) {
++      return failed(ServiceErrc::unavailable);
++    }
++    if (queue_.size() >= maximum_pending_calls_) {
++      return failed(ServiceErrc::overloaded);
++    }
++    queue_.push_back(work);
++  }
++  condition_.notify_one();
++  return future.get();
++}
++
++void Daemon::run(std::stop_token stop) {
++  for (;;) {
++    std::shared_ptr<Work> work;
++    {
++      std::unique_lock lock(mutex_);
++      condition_.wait(lock, [&] {
++        return stop.stop_requested() || !queue_.empty() ||
++               state_ == LifecycleState::draining ||
++               state_ == LifecycleState::stopping;
++      });
++      if (stop.stop_requested() || state_ == LifecycleState::stopping) {
++        fail_pending_locked(ServiceErrc::shutting_down);
++        state_ = LifecycleState::stopped;
++        return;
++      }
++      if (queue_.empty()) {
++        if (state_ == LifecycleState::draining) {
++          state_ = LifecycleState::stopped;
++          return;
++        }
++        continue;
++      }
++      work = queue_.front();
++      queue_.pop_front();
++    }
++
++    auto result = server_.dispatch(work->request, system_now_unix_nanos(), stop);
++    work->completion.set_value(std::move(result));
++  }
++}
++
++void Daemon::fail_pending_locked(ServiceErrc error) {
++  while (!queue_.empty()) {
++    auto work = queue_.front();
++    queue_.pop_front();
++    work->completion.set_value(failed(error));
++  }
++}
++
++}  // namespace harnessfs::rpc::service
+diff --git a/src/daemon/core/hfs-module.cmake b/src/daemon/core/hfs-module.cmake
+new file mode 100644
+index 0000000..f146d68
+--- /dev/null
++++ b/src/daemon/core/hfs-module.cmake
+@@ -0,0 +1,27 @@
++if(HFS_ENABLE_CPP)
++  find_package(Threads REQUIRED)
++
++  hfs_add_cpp_module(
++    NAME daemon_core
++    TYPE STATIC_LIBRARY
++    SOURCES daemon.cc
++    MODULE_DEPENDENCIES rpc_service
++  )
++  target_include_directories(
++    hfs_daemon_core
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++  target_link_libraries(hfs_daemon_core PUBLIC Threads::Threads)
++
++  hfs_add_cpp_module(
++    NAME hfsd
++    TYPE EXECUTABLE
++    SOURCES main.cc
++    MODULE_DEPENDENCIES daemon_core
++  )
++  target_include_directories(
++    hfs_hfsd
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_target_properties(hfs_hfsd PROPERTIES OUTPUT_NAME hfsd)
++endif()
+diff --git a/src/daemon/core/main.cc b/src/daemon/core/main.cc
+new file mode 100644
+index 0000000..14c04f3
+--- /dev/null
++++ b/src/daemon/core/main.cc
+@@ -0,0 +1,121 @@
++#include "harnessfs/rpc/service/daemon.hpp"
++
++#include <csignal>
++#include <cstdint>
++#include <iostream>
++#include <limits>
++#include <pthread.h>
++#include <string_view>
++#include <utility>
++
++namespace {
++
++using harnessfs::rpc::frame::Byte;
++using harnessfs::rpc::frame::Frame;
++using harnessfs::rpc::frame::Identifier;
++using harnessfs::rpc::service::Daemon;
++using harnessfs::rpc::service::Dispatcher;
++using harnessfs::rpc::service::HandlerResult;
++using harnessfs::rpc::service::LoopbackClient;
++using harnessfs::rpc::service::ShutdownMode;
++
++constexpr Identifier kEchoOperation{
++    'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 'e', 'c', 'h', 'o', 1, 0};
++
++Identifier filled(Byte value) {
++  Identifier result{};
++  result.fill(value);
++  return result;
++}
++
++Dispatcher echo_dispatcher() {
++  Dispatcher dispatcher;
++  const bool registered = dispatcher.register_handler(
++      kEchoOperation, [](const Frame& request, std::stop_token) {
++        return HandlerResult::success(request.payload);
++      });
++  if (!registered) {
++    std::terminate();
++  }
++  return dispatcher;
++}
++
++int self_test() {
++  Daemon daemon(echo_dispatcher());
++  if (!daemon.start()) {
++    return 1;
++  }
++  LoopbackClient client(daemon);
++  if (!client.connect()) {
++    daemon.shutdown(ShutdownMode::forced);
++    return 1;
++  }
++  Frame request;
++  request.header.cluster_epoch = 1;
++  request.header.operation_id = kEchoOperation;
++  request.header.deadline_unix_nanos = std::numeric_limits<std::uint64_t>::max();
++  request.header.session_id = filled(7);
++  request.header.write_epoch = 1;
++  request.header.object_generation = 1;
++  request.payload = {'r', 'e', 'a', 'd', 'y'};
++  const auto response = client.call(std::move(request));
++  daemon.shutdown();
++  return response && response.response->payload ==
++                         harnessfs::rpc::frame::Bytes{'r', 'e', 'a', 'd', 'y'}
++             ? 0
++             : 1;
++}
++
++void usage() {
++  std::cout << "usage: hfsd [--help] [--version] [--self-test]\n";
++}
++
++}  // namespace
++
++int main(int argc, char** argv) {
++  if (argc > 2) {
++    usage();
++    return 2;
++  }
++  if (argc == 2) {
++    const std::string_view argument(argv[1]);
++    if (argument == "--help") {
++      usage();
++      return 0;
++    }
++    if (argument == "--version") {
++      std::cout << "hfsd 0.1 rpc 1.1\n";
++      return 0;
++    }
++    if (argument == "--self-test") {
++      return self_test();
++    }
++    usage();
++    return 2;
++  }
++
++  sigset_t signals;
++  sigemptyset(&signals);
++  sigaddset(&signals, SIGINT);
++  sigaddset(&signals, SIGTERM);
++  if (pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) {
++    std::cerr << "hfsd: unable to install signal mask\n";
++    return 1;
++  }
++
++  Daemon daemon(echo_dispatcher());
++  if (!daemon.start()) {
++    std::cerr << "hfsd: startup failed\n";
++    return 1;
++  }
++  std::cout << "hfsd ready\n" << std::flush;
++
++  int signal = 0;
++  if (sigwait(&signals, &signal) != 0) {
++    daemon.shutdown(ShutdownMode::forced);
++    return 1;
++  }
++  daemon.shutdown(signal == SIGTERM ? ShutdownMode::orderly
++                                    : ShutdownMode::forced);
++  return 0;
++}
+diff --git a/src/rpc/frame/frame.cc b/src/rpc/frame/frame.cc
+new file mode 100644
+index 0000000..5ae936d
+--- /dev/null
++++ b/src/rpc/frame/frame.cc
+@@ -0,0 +1,231 @@
++#include "harnessfs/rpc/frame/frame.hpp"
++
++#include <algorithm>
++#include <limits>
++
++namespace harnessfs::rpc::frame {
++namespace {
++
++inline constexpr std::size_t kHeaderCrcOffset = 84;
++inline constexpr std::uint32_t kKnownFlags = 0x1U;
++
++void put_u16(Bytes& output, std::size_t offset, std::uint16_t value) {
++  output[offset] = static_cast<Byte>(value);
++  output[offset + 1] = static_cast<Byte>(value >> 8U);
++}
++
++void put_u32(Bytes& output, std::size_t offset, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++
++void put_u64(Bytes& output, std::size_t offset, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++
++std::uint16_t get_u16(std::span<const Byte> input, std::size_t offset) {
++  return static_cast<std::uint16_t>(input[offset]) |
++         static_cast<std::uint16_t>(input[offset + 1]) << 8U;
++}
++
++std::uint32_t get_u32(std::span<const Byte> input, std::size_t offset) {
++  std::uint32_t value = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++
++std::uint64_t get_u64(std::span<const Byte> input, std::size_t offset) {
++  std::uint64_t value = 0;
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    value |= static_cast<std::uint64_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++
++void put_identifier(Bytes& output, std::size_t offset,
++                    const Identifier& identifier) {
++  std::copy(identifier.begin(), identifier.end(), output.begin() + offset);
++}
++
++Identifier get_identifier(std::span<const Byte> input, std::size_t offset) {
++  Identifier identifier{};
++  std::copy_n(input.begin() + static_cast<std::ptrdiff_t>(offset),
++              identifier.size(), identifier.begin());
++  return identifier;
++}
++
++bool all_zero(const Identifier& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++bool known_message_type(MessageType type) noexcept {
++  const auto value = static_cast<std::uint16_t>(type);
++  return value >= static_cast<std::uint16_t>(MessageType::hello) &&
++         value <= static_cast<std::uint16_t>(MessageType::error);
++}
++
++FrameError validate_fields(const Header& header) noexcept {
++  if (!known_message_type(header.message_type)) {
++    return {FrameErrc::invalid_message_type, 10,
++            static_cast<std::uint16_t>(header.message_type)};
++  }
++  if ((header.flags & ~kKnownFlags) != 0) {
++    return {FrameErrc::invalid_flags, 12, header.flags};
++  }
++  if (header.cluster_epoch == 0 || all_zero(header.operation_id) ||
++      header.deadline_unix_nanos == 0 || all_zero(header.session_id) ||
++      header.write_epoch == 0 || header.object_generation == 0) {
++    return {FrameErrc::invalid_field, 16, 0};
++  }
++  return {};
++}
++
++}  // namespace
++
++std::uint32_t crc32c(std::span<const Byte> input) noexcept {
++  std::uint32_t crc = 0xffff'ffffU;
++  for (const Byte byte : input) {
++    crc ^= byte;
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++HeaderResult decode_header(std::span<const Byte> input,
++                           version::Range supported,
++                           std::size_t maximum_payload) noexcept {
++  if (input.size() < kMagic.size()) {
++    return {std::nullopt, {FrameErrc::truncated, input.size(), kHeaderSize}};
++  }
++  if (!std::equal(kMagic.begin(), kMagic.end(), input.begin())) {
++    return {std::nullopt, {FrameErrc::bad_magic, 0, 0}};
++  }
++  if (input.size() < kHeaderSize) {
++    return {std::nullopt, {FrameErrc::truncated, input.size(), kHeaderSize}};
++  }
++
++  Header header;
++  header.protocol = {get_u16(input, 4), get_u16(input, 6)};
++  const auto header_size = get_u16(input, 8);
++  header.message_type = static_cast<MessageType>(get_u16(input, 10));
++  header.flags = get_u32(input, 12);
++  header.cluster_epoch = get_u64(input, 16);
++  header.operation_id = get_identifier(input, 24);
++  header.deadline_unix_nanos = get_u64(input, 40);
++  header.session_id = get_identifier(input, 48);
++  header.write_epoch = get_u64(input, 64);
++  header.object_generation = get_u64(input, 72);
++  header.payload_length = get_u32(input, 80);
++  header.header_crc32c = get_u32(input, kHeaderCrcOffset);
++
++  if (header_size != kHeaderSize) {
++    return {std::nullopt,
++            {FrameErrc::bad_header_size, 8, header_size}};
++  }
++  const auto computed_header_crc = crc32c(input.first(kHeaderCrcOffset));
++  if (header.header_crc32c != computed_header_crc) {
++    return {std::nullopt,
++            {FrameErrc::header_checksum_mismatch, kHeaderCrcOffset,
++             computed_header_crc}};
++  }
++  if (!version::contains(supported, header.protocol)) {
++    const auto packed = static_cast<std::uint64_t>(header.protocol.major)
++                        << 16U | header.protocol.minor;
++    return {std::nullopt, {FrameErrc::unsupported_version, 4, packed}};
++  }
++  if (header.payload_length > maximum_payload ||
++      header.payload_length > kMaximumPayload) {
++    return {std::nullopt,
++            {FrameErrc::payload_too_large, 80, header.payload_length}};
++  }
++  if (const auto error = validate_fields(header);
++      error.code != FrameErrc::none) {
++    return {std::nullopt, error};
++  }
++  return {header, {}};
++}
++
++EncodeResult encode(const Frame& frame, std::size_t maximum_payload) {
++  if (!version::contains(version::kSupported, frame.header.protocol)) {
++    return {std::nullopt, {FrameErrc::unsupported_version, 4, 0}};
++  }
++  if (frame.payload.size() > maximum_payload ||
++      frame.payload.size() > kMaximumPayload ||
++      frame.payload.size() > std::numeric_limits<std::uint32_t>::max()) {
++    return {std::nullopt,
++            {FrameErrc::payload_too_large, 80, frame.payload.size()}};
++  }
++  if (frame.header.payload_length != frame.payload.size()) {
++    return {std::nullopt,
++            {FrameErrc::length_mismatch, 80, frame.payload.size()}};
++  }
++  if (const auto error = validate_fields(frame.header);
++      error.code != FrameErrc::none) {
++    return {std::nullopt, error};
++  }
++
++  Bytes output(kHeaderSize + frame.payload.size() + kPayloadChecksumSize);
++  std::copy(kMagic.begin(), kMagic.end(), output.begin());
++  put_u16(output, 4, frame.header.protocol.major);
++  put_u16(output, 6, frame.header.protocol.minor);
++  put_u16(output, 8, static_cast<std::uint16_t>(kHeaderSize));
++  put_u16(output, 10, static_cast<std::uint16_t>(frame.header.message_type));
++  put_u32(output, 12, frame.header.flags);
++  put_u64(output, 16, frame.header.cluster_epoch);
++  put_identifier(output, 24, frame.header.operation_id);
++  put_u64(output, 40, frame.header.deadline_unix_nanos);
++  put_identifier(output, 48, frame.header.session_id);
++  put_u64(output, 64, frame.header.write_epoch);
++  put_u64(output, 72, frame.header.object_generation);
++  put_u32(output, 80, frame.header.payload_length);
++  put_u32(output, kHeaderCrcOffset,
++          crc32c(std::span<const Byte>(output).first(kHeaderCrcOffset)));
++  std::copy(frame.payload.begin(), frame.payload.end(),
++            output.begin() + static_cast<std::ptrdiff_t>(kHeaderSize));
++  put_u32(output, kHeaderSize + frame.payload.size(), crc32c(frame.payload));
++  return {std::move(output), {}};
++}
++
++DecodeResult decode(std::span<const Byte> input, version::Range supported,
++                    std::size_t maximum_payload) {
++  auto header_result = decode_header(input, supported, maximum_payload);
++  if (!header_result) {
++    return {std::nullopt, header_result.error};
++  }
++  const Header header = *header_result.header;
++  const std::size_t expected =
++      kHeaderSize + header.payload_length + kPayloadChecksumSize;
++  if (input.size() < expected) {
++    return {std::nullopt,
++            {FrameErrc::truncated, input.size(), expected}};
++  }
++  if (input.size() > expected) {
++    return {std::nullopt,
++            {FrameErrc::trailing_bytes, expected, input.size() - expected}};
++  }
++  const auto payload = input.subspan(kHeaderSize, header.payload_length);
++  const auto recorded_payload_crc = get_u32(input, expected - 4);
++  const auto computed_payload_crc = crc32c(payload);
++  if (recorded_payload_crc != computed_payload_crc) {
++    return {std::nullopt,
++            {FrameErrc::payload_checksum_mismatch, expected - 4,
++             computed_payload_crc}};
++  }
++
++  Frame frame;
++  frame.header = header;
++  frame.payload.assign(payload.begin(), payload.end());
++  frame.payload_crc32c = recorded_payload_crc;
++  return {std::move(frame), {}};
++}
++
++}  // namespace harnessfs::rpc::frame
+diff --git a/src/rpc/frame/hfs-module.cmake b/src/rpc/frame/hfs-module.cmake
+new file mode 100644
+index 0000000..7ea6592
+--- /dev/null
++++ b/src/rpc/frame/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME rpc_frame
++    TYPE STATIC_LIBRARY
++    SOURCES frame.cc
++    MODULE_DEPENDENCIES rpc_version
++  )
++  target_include_directories(
++    hfs_rpc_frame
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/rpc/service/hfs-module.cmake b/src/rpc/service/hfs-module.cmake
+new file mode 100644
+index 0000000..fe675f1
+--- /dev/null
++++ b/src/rpc/service/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME rpc_service
++    TYPE STATIC_LIBRARY
++    SOURCES service.cc
++    MODULE_DEPENDENCIES rpc_frame rpc_version
++  )
++  target_include_directories(
++    hfs_rpc_service
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/rpc/service/service.cc b/src/rpc/service/service.cc
+new file mode 100644
+index 0000000..97b28e5
+--- /dev/null
++++ b/src/rpc/service/service.cc
+@@ -0,0 +1,197 @@
++#include "harnessfs/rpc/service/service.hpp"
++
++#include <algorithm>
++#include <chrono>
++#include <exception>
++#include <utility>
++
++namespace harnessfs::rpc::service {
++namespace {
++
++bool all_zero(const frame::Identifier& identifier) noexcept {
++  return std::all_of(identifier.begin(), identifier.end(),
++                     [](frame::Byte byte) { return byte == 0; });
++}
++
++ServiceError simple_error(ServiceErrc code) {
++  return {code, {}};
++}
++
++}  // namespace
++
++HandlerResult HandlerResult::success(frame::Bytes value) {
++  return {std::move(value), ServiceErrc::none};
++}
++
++HandlerResult HandlerResult::failure(ServiceErrc error) {
++  return {std::nullopt, error};
++}
++
++Dispatcher::Dispatcher(std::size_t maximum_handlers)
++    : maximum_handlers_(maximum_handlers) {}
++
++bool Dispatcher::register_handler(frame::Identifier operation,
++                                  Handler handler) {
++  if (all_zero(operation) || !handler || entries_.size() >= maximum_handlers_) {
++    return false;
++  }
++  const auto duplicate = std::any_of(
++      entries_.begin(), entries_.end(), [&](const Entry& entry) {
++        return entry.operation == operation;
++      });
++  if (duplicate) {
++    return false;
++  }
++  entries_.push_back({operation, std::move(handler)});
++  return true;
++}
++
++HandlerResult Dispatcher::dispatch(const frame::Frame& request,
++                                   std::stop_token stop) const {
++  if (stop.stop_requested()) {
++    return HandlerResult::failure(ServiceErrc::shutting_down);
++  }
++  const auto entry = std::find_if(
++      entries_.begin(), entries_.end(), [&](const Entry& candidate) {
++        return candidate.operation == request.header.operation_id;
++      });
++  if (entry == entries_.end()) {
++    return HandlerResult::failure(ServiceErrc::unknown_operation);
++  }
++  try {
++    return entry->handler(request, stop);
++  } catch (const std::exception&) {
++    return HandlerResult::failure(ServiceErrc::handler_failed);
++  } catch (...) {
++    return HandlerResult::failure(ServiceErrc::handler_failed);
++  }
++}
++
++std::size_t Dispatcher::size() const noexcept { return entries_.size(); }
++
++Server::Server(Dispatcher dispatcher, version::Range supported,
++               std::size_t maximum_payload)
++    : dispatcher_(std::move(dispatcher)),
++      supported_(supported),
++      maximum_payload_(std::min(maximum_payload, frame::kMaximumPayload)) {}
++
++ConnectResult Server::negotiate(version::Range peer) const noexcept {
++  const auto result = version::negotiate(supported_, peer);
++  if (!result) {
++    return {std::nullopt, simple_error(ServiceErrc::no_common_version)};
++  }
++  return {result.selected, {}};
++}
++
++WireResult Server::dispatch(std::span<const frame::Byte> request,
++                            std::uint64_t now_unix_nanos,
++                            std::stop_token stop) const {
++  if (stop.stop_requested()) {
++    return {std::nullopt, simple_error(ServiceErrc::shutting_down)};
++  }
++  const auto decoded = frame::decode(request, supported_, maximum_payload_);
++  if (!decoded) {
++    return {std::nullopt,
++            {ServiceErrc::malformed_frame, decoded.error}};
++  }
++  if (decoded.frame->header.message_type != frame::MessageType::request) {
++    return {std::nullopt, simple_error(ServiceErrc::malformed_frame)};
++  }
++  if (decoded.frame->header.deadline_unix_nanos <= now_unix_nanos) {
++    return {std::nullopt, simple_error(ServiceErrc::deadline_exceeded)};
++  }
++
++  auto handled = dispatcher_.dispatch(*decoded.frame, stop);
++  if (!handled) {
++    return {std::nullopt, simple_error(handled.error)};
++  }
++  if (handled.payload->size() > maximum_payload_) {
++    return {std::nullopt, simple_error(ServiceErrc::handler_failed)};
++  }
++
++  frame::Frame response;
++  response.header = decoded.frame->header;
++  response.header.message_type = frame::MessageType::response;
++  response.header.flags = 0;
++  response.header.payload_length =
++      static_cast<std::uint32_t>(handled.payload->size());
++  response.payload = std::move(*handled.payload);
++  const auto encoded = frame::encode(response, maximum_payload_);
++  if (!encoded) {
++    return {std::nullopt,
++            {ServiceErrc::handler_failed, encoded.error}};
++  }
++  return {std::move(encoded.bytes), {}};
++}
++
++version::Range Server::supported_versions() const noexcept {
++  return supported_;
++}
++
++std::size_t Server::maximum_payload() const noexcept {
++  return maximum_payload_;
++}
++
++LoopbackClient::LoopbackClient(Endpoint& endpoint, version::Range supported)
++    : endpoint_(endpoint), supported_(supported) {}
++
++ConnectResult LoopbackClient::connect() {
++  auto result = endpoint_.connect(supported_);
++  selected_ = result.selected;
++  return result;
++}
++
++bool LoopbackClient::connected() const noexcept { return selected_.has_value(); }
++
++std::optional<version::Version> LoopbackClient::selected_version() const
++    noexcept {
++  return selected_;
++}
++
++CallResult LoopbackClient::call(frame::Frame request) {
++  if (!selected_) {
++    return {std::nullopt, simple_error(ServiceErrc::not_connected)};
++  }
++  request.header.protocol = *selected_;
++  request.header.message_type = frame::MessageType::request;
++  request.header.flags = 0;
++  if (request.payload.size() > frame::kMaximumPayload) {
++    return {std::nullopt, simple_error(ServiceErrc::malformed_frame)};
++  }
++  request.header.payload_length =
++      static_cast<std::uint32_t>(request.payload.size());
++  auto encoded = frame::encode(request);
++  if (!encoded) {
++    return {std::nullopt,
++            {ServiceErrc::malformed_frame, encoded.error}};
++  }
++  auto wire_response = endpoint_.exchange(std::move(encoded.bytes.value()));
++  if (!wire_response) {
++    return {std::nullopt, wire_response.error};
++  }
++  const version::Range selected_range{*selected_, *selected_};
++  auto response = frame::decode(*wire_response.bytes, selected_range);
++  if (!response) {
++    return {std::nullopt,
++            {ServiceErrc::invalid_response, response.error}};
++  }
++  const auto& header = response.frame->header;
++  if (header.message_type != frame::MessageType::response ||
++      header.operation_id != request.header.operation_id ||
++      header.session_id != request.header.session_id ||
++      header.cluster_epoch != request.header.cluster_epoch ||
++      header.write_epoch != request.header.write_epoch ||
++      header.object_generation != request.header.object_generation) {
++    return {std::nullopt, simple_error(ServiceErrc::invalid_response)};
++  }
++  return {std::move(response.frame), {}};
++}
++
++std::uint64_t system_now_unix_nanos() noexcept {
++  const auto now = std::chrono::system_clock::now().time_since_epoch();
++  const auto nanos =
++      std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
++  return nanos <= 0 ? 1U : static_cast<std::uint64_t>(nanos);
++}
++
++}  // namespace harnessfs::rpc::service
+diff --git a/src/rpc/version/hfs-module.cmake b/src/rpc/version/hfs-module.cmake
+new file mode 100644
+index 0000000..2605a53
+--- /dev/null
++++ b/src/rpc/version/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME rpc_version
++    TYPE STATIC_LIBRARY
++    SOURCES version.cc
++  )
++  target_include_directories(
++    hfs_rpc_version
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/rpc/version/version.cc b/src/rpc/version/version.cc
+new file mode 100644
+index 0000000..1a10cac
+--- /dev/null
++++ b/src/rpc/version/version.cc
+@@ -0,0 +1,34 @@
++#include "harnessfs/rpc/version/version.hpp"
++
++#include <algorithm>
++
++namespace harnessfs::rpc::version {
++
++bool valid(Range range) noexcept {
++  return range.minimum.major != 0 &&
++         range.minimum.major == range.maximum.major &&
++         range.minimum.minor <= range.maximum.minor;
++}
++
++bool contains(Range range, Version version) noexcept {
++  return valid(range) && version.major == range.minimum.major &&
++         version.minor >= range.minimum.minor &&
++         version.minor <= range.maximum.minor;
++}
++
++NegotiationResult negotiate(Range local, Range peer) noexcept {
++  if (!valid(local) || !valid(peer)) {
++    return {std::nullopt, NegotiationErrc::invalid_range};
++  }
++  if (local.minimum.major != peer.minimum.major) {
++    return {std::nullopt, NegotiationErrc::no_common_version};
++  }
++  const auto lowest = std::max(local.minimum.minor, peer.minimum.minor);
++  const auto highest = std::min(local.maximum.minor, peer.maximum.minor);
++  if (lowest > highest) {
++    return {std::nullopt, NegotiationErrc::no_common_version};
++  }
++  return {Version{local.minimum.major, highest}, NegotiationErrc::none};
++}
++
++}  // namespace harnessfs::rpc::version
+diff --git a/tests/cpp/rpc/core/hfs-module.cmake b/tests/cpp/rpc/core/hfs-module.cmake
+new file mode 100644
+index 0000000..017ed1e
+--- /dev/null
++++ b/tests/cpp/rpc/core/hfs-module.cmake
+@@ -0,0 +1,27 @@
++hfs_add_cpp_module(
++  NAME rpc_core_contract
++  TYPE TEST
++  SOURCES rpc_core_contract_test.cc
++  MODULE_DEPENDENCIES daemon_core rpc_frame rpc_service rpc_version
++)
++
++hfs_add_cpp_module(
++  NAME hfsd_lifecycle_contract
++  TYPE TEST
++  SOURCES hfsd_lifecycle_contract_test.cc
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_dependencies(hfs_hfsd_lifecycle_contract hfs_hfsd)
++  set_tests_properties(
++    cpp.rpc_core_contract
++    PROPERTIES LABELS "cpp;unit;rpc-core" TIMEOUT 30
++  )
++  set_tests_properties(
++    cpp.hfsd_lifecycle_contract
++    PROPERTIES
++      LABELS "cpp;unit;rpc-core;lifecycle"
++      TIMEOUT 10
++      ENVIRONMENT "HFS_HFSD=$<TARGET_FILE:hfs_hfsd>"
++  )
++endif()
+diff --git a/tests/cpp/rpc/core/hfsd_lifecycle_contract_test.cc b/tests/cpp/rpc/core/hfsd_lifecycle_contract_test.cc
+new file mode 100644
+index 0000000..2c0962b
+--- /dev/null
++++ b/tests/cpp/rpc/core/hfsd_lifecycle_contract_test.cc
+@@ -0,0 +1,103 @@
++#include <cerrno>
++#include <chrono>
++#include <csignal>
++#include <cstdlib>
++#include <cstring>
++#include <iostream>
++#include <poll.h>
++#include <string>
++#include <string_view>
++#include <sys/types.h>
++#include <sys/wait.h>
++#include <thread>
++#include <unistd.h>
++
++namespace {
++
++bool wait_for_ready(int descriptor) {
++  pollfd ready{descriptor, POLLIN, 0};
++  const int poll_result = poll(&ready, 1, 2000);
++  if (poll_result <= 0 || (ready.revents & POLLIN) == 0) {
++    return false;
++  }
++  char bytes[128]{};
++  const auto count = read(descriptor, bytes, sizeof(bytes));
++  return count > 0 &&
++         std::string_view(bytes, static_cast<std::size_t>(count)).find(
++             "hfsd ready\n") != std::string_view::npos;
++}
++
++bool wait_for_clean_exit(pid_t child) {
++  const auto deadline =
++      std::chrono::steady_clock::now() + std::chrono::seconds(2);
++  int status = 0;
++  while (std::chrono::steady_clock::now() < deadline) {
++    const pid_t result = waitpid(child, &status, WNOHANG);
++    if (result == child) {
++      return WIFEXITED(status) && WEXITSTATUS(status) == 0;
++    }
++    if (result < 0 && errno != EINTR) {
++      return false;
++    }
++    std::this_thread::sleep_for(std::chrono::milliseconds(5));
++  }
++  return false;
++}
++
++bool run_lifecycle(const char* executable, int shutdown_signal) {
++  int output[2]{};
++  if (pipe(output) != 0) {
++    std::cerr << "pipe failed: " << std::strerror(errno) << '\n';
++    return false;
++  }
++  const pid_t child = fork();
++  if (child < 0) {
++    close(output[0]);
++    close(output[1]);
++    return false;
++  }
++  if (child == 0) {
++    close(output[0]);
++    if (dup2(output[1], STDOUT_FILENO) < 0) {
++      _exit(126);
++    }
++    close(output[1]);
++    execl(executable, executable, static_cast<char*>(nullptr));
++    _exit(127);
++  }
++
++  close(output[1]);
++  const bool ready = wait_for_ready(output[0]);
++  close(output[0]);
++  if (!ready || kill(child, shutdown_signal) != 0) {
++    kill(child, SIGKILL);
++    waitpid(child, nullptr, 0);
++    return false;
++  }
++  if (!wait_for_clean_exit(child)) {
++    kill(child, SIGKILL);
++    waitpid(child, nullptr, 0);
++    return false;
++  }
++  return true;
++}
++
++}  // namespace
++
++int main() {
++  const char* executable = std::getenv("HFS_HFSD");
++  if (executable == nullptr || *executable == '\0') {
++    std::cerr << "HFS_HFSD is not set\n";
++    return 1;
++  }
++  if (!run_lifecycle(executable, SIGTERM)) {
++    std::cerr << "orderly hfsd lifecycle failed\n";
++    return 1;
++  }
++  if (!run_lifecycle(executable, SIGINT)) {
++    std::cerr << "forced hfsd lifecycle failed\n";
++    return 1;
++  }
++  std::cout << "hfsd process lifecycle checks passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/rpc/core/rpc_core_contract_test.cc b/tests/cpp/rpc/core/rpc_core_contract_test.cc
+new file mode 100644
+index 0000000..0b237f3
+--- /dev/null
++++ b/tests/cpp/rpc/core/rpc_core_contract_test.cc
+@@ -0,0 +1,350 @@
++#include "harnessfs/rpc/frame/frame.hpp"
++#include "harnessfs/rpc/service/daemon.hpp"
++#include "harnessfs/rpc/service/service.hpp"
++#include "harnessfs/rpc/version/version.hpp"
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstddef>
++#include <cstdint>
++#include <future>
++#include <iostream>
++#include <limits>
++#include <stdexcept>
++#include <stop_token>
++#include <string_view>
++#include <thread>
++#include <utility>
++
++namespace {
++
++namespace frame = harnessfs::rpc::frame;
++namespace service = harnessfs::rpc::service;
++namespace version = harnessfs::rpc::version;
++
++constexpr frame::Identifier kEchoOperation{
++    'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 'e', 'c', 'h', 'o', 1, 0};
++constexpr frame::Identifier kSlowOperation{
++    'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 's', 'l', 'o', 'w', 1, 0};
++constexpr frame::Identifier kUnknownOperation{
++    'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 'n', 'o', 'p', 'e', 1, 0};
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++frame::Identifier filled(frame::Byte value) {
++  frame::Identifier result{};
++  result.fill(value);
++  return result;
++}
++
++frame::Frame request_for(frame::Identifier operation = kEchoOperation) {
++  frame::Frame request;
++  request.header.protocol = version::kCurrent;
++  request.header.message_type = frame::MessageType::request;
++  request.header.cluster_epoch = 0x0102'0304'0506'0708ULL;
++  request.header.operation_id = operation;
++  request.header.deadline_unix_nanos =
++      std::numeric_limits<std::uint64_t>::max();
++  request.header.session_id = filled(0x5a);
++  request.header.write_epoch = 0x1112'1314'1516'1718ULL;
++  request.header.object_generation = 0x2122'2324'2526'2728ULL;
++  request.payload = {0, 1, 2, 3, 0xfd, 0xfe, 0xff};
++  request.header.payload_length =
++      static_cast<std::uint32_t>(request.payload.size());
++  return request;
++}
++
++void put_u16(frame::Bytes& bytes, std::size_t offset, std::uint16_t value) {
++  bytes[offset] = static_cast<frame::Byte>(value);
++  bytes[offset + 1] = static_cast<frame::Byte>(value >> 8U);
++}
++
++void put_u32(frame::Bytes& bytes, std::size_t offset, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes[offset++] = static_cast<frame::Byte>(value >> shift);
++  }
++}
++
++void repair_header_crc(frame::Bytes& bytes) {
++  put_u32(bytes, 84, frame::crc32c(
++                         std::span<const frame::Byte>(bytes).first(84)));
++}
++
++service::Dispatcher echo_dispatcher() {
++  service::Dispatcher dispatcher;
++  expect(dispatcher.register_handler(
++             kEchoOperation,
++             [](const frame::Frame& request, std::stop_token) {
++               return service::HandlerResult::success(request.payload);
++             }),
++         "register echo handler");
++  return dispatcher;
++}
++
++void test_version_negotiation() {
++  const auto current = version::negotiate({{1, 0}, {1, 5}}, {{1, 2}, {1, 4}});
++  expect(current && *current.selected == version::Version{1, 4},
++         "negotiation selects highest common minor");
++  const auto different_major =
++      version::negotiate({{1, 0}, {1, 1}}, {{2, 0}, {2, 1}});
++  expect(!different_major &&
++             different_major.error == version::NegotiationErrc::no_common_version,
++         "different major versions fail closed");
++  const auto disjoint =
++      version::negotiate({{1, 0}, {1, 1}}, {{1, 2}, {1, 3}});
++  expect(!disjoint &&
++             disjoint.error == version::NegotiationErrc::no_common_version,
++         "disjoint minor ranges fail closed");
++  const auto invalid =
++      version::negotiate({{1, 3}, {1, 2}}, version::kSupported);
++  expect(!invalid && invalid.error == version::NegotiationErrc::invalid_range,
++         "invalid range is rejected");
++  const auto legacy = version::negotiate(version::kSupported, {{1, 0}, {1, 0}});
++  expect(legacy && *legacy.selected == version::Version{1, 0},
++         "negotiation retains previous-minor compatibility");
++}
++
++void test_frame_round_trip() {
++  auto original = request_for();
++  const auto encoded = frame::encode(original);
++  expect(static_cast<bool>(encoded), "complete frame encodes");
++  if (!encoded) {
++    return;
++  }
++  expect(encoded.bytes->size() == frame::kHeaderSize + original.payload.size() + 4,
++         "encoded length is canonical");
++  expect(std::equal(frame::kMagic.begin(), frame::kMagic.end(),
++                    encoded.bytes->begin()),
++         "frame magic is canonical");
++  expect((*encoded.bytes)[4] == 1 && (*encoded.bytes)[5] == 0 &&
++             (*encoded.bytes)[6] == 1 && (*encoded.bytes)[7] == 0,
++         "version is little endian");
++  expect((*encoded.bytes)[8] == frame::kHeaderSize && (*encoded.bytes)[9] == 0,
++         "header size is encoded");
++
++  const auto header = frame::decode_header(*encoded.bytes);
++  expect(header && header.header->cluster_epoch == original.header.cluster_epoch &&
++             header.header->operation_id == original.header.operation_id &&
++             header.header->deadline_unix_nanos ==
++                 original.header.deadline_unix_nanos &&
++             header.header->session_id == original.header.session_id &&
++             header.header->write_epoch == original.header.write_epoch &&
++             header.header->object_generation ==
++                 original.header.object_generation &&
++             header.header->payload_length == original.payload.size(),
++         "fixed header contains every routing and fencing field");
++  const auto decoded = frame::decode(*encoded.bytes);
++  expect(decoded && decoded.frame->payload == original.payload,
++         "complete frame round trips");
++  if (decoded) {
++    expect(decoded.frame->payload_crc32c == frame::crc32c(original.payload),
++           "payload CRC32C is retained");
++  }
++  expect(frame::crc32c(frame::Bytes{'1', '2', '3', '4', '5', '6', '7', '8', '9'}) ==
++             0xe306'9283U,
++         "CRC32C matches the standard check vector");
++
++  auto legacy = original;
++  legacy.header.protocol = {1, 0};
++  const auto legacy_encoded = frame::encode(legacy);
++  expect(legacy_encoded && frame::decode(*legacy_encoded.bytes),
++         "previous-minor frames remain canonical and decodable");
++}
++
++void test_malformed_frames() {
++  const auto encoded_result = frame::encode(request_for());
++  if (!encoded_result) {
++    expect(false, "malformed tests need an encoded frame");
++    return;
++  }
++  const auto canonical = *encoded_result.bytes;
++  for (std::size_t size = 0; size != canonical.size(); ++size) {
++    const auto decoded = frame::decode(
++        std::span<const frame::Byte>(canonical).first(size));
++    expect(!decoded, "every truncation is rejected");
++  }
++
++  auto bad = canonical;
++  bad[0] ^= 1U;
++  expect(frame::decode(bad).error.code == frame::FrameErrc::bad_magic,
++         "bad magic is rejected");
++
++  bad = canonical;
++  put_u16(bad, 8, 87);
++  repair_header_crc(bad);
++  expect(frame::decode(bad).error.code == frame::FrameErrc::bad_header_size,
++         "noncanonical header size is rejected");
++
++  bad = canonical;
++  put_u16(bad, 4, 2);
++  repair_header_crc(bad);
++  expect(frame::decode(bad).error.code == frame::FrameErrc::unsupported_version,
++         "unsupported protocol version is rejected");
++
++  bad = canonical;
++  put_u16(bad, 10, 99);
++  repair_header_crc(bad);
++  expect(frame::decode(bad).error.code == frame::FrameErrc::invalid_message_type,
++         "unknown message type is rejected");
++
++  bad = canonical;
++  bad[84] ^= 1U;
++  expect(frame::decode(bad).error.code ==
++             frame::FrameErrc::header_checksum_mismatch,
++         "corrupt header is rejected");
++
++  bad = canonical;
++  bad[frame::kHeaderSize] ^= 1U;
++  expect(frame::decode(bad).error.code ==
++             frame::FrameErrc::payload_checksum_mismatch,
++         "corrupt payload is rejected");
++
++  bad = canonical;
++  bad.push_back(0);
++  expect(frame::decode(bad).error.code == frame::FrameErrc::trailing_bytes,
++         "trailing bytes are rejected");
++
++  bad = canonical;
++  put_u32(bad, 80, std::numeric_limits<std::uint32_t>::max());
++  repair_header_crc(bad);
++  const auto oversized = frame::decode(bad);
++  expect(!oversized && oversized.error.code == frame::FrameErrc::payload_too_large,
++         "hostile declared length is rejected before payload allocation");
++
++  auto missing = request_for();
++  missing.header.session_id = {};
++  expect(frame::encode(missing).error.code == frame::FrameErrc::invalid_field,
++         "zero session identity is rejected");
++  auto mismatch = request_for();
++  ++mismatch.header.payload_length;
++  expect(frame::encode(mismatch).error.code == frame::FrameErrc::length_mismatch,
++         "mismatched payload length is rejected");
++  auto future = request_for();
++  future.header.protocol = {2, 0};
++  expect(frame::encode(future).error.code ==
++             frame::FrameErrc::unsupported_version,
++         "encoder refuses an unknown protocol schema");
++}
++
++void test_loopback_and_orderly_shutdown() {
++  service::Daemon daemon(echo_dispatcher());
++  expect(daemon.state() == service::LifecycleState::created,
++         "daemon begins in created state");
++  expect(daemon.start(), "daemon starts");
++  expect(!daemon.start(), "daemon cannot start twice");
++  expect(daemon.state() == service::LifecycleState::running,
++         "daemon reaches running state");
++
++  service::LoopbackClient client(daemon, {{1, 0}, {1, 3}});
++  const auto connected = client.connect();
++  expect(connected && *connected.selected == version::kCurrent,
++         "loopback negotiates a protocol version");
++  const auto response = client.call(request_for());
++  expect(response && response.response->payload == request_for().payload,
++         "loopback dispatch returns the handler response");
++  if (response) {
++    expect(response.response->header.cluster_epoch ==
++                   request_for().header.cluster_epoch &&
++               response.response->header.operation_id == kEchoOperation &&
++               response.response->header.session_id ==
++                   request_for().header.session_id,
++           "response preserves request identity and fencing metadata");
++  }
++
++  daemon.shutdown(service::ShutdownMode::orderly);
++  expect(daemon.state() == service::LifecycleState::stopped,
++         "orderly shutdown drains and stops");
++  const auto stopped_call = client.call(request_for());
++  expect(!stopped_call && stopped_call.error.code ==
++                              service::ServiceErrc::unavailable,
++         "stopped daemon rejects calls");
++}
++
++void test_dispatch_failures() {
++  service::Daemon daemon(echo_dispatcher());
++  expect(daemon.start(), "dispatch failure daemon starts");
++  service::LoopbackClient client(daemon);
++  expect(static_cast<bool>(client.connect()), "dispatch failure client connects");
++
++  auto expired = request_for();
++  expired.header.deadline_unix_nanos = 1;
++  const auto expired_result = client.call(std::move(expired));
++  expect(!expired_result &&
++             expired_result.error.code == service::ServiceErrc::deadline_exceeded,
++         "expired request is rejected before dispatch");
++  const auto unknown_result = client.call(request_for(kUnknownOperation));
++  expect(!unknown_result &&
++             unknown_result.error.code == service::ServiceErrc::unknown_operation,
++         "unknown operation is rejected");
++  service::LoopbackClient incompatible(daemon, {{2, 0}, {2, 0}});
++  const auto incompatible_result = incompatible.connect();
++  expect(!incompatible_result &&
++             incompatible_result.error.code ==
++                 service::ServiceErrc::no_common_version,
++         "service rejects incompatible peer version");
++  daemon.shutdown();
++}
++
++void test_forced_shutdown() {
++  std::promise<void> entered_promise;
++  auto entered = entered_promise.get_future();
++  std::atomic<bool> signaled{false};
++  service::Dispatcher dispatcher;
++  expect(dispatcher.register_handler(
++             kSlowOperation,
++             [&](const frame::Frame&, std::stop_token stop) {
++               if (!signaled.exchange(true)) {
++                 entered_promise.set_value();
++               }
++               while (!stop.stop_requested()) {
++                 std::this_thread::yield();
++               }
++               return service::HandlerResult::failure(
++                   service::ServiceErrc::shutting_down);
++             }),
++         "register cancellable handler");
++  service::Daemon daemon(std::move(dispatcher));
++  expect(daemon.start(), "forced-shutdown daemon starts");
++  service::LoopbackClient client(daemon);
++  expect(static_cast<bool>(client.connect()), "forced-shutdown client connects");
++  auto call = std::async(std::launch::async,
++                         [&] { return client.call(request_for(kSlowOperation)); });
++  expect(entered.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
++         "slow handler enters");
++  const auto before = std::chrono::steady_clock::now();
++  daemon.shutdown(service::ShutdownMode::forced);
++  const auto elapsed = std::chrono::steady_clock::now() - before;
++  expect(elapsed < std::chrono::seconds(2),
++         "forced shutdown cancels active dispatch promptly");
++  const auto result = call.get();
++  expect(!result && result.error.code == service::ServiceErrc::shutting_down,
++         "cancelled dispatch reports shutdown");
++  expect(daemon.state() == service::LifecycleState::stopped,
++         "forced shutdown reaches stopped state");
++}
++
++}  // namespace
++
++int main() {
++  test_version_negotiation();
++  test_frame_round_trip();
++  test_malformed_frames();
++  test_loopback_and_orderly_shutdown();
++  test_dispatch_failures();
++  test_forced_shutdown();
++  if (failures != 0) {
++    std::cerr << failures << " RPC core contract checks failed\n";
++    return 1;
++  }
++  std::cout << "RPC core contract checks passed\n";
++  return 0;
++}

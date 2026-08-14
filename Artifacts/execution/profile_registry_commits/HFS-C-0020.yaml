@@ -1,0 +1,53 @@
+{
+  "acceptance_transaction_path": "m/0020/1786338761-093f3d6a/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0020/acceptance.yaml",
+  "accepted_evidence_sha256": "46dee909c4bc2b47c4e6cf4c0779af7fd7cacc4688ef4994fa1a4b0f6445ac74",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0020-1786337340-2053f8e38b",
+  "committed_at": "2026-08-10T05:21:50+00:00",
+  "integration_card_sha256": "2b114c67ee828aa20692ff692ea0d39436db4daef60d937fa30814e007437fad",
+  "integration_id": "master-hfs-c-0020-1786338761-093f3d6a",
+  "item_id": "HFS-C-0020",
+  "new_registry_digest": "ef12fcdf41bcd815130d49585eb074aa67d199e38ebccbe492e82f63d80c283e",
+  "old_registry_digest": "ccd46d447b6c0d728c1657b5df20038b5525eb0abe417e93644240af7a85df45",
+  "profile_entries": {
+    "fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit; writes only CTest logs there and self-cleaning per-cell crash/restart state beneath the platform temporary directory; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered rust-unit profile output at <fresh-build-root>/rust-unit/tree",
+        "tests/fault/publication/Cargo.lock",
+        "tests/fault/publication/Cargo.toml",
+        "tests/fault/publication/hfs-module.cmake",
+        "tests/fault/publication/src/**",
+        "tests/fault/publication/tests/**"
+      ],
+      "oracle": "exit 0; exactly rust.publication_crash_matrix passes all 396 Cartesian-product cells (6 publication cuts x 6 checkpoint cuts x 11 cleaner cuts), with one fresh state directory and a separately spawned crashing worker per cell; recovery exposes exactly the selected old or new committed 257-byte payload, never a torn, mixed, poison, or superseded payload, and checkpoint/WAL plus cleaner intent replay converges without a pending intent or reachable-data loss",
+      "producer": "HFS-C-0020"
+    }
+  },
+  "profile_names": [
+    "fault"
+  ],
+  "record_digest": "d8d78d5357c21b8bcbdf426b159ad5ea42441ebcb1c82e181e854db6ff3555e6",
+  "registry_after_sha256": "67317010a9d938fc18e70c6e4b208e57ff4543508b4145b149038ba58de982c4",
+  "registry_before_sha256": "b1ac9d26c51d96b019be0e0dc581ccf5be2c1a06a0548129a9b16835e657db10",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

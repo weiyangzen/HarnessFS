@@ -1,0 +1,144 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0001",
+  "claim_id": "hfs-c-0001-1786285934-7300efb3e1",
+  "integration_id": "master-hfs-c-0001-1786286975-5b6695c0",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 1,
+  "blueprint_digest": "95c1e37f4ffc2194d5071f276adc6e51bf1e1cc09e531c73703b30a506c32317",
+  "validation_registry_digest": "c632d125705d0529846ec5c9048d403e9c64d91136d004e8a0daa8099d62745e",
+  "spec_digest": "b024d35837d1b98f2ecebb0cbb7ff269bc9af84022e297b39af9bf17803fc9fb",
+  "canonical_source_snapshot_digest": "3780f7d2fa4c29c738881129c3d325a4ffbe9bcdc2a137102a03498a90784c85",
+  "integration_card_sha256": "43cefc9adc1ddc1d717b5b18598430c08d68bd179be6a58f667000e52c65fe61",
+  "handoff_digest": "6cb4e335a35c58f8f01d187fcb61a6152b5307f10d29b460b44f248e08d5816e",
+  "worker_claim_sha256": "829a6d2e5d085ce26b1d5d37c586c33f633c1662e11fd58f26bd2137074c0aef",
+  "worker_result_sha256": "19cb1949b56c7e78290128cf18911473f7d6150ed367f00dbf2bd5ce4c77283e",
+  "worker_patch_sha256": "04872283d198ca853e32d9faa5f9ea31f3d3e258c5b98bf1a810709676363ec2",
+  "worker_loc_auditor_sha256": "42047253cba48a386c8068f42a915e648470ed7e6eb069f12f84cbf3132a557a",
+  "deliverable": "reproducible clean C++20 product and Rust independent-tool configure, build, and unit-test profiles with pinned dependency policy",
+  "acceptance": "Master proves the claim-card bootstrap argv on a clean tree, appends complete `cpp-build`/`cpp-unit`/`rust-build`/`rust-unit` entries to the versioned registry, and freezes a module self-registration contract so later item-local manifests require no undeclared shared-build-file edits",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "Docs/decisions/build_system.md",
+    "src/build_smoke.cc",
+    "tests/cpp/build_smoke.cc",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json"
+  ],
+  "commands": [
+    {
+      "profile": "cpp-build",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-build"],
+      "environment": {},
+      "context": "fresh empty source snapshot materialized solely from worker_patch_sha256; CMake 3.28.3; GCC 13.3.0; runner pins LC_ALL=C, TZ=UTC, SOURCE_DATE_EPOCH=0",
+      "exit_code": 0,
+      "result": "C++20 product configured and hfs_cpp_build completed"
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-unit"],
+      "environment": {},
+      "context": "fresh empty source snapshot materialized solely from worker_patch_sha256; CMake 3.28.3; GCC 13.3.0; runner pins LC_ALL=C, TZ=UTC, SOURCE_DATE_EPOCH=0",
+      "exit_code": 0,
+      "result": "3/3 C++ unit, registry-contract, and module-self-registration tests passed"
+    },
+    {
+      "profile": "rust-build",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "rust-build"],
+      "environment": {},
+      "context": "fresh empty source snapshot materialized solely from worker_patch_sha256; CMake 3.28.3; cargo/rustc 1.75.0; runner pins LC_ALL=C, TZ=UTC, SOURCE_DATE_EPOCH=0, CARGO_NET_OFFLINE=true",
+      "exit_code": 0,
+      "result": "independently locked Rust tool configured and built with --locked --offline"
+    },
+    {
+      "profile": "rust-unit",
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "rust-unit"],
+      "environment": {},
+      "context": "fresh empty source snapshot materialized solely from worker_patch_sha256; CMake 3.28.3; cargo/rustc 1.75.0; runner pins LC_ALL=C, TZ=UTC, SOURCE_DATE_EPOCH=0, CARGO_NET_OFFLINE=true",
+      "exit_code": 0,
+      "result": "2/2 Rust unit and Rust module-self-registration tests passed"
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": ["/usr/bin/python3", "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py", "verify-result", "--claim", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0001/hfs-c-0001-1786285934-7300efb3e1/claim.json", "--result", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0001/hfs-c-0001-1786285934-7300efb3e1/result.json", "--patch", "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0001/hfs-c-0001-1786285934-7300efb3e1/changes.patch"],
+      "environment": {"LC_ALL": "C", "PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "TZ": "UTC"},
+      "exit_code": 0,
+      "result": "independent auditor valid=true; additions=1063; deletions=0; total=1063; total<=2600 and total<5000"
+    },
+    {
+      "profile": "authority-validation",
+      "argv": ["python3", "tools/harnessfs_execution_controller.py", "--repo", "/home/sansha/Github/HarnessFS", "validate-authority"],
+      "environment": {},
+      "exit_code": 0,
+      "result": "authority valid=true; Community graph 94 nodes/270 edges; Enterprise successor sealed at 67 nodes/242 edges"
+    },
+    {
+      "profile": "exact-patch-verification",
+      "argv": ["git", "apply", "--reverse", "--check", "--binary", "Artifacts/handoffs/HFS-C-0001/hfs-c-0001-1786285934-7300efb3e1/changes.patch"],
+      "environment": {},
+      "exit_code": 0,
+      "result": "all 18 canonical product paths are the exact executable-mode-preserving worker patch result"
+    }
+  ],
+  "profile_entries": {
+    "cpp-build": {
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-build"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "fixtures": ["tools/build/run-profile", "tools/build/validation_registry.v1.json", "tools/build/CMakeLists.txt", "tools/build/cmake/**", "tools/build/dependencies.v1.json", "tools/build/modules/bootstrap/hfs-module.cmake", "src/build_smoke.cc"],
+      "oracle": "exit 0; a clean C++20 configure succeeds and every registered product target in hfs_cpp_build completes",
+      "artifact_policy": "build artifacts only beneath <fresh-build-root>/cpp-build; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0001"
+    },
+    "cpp-unit": {
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "cpp-unit"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "fixtures": ["tools/build/run-profile", "tools/build/validation_registry.v1.json", "tools/build/CMakeLists.txt", "tools/build/cmake/**", "tools/build/dependencies.v1.json", "tools/build/modules/bootstrap/hfs-module.cmake", "src/build_smoke.cc", "tests/cpp/build_smoke.cc", "tools/build/tests/registry_contract_test.cmake", "tools/build/tests/self_registration_test.cmake"],
+      "oracle": "exit 0; every registered C++ unit and build-contract test passes, including item-local self-registration with shared build files byte-stable",
+      "artifact_policy": "build and CTest artifacts only beneath <fresh-build-root>/cpp-unit; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0001"
+    },
+    "rust-build": {
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "rust-build"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "fixtures": ["tools/build/run-profile", "tools/build/validation_registry.v1.json", "tools/build/CMakeLists.txt", "tools/build/cmake/HfsModule.cmake", "tools/build/dependencies.v1.json", "tools/build/rust_smoke/Cargo.toml", "tools/build/rust_smoke/Cargo.lock", "tools/build/rust_smoke/hfs-module.cmake", "tools/build/rust_smoke/src/main.rs"],
+      "oracle": "exit 0; every independently registered Rust tool configures and builds with its item-local lockfile under --locked --offline resolution",
+      "artifact_policy": "CMake and Cargo artifacts only beneath <fresh-build-root>/rust-build; no lockfile or source-tree mutation",
+      "producer": "HFS-C-0001"
+    },
+    "rust-unit": {
+      "argv": ["tools/build/run-profile", "--build-root", "<fresh-build-root>", "rust-unit"],
+      "environment": {"CARGO_NET_OFFLINE": "true", "LC_ALL": "C", "SOURCE_DATE_EPOCH": "0", "TZ": "UTC"},
+      "fixtures": ["tools/build/run-profile", "tools/build/validation_registry.v1.json", "tools/build/CMakeLists.txt", "tools/build/cmake/HfsModule.cmake", "tools/build/dependencies.v1.json", "tools/build/rust_smoke/Cargo.toml", "tools/build/rust_smoke/Cargo.lock", "tools/build/rust_smoke/hfs-module.cmake", "tools/build/rust_smoke/src/main.rs", "tools/build/tests/rust_self_registration_test.cmake"],
+      "oracle": "exit 0; every independently locked Rust unit and build-contract test passes, including item-local self-registration with shared build files byte-stable",
+      "artifact_policy": "CMake, Cargo, and CTest artifacts only beneath <fresh-build-root>/rust-unit; no lockfile or source-tree mutation",
+      "producer": "HFS-C-0001"
+    }
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0001/1786286975-5b6695c0/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0001/1786286975-5b6695c0/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0001/1786286975-5b6695c0/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0001/1786286975-5b6695c0/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0001/1786286975-5b6695c0/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T14:53:59Z"
+}

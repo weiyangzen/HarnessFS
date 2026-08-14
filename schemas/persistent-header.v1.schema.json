@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/persistent-header.v1.schema.json",
+  "title": "HarnessFS persistent shard or replica header",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "object_id", "data_generation",
+    "extent_index", "layout_epoch", "k", "m", "shard_index", "codec",
+    "logical_length", "payload_length", "payload_blake3"
+  ],
+  "properties": {
+    "version": {"const": "1.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "data_generation": {"type": "integer", "minimum": 1},
+    "extent_index": {"type": "integer", "minimum": 0},
+    "layout_epoch": {"type": "integer", "minimum": 1},
+    "k": {"type": "integer", "minimum": 1, "maximum": 4},
+    "m": {"type": "integer", "minimum": 1, "maximum": 2},
+    "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
+    "codec": {"enum": ["rep2", "rep3", "xor_p", "reed_solomon_pq"]},
+    "logical_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
+    "payload_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
+    "payload_blake3": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSP",
+    "version": {"current": [1, 0], "accepted": [[1, 0]]},
+    "payloadBytes": 116,
+    "fieldOrder": [
+      ["cluster_uuid", "bytes", 16], ["object_id", "bytes", 32],
+      ["data_generation", "u64"], ["extent_index", "u64"],
+      ["layout_epoch", "u64"], ["k", "u8"], ["m", "u8"],
+      ["shard_index", "u8"], ["codec", "u8"],
+      ["logical_length", "u32"], ["payload_length", "u32"],
+      ["payload_blake3", "bytes", 32]
+    ],
+    "rules": [
+      "k_plus_m_lte_6", "shard_index_lt_k_plus_m",
+      "rep2_iff_k1_m1", "rep3_iff_k1_m2",
+      "xor_p_iff_k_gte2_m1", "reed_solomon_pq_iff_k_gte2_m2",
+      "payload_length_eq_ceil_logical_length_div_k", "identities_nonzero"
+    ]
+  }
+}

@@ -1,0 +1,1477 @@
+diff --git a/include/harnessfs/client/security/security.hpp b/include/harnessfs/client/security/security.hpp
+new file mode 100644
+index 0000000..ecdddd1
+--- /dev/null
++++ b/include/harnessfs/client/security/security.hpp
+@@ -0,0 +1,207 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/client/core/core.hpp>
++#include <harnessfs/client/namespace_ops/namespace_ops.hpp>
++
++namespace harnessfs::client::security {
++
++using InodeHandle = namespace_ops::InodeHandle;
++using NodeKind = namespace_ops::NodeKind;
++
++// Numeric identities are accepted only after an authenticated credential has
++// been mapped. Supplementary groups are canonicalized when a mapping is
++// installed and are bounded to 64 entries.
++struct NumericIdentity {
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::vector<std::uint32_t> supplementary_groups;
++  friend bool operator==(const NumericIdentity&, const NumericIdentity&) =
++      default;
++};
++
++class AuthenticatedIdentity final {
++ public:
++  AuthenticatedIdentity() = default;
++
++  [[nodiscard]] const NumericIdentity& numeric() const noexcept;
++  [[nodiscard]] std::string_view credential() const noexcept;
++  [[nodiscard]] bool authenticated() const noexcept;
++
++ private:
++  friend class MemoryIdentityMap;
++  AuthenticatedIdentity(std::string credential, NumericIdentity numeric,
++                        std::uint64_t revision,
++                        std::shared_ptr<const void> authority);
++
++  std::string credential_;
++  NumericIdentity numeric_;
++  std::uint64_t revision_{};
++  std::shared_ptr<const void> authority_;
++};
++
++// This deterministic mapper models the client-side result of authenticating a
++// credential. Reinstalling or removing a credential revokes all identities
++// previously issued for it. Such an identity returns ESTALE; a never-issued,
++// foreign, or unknown identity returns EACCES.
++class MemoryIdentityMap final {
++ public:
++  MemoryIdentityMap();
++  ~MemoryIdentityMap();
++  MemoryIdentityMap(MemoryIdentityMap&&) noexcept;
++  MemoryIdentityMap& operator=(MemoryIdentityMap&&) noexcept;
++  MemoryIdentityMap(const MemoryIdentityMap&) = delete;
++  MemoryIdentityMap& operator=(const MemoryIdentityMap&) = delete;
++
++  [[nodiscard]] core::Error install(std::string_view credential,
++                                    NumericIdentity identity);
++  [[nodiscard]] core::Error remove(std::string_view credential);
++  [[nodiscard]] core::Result<AuthenticatedIdentity> authenticate(
++      std::string_view credential) const;
++  [[nodiscard]] core::Result<NumericIdentity> verify(
++      const AuthenticatedIdentity& identity) const;
++  [[nodiscard]] bool knows_uid(std::uint32_t uid) const;
++  [[nodiscard]] bool knows_gid(std::uint32_t gid) const;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++enum class Access : std::uint8_t {
++  execute = 1,
++  write = 2,
++  read = 4,
++};
++
++[[nodiscard]] constexpr Access operator|(Access left, Access right) noexcept {
++  return static_cast<Access>(static_cast<std::uint8_t>(left) |
++                             static_cast<std::uint8_t>(right));
++}
++
++enum class XattrSetMode {
++  upsert,
++  create_only,
++  replace_only,
++};
++
++enum class AclType {
++  access,
++  default_acl,
++};
++
++enum class AclEntryTag {
++  user_obj,
++  user,
++  group_obj,
++  group,
++  mask,
++  other,
++};
++
++struct AclEntry {
++  AclEntryTag tag{AclEntryTag::user_obj};
++  std::optional<std::uint32_t> qualifier;
++  std::uint8_t permissions{};
++  friend bool operator==(const AclEntry&, const AclEntry&) = default;
++};
++
++struct PosixAcl {
++  std::vector<AclEntry> entries;
++  friend bool operator==(const PosixAcl&, const PosixAcl&) = default;
++};
++
++struct SecurityAttributes {
++  InodeHandle handle{};
++  NodeKind kind{NodeKind::regular};
++  std::uint32_t mode{};
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::uint64_t attribute_generation{};
++  friend bool operator==(const SecurityAttributes&,
++                         const SecurityAttributes&) = default;
++};
++
++// MemorySecurity is the metadata-security boundary used by the low-level
++// client. All operations first verify the revision-bound identity and the full
++// inode handle. Mode accepts only 07777 bits. Failed operations are atomic and
++// never increment attribute_generation.
++//
++// Xattr results follow Linux errno conventions used by this surface:
++//   malformed name EINVAL, name longer than 255 bytes ERANGE,
++//   unsupported namespace EOPNOTSUPP, value longer than 64 KiB E2BIG,
++//   absent attribute ENODATA, and per-inode storage exhaustion ENOSPC.
++// Only user.* is supported, and user xattrs on symlinks return EPERM.
++//
++// ACLs contain exactly one USER_OBJ, GROUP_OBJ, and OTHER entry. Named entries
++// require a unique known numeric qualifier and a MASK. ACLs are bounded to 64
++// entries. Malformed ACLs return EINVAL and oversized ACLs return E2BIG.
++class MemorySecurity final {
++ public:
++  MemorySecurity(std::shared_ptr<MemoryIdentityMap> identities,
++                 InodeHandle root, std::uint32_t root_mode = 0755,
++                 std::uint32_t root_uid = 0, std::uint32_t root_gid = 0);
++  ~MemorySecurity();
++  MemorySecurity(MemorySecurity&&) noexcept;
++  MemorySecurity& operator=(MemorySecurity&&) noexcept;
++  MemorySecurity(const MemorySecurity&) = delete;
++  MemorySecurity& operator=(const MemorySecurity&) = delete;
++
++  [[nodiscard]] core::Result<SecurityAttributes> getattr(
++      const AuthenticatedIdentity& identity, InodeHandle inode) const;
++  [[nodiscard]] core::Error check_access(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      Access requested) const;
++
++  // Creation requires write+execute on a directory parent. The caller becomes
++  // owner. The parent's setgid bit controls the new gid, and its default ACL is
++  // inherited without granting permissions excluded by requested_mode.
++  [[nodiscard]] core::Result<SecurityAttributes> create(
++      const AuthenticatedIdentity& identity, InodeHandle parent,
++      InodeHandle inode, NodeKind kind, std::uint32_t requested_mode);
++
++  [[nodiscard]] core::Result<SecurityAttributes> chmod(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      std::uint32_t mode);
++  [[nodiscard]] core::Result<SecurityAttributes> chown(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      std::optional<std::uint32_t> uid, std::optional<std::uint32_t> gid);
++
++  [[nodiscard]] core::Error set_xattr(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      std::string_view name, std::span<const std::byte> value,
++      XattrSetMode mode = XattrSetMode::upsert);
++  [[nodiscard]] core::Result<core::Bytes> get_xattr(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      std::string_view name) const;
++  [[nodiscard]] core::Result<std::vector<std::string>> list_xattrs(
++      const AuthenticatedIdentity& identity, InodeHandle inode) const;
++  [[nodiscard]] core::Error remove_xattr(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      std::string_view name);
++
++  [[nodiscard]] core::Error set_acl(
++      const AuthenticatedIdentity& identity, InodeHandle inode, AclType type,
++      const PosixAcl& acl);
++  [[nodiscard]] core::Result<PosixAcl> get_acl(
++      const AuthenticatedIdentity& identity, InodeHandle inode,
++      AclType type) const;
++  [[nodiscard]] core::Error remove_acl(
++      const AuthenticatedIdentity& identity, InodeHandle inode, AclType type);
++
++  [[nodiscard]] std::size_t inode_count() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::security
+diff --git a/src/client/security/hfs-module.cmake b/src/client/security/hfs-module.cmake
+new file mode 100644
+index 0000000..90b4a1f
+--- /dev/null
++++ b/src/client/security/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_security
++    TYPE STATIC_LIBRARY
++    SOURCES security.cc
++    MODULE_DEPENDENCIES client_core client_namespace_ops
++  )
++  target_include_directories(
++    hfs_client_security
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/client/security/security.cc b/src/client/security/security.cc
+new file mode 100644
+index 0000000..e2229a4
+--- /dev/null
++++ b/src/client/security/security.cc
+@@ -0,0 +1,753 @@
++#include <harnessfs/client/security/security.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <tuple>
++#include <utility>
++
++namespace harnessfs::client::security {
++namespace {
++
++constexpr std::size_t kMaximumCredentialBytes = 255;
++constexpr std::size_t kMaximumSupplementaryGroups = 64;
++constexpr std::size_t kMaximumXattrNameBytes = 255;
++constexpr std::size_t kMaximumXattrValueBytes = 64 * 1024;
++constexpr std::size_t kMaximumXattrBytesPerInode = 256 * 1024;
++constexpr std::size_t kMaximumAclEntries = 64;
++constexpr std::uint32_t kModeMask = 07777;
++
++template <class T>
++core::Result<T> failure(int error) {
++  return core::Result<T>::failure(error);
++}
++
++int validate_credential(std::string_view credential) {
++  if (credential.size() > kMaximumCredentialBytes) return ERANGE;
++  if (credential.empty() ||
++      credential.find('\0') != std::string_view::npos) {
++    return EINVAL;
++  }
++  return 0;
++}
++
++int validate_xattr_name(std::string_view name) {
++  if (name.size() > kMaximumXattrNameBytes) return ERANGE;
++  if (name.empty() || name.find('\0') != std::string_view::npos) return EINVAL;
++  constexpr std::string_view prefix = "user.";
++  if (!name.starts_with(prefix)) {
++    return name.find('.') == std::string_view::npos ? EINVAL : EOPNOTSUPP;
++  }
++  return name.size() == prefix.size() ? EINVAL : 0;
++}
++
++bool is_member(const NumericIdentity& identity, std::uint32_t gid) {
++  return identity.gid == gid ||
++         std::binary_search(identity.supplementary_groups.begin(),
++                            identity.supplementary_groups.end(), gid);
++}
++
++const AclEntry* find_acl_entry(const PosixAcl& acl, AclEntryTag tag,
++                               std::optional<std::uint32_t> qualifier =
++                                   std::nullopt) {
++  const auto found = std::find_if(
++      acl.entries.begin(), acl.entries.end(), [&](const AclEntry& entry) {
++        return entry.tag == tag && entry.qualifier == qualifier;
++      });
++  return found == acl.entries.end() ? nullptr : &*found;
++}
++
++AclEntry* find_acl_entry(PosixAcl& acl, AclEntryTag tag) {
++  const auto found = std::find_if(acl.entries.begin(), acl.entries.end(),
++                                  [tag](const AclEntry& entry) {
++                                    return entry.tag == tag;
++                                  });
++  return found == acl.entries.end() ? nullptr : &*found;
++}
++
++PosixAcl minimal_acl(std::uint32_t mode) {
++  return {{{AclEntryTag::user_obj, std::nullopt,
++            static_cast<std::uint8_t>((mode >> 6U) & 7U)},
++           {AclEntryTag::group_obj, std::nullopt,
++            static_cast<std::uint8_t>((mode >> 3U) & 7U)},
++           {AclEntryTag::other, std::nullopt,
++            static_cast<std::uint8_t>(mode & 7U)}}};
++}
++
++std::uint32_t mode_permissions(const PosixAcl& acl) {
++  const AclEntry* owner = find_acl_entry(acl, AclEntryTag::user_obj);
++  const AclEntry* group = find_acl_entry(acl, AclEntryTag::group_obj);
++  const AclEntry* mask = find_acl_entry(acl, AclEntryTag::mask);
++  const AclEntry* other = find_acl_entry(acl, AclEntryTag::other);
++  return (static_cast<std::uint32_t>(owner->permissions) << 6U) |
++         (static_cast<std::uint32_t>(mask == nullptr ? group->permissions
++                                                     : mask->permissions)
++          << 3U) |
++         static_cast<std::uint32_t>(other->permissions);
++}
++
++void apply_mode_to_acl(PosixAcl& acl, std::uint32_t mode) {
++  find_acl_entry(acl, AclEntryTag::user_obj)->permissions =
++      static_cast<std::uint8_t>((mode >> 6U) & 7U);
++  AclEntry* mask = find_acl_entry(acl, AclEntryTag::mask);
++  (mask == nullptr ? find_acl_entry(acl, AclEntryTag::group_obj) : mask)
++      ->permissions = static_cast<std::uint8_t>((mode >> 3U) & 7U);
++  find_acl_entry(acl, AclEntryTag::other)->permissions =
++      static_cast<std::uint8_t>(mode & 7U);
++}
++
++void restrict_inherited_acl(PosixAcl& acl, std::uint32_t requested_mode) {
++  find_acl_entry(acl, AclEntryTag::user_obj)->permissions &=
++      static_cast<std::uint8_t>((requested_mode >> 6U) & 7U);
++  AclEntry* mask = find_acl_entry(acl, AclEntryTag::mask);
++  (mask == nullptr ? find_acl_entry(acl, AclEntryTag::group_obj) : mask)
++      ->permissions &= static_cast<std::uint8_t>((requested_mode >> 3U) & 7U);
++  find_acl_entry(acl, AclEntryTag::other)->permissions &=
++      static_cast<std::uint8_t>(requested_mode & 7U);
++}
++
++int acl_tag_rank(AclEntryTag tag) {
++  switch (tag) {
++    case AclEntryTag::user_obj:
++      return 0;
++    case AclEntryTag::user:
++      return 1;
++    case AclEntryTag::group_obj:
++      return 2;
++    case AclEntryTag::group:
++      return 3;
++    case AclEntryTag::mask:
++      return 4;
++    case AclEntryTag::other:
++      return 5;
++  }
++  return 6;
++}
++
++core::Result<PosixAcl> normalize_acl(const PosixAcl& input,
++                                     const MemoryIdentityMap& identities) {
++  if (input.entries.size() > kMaximumAclEntries) {
++    return failure<PosixAcl>(E2BIG);
++  }
++  if (input.entries.empty()) return failure<PosixAcl>(EINVAL);
++
++  std::array<unsigned int, 6> counts{};
++  bool has_named = false;
++  PosixAcl normalized = input;
++  for (const AclEntry& entry : normalized.entries) {
++    const int rank = acl_tag_rank(entry.tag);
++    if (rank < 0 || rank >= static_cast<int>(counts.size()) ||
++        entry.permissions > 7) {
++      return failure<PosixAcl>(EINVAL);
++    }
++    ++counts[static_cast<std::size_t>(rank)];
++    const bool named = entry.tag == AclEntryTag::user ||
++                       entry.tag == AclEntryTag::group;
++    if (named != entry.qualifier.has_value()) {
++      return failure<PosixAcl>(EINVAL);
++    }
++    if (entry.tag == AclEntryTag::user &&
++        !identities.knows_uid(*entry.qualifier)) {
++      return failure<PosixAcl>(EINVAL);
++    }
++    if (entry.tag == AclEntryTag::group &&
++        !identities.knows_gid(*entry.qualifier)) {
++      return failure<PosixAcl>(EINVAL);
++    }
++    has_named = has_named || named;
++  }
++  if (counts[0] != 1 || counts[2] != 1 || counts[5] != 1 || counts[4] > 1 ||
++      (has_named && counts[4] != 1)) {
++    return failure<PosixAcl>(EINVAL);
++  }
++
++  std::sort(normalized.entries.begin(), normalized.entries.end(),
++            [](const AclEntry& left, const AclEntry& right) {
++              return std::tuple{acl_tag_rank(left.tag), left.qualifier} <
++                     std::tuple{acl_tag_rank(right.tag), right.qualifier};
++            });
++  if (std::adjacent_find(
++          normalized.entries.begin(), normalized.entries.end(),
++          [](const AclEntry& left, const AclEntry& right) {
++            return left.tag == right.tag && left.qualifier == right.qualifier;
++          }) != normalized.entries.end()) {
++    return failure<PosixAcl>(EINVAL);
++  }
++  return core::Result<PosixAcl>::success(std::move(normalized));
++}
++
++}  // namespace
++
++AuthenticatedIdentity::AuthenticatedIdentity(
++    std::string credential, NumericIdentity numeric, std::uint64_t revision,
++    std::shared_ptr<const void> authority)
++    : credential_(std::move(credential)),
++      numeric_(std::move(numeric)),
++      revision_(revision),
++      authority_(std::move(authority)) {}
++
++const NumericIdentity& AuthenticatedIdentity::numeric() const noexcept {
++  return numeric_;
++}
++
++std::string_view AuthenticatedIdentity::credential() const noexcept {
++  return credential_;
++}
++
++bool AuthenticatedIdentity::authenticated() const noexcept {
++  return revision_ != 0 && authority_ != nullptr;
++}
++
++struct MemoryIdentityMap::Impl {
++  struct Entry {
++    NumericIdentity identity;
++    std::uint64_t revision{};
++  };
++
++  mutable std::mutex mutex;
++  std::map<std::string, Entry, std::less<>> entries;
++  std::uint64_t next_revision{1};
++  std::shared_ptr<const void> authority = std::make_shared<const int>(0);
++};
++
++MemoryIdentityMap::MemoryIdentityMap() : impl_(std::make_unique<Impl>()) {}
++MemoryIdentityMap::~MemoryIdentityMap() = default;
++MemoryIdentityMap::MemoryIdentityMap(MemoryIdentityMap&&) noexcept = default;
++MemoryIdentityMap& MemoryIdentityMap::operator=(MemoryIdentityMap&&) noexcept =
++    default;
++
++core::Error MemoryIdentityMap::install(std::string_view credential,
++                                       NumericIdentity identity) {
++  const int credential_error = validate_credential(credential);
++  if (credential_error != 0) return {credential_error};
++  if (identity.supplementary_groups.size() >
++      kMaximumSupplementaryGroups) {
++    return {E2BIG};
++  }
++  std::sort(identity.supplementary_groups.begin(),
++            identity.supplementary_groups.end());
++  identity.supplementary_groups.erase(
++      std::unique(identity.supplementary_groups.begin(),
++                  identity.supplementary_groups.end()),
++      identity.supplementary_groups.end());
++
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->next_revision == std::numeric_limits<std::uint64_t>::max()) {
++    return {EOVERFLOW};
++  }
++  impl_->entries.insert_or_assign(
++      std::string(credential),
++      Impl::Entry{std::move(identity), impl_->next_revision++});
++  return {};
++}
++
++core::Error MemoryIdentityMap::remove(std::string_view credential) {
++  const int credential_error = validate_credential(credential);
++  if (credential_error != 0) return {credential_error};
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->entries.erase(std::string(credential)) == 0) return {ENOENT};
++  return {};
++}
++
++core::Result<AuthenticatedIdentity> MemoryIdentityMap::authenticate(
++    std::string_view credential) const {
++  const int credential_error = validate_credential(credential);
++  if (credential_error != 0) {
++    return failure<AuthenticatedIdentity>(credential_error);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->entries.find(credential);
++  if (found == impl_->entries.end()) {
++    return failure<AuthenticatedIdentity>(EACCES);
++  }
++  return core::Result<AuthenticatedIdentity>::success(AuthenticatedIdentity(
++      std::string(credential), found->second.identity, found->second.revision,
++      impl_->authority));
++}
++
++core::Result<NumericIdentity> MemoryIdentityMap::verify(
++    const AuthenticatedIdentity& identity) const {
++  std::lock_guard lock(impl_->mutex);
++  if (!identity.authenticated() ||
++      identity.authority_.get() != impl_->authority.get()) {
++    return failure<NumericIdentity>(EACCES);
++  }
++  const auto found = impl_->entries.find(identity.credential_);
++  if (found == impl_->entries.end() ||
++      found->second.revision != identity.revision_ ||
++      found->second.identity != identity.numeric_) {
++    return failure<NumericIdentity>(ESTALE);
++  }
++  return core::Result<NumericIdentity>::success(found->second.identity);
++}
++
++bool MemoryIdentityMap::knows_uid(std::uint32_t uid) const {
++  std::lock_guard lock(impl_->mutex);
++  return std::any_of(impl_->entries.begin(), impl_->entries.end(),
++                     [uid](const auto& item) {
++                       return item.second.identity.uid == uid;
++                     });
++}
++
++bool MemoryIdentityMap::knows_gid(std::uint32_t gid) const {
++  std::lock_guard lock(impl_->mutex);
++  return std::any_of(impl_->entries.begin(), impl_->entries.end(),
++                     [gid](const auto& item) {
++                       return is_member(item.second.identity, gid);
++                     });
++}
++
++struct MemorySecurity::Impl {
++  struct Record {
++    SecurityAttributes attributes;
++    PosixAcl access_acl;
++    std::optional<PosixAcl> default_acl;
++    std::map<std::string, core::Bytes, std::less<>> xattrs;
++    std::size_t xattr_bytes{};
++  };
++
++  Impl(std::shared_ptr<MemoryIdentityMap> identity_map, InodeHandle root,
++       std::uint32_t root_mode, std::uint32_t root_uid,
++       std::uint32_t root_gid)
++      : identities(std::move(identity_map)) {
++    if (identities == nullptr) {
++      identities = std::make_shared<MemoryIdentityMap>();
++    }
++    root_mode &= kModeMask;
++    SecurityAttributes attributes{root, NodeKind::directory, root_mode,
++                                  root_uid, root_gid, 1};
++    records.emplace(root.inode,
++                    Record{attributes, minimal_acl(root_mode), std::nullopt,
++                           {}, 0});
++  }
++
++  Record* find(InodeHandle handle) {
++    const auto found = records.find(handle.inode);
++    if (found == records.end() || found->second.attributes.handle != handle) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  const Record* find(InodeHandle handle) const {
++    const auto found = records.find(handle.inode);
++    if (found == records.end() || found->second.attributes.handle != handle) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  static std::uint8_t effective_permissions(const NumericIdentity& identity,
++                                            const Record& record) {
++    if (identity.uid == record.attributes.uid) {
++      return find_acl_entry(record.access_acl, AclEntryTag::user_obj)
++          ->permissions;
++    }
++    const AclEntry* named_user = find_acl_entry(
++        record.access_acl, AclEntryTag::user, identity.uid);
++    const AclEntry* mask = find_acl_entry(record.access_acl, AclEntryTag::mask);
++    if (named_user != nullptr) {
++      return static_cast<std::uint8_t>(
++          named_user->permissions &
++          (mask == nullptr ? 7U : mask->permissions));
++    }
++
++    bool matched_group = false;
++    std::uint8_t permissions = 0;
++    if (is_member(identity, record.attributes.gid)) {
++      matched_group = true;
++      permissions |= find_acl_entry(record.access_acl,
++                                    AclEntryTag::group_obj)
++                         ->permissions;
++    }
++    for (const AclEntry& entry : record.access_acl.entries) {
++      if (entry.tag == AclEntryTag::group &&
++          is_member(identity, *entry.qualifier)) {
++        matched_group = true;
++        permissions |= entry.permissions;
++      }
++    }
++    if (matched_group) {
++      return static_cast<std::uint8_t>(
++          permissions & (mask == nullptr ? 7U : mask->permissions));
++    }
++    return find_acl_entry(record.access_acl, AclEntryTag::other)->permissions;
++  }
++
++  static bool permitted(const NumericIdentity& identity, const Record& record,
++                        std::uint8_t requested) {
++    if (identity.uid == 0) {
++      if ((requested & static_cast<std::uint8_t>(Access::execute)) == 0) {
++        return true;
++      }
++      if (record.attributes.kind == NodeKind::directory) return true;
++      const std::uint32_t execute_bits = record.attributes.mode & 0111;
++      return execute_bits != 0;
++    }
++    return (effective_permissions(identity, record) & requested) == requested;
++  }
++
++  static bool can_administer(const NumericIdentity& identity,
++                             const Record& record) {
++    return identity.uid == 0 || identity.uid == record.attributes.uid;
++  }
++
++  static bool can_touch(Record& record) {
++    return record.attributes.attribute_generation !=
++           std::numeric_limits<std::uint64_t>::max();
++  }
++
++  std::shared_ptr<MemoryIdentityMap> identities;
++  mutable std::mutex mutex;
++  std::map<std::uint64_t, Record> records;
++};
++
++MemorySecurity::MemorySecurity(std::shared_ptr<MemoryIdentityMap> identities,
++                               InodeHandle root, std::uint32_t root_mode,
++                               std::uint32_t root_uid,
++                               std::uint32_t root_gid)
++    : impl_(std::make_unique<Impl>(std::move(identities), root, root_mode,
++                                   root_uid, root_gid)) {}
++MemorySecurity::~MemorySecurity() = default;
++MemorySecurity::MemorySecurity(MemorySecurity&&) noexcept = default;
++MemorySecurity& MemorySecurity::operator=(MemorySecurity&&) noexcept = default;
++
++core::Result<SecurityAttributes> MemorySecurity::getattr(
++    const AuthenticatedIdentity& identity, InodeHandle inode) const {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<SecurityAttributes>(verified.error().number);
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<SecurityAttributes>(ESTALE);
++  return core::Result<SecurityAttributes>::success(record->attributes);
++}
++
++core::Error MemorySecurity::check_access(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    Access requested) const {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return verified.error();
++  const auto requested_bits = static_cast<std::uint8_t>(requested);
++  if ((requested_bits & ~7U) != 0) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return {ESTALE};
++  return Impl::permitted(verified.value(), *record, requested_bits)
++             ? core::Error{}
++             : core::Error{EACCES};
++}
++
++core::Result<SecurityAttributes> MemorySecurity::create(
++    const AuthenticatedIdentity& identity, InodeHandle parent,
++    InodeHandle inode, NodeKind kind, std::uint32_t requested_mode) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<SecurityAttributes>(verified.error().number);
++  if ((requested_mode & ~kModeMask) != 0 || inode.inode == 0 ||
++      inode.generation == 0) {
++    return failure<SecurityAttributes>(EINVAL);
++  }
++  if (kind != NodeKind::regular && kind != NodeKind::directory &&
++      kind != NodeKind::symlink) {
++    return failure<SecurityAttributes>(EINVAL);
++  }
++
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* parent_record = impl_->find(parent);
++  if (parent_record == nullptr) return failure<SecurityAttributes>(ESTALE);
++  if (parent_record->attributes.kind != NodeKind::directory) {
++    return failure<SecurityAttributes>(ENOTDIR);
++  }
++  constexpr std::uint8_t create_access =
++      static_cast<std::uint8_t>(Access::write) |
++      static_cast<std::uint8_t>(Access::execute);
++  if (!Impl::permitted(verified.value(), *parent_record, create_access)) {
++    return failure<SecurityAttributes>(EACCES);
++  }
++  if (impl_->records.contains(inode.inode)) {
++    return failure<SecurityAttributes>(EEXIST);
++  }
++
++  std::uint32_t mode = requested_mode;
++  PosixAcl access_acl;
++  std::optional<PosixAcl> default_acl;
++  if (parent_record->default_acl) {
++    access_acl = *parent_record->default_acl;
++    restrict_inherited_acl(access_acl, requested_mode);
++    mode = (requested_mode & 07000U) | mode_permissions(access_acl);
++    if (kind == NodeKind::directory) default_acl = parent_record->default_acl;
++  } else {
++    access_acl = minimal_acl(mode);
++  }
++
++  const bool inherit_gid = (parent_record->attributes.mode & 02000U) != 0;
++  const std::uint32_t gid =
++      inherit_gid ? parent_record->attributes.gid : verified.value().gid;
++  if (inherit_gid && kind == NodeKind::directory) mode |= 02000U;
++  SecurityAttributes attributes{inode, kind, mode, verified.value().uid, gid,
++                                1};
++  impl_->records.emplace(
++      inode.inode,
++      Impl::Record{attributes, std::move(access_acl), std::move(default_acl),
++                   {}, 0});
++  return core::Result<SecurityAttributes>::success(std::move(attributes));
++}
++
++core::Result<SecurityAttributes> MemorySecurity::chmod(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    std::uint32_t mode) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<SecurityAttributes>(verified.error().number);
++  if ((mode & ~kModeMask) != 0) return failure<SecurityAttributes>(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<SecurityAttributes>(ESTALE);
++  if (!Impl::can_administer(verified.value(), *record)) {
++    return failure<SecurityAttributes>(EPERM);
++  }
++  if (record->attributes.kind == NodeKind::symlink) {
++    return failure<SecurityAttributes>(EOPNOTSUPP);
++  }
++  if (verified.value().uid != 0 && (mode & 02000U) != 0 &&
++      !is_member(verified.value(), record->attributes.gid)) {
++    mode &= ~02000U;
++  }
++  if (!Impl::can_touch(*record)) {
++    return failure<SecurityAttributes>(EOVERFLOW);
++  }
++  record->attributes.mode = mode;
++  apply_mode_to_acl(record->access_acl, mode);
++  ++record->attributes.attribute_generation;
++  return core::Result<SecurityAttributes>::success(record->attributes);
++}
++
++core::Result<SecurityAttributes> MemorySecurity::chown(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    std::optional<std::uint32_t> uid, std::optional<std::uint32_t> gid) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<SecurityAttributes>(verified.error().number);
++  if (!uid && !gid) return failure<SecurityAttributes>(EINVAL);
++  if ((uid && !impl_->identities->knows_uid(*uid)) ||
++      (gid && !impl_->identities->knows_gid(*gid))) {
++    return failure<SecurityAttributes>(EINVAL);
++  }
++
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<SecurityAttributes>(ESTALE);
++  if (!Impl::can_administer(verified.value(), *record)) {
++    return failure<SecurityAttributes>(EPERM);
++  }
++  const std::uint32_t new_uid = uid.value_or(record->attributes.uid);
++  const std::uint32_t new_gid = gid.value_or(record->attributes.gid);
++  if (verified.value().uid != 0 &&
++      (new_uid != record->attributes.uid ||
++       !is_member(verified.value(), new_gid))) {
++    return failure<SecurityAttributes>(EPERM);
++  }
++  if (!Impl::can_touch(*record)) {
++    return failure<SecurityAttributes>(EOVERFLOW);
++  }
++  const bool changed = new_uid != record->attributes.uid ||
++                       new_gid != record->attributes.gid;
++  record->attributes.uid = new_uid;
++  record->attributes.gid = new_gid;
++  if (changed) record->attributes.mode &= ~06000U;
++  ++record->attributes.attribute_generation;
++  return core::Result<SecurityAttributes>::success(record->attributes);
++}
++
++core::Error MemorySecurity::set_xattr(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    std::string_view name, std::span<const std::byte> value,
++    XattrSetMode mode) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return verified.error();
++  const int name_error = validate_xattr_name(name);
++  if (name_error != 0) return {name_error};
++  if (value.size() > kMaximumXattrValueBytes) return {E2BIG};
++  if (mode != XattrSetMode::upsert && mode != XattrSetMode::create_only &&
++      mode != XattrSetMode::replace_only) {
++    return {EINVAL};
++  }
++
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return {ESTALE};
++  if (record->attributes.kind == NodeKind::symlink) return {EPERM};
++  if (!Impl::permitted(verified.value(), *record,
++                       static_cast<std::uint8_t>(Access::write))) {
++    return {EACCES};
++  }
++  const auto found = record->xattrs.find(name);
++  if (mode == XattrSetMode::create_only && found != record->xattrs.end()) {
++    return {EEXIST};
++  }
++  if (mode == XattrSetMode::replace_only && found == record->xattrs.end()) {
++    return {ENODATA};
++  }
++  const std::size_t old_size =
++      found == record->xattrs.end() ? 0 : found->second.size();
++  if (value.size() > kMaximumXattrBytesPerInode -
++                         (record->xattr_bytes - old_size)) {
++    return {ENOSPC};
++  }
++  if (!Impl::can_touch(*record)) return {EOVERFLOW};
++  record->xattrs.insert_or_assign(
++      std::string(name), core::Bytes(value.begin(), value.end()));
++  record->xattr_bytes = record->xattr_bytes - old_size + value.size();
++  ++record->attributes.attribute_generation;
++  return {};
++}
++
++core::Result<core::Bytes> MemorySecurity::get_xattr(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    std::string_view name) const {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<core::Bytes>(verified.error().number);
++  const int name_error = validate_xattr_name(name);
++  if (name_error != 0) return failure<core::Bytes>(name_error);
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<core::Bytes>(ESTALE);
++  if (record->attributes.kind == NodeKind::symlink) {
++    return failure<core::Bytes>(EPERM);
++  }
++  if (!Impl::permitted(verified.value(), *record,
++                       static_cast<std::uint8_t>(Access::read))) {
++    return failure<core::Bytes>(EACCES);
++  }
++  const auto found = record->xattrs.find(name);
++  if (found == record->xattrs.end()) return failure<core::Bytes>(ENODATA);
++  return core::Result<core::Bytes>::success(found->second);
++}
++
++core::Result<std::vector<std::string>> MemorySecurity::list_xattrs(
++    const AuthenticatedIdentity& identity, InodeHandle inode) const {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) {
++    return failure<std::vector<std::string>>(verified.error().number);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<std::vector<std::string>>(ESTALE);
++  if (record->attributes.kind == NodeKind::symlink) {
++    return failure<std::vector<std::string>>(EPERM);
++  }
++  if (!Impl::permitted(verified.value(), *record,
++                       static_cast<std::uint8_t>(Access::read))) {
++    return failure<std::vector<std::string>>(EACCES);
++  }
++  std::vector<std::string> names;
++  names.reserve(record->xattrs.size());
++  for (const auto& item : record->xattrs) names.push_back(item.first);
++  return core::Result<std::vector<std::string>>::success(std::move(names));
++}
++
++core::Error MemorySecurity::remove_xattr(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    std::string_view name) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return verified.error();
++  const int name_error = validate_xattr_name(name);
++  if (name_error != 0) return {name_error};
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return {ESTALE};
++  if (record->attributes.kind == NodeKind::symlink) return {EPERM};
++  if (!Impl::permitted(verified.value(), *record,
++                       static_cast<std::uint8_t>(Access::write))) {
++    return {EACCES};
++  }
++  const auto found = record->xattrs.find(name);
++  if (found == record->xattrs.end()) return {ENODATA};
++  if (!Impl::can_touch(*record)) return {EOVERFLOW};
++  record->xattr_bytes -= found->second.size();
++  record->xattrs.erase(found);
++  ++record->attributes.attribute_generation;
++  return {};
++}
++
++core::Error MemorySecurity::set_acl(
++    const AuthenticatedIdentity& identity, InodeHandle inode, AclType type,
++    const PosixAcl& acl) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return verified.error();
++  if (type != AclType::access && type != AclType::default_acl) return {EINVAL};
++  auto normalized = normalize_acl(acl, *impl_->identities);
++  if (!normalized) return normalized.error();
++
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return {ESTALE};
++  if (!Impl::can_administer(verified.value(), *record)) return {EPERM};
++  if (type == AclType::default_acl &&
++      record->attributes.kind != NodeKind::directory) {
++    return {ENOTDIR};
++  }
++  if (!Impl::can_touch(*record)) return {EOVERFLOW};
++  if (type == AclType::access) {
++    record->access_acl = std::move(normalized).value();
++    record->attributes.mode =
++        (record->attributes.mode & 07000U) |
++        mode_permissions(record->access_acl);
++  } else {
++    record->default_acl = std::move(normalized).value();
++  }
++  ++record->attributes.attribute_generation;
++  return {};
++}
++
++core::Result<PosixAcl> MemorySecurity::get_acl(
++    const AuthenticatedIdentity& identity, InodeHandle inode,
++    AclType type) const {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return failure<PosixAcl>(verified.error().number);
++  if (type != AclType::access && type != AclType::default_acl) {
++    return failure<PosixAcl>(EINVAL);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return failure<PosixAcl>(ESTALE);
++  if (type == AclType::default_acl) {
++    if (record->attributes.kind != NodeKind::directory) {
++      return failure<PosixAcl>(ENOTDIR);
++    }
++    if (!record->default_acl) return failure<PosixAcl>(ENODATA);
++    return core::Result<PosixAcl>::success(*record->default_acl);
++  }
++  return core::Result<PosixAcl>::success(record->access_acl);
++}
++
++core::Error MemorySecurity::remove_acl(
++    const AuthenticatedIdentity& identity, InodeHandle inode, AclType type) {
++  const auto verified = impl_->identities->verify(identity);
++  if (!verified) return verified.error();
++  if (type != AclType::access && type != AclType::default_acl) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* record = impl_->find(inode);
++  if (record == nullptr) return {ESTALE};
++  if (!Impl::can_administer(verified.value(), *record)) return {EPERM};
++  if (type == AclType::default_acl &&
++      record->attributes.kind != NodeKind::directory) {
++    return {ENOTDIR};
++  }
++  if (type == AclType::default_acl && !record->default_acl) return {ENODATA};
++  if (!Impl::can_touch(*record)) return {EOVERFLOW};
++  if (type == AclType::access) {
++    record->access_acl = minimal_acl(record->attributes.mode);
++  } else {
++    record->default_acl.reset();
++  }
++  ++record->attributes.attribute_generation;
++  return {};
++}
++
++std::size_t MemorySecurity::inode_count() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->records.size();
++}
++
++}  // namespace harnessfs::client::security
+diff --git a/tests/cpp/client/security/hfs-module.cmake b/tests/cpp/client/security/hfs-module.cmake
+new file mode 100644
+index 0000000..3d5d675
+--- /dev/null
++++ b/tests/cpp/client/security/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_security_contract
++  TYPE TEST
++  SOURCES security_contract_test.cc
++  MODULE_DEPENDENCIES client_security
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_security_contract
++    PROPERTIES LABELS "cpp;unit;client-security;posix;acl;xattr" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/security/security_contract_test.cc b/tests/cpp/client/security/security_contract_test.cc
+new file mode 100644
+index 0000000..75dab5c
+--- /dev/null
++++ b/tests/cpp/client/security/security_contract_test.cc
+@@ -0,0 +1,462 @@
++#include <harnessfs/client/security/security.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <iostream>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace security = harnessfs::client::security;
++namespace core = harnessfs::client::core;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++void expect_error(core::Error actual, int expected, std::string_view message) {
++  expect(actual.number == expected, message);
++}
++
++template <class T>
++void expect_error(const core::Result<T>& actual, int expected,
++                  std::string_view message) {
++  expect(!actual && actual.error().number == expected, message);
++}
++
++security::AuthenticatedIdentity authenticate(
++    const std::shared_ptr<security::MemoryIdentityMap>& identities,
++    std::string_view credential) {
++  auto result = identities->authenticate(credential);
++  expect(static_cast<bool>(result), "fixture credential authenticates");
++  return result ? std::move(result).value()
++                : security::AuthenticatedIdentity{};
++}
++
++core::Bytes bytes(std::string_view value) {
++  core::Bytes result;
++  result.reserve(value.size());
++  for (const char byte : value) {
++    result.push_back(static_cast<std::byte>(byte));
++  }
++  return result;
++}
++
++const security::AclEntry* acl_entry(
++    const security::PosixAcl& acl, security::AclEntryTag tag,
++    std::optional<std::uint32_t> qualifier = std::nullopt) {
++  const auto found = std::find_if(
++      acl.entries.begin(), acl.entries.end(), [&](const auto& entry) {
++        return entry.tag == tag && entry.qualifier == qualifier;
++      });
++  return found == acl.entries.end() ? nullptr : &*found;
++}
++
++struct Harness {
++  static constexpr security::InodeHandle root{1, 1};
++
++  Harness() : identities(std::make_shared<security::MemoryIdentityMap>()) {
++    expect_error(identities->install("root-cert", {0, 0, {200}}), 0,
++                 "root mapping installs");
++    expect_error(identities->install("alice-cert", {1000, 100, {200, 200}}),
++                 0, "user mapping installs and duplicate groups normalize");
++    expect_error(identities->install("bob-cert", {1001, 300, {}}), 0,
++                 "second user mapping installs");
++    root_identity = authenticate(identities, "root-cert");
++    alice = authenticate(identities, "alice-cert");
++    bob = authenticate(identities, "bob-cert");
++    model = std::make_unique<security::MemorySecurity>(identities, root, 0755);
++  }
++
++  std::shared_ptr<security::MemoryIdentityMap> identities;
++  security::AuthenticatedIdentity root_identity;
++  security::AuthenticatedIdentity alice;
++  security::AuthenticatedIdentity bob;
++  std::unique_ptr<security::MemorySecurity> model;
++};
++
++void numeric_identity_mode_and_owner_round_trip() {
++  Harness harness;
++  const security::InodeHandle project{2, 2};
++  auto directory = harness.model->create(
++      harness.root_identity, Harness::root, project,
++      security::NodeKind::directory, 0770);
++  expect(static_cast<bool>(directory), "root creates project directory");
++  auto group_owned = harness.model->chown(harness.root_identity, project,
++                                          std::nullopt, 200);
++  expect(group_owned && group_owned.value().gid == 200,
++         "root changes a gid to a mapped numeric group");
++  auto setgid = harness.model->chmod(harness.root_identity, project, 02770);
++  expect(setgid && setgid.value().mode == 02770,
++         "mode including setgid round-trips");
++
++  const security::InodeHandle file{3, 3};
++  auto created = harness.model->create(harness.alice, project, file,
++                                       security::NodeKind::regular, 0660);
++  expect(created && created.value().uid == 1000 &&
++             created.value().gid == 200 && created.value().mode == 0660,
++         "authenticated numeric owner and inherited setgid group round-trip");
++  auto changed = harness.model->chmod(harness.alice, file, 0640);
++  expect(changed && changed.value().mode == 0640,
++         "owner can change ordinary permission bits");
++  auto retained = harness.model->chown(harness.alice, file, 1000, 200);
++  expect(retained && retained.value().uid == 1000 &&
++             retained.value().gid == 200,
++         "owner may retain uid and select a mapped supplementary group");
++
++  const auto before_denial = harness.model->getattr(harness.alice, file);
++  expect(static_cast<bool>(before_denial), "attributes are readable");
++  expect_error(harness.model->chmod(harness.bob, file, 0777), EPERM,
++               "non-owner chmod is denied");
++  expect_error(harness.model->chown(harness.alice, file, 1001, std::nullopt),
++               EPERM, "non-root cannot transfer ownership");
++  expect_error(harness.model->chmod(harness.alice, file, 010000), EINVAL,
++               "mode containing non-permission bits is malformed");
++  expect_error(harness.model->check_access(harness.bob, file,
++                                           security::Access::read),
++               EACCES, "other user does not gain owner permissions");
++  const auto after_denial = harness.model->getattr(harness.alice, file);
++  expect(before_denial && after_denial &&
++             before_denial.value() == after_denial.value(),
++         "denied and malformed ownership operations do not mutate metadata");
++
++  expect_error(harness.model->getattr(harness.alice, {file.inode, 99}), ESTALE,
++               "stale inode generation is rejected");
++  expect_error(harness.model->create(harness.alice, project, {0, 4},
++                                     security::NodeKind::regular, 0600),
++               EINVAL, "zero inode identity is malformed");
++
++  const security::InodeHandle symlink{4, 4};
++  auto link = harness.model->create(harness.alice, project, symlink,
++                                    security::NodeKind::symlink, 0777);
++  expect(static_cast<bool>(link), "symlink security metadata is created");
++  expect_error(harness.model->chmod(harness.alice, symlink, 0600),
++               EOPNOTSUPP, "direct symlink chmod is unsupported");
++}
++
++void identities_are_authenticated_bounded_and_revision_fenced() {
++  Harness harness;
++  const security::InodeHandle file{2, 2};
++  auto created = harness.model->create(harness.root_identity, Harness::root,
++                                       file, security::NodeKind::regular, 0644);
++  expect(static_cast<bool>(created), "identity fencing fixture is created");
++
++  expect_error(harness.identities->authenticate("unknown-cert"), EACCES,
++               "unknown credential is not mapped");
++  expect_error(harness.identities->authenticate(
++                   std::string_view("bad\0cert", 8)),
++               EINVAL,
++               "embedded NUL credential is malformed");
++  expect_error(harness.identities->install(
++                   "too-many-groups", {9, 9, std::vector<std::uint32_t>(65)}),
++               E2BIG, "supplementary group list is bounded");
++
++  const auto old_alice = harness.alice;
++  expect_error(harness.identities->install("alice-cert", {1000, 100, {200}}),
++               0, "credential rotation replaces the mapping");
++  expect_error(harness.model->getattr(old_alice, file), ESTALE,
++               "identity issued before mapping rotation is stale");
++  const auto fresh_alice = authenticate(harness.identities, "alice-cert");
++  expect(static_cast<bool>(harness.model->getattr(fresh_alice, file)),
++         "freshly authenticated identity is accepted");
++
++  auto foreign_map = std::make_shared<security::MemoryIdentityMap>();
++  expect_error(foreign_map->install("root-cert", {0, 0, {200}}), 0,
++               "foreign mapping fixture installs");
++  const auto foreign_root = authenticate(foreign_map, "root-cert");
++  expect_error(harness.model->getattr(foreign_root, file), EACCES,
++               "identity issued by another authority is denied");
++  expect_error(harness.model->getattr(security::AuthenticatedIdentity{}, file),
++               EACCES, "default-constructed identity is unauthenticated");
++
++  expect_error(harness.identities->remove("bob-cert"), 0,
++               "mapped credential can be revoked");
++  expect_error(harness.model->getattr(harness.bob, file), ESTALE,
++               "revoked identity is stale");
++}
++
++void user_xattrs_round_trip_and_fail_closed() {
++  Harness harness;
++  const security::InodeHandle directory{2, 2};
++  const security::InodeHandle file{3, 3};
++  expect(static_cast<bool>(harness.model->create(
++             harness.root_identity, Harness::root, directory,
++             security::NodeKind::directory, 0777)),
++         "xattr parent is created");
++  expect(static_cast<bool>(harness.model->create(
++             harness.alice, directory, file, security::NodeKind::regular,
++             0600)),
++         "xattr file is created");
++
++  const core::Bytes build = bytes("debug");
++  const core::Bytes owner = bytes("alice");
++  expect_error(harness.model->set_xattr(harness.alice, file, "user.build",
++                                        build),
++               0, "user xattr is created");
++  expect_error(harness.model->set_xattr(
++                   harness.alice, file, "user.owner", owner,
++                   security::XattrSetMode::create_only),
++               0, "create-only xattr succeeds when absent");
++  const auto round_trip =
++      harness.model->get_xattr(harness.alice, file, "user.build");
++  expect(round_trip && round_trip.value() == build,
++         "user xattr bytes round-trip exactly");
++  const auto names = harness.model->list_xattrs(harness.alice, file);
++  expect(names && names.value() ==
++                      std::vector<std::string>{"user.build", "user.owner"},
++         "xattr names are returned in deterministic byte order");
++
++  const auto before_failures = harness.model->getattr(harness.alice, file);
++  expect_error(harness.model->set_xattr(
++                   harness.alice, file, "user.build", build,
++                   security::XattrSetMode::create_only),
++               EEXIST, "create-only xattr rejects an existing name");
++  expect_error(harness.model->set_xattr(
++                   harness.alice, file, "user.missing", build,
++                   security::XattrSetMode::replace_only),
++               ENODATA, "replace-only xattr rejects an absent name");
++  expect_error(harness.model->set_xattr(harness.alice, file, "user.", build),
++               EINVAL, "empty user namespace suffix is malformed");
++  expect_error(
++      harness.model->set_xattr(harness.alice, file, "security.label", build),
++      EOPNOTSUPP, "unsupported xattr namespace is explicit");
++  expect_error(harness.model->get_xattr(harness.alice, file,
++                                        std::string(256, 'x')),
++               ERANGE, "oversized xattr name is rejected");
++  const core::Bytes oversized(64 * 1024 + 1, std::byte{1});
++  expect_error(harness.model->set_xattr(harness.alice, file, "user.large",
++                                        oversized),
++               E2BIG, "oversized xattr value is rejected");
++  expect_error(harness.model->set_xattr(harness.bob, file, "user.denied",
++                                        build),
++               EACCES, "write permission gates xattr mutation");
++  const auto after_failures = harness.model->getattr(harness.alice, file);
++  expect(before_failures && after_failures &&
++             before_failures.value() == after_failures.value(),
++         "failed xattr requests do not widen permissions or mutate metadata");
++
++  expect_error(harness.model->remove_xattr(harness.alice, file, "user.build"),
++               0, "xattr removal succeeds");
++  expect_error(harness.model->get_xattr(harness.alice, file, "user.build"),
++               ENODATA, "removed xattr is absent");
++  expect_error(harness.model->remove_xattr(harness.alice, file, "user.build"),
++               ENODATA, "removing an absent xattr is explicit");
++
++  const security::InodeHandle symlink{4, 4};
++  expect(static_cast<bool>(harness.model->create(
++             harness.alice, directory, symlink, security::NodeKind::symlink,
++             0777)),
++         "xattr symlink fixture is created");
++  expect_error(harness.model->set_xattr(harness.alice, symlink, "user.test",
++                                        build),
++               EPERM, "user xattrs on symlinks are rejected");
++}
++
++security::PosixAcl parent_access_acl() {
++  return {{{security::AclEntryTag::other, std::nullopt, 0},
++           {security::AclEntryTag::mask, std::nullopt, 7},
++           {security::AclEntryTag::user, 1000, 7},
++           {security::AclEntryTag::group_obj, std::nullopt, 0},
++           {security::AclEntryTag::user_obj, std::nullopt, 7}}};
++}
++
++security::PosixAcl inherited_acl() {
++  return {{{security::AclEntryTag::group_obj, std::nullopt, 4},
++           {security::AclEntryTag::user, 1001, 6},
++           {security::AclEntryTag::other, std::nullopt, 0},
++           {security::AclEntryTag::user_obj, std::nullopt, 7},
++           {security::AclEntryTag::mask, std::nullopt, 6}}};
++}
++
++void linux_acls_are_canonical_masked_and_inherited() {
++  Harness harness;
++  const security::InodeHandle shared{2, 2};
++  expect(static_cast<bool>(harness.model->create(
++             harness.root_identity, Harness::root, shared,
++             security::NodeKind::directory, 0777)),
++         "ACL parent directory is created");
++  expect_error(harness.model->set_acl(harness.root_identity, shared,
++                                      security::AclType::access,
++                                      parent_access_acl()),
++               0, "extended access ACL accepts a known named uid");
++  expect_error(harness.model->set_acl(harness.root_identity, shared,
++                                      security::AclType::default_acl,
++                                      inherited_acl()),
++               0, "directory default ACL is installed");
++  expect(static_cast<bool>(harness.model->chown(
++             harness.root_identity, shared, std::nullopt, 200)),
++         "ACL directory group becomes mapped build group");
++  expect(static_cast<bool>(
++             harness.model->chmod(harness.root_identity, shared, 02770)),
++         "setgid and ACL mask are synchronized through chmod");
++
++  const security::InodeHandle child{3, 3};
++  auto created = harness.model->create(harness.alice, shared, child,
++                                       security::NodeKind::regular, 0660);
++  expect(created && created.value().uid == 1000 &&
++             created.value().gid == 200 && created.value().mode == 0660,
++         "default ACL and setgid ownership are inherited");
++  const auto child_acl = harness.model->get_acl(
++      harness.alice, child, security::AclType::access);
++  const security::AclEntry* named_bob =
++      child_acl ? acl_entry(child_acl.value(), security::AclEntryTag::user,
++                            1001)
++                : nullptr;
++  const security::AclEntry* initial_mask =
++      child_acl ? acl_entry(child_acl.value(), security::AclEntryTag::mask)
++                : nullptr;
++  expect(named_bob != nullptr && named_bob->permissions == 6 &&
++             initial_mask != nullptr && initial_mask->permissions == 6,
++         "inherited ACL is canonical and preserves named permissions");
++  expect_error(harness.model->check_access(
++                   harness.bob, child,
++                   security::Access::read | security::Access::write),
++               0, "named user receives permissions through the ACL mask");
++  expect_error(harness.model->set_xattr(harness.bob, child, "user.shared",
++                                        bytes("yes")),
++               0, "ACL write permission is enforced by xattr operations");
++
++  auto narrowed = harness.model->chmod(harness.alice, child, 0640);
++  expect(narrowed && narrowed.value().mode == 0640,
++         "chmod narrows the extended ACL mask");
++  expect_error(harness.model->check_access(harness.bob, child,
++                                           security::Access::read),
++               0, "named permission retained within narrowed mask");
++  expect_error(harness.model->check_access(harness.bob, child,
++                                           security::Access::write),
++               EACCES, "ACL mask prevents privilege widening after chmod");
++  const auto narrowed_acl = harness.model->get_acl(
++      harness.alice, child, security::AclType::access);
++  const security::AclEntry* narrowed_mask =
++      narrowed_acl
++          ? acl_entry(narrowed_acl.value(), security::AclEntryTag::mask)
++          : nullptr;
++  expect(narrowed_mask != nullptr && narrowed_mask->permissions == 4,
++         "mode group bits and extended ACL mask round-trip together");
++
++  const security::InodeHandle subdirectory{4, 4};
++  expect(static_cast<bool>(harness.model->create(
++             harness.alice, shared, subdirectory,
++             security::NodeKind::directory, 0770)),
++         "child directory is created under default ACL");
++  const auto inherited_default = harness.model->get_acl(
++      harness.alice, subdirectory, security::AclType::default_acl);
++  expect(inherited_default &&
++             acl_entry(inherited_default.value(), security::AclEntryTag::user,
++                       1001) != nullptr,
++         "default ACL propagates to child directories");
++  const security::InodeHandle grandchild{5, 5};
++  auto restricted = harness.model->create(
++      harness.alice, subdirectory, grandchild, security::NodeKind::regular,
++      0600);
++  expect(restricted && restricted.value().mode == 0600,
++         "requested create mode restricts inherited ACL permissions");
++  expect_error(harness.model->check_access(harness.bob, grandchild,
++                                           security::Access::read),
++               EACCES, "inheritance never grants bits excluded at create");
++}
++
++void malformed_oversized_and_denied_acls_are_atomic() {
++  Harness harness;
++  const security::InodeHandle directory{2, 2};
++  const security::InodeHandle file{3, 3};
++  expect(static_cast<bool>(harness.model->create(
++             harness.root_identity, Harness::root, directory,
++             security::NodeKind::directory, 0777)),
++         "ACL validation parent is created");
++  expect(static_cast<bool>(harness.model->create(
++             harness.alice, directory, file, security::NodeKind::regular,
++             0640)),
++         "ACL validation file is created");
++  const auto original_attributes = harness.model->getattr(harness.alice, file);
++  const auto original_acl = harness.model->get_acl(
++      harness.alice, file, security::AclType::access);
++
++  security::PosixAcl missing_mask = inherited_acl();
++  missing_mask.entries.erase(
++      std::remove_if(missing_mask.entries.begin(), missing_mask.entries.end(),
++                     [](const auto& entry) {
++                       return entry.tag == security::AclEntryTag::mask;
++                     }),
++      missing_mask.entries.end());
++  expect_error(harness.model->set_acl(harness.alice, file,
++                                      security::AclType::access, missing_mask),
++               EINVAL, "named ACL without mask is malformed");
++
++  security::PosixAcl duplicate = inherited_acl();
++  duplicate.entries.push_back(
++      {security::AclEntryTag::user, 1001, 7});
++  expect_error(harness.model->set_acl(harness.alice, file,
++                                      security::AclType::access, duplicate),
++               EINVAL, "duplicate named ACL qualifier is malformed");
++  security::PosixAcl unknown = inherited_acl();
++  for (auto& entry : unknown.entries) {
++    if (entry.tag == security::AclEntryTag::user) entry.qualifier = 999999;
++  }
++  expect_error(harness.model->set_acl(harness.alice, file,
++                                      security::AclType::access, unknown),
++               EINVAL, "unknown numeric ACL identity is rejected");
++
++  security::PosixAcl oversized;
++  oversized.entries.resize(65);
++  expect_error(harness.model->set_acl(harness.alice, file,
++                                      security::AclType::access, oversized),
++               E2BIG, "oversized ACL is rejected before parsing");
++  expect_error(harness.model->set_acl(harness.alice, file,
++                                      security::AclType::default_acl,
++                                      inherited_acl()),
++               ENOTDIR, "default ACL on a non-directory is unsupported");
++  expect_error(harness.model->set_acl(harness.bob, file,
++                                      security::AclType::access,
++                                      inherited_acl()),
++               EPERM, "non-owner cannot replace an ACL");
++
++  const auto after_attributes = harness.model->getattr(harness.alice, file);
++  const auto after_acl = harness.model->get_acl(
++      harness.alice, file, security::AclType::access);
++  expect(original_attributes && after_attributes &&
++             original_attributes.value() == after_attributes.value() &&
++             original_acl && after_acl &&
++             original_acl.value() == after_acl.value(),
++         "malformed, oversized, and denied ACL operations are atomic");
++
++  expect_error(harness.model->remove_acl(harness.alice, file,
++                                         security::AclType::access),
++               0, "removing access ACL retains a minimal mode ACL");
++  const auto minimal = harness.model->get_acl(
++      harness.alice, file, security::AclType::access);
++  expect(minimal && minimal.value().entries.size() == 3,
++         "minimal access ACL remains available after removal");
++  expect_error(harness.model->get_acl(harness.root_identity, directory,
++                                      security::AclType::default_acl),
++               ENODATA, "absent default ACL is explicit");
++}
++
++}  // namespace
++
++int main() {
++  numeric_identity_mode_and_owner_round_trip();
++  identities_are_authenticated_bounded_and_revision_fenced();
++  user_xattrs_round_trip_and_fail_closed();
++  linux_acls_are_canonical_masked_and_inherited();
++  malformed_oversized_and_denied_acls_are_atomic();
++  if (failures != 0) {
++    std::cerr << failures << " client security contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "client POSIX security, identity, xattr, and ACL contract passed\n";
++  return 0;
++}

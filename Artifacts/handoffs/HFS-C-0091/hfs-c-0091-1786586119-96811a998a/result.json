@@ -1,0 +1,323 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "provenance/harnessfs-community.source.intoto.json",
+    "sbom/harnessfs-community.spdx.json",
+    "tools/release/license/README.md",
+    "tools/release/license/policy.v1.json",
+    "tools/release/sbom/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0091-1786586119-96811a998a",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: fresh isolated offline Rust build completed for all registered tools, including hfs-community-release",
+      "profile": "rust-build",
+      "resolved_build_root": "/tmp/hfs-c0091-final.9u0i1U"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: all 19 Rust profile tests passed, including 7 licensing, SBOM, provenance, fixture, determinism, and signature tests",
+      "profile": "rust-unit",
+      "resolved_build_root": "/tmp/hfs-c0091-final.9u0i1U"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "outcome": "passed: exact package label selector passed all 5 Community package, membership, release metadata, and bootstrap tests",
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0091-final.9u0i1U"
+    }
+  ],
+  "completed_at_epoch": 1786587078,
+  "item_id": "HFS-C-0091",
+  "loc_report": {
+    "additions": 132,
+    "current_patch": {
+      "additions": 845,
+      "deletions": 2439,
+      "files": [
+        {
+          "additions": 3,
+          "deletions": 3,
+          "path": "provenance/harnessfs-community.source.intoto.json"
+        },
+        {
+          "additions": 714,
+          "deletions": 2426,
+          "path": "sbom/harnessfs-community.spdx.json"
+        },
+        {
+          "additions": 6,
+          "deletions": 0,
+          "path": "tools/release/license/README.md"
+        },
+        {
+          "additions": 3,
+          "deletions": 1,
+          "path": "tools/release/license/policy.v1.json"
+        },
+        {
+          "additions": 119,
+          "deletions": 9,
+          "path": "tools/release/sbom/src/lib.rs"
+        }
+      ],
+      "patch_sha256": "d9e853a1fb54379782b6e5f46e62d91cfd90365e90685dcc2516b77abe1cff37"
+    },
+    "deletions": 14,
+    "events": [
+      {
+        "additions": 11,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 3,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 3,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "59ff4c748d78f8a6eadd7609a43de1a7fdd68747c5bc4dbb96fee9392d24d21d"
+            },
+            "output_sha256": "12e89124da0ff375d7952c223a84ff654ef04d14a0cdda8cc375f869026b2b83",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 1727,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 1521,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "59ff4c748d78f8a6eadd7609a43de1a7fdd68747c5bc4dbb96fee9392d24d21d"
+            },
+            "output_sha256": "f9b290aa632c243a744bab263fae6a2c41eb984474f8af4637a7cd20089bfbab",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "65c8844fcdba21c001b270201db5af02d2fc7ddbfc764c10277921cff01311a2",
+        "physical_additions": 1741,
+        "physical_deletions": 1524,
+        "physical_total": 3265,
+        "total": 11
+      },
+      {
+        "additions": 63,
+        "attempt": 1,
+        "deletions": 4,
+        "files": [
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "tools/release/license/README.md"
+          },
+          {
+            "additions": 3,
+            "deletions": 1,
+            "path": "tools/release/license/policy.v1.json"
+          },
+          {
+            "additions": 54,
+            "deletions": 3,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 3,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 3,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "4094184c90944ddf935b6adc427cdd8a94532e3bb64a34d874a02afa1e527b89"
+            },
+            "output_sha256": "fb5f218f2245260451f761191a92238c06fb6e7d35556c42a4fd8e45b49ac083",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 706,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 2640,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "4094184c90944ddf935b6adc427cdd8a94532e3bb64a34d874a02afa1e527b89"
+            },
+            "output_sha256": "77234155cada2f97cf6642b9ffb9047c89dbeff79f9f05144430c33751fc2a31",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "f5eb9c281e919e3dc821c6a59b1b9caf3c059d35b208f62e3704253db40ec81a",
+        "physical_additions": 772,
+        "physical_deletions": 2647,
+        "physical_total": 3419,
+        "total": 67
+      },
+      {
+        "additions": 0,
+        "attempt": 2,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "f5eb9c281e919e3dc821c6a59b1b9caf3c059d35b208f62e3704253db40ec81a",
+        "total": 0
+      },
+      {
+        "additions": 0,
+        "attempt": 3,
+        "deletions": 0,
+        "files": [],
+        "kind": "worker_repair",
+        "patch_sha256": "f5eb9c281e919e3dc821c6a59b1b9caf3c059d35b208f62e3704253db40ec81a",
+        "total": 0
+      },
+      {
+        "additions": 58,
+        "attempt": 1,
+        "deletions": 10,
+        "files": [
+          {
+            "additions": 58,
+            "deletions": 10,
+            "path": "tools/release/sbom/src/lib.rs"
+          }
+        ],
+        "generated_outputs": [
+          {
+            "additions": 3,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 3,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "f71034aace56c5253403401b27d3706ad1857924ef9b0667e7491a780b784567"
+            },
+            "output_sha256": "4ab3fdd57ab3a24d93cc4c72d1b134a9061407e6ad6c96a7cda79867a93eded0",
+            "path": "provenance/harnessfs-community.source.intoto.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          },
+          {
+            "additions": 697,
+            "classification": "deterministic_generated_output_v1",
+            "deletions": 681,
+            "generator_digests": {
+              "tools/release/sbom/src/lib.rs": "f71034aace56c5253403401b27d3706ad1857924ef9b0667e7491a780b784567"
+            },
+            "output_sha256": "03e7d0768a809f0b9db073636432a5df075f53db64ef98772ef9438893294963",
+            "path": "sbom/harnessfs-community.spdx.json",
+            "required_validation_profiles": [
+              "rust-unit"
+            ]
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "d9e853a1fb54379782b6e5f46e62d91cfd90365e90685dcc2516b77abe1cff37",
+        "physical_additions": 758,
+        "physical_deletions": 694,
+        "physical_total": 1452,
+        "total": 68
+      }
+    ],
+    "files": [
+      {
+        "additions": 6,
+        "deletions": 0,
+        "path": "tools/release/license/README.md"
+      },
+      {
+        "additions": 3,
+        "deletions": 1,
+        "path": "tools/release/license/policy.v1.json"
+      },
+      {
+        "additions": 123,
+        "deletions": 13,
+        "path": "tools/release/sbom/src/lib.rs"
+      }
+    ],
+    "generated_output_loc_policy": {
+      "classification": "deterministic_generated_output_v1",
+      "generator_paths": [
+        "tools/release/sbom/src/lib.rs"
+      ],
+      "paths": [
+        "provenance/harnessfs-community.source.intoto.json",
+        "sbom/harnessfs-community.spdx.json"
+      ],
+      "required_validation_profiles": [
+        "rust-unit"
+      ],
+      "schema_version": 1
+    },
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 4600,
+    "total": 146
+  },
+  "patch_sha256": "d9e853a1fb54379782b6e5f46e62d91cfd90365e90685dcc2516b77abe1cff37",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786586119-96811a998a",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

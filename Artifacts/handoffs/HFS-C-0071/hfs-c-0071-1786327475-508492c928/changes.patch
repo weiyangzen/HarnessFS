@@ -1,0 +1,2044 @@
+diff --git a/include/harnessfs/client/locking/locking.hpp b/include/harnessfs/client/locking/locking.hpp
+new file mode 100644
+index 0000000..f4bf7d7
+--- /dev/null
++++ b/include/harnessfs/client/locking/locking.hpp
+@@ -0,0 +1,119 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <vector>
++
++#include <harnessfs/client/core/core.hpp>
++
++namespace harnessfs::client::locking {
++
++// Time is supplied by the caller from one monotonic clock.  This keeps grace
++// expiry deterministic and makes a wall-clock adjustment unable to resurrect a
++// fenced session.
++using MonotonicTime = std::uint64_t;
++
++struct SessionToken {
++  std::uint64_t session{};
++  std::uint64_t fence{};
++  friend constexpr bool operator==(const SessionToken&,
++                                   const SessionToken&) = default;
++};
++
++struct FileIdentity {
++  std::uint64_t inode{};
++  std::uint64_t generation{};
++  friend constexpr bool operator==(const FileIdentity&,
++                                   const FileIdentity&) = default;
++};
++
++// length == 0 means [start, EOF), matching Linux byte-range lock semantics.
++struct ByteRange {
++  std::uint64_t start{};
++  std::uint64_t length{};
++  friend constexpr bool operator==(const ByteRange&, const ByteRange&) =
++      default;
++};
++
++enum class LockMode {
++  shared,
++  exclusive,
++};
++
++enum class LockState {
++  waiting,
++  granted,
++};
++
++struct LockAttempt {
++  FileIdentity file{};
++  std::uint64_t owner{};
++  ByteRange range{};
++  LockMode mode{LockMode::shared};
++  bool wait{};
++};
++
++struct LockResult {
++  std::uint64_t request{};
++  LockState state{LockState::waiting};
++};
++
++struct HeldLock {
++  SessionToken session{};
++  FileIdentity file{};
++  std::uint64_t owner{};
++  ByteRange range{};
++  LockMode mode{LockMode::shared};
++  friend constexpr bool operator==(const HeldLock&, const HeldLock&) =
++      default;
++};
++
++// An in-memory authority-side model of session-scoped POSIX byte-range locks.
++// A blocking conflict is queued in FIFO order; a nonblocking conflict returns
++// EWOULDBLOCK.  Disconnect retains granted locks only until grace expires.
++// Reclaim requires the exact old token and rotates its fence before the client
++// can issue another operation.  Death and grace expiry synchronously discard
++// locks and pending requests before a conflicting waiter can be promoted.
++class SessionLockManager final {
++ public:
++  explicit SessionLockManager(MonotonicTime reclaim_grace);
++  ~SessionLockManager();
++  SessionLockManager(SessionLockManager&&) noexcept;
++  SessionLockManager& operator=(SessionLockManager&&) noexcept;
++  SessionLockManager(const SessionLockManager&) = delete;
++  SessionLockManager& operator=(const SessionLockManager&) = delete;
++
++  [[nodiscard]] core::Result<SessionToken> connect(
++      std::uint64_t session, MonotonicTime now);
++  [[nodiscard]] core::Error disconnect(SessionToken token,
++                                       MonotonicTime now);
++  [[nodiscard]] core::Result<SessionToken> reclaim(SessionToken token,
++                                                   MonotonicTime now);
++  [[nodiscard]] core::Error client_died(SessionToken token);
++
++  // Fences every disconnected session whose grace deadline is <= now.  The
++  // returned count is the number of sessions newly fenced.
++  [[nodiscard]] std::size_t expire(MonotonicTime now);
++
++  [[nodiscard]] core::Result<LockResult> request(SessionToken token,
++                                                 const LockAttempt& attempt);
++  [[nodiscard]] core::Result<LockState> poll(SessionToken token,
++                                             std::uint64_t request) const;
++  [[nodiscard]] core::Error forget_request(SessionToken token,
++                                           std::uint64_t request);
++  [[nodiscard]] core::Error cancel(SessionToken token,
++                                   std::uint64_t request);
++  [[nodiscard]] core::Error unlock(SessionToken token, FileIdentity file,
++                                   std::uint64_t owner, ByteRange range);
++
++  [[nodiscard]] std::vector<HeldLock> locks() const;
++  [[nodiscard]] std::size_t pending_count() const noexcept;
++  [[nodiscard]] bool connected(SessionToken token) const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::locking
+diff --git a/include/harnessfs/client/supervisor/supervisor.hpp b/include/harnessfs/client/supervisor/supervisor.hpp
+new file mode 100644
+index 0000000..3f8f513
+--- /dev/null
++++ b/include/harnessfs/client/supervisor/supervisor.hpp
+@@ -0,0 +1,181 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++
++#include <harnessfs/client/core/core.hpp>
++
++namespace harnessfs::client::supervisor {
++
++using MonotonicTime = std::uint64_t;
++
++enum class CapabilityKind {
++  lookup,
++  directory_enumeration,
++  attributes,
++  data,
++};
++
++struct CacheKey {
++  CapabilityKind kind{CapabilityKind::attributes};
++  std::uint64_t object{};
++  std::uint64_t generation{};
++  friend constexpr bool operator==(const CacheKey&, const CacheKey&) = default;
++};
++
++struct CacheAuthority {
++  std::uint64_t term{};
++  std::uint64_t session{};
++  std::uint64_t fence{};
++  friend constexpr bool operator==(const CacheAuthority&,
++                                   const CacheAuthority&) = default;
++};
++
++struct CapabilityGrant {
++  CacheKey key{};
++  CacheAuthority authority{};
++  MonotonicTime expires_at{};
++};
++
++struct CacheUse {
++  std::uint64_t ticket{};
++  CacheKey key{};
++};
++
++// Kernel invalidation and connection abort are explicit so callback-loss tests
++// exercise the same ordering required by the real FUSE adapter.  Implementors
++// must be noexcept; a positive errno reports a failed operation.
++class KernelCacheControl {
++ public:
++  virtual ~KernelCacheControl() = default;
++  [[nodiscard]] virtual core::Error invalidate(CacheKey key) noexcept = 0;
++  [[nodiscard]] virtual core::Error abort_connection() noexcept = 0;
++};
++
++// CapabilityCache is a safety gate, not merely a value map.  begin_use is the
++// only authorization to serve cached state.  Recall first blocks begin_use,
++// then waits for existing tickets, invalidates kernel and user-space state,
++// and only then advances acknowledged_recall().  Callback loss immediately
++// blocks all use and aborts the connection if an in-flight access or failed
++// invalidation prevents complete cache eviction.
++class CapabilityCache final {
++ public:
++  CapabilityCache(std::shared_ptr<KernelCacheControl> kernel,
++                  std::shared_ptr<core::InodeCache> inode_cache = {});
++  ~CapabilityCache();
++  CapabilityCache(CapabilityCache&&) noexcept;
++  CapabilityCache& operator=(CapabilityCache&&) noexcept;
++  CapabilityCache(const CapabilityCache&) = delete;
++  CapabilityCache& operator=(const CapabilityCache&) = delete;
++
++  [[nodiscard]] core::Error restore_callback(CacheAuthority authority);
++  [[nodiscard]] core::Error install(const CapabilityGrant& grant,
++                                    MonotonicTime now);
++  [[nodiscard]] core::Result<CacheUse> begin_use(CacheKey key,
++                                                MonotonicTime now);
++  [[nodiscard]] core::Error finish_use(CacheUse use);
++
++  // EBUSY means the recall is safely blocked behind in-flight users and may be
++  // retried with the same sequence.  A successful return is the recall ACK.
++  [[nodiscard]] core::Error recall(std::uint64_t sequence, CacheKey key);
++  [[nodiscard]] core::Result<std::size_t> expire(MonotonicTime now);
++  [[nodiscard]] core::Error callback_lost();
++
++  [[nodiscard]] bool safe_to_serve() const noexcept;
++  [[nodiscard]] bool connection_aborted() const noexcept;
++  [[nodiscard]] std::uint64_t acknowledged_recall() const noexcept;
++  [[nodiscard]] std::size_t size() const noexcept;
++  [[nodiscard]] std::size_t in_flight() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++struct MountInstance {
++  std::uint64_t process{};
++  std::uint64_t connection{};
++  friend constexpr bool operator==(const MountInstance&,
++                                   const MountInstance&) = default;
++};
++
++class MountDriver {
++ public:
++  virtual ~MountDriver() = default;
++  [[nodiscard]] virtual core::Result<MountInstance> start_mount() = 0;
++  // stop_mount is an orderly unmount of a responsive child.
++  [[nodiscard]] virtual core::Error stop_mount(MountInstance instance) = 0;
++  // abort_connection asks the kernel to terminate a stuck FUSE connection.
++  [[nodiscard]] virtual core::Error abort_connection(
++      std::uint64_t connection) = 0;
++};
++
++struct SupervisorConfig {
++  MonotonicTime heartbeat_timeout{};
++  MonotonicTime request_timeout{};
++  MonotonicTime restart_backoff{};
++};
++
++enum class SupervisorState {
++  stopped,
++  running,
++  restart_wait,
++  fail_stopped,
++};
++
++enum class RestartCause {
++  none,
++  heartbeat_timeout,
++  request_timeout,
++  callback_loss,
++  child_exit,
++  requested,
++};
++
++// Version 1 deliberately provides fail-stop recovery, not transparent
++// takeover.  For a hung request, heartbeat loss, callback loss, or child death,
++// abort_connection completes before a remount is attempted.  Outstanding
++// requests and descriptors may observe EIO and must be retried by the harness.
++class FailStopSupervisor final {
++ public:
++  FailStopSupervisor(std::shared_ptr<MountDriver> driver,
++                     SupervisorConfig config);
++  ~FailStopSupervisor();
++  FailStopSupervisor(FailStopSupervisor&&) noexcept;
++  FailStopSupervisor& operator=(FailStopSupervisor&&) noexcept;
++  FailStopSupervisor(const FailStopSupervisor&) = delete;
++  FailStopSupervisor& operator=(const FailStopSupervisor&) = delete;
++
++  [[nodiscard]] core::Error start(MonotonicTime now);
++  [[nodiscard]] core::Error stop(MonotonicTime now);
++  [[nodiscard]] core::Error remount(MonotonicTime now);
++  [[nodiscard]] core::Error heartbeat(std::uint64_t mount_epoch,
++                                      MonotonicTime now);
++  [[nodiscard]] core::Error request_started(std::uint64_t mount_epoch,
++                                            std::uint64_t request,
++                                            MonotonicTime now);
++  [[nodiscard]] core::Error request_finished(std::uint64_t mount_epoch,
++                                             std::uint64_t request,
++                                             MonotonicTime now);
++  [[nodiscard]] core::Error callback_lost(std::uint64_t mount_epoch,
++                                          MonotonicTime now);
++  [[nodiscard]] core::Error child_exited(std::uint64_t mount_epoch,
++                                         MonotonicTime now);
++  [[nodiscard]] core::Error poll(MonotonicTime now);
++
++  [[nodiscard]] SupervisorState state() const noexcept;
++  [[nodiscard]] RestartCause last_restart_cause() const noexcept;
++  [[nodiscard]] std::uint64_t mount_epoch() const noexcept;
++  [[nodiscard]] std::optional<MountInstance> instance() const noexcept;
++  [[nodiscard]] std::size_t outstanding_requests() const noexcept;
++  [[nodiscard]] std::size_t requests_failed_with_eio() const noexcept;
++  [[nodiscard]] bool transparent_takeover() const noexcept { return false; }
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::supervisor
+diff --git a/src/client/locking/hfs-module.cmake b/src/client/locking/hfs-module.cmake
+new file mode 100644
+index 0000000..f4ea725
+--- /dev/null
++++ b/src/client/locking/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_locking
++    TYPE STATIC_LIBRARY
++    SOURCES locking.cc
++    MODULE_DEPENDENCIES client_core
++  )
++  target_include_directories(
++    hfs_client_locking
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/client/locking/locking.cc b/src/client/locking/locking.cc
+new file mode 100644
+index 0000000..ad824a7
+--- /dev/null
++++ b/src/client/locking/locking.cc
+@@ -0,0 +1,519 @@
++#include <harnessfs/client/locking/locking.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <deque>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <optional>
++#include <tuple>
++#include <utility>
++
++namespace harnessfs::client::locking {
++namespace {
++
++struct Interval {
++  std::uint64_t start{};
++  std::optional<std::uint64_t> end;
++};
++
++core::Result<Interval> normalize(ByteRange range) {
++  if (range.length == 0) {
++    return core::Result<Interval>::success({range.start, std::nullopt});
++  }
++  if (range.start >
++      std::numeric_limits<std::uint64_t>::max() - range.length) {
++    return core::Result<Interval>::failure(EOVERFLOW);
++  }
++  return core::Result<Interval>::success(
++      {range.start, range.start + range.length});
++}
++
++ByteRange external(Interval range) {
++  return {range.start, range.end ? *range.end - range.start : 0};
++}
++
++bool ends_before(const Interval& left, const Interval& right) {
++  return left.end && *left.end <= right.start;
++}
++
++bool overlaps(const Interval& left, const Interval& right) {
++  return !ends_before(left, right) && !ends_before(right, left);
++}
++
++bool touches(const Interval& left, const Interval& right) {
++  return !left.end || right.start <= *left.end;
++}
++
++Interval joined(const Interval& left, const Interval& right) {
++  if (!left.end || !right.end) return {left.start, std::nullopt};
++  return {left.start, std::max(*left.end, *right.end)};
++}
++
++bool valid_file(FileIdentity file) {
++  return file.inode != 0 && file.generation != 0;
++}
++
++}  // namespace
++
++struct SessionLockManager::Impl {
++  enum class SessionState { connected, grace, fenced };
++
++  struct Session {
++    std::uint64_t fence{};
++    SessionState state{SessionState::connected};
++    MonotonicTime deadline{};
++  };
++
++  struct Lock {
++    std::uint64_t session{};
++    FileIdentity file{};
++    std::uint64_t owner{};
++    Interval range{};
++    LockMode mode{LockMode::shared};
++  };
++
++  struct Request {
++    std::uint64_t session{};
++    LockAttempt attempt{};
++    Interval range{};
++    LockState state{LockState::waiting};
++  };
++
++  explicit Impl(MonotonicTime grace) : reclaim_grace(grace) {}
++
++  Session* exact(SessionToken token) {
++    const auto found = sessions.find(token.session);
++    if (found == sessions.end() || found->second.fence != token.fence ||
++        found->second.state == SessionState::fenced) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  const Session* exact(SessionToken token) const {
++    const auto found = sessions.find(token.session);
++    if (found == sessions.end() || found->second.fence != token.fence ||
++        found->second.state == SessionState::fenced) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  bool conflicts(const Request& request) const {
++    return std::any_of(locks.begin(), locks.end(), [&](const Lock& held) {
++      if (held.file != request.attempt.file ||
++          !overlaps(held.range, request.range)) {
++        return false;
++      }
++      if (held.session == request.session &&
++          held.owner == request.attempt.owner) {
++        return false;
++      }
++      return held.mode == LockMode::exclusive ||
++             request.attempt.mode == LockMode::exclusive;
++    });
++  }
++
++  bool has_earlier_waiter(const Request& request) const {
++    return std::any_of(pending.begin(), pending.end(), [&](std::uint64_t id) {
++      const auto found = requests.find(id);
++      return found != requests.end() &&
++             found->second.attempt.file == request.attempt.file &&
++             overlaps(found->second.range, request.range);
++    });
++  }
++
++  static std::vector<Lock> subtract(const Lock& held, const Interval& removed) {
++    if (!overlaps(held.range, removed)) return {held};
++    std::vector<Lock> pieces;
++    if (held.range.start < removed.start) {
++      Lock left = held;
++      left.range.end = removed.start;
++      pieces.push_back(left);
++    }
++    if (removed.end &&
++        (!held.range.end || *removed.end < *held.range.end)) {
++      Lock right = held;
++      right.range.start = *removed.end;
++      pieces.push_back(right);
++    }
++    return pieces;
++  }
++
++  void canonicalize() {
++    std::sort(locks.begin(), locks.end(), [](const Lock& left,
++                                             const Lock& right) {
++      return std::tuple{left.file.inode, left.file.generation, left.session,
++                        left.owner, static_cast<int>(left.mode),
++                        left.range.start} <
++             std::tuple{right.file.inode, right.file.generation, right.session,
++                        right.owner, static_cast<int>(right.mode),
++                        right.range.start};
++    });
++    std::vector<Lock> merged;
++    for (const Lock& lock : locks) {
++      if (!merged.empty()) {
++        Lock& prior = merged.back();
++        if (prior.file == lock.file && prior.session == lock.session &&
++            prior.owner == lock.owner && prior.mode == lock.mode &&
++            touches(prior.range, lock.range)) {
++          prior.range = joined(prior.range, lock.range);
++          continue;
++        }
++      }
++      merged.push_back(lock);
++    }
++    locks = std::move(merged);
++  }
++
++  void grant(Request& request) {
++    std::vector<Lock> replacement;
++    for (const Lock& held : locks) {
++      if (held.session == request.session &&
++          held.file == request.attempt.file &&
++          held.owner == request.attempt.owner) {
++        auto pieces = subtract(held, request.range);
++        replacement.insert(replacement.end(), pieces.begin(), pieces.end());
++      } else {
++        replacement.push_back(held);
++      }
++    }
++    replacement.push_back({request.session, request.attempt.file,
++                           request.attempt.owner, request.range,
++                           request.attempt.mode});
++    locks = std::move(replacement);
++    canonicalize();
++    request.state = LockState::granted;
++  }
++
++  void promote() {
++    while (!pending.empty()) {
++      const std::uint64_t id = pending.front();
++      const auto found = requests.find(id);
++      if (found == requests.end()) {
++        pending.pop_front();
++        continue;
++      }
++      const auto session = sessions.find(found->second.session);
++      if (session == sessions.end() ||
++          session->second.state != SessionState::connected) {
++        requests.erase(found);
++        pending.pop_front();
++        continue;
++      }
++      if (conflicts(found->second)) break;
++      grant(found->second);
++      pending.pop_front();
++    }
++  }
++
++  void erase_session_requests(std::uint64_t session,
++                              bool erase_granted) {
++    pending.erase(
++        std::remove_if(pending.begin(), pending.end(), [&](std::uint64_t id) {
++          const auto found = requests.find(id);
++          if (found == requests.end()) return true;
++          if (found->second.session != session) return false;
++          requests.erase(found);
++          return true;
++        }),
++        pending.end());
++    if (erase_granted) {
++      for (auto iterator = requests.begin(); iterator != requests.end();) {
++        if (iterator->second.session == session) {
++          iterator = requests.erase(iterator);
++        } else {
++          ++iterator;
++        }
++      }
++    }
++  }
++
++  void fence(std::uint64_t session) {
++    auto found = sessions.find(session);
++    if (found == sessions.end()) return;
++    found->second.state = SessionState::fenced;
++    if (found->second.fence != std::numeric_limits<std::uint64_t>::max()) {
++      ++found->second.fence;
++    }
++    locks.erase(std::remove_if(locks.begin(), locks.end(),
++                               [session](const Lock& held) {
++                                 return held.session == session;
++                               }),
++                locks.end());
++    erase_session_requests(session, true);
++  }
++
++  mutable std::mutex mutex;
++  MonotonicTime reclaim_grace{};
++  std::map<std::uint64_t, Session> sessions;
++  std::vector<Lock> locks;
++  std::map<std::uint64_t, Request> requests;
++  std::deque<std::uint64_t> pending;
++  std::uint64_t next_request{1};
++};
++
++SessionLockManager::SessionLockManager(MonotonicTime reclaim_grace)
++    : impl_(std::make_unique<Impl>(reclaim_grace)) {}
++
++SessionLockManager::~SessionLockManager() = default;
++SessionLockManager::SessionLockManager(SessionLockManager&&) noexcept = default;
++SessionLockManager& SessionLockManager::operator=(
++    SessionLockManager&&) noexcept = default;
++
++core::Result<SessionToken> SessionLockManager::connect(std::uint64_t session,
++                                                       MonotonicTime now) {
++  if (session == 0) return core::Result<SessionToken>::failure(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  auto found = impl_->sessions.find(session);
++  if (found == impl_->sessions.end()) {
++    impl_->sessions.emplace(
++        session, Impl::Session{1, Impl::SessionState::connected, 0});
++    return core::Result<SessionToken>::success({session, 1});
++  }
++  if (found->second.state == Impl::SessionState::connected) {
++    return core::Result<SessionToken>::failure(EALREADY);
++  }
++  if (found->second.state == Impl::SessionState::grace &&
++      now < found->second.deadline) {
++    return core::Result<SessionToken>::failure(EBUSY);
++  }
++  if (found->second.state == Impl::SessionState::grace) {
++    impl_->fence(session);
++    impl_->promote();
++    found = impl_->sessions.find(session);
++  }
++  if (found->second.fence == std::numeric_limits<std::uint64_t>::max()) {
++    return core::Result<SessionToken>::failure(EOVERFLOW);
++  }
++  // fence() already rotated a grace token; a previously fenced session may
++  // also have been rotated by client_died().  Reuse that never-issued value.
++  found->second.state = Impl::SessionState::connected;
++  found->second.deadline = 0;
++  return core::Result<SessionToken>::success(
++      {session, found->second.fence});
++}
++
++core::Error SessionLockManager::disconnect(SessionToken token,
++                                           MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return {ESTALE};
++  if (session->state != Impl::SessionState::connected) return {EALREADY};
++  if (impl_->reclaim_grace >
++      std::numeric_limits<MonotonicTime>::max() - now) {
++    return {EOVERFLOW};
++  }
++  impl_->erase_session_requests(token.session, false);
++  // Removing this session's queued request may expose a later FIFO waiter even
++  // though granted locks remain protected by grace.
++  impl_->promote();
++  if (impl_->reclaim_grace == 0) {
++    impl_->fence(token.session);
++    impl_->promote();
++    return {};
++  }
++  session->state = Impl::SessionState::grace;
++  session->deadline = now + impl_->reclaim_grace;
++  return {};
++}
++
++core::Result<SessionToken> SessionLockManager::reclaim(SessionToken token,
++                                                       MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return core::Result<SessionToken>::failure(ESTALE);
++  if (session->state != Impl::SessionState::grace) {
++    return core::Result<SessionToken>::failure(EINVAL);
++  }
++  if (now >= session->deadline) {
++    impl_->fence(token.session);
++    impl_->promote();
++    return core::Result<SessionToken>::failure(ESTALE);
++  }
++  if (session->fence == std::numeric_limits<std::uint64_t>::max()) {
++    return core::Result<SessionToken>::failure(EOVERFLOW);
++  }
++  ++session->fence;
++  session->state = Impl::SessionState::connected;
++  session->deadline = 0;
++  return core::Result<SessionToken>::success(
++      {token.session, session->fence});
++}
++
++core::Error SessionLockManager::client_died(SessionToken token) {
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->exact(token) == nullptr) return {ESTALE};
++  impl_->fence(token.session);
++  impl_->promote();
++  return {};
++}
++
++std::size_t SessionLockManager::expire(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<std::uint64_t> expired;
++  for (const auto& [id, session] : impl_->sessions) {
++    if (session.state == Impl::SessionState::grace &&
++        now >= session.deadline) {
++      expired.push_back(id);
++    }
++  }
++  for (std::uint64_t id : expired) impl_->fence(id);
++  if (!expired.empty()) impl_->promote();
++  return expired.size();
++}
++
++core::Result<LockResult> SessionLockManager::request(
++    SessionToken token, const LockAttempt& attempt) {
++  if (!valid_file(attempt.file) || attempt.owner == 0) {
++    return core::Result<LockResult>::failure(EINVAL);
++  }
++  auto interval = normalize(attempt.range);
++  if (!interval) {
++    return core::Result<LockResult>::failure(interval.error().number);
++  }
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return core::Result<LockResult>::failure(ESTALE);
++  if (session->state != Impl::SessionState::connected) {
++    return core::Result<LockResult>::failure(ENOTCONN);
++  }
++  Impl::Request candidate{token.session, attempt, interval.value(),
++                          LockState::waiting};
++  const bool blocked = impl_->conflicts(candidate) ||
++                       impl_->has_earlier_waiter(candidate);
++  if (blocked && !attempt.wait) {
++    return core::Result<LockResult>::failure(EWOULDBLOCK);
++  }
++  if (impl_->next_request == 0 ||
++      impl_->next_request == std::numeric_limits<std::uint64_t>::max()) {
++    return core::Result<LockResult>::failure(EOVERFLOW);
++  }
++  const std::uint64_t id = impl_->next_request++;
++  auto [stored, inserted] = impl_->requests.emplace(id, std::move(candidate));
++  (void)inserted;
++  if (blocked) {
++    impl_->pending.push_back(id);
++  } else {
++    impl_->grant(stored->second);
++  }
++  return core::Result<LockResult>::success({id, stored->second.state});
++}
++
++core::Result<LockState> SessionLockManager::poll(SessionToken token,
++                                                 std::uint64_t request) const {
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return core::Result<LockState>::failure(ESTALE);
++  if (session->state != Impl::SessionState::connected) {
++    return core::Result<LockState>::failure(ENOTCONN);
++  }
++  const auto found = impl_->requests.find(request);
++  if (found == impl_->requests.end() || found->second.session != token.session) {
++    return core::Result<LockState>::failure(ENOENT);
++  }
++  return core::Result<LockState>::success(found->second.state);
++}
++
++core::Error SessionLockManager::forget_request(SessionToken token,
++                                               std::uint64_t request) {
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return {ESTALE};
++  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
++  const auto found = impl_->requests.find(request);
++  if (found == impl_->requests.end() || found->second.session != token.session) {
++    return {ENOENT};
++  }
++  if (found->second.state == LockState::waiting) return {EBUSY};
++  impl_->requests.erase(found);
++  return {};
++}
++
++core::Error SessionLockManager::cancel(SessionToken token,
++                                       std::uint64_t request) {
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return {ESTALE};
++  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
++  const auto found = impl_->requests.find(request);
++  if (found == impl_->requests.end() || found->second.session != token.session) {
++    return {ENOENT};
++  }
++  if (found->second.state == LockState::granted) return {EALREADY};
++  impl_->pending.erase(
++      std::remove(impl_->pending.begin(), impl_->pending.end(), request),
++      impl_->pending.end());
++  impl_->requests.erase(found);
++  impl_->promote();
++  return {};
++}
++
++core::Error SessionLockManager::unlock(SessionToken token, FileIdentity file,
++                                       std::uint64_t owner, ByteRange range) {
++  if (!valid_file(file) || owner == 0) return {EINVAL};
++  auto interval = normalize(range);
++  if (!interval) return interval.error();
++  std::lock_guard lock(impl_->mutex);
++  Impl::Session* session = impl_->exact(token);
++  if (session == nullptr) return {ESTALE};
++  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
++  bool removed = false;
++  std::vector<Impl::Lock> replacement;
++  for (const Impl::Lock& held : impl_->locks) {
++    if (held.session == token.session && held.file == file &&
++        held.owner == owner && overlaps(held.range, interval.value())) {
++      removed = true;
++      auto pieces = Impl::subtract(held, interval.value());
++      replacement.insert(replacement.end(), pieces.begin(), pieces.end());
++    } else {
++      replacement.push_back(held);
++    }
++  }
++  if (!removed) return {ENOENT};
++  impl_->locks = std::move(replacement);
++  impl_->canonicalize();
++  impl_->promote();
++  return {};
++}
++
++std::vector<HeldLock> SessionLockManager::locks() const {
++  std::lock_guard lock(impl_->mutex);
++  std::vector<HeldLock> result;
++  result.reserve(impl_->locks.size());
++  for (const Impl::Lock& held : impl_->locks) {
++    const auto session = impl_->sessions.find(held.session);
++    if (session == impl_->sessions.end() ||
++        session->second.state == Impl::SessionState::fenced) {
++      continue;
++    }
++    result.push_back({{held.session, session->second.fence}, held.file,
++                      held.owner, external(held.range), held.mode});
++  }
++  std::sort(result.begin(), result.end(), [](const HeldLock& left,
++                                             const HeldLock& right) {
++    return std::tuple{left.file.inode, left.file.generation, left.range.start,
++                      left.session.session, left.owner,
++                      static_cast<int>(left.mode)} <
++           std::tuple{right.file.inode, right.file.generation,
++                      right.range.start, right.session.session, right.owner,
++                      static_cast<int>(right.mode)};
++  });
++  return result;
++}
++
++std::size_t SessionLockManager::pending_count() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->pending.size();
++}
++
++bool SessionLockManager::connected(SessionToken token) const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Session* session = impl_->exact(token);
++  return session != nullptr &&
++         session->state == Impl::SessionState::connected;
++}
++
++}  // namespace harnessfs::client::locking
+diff --git a/src/client/supervisor/hfs-module.cmake b/src/client/supervisor/hfs-module.cmake
+new file mode 100644
+index 0000000..dde30a4
+--- /dev/null
++++ b/src/client/supervisor/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_supervisor
++    TYPE STATIC_LIBRARY
++    SOURCES supervisor.cc
++    MODULE_DEPENDENCIES client_core
++  )
++  target_include_directories(
++    hfs_client_supervisor
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/client/supervisor/supervisor.cc b/src/client/supervisor/supervisor.cc
+new file mode 100644
+index 0000000..fbf44c4
+--- /dev/null
++++ b/src/client/supervisor/supervisor.cc
+@@ -0,0 +1,574 @@
++#include <harnessfs/client/supervisor/supervisor.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <tuple>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::client::supervisor {
++namespace {
++
++bool valid(CacheKey key) {
++  return key.object != 0 && key.generation != 0;
++}
++
++bool valid(CacheAuthority authority) {
++  return authority.term != 0 && authority.session != 0 &&
++         authority.fence != 0;
++}
++
++struct CacheKeyLess {
++  bool operator()(CacheKey left, CacheKey right) const noexcept {
++    return std::tuple{static_cast<int>(left.kind), left.object,
++                      left.generation} <
++           std::tuple{static_cast<int>(right.kind), right.object,
++                      right.generation};
++  }
++};
++
++}  // namespace
++
++struct CapabilityCache::Impl {
++  struct Entry {
++    CapabilityGrant grant;
++    bool recalling{};
++  };
++
++  core::Error invalidate(CacheKey key) {
++    if (kernel == nullptr) return {ENODEV};
++    const core::Error error = kernel->invalidate(key);
++    if (inode_cache != nullptr) {
++      inode_cache->invalidate(key.object, key.generation);
++    }
++    return error;
++  }
++
++  core::Error abort() {
++    callback_healthy = false;
++    entries.clear();
++    pending_recall.reset();
++    if (inode_cache != nullptr) inode_cache->clear();
++    if (kernel == nullptr) return {ENODEV};
++    const core::Error error = kernel->abort_connection();
++    if (!error) connection_was_aborted = true;
++    return error;
++  }
++
++  bool used(CacheKey key) const {
++    return std::any_of(uses.begin(), uses.end(), [key](const auto& item) {
++      return item.second == key;
++    });
++  }
++
++  mutable std::mutex mutex;
++  std::shared_ptr<KernelCacheControl> kernel;
++  std::shared_ptr<core::InodeCache> inode_cache;
++  std::map<CacheKey, Entry, CacheKeyLess> entries;
++  std::map<std::uint64_t, CacheKey> uses;
++  std::optional<std::pair<std::uint64_t, CacheKey>> pending_recall;
++  CacheAuthority authority{};
++  std::uint64_t next_ticket{1};
++  std::uint64_t acknowledged{};
++  bool callback_healthy{};
++  bool connection_was_aborted{};
++};
++
++CapabilityCache::CapabilityCache(
++    std::shared_ptr<KernelCacheControl> kernel,
++    std::shared_ptr<core::InodeCache> inode_cache)
++    : impl_(std::make_unique<Impl>()) {
++  impl_->kernel = std::move(kernel);
++  impl_->inode_cache = std::move(inode_cache);
++}
++
++CapabilityCache::~CapabilityCache() = default;
++CapabilityCache::CapabilityCache(CapabilityCache&&) noexcept = default;
++CapabilityCache& CapabilityCache::operator=(CapabilityCache&&) noexcept =
++    default;
++
++core::Error CapabilityCache::restore_callback(CacheAuthority authority) {
++  if (!valid(authority)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (impl_->kernel == nullptr) return {ENODEV};
++  if (impl_->callback_healthy) {
++    return impl_->authority == authority ? core::Error{} : core::Error{EBUSY};
++  }
++  if (!impl_->uses.empty()) return {EBUSY};
++  impl_->entries.clear();
++  if (impl_->inode_cache != nullptr) impl_->inode_cache->clear();
++  impl_->authority = authority;
++  impl_->callback_healthy = true;
++  impl_->connection_was_aborted = false;
++  impl_->pending_recall.reset();
++  // Recall sequence numbers belong to one callback channel.  Carrying an ACK
++  // across a reconnect could make a new channel's first recall look like a
++  // duplicate and leave its cache entry live.
++  impl_->acknowledged = 0;
++  return {};
++}
++
++core::Error CapabilityCache::install(const CapabilityGrant& grant,
++                                     MonotonicTime now) {
++  if (!valid(grant.key) || !valid(grant.authority) ||
++      grant.expires_at <= now) {
++    return {EINVAL};
++  }
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->callback_healthy || impl_->connection_was_aborted) {
++    return {ENOTCONN};
++  }
++  if (grant.authority != impl_->authority) return {ESTALE};
++  const auto found = impl_->entries.find(grant.key);
++  if (found != impl_->entries.end() && found->second.recalling) {
++    return {EBUSY};
++  }
++  impl_->entries.insert_or_assign(grant.key, Impl::Entry{grant, false});
++  return {};
++}
++
++core::Result<CacheUse> CapabilityCache::begin_use(CacheKey key,
++                                                  MonotonicTime now) {
++  if (!valid(key)) return core::Result<CacheUse>::failure(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->callback_healthy || impl_->connection_was_aborted) {
++    return core::Result<CacheUse>::failure(ENOTCONN);
++  }
++  const auto found = impl_->entries.find(key);
++  if (found == impl_->entries.end()) {
++    return core::Result<CacheUse>::failure(ENOENT);
++  }
++  if (found->second.recalling) {
++    return core::Result<CacheUse>::failure(ESTALE);
++  }
++  if (found->second.grant.authority != impl_->authority) {
++    return core::Result<CacheUse>::failure(ESTALE);
++  }
++  if (now >= found->second.grant.expires_at) {
++    const core::Error invalidation = impl_->invalidate(key);
++    impl_->entries.erase(found);
++    if (invalidation) {
++      const core::Error abort_error = impl_->abort();
++      return core::Result<CacheUse>::failure(
++          abort_error ? abort_error.number : invalidation.number);
++    }
++    return core::Result<CacheUse>::failure(ESTALE);
++  }
++  if (impl_->next_ticket == 0 ||
++      impl_->next_ticket == std::numeric_limits<std::uint64_t>::max()) {
++    return core::Result<CacheUse>::failure(EOVERFLOW);
++  }
++  const std::uint64_t ticket = impl_->next_ticket++;
++  impl_->uses.emplace(ticket, key);
++  return core::Result<CacheUse>::success({ticket, key});
++}
++
++core::Error CapabilityCache::finish_use(CacheUse use) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->uses.find(use.ticket);
++  if (found == impl_->uses.end()) return {ENOENT};
++  if (found->second != use.key) return {EINVAL};
++  impl_->uses.erase(found);
++  return {};
++}
++
++core::Error CapabilityCache::recall(std::uint64_t sequence, CacheKey key) {
++  if (sequence == 0 || !valid(key)) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->callback_healthy || impl_->connection_was_aborted) {
++    return {ENOTCONN};
++  }
++  if (sequence <= impl_->acknowledged) return {};
++  if (impl_->pending_recall &&
++      *impl_->pending_recall != std::pair{sequence, key}) {
++    return {EBUSY};
++  }
++  impl_->pending_recall = std::pair{sequence, key};
++  const auto found = impl_->entries.find(key);
++  if (found != impl_->entries.end()) found->second.recalling = true;
++  if (impl_->used(key)) return {EBUSY};
++
++  const core::Error invalidation = impl_->invalidate(key);
++  impl_->entries.erase(key);
++  if (invalidation) {
++    const core::Error abort_error = impl_->abort();
++    return abort_error ? abort_error : invalidation;
++  }
++  impl_->acknowledged = sequence;
++  impl_->pending_recall.reset();
++  return {};
++}
++
++core::Result<std::size_t> CapabilityCache::expire(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->callback_healthy || impl_->connection_was_aborted) {
++    return core::Result<std::size_t>::failure(ENOTCONN);
++  }
++  std::vector<CacheKey> expired;
++  for (const auto& [key, entry] : impl_->entries) {
++    if (now >= entry.grant.expires_at) expired.push_back(key);
++  }
++  for (CacheKey key : expired) {
++    if (impl_->used(key)) {
++      const core::Error abort_error = impl_->abort();
++      return core::Result<std::size_t>::failure(
++          abort_error ? abort_error.number : EIO);
++    }
++    const core::Error invalidation = impl_->invalidate(key);
++    impl_->entries.erase(key);
++    if (invalidation) {
++      const core::Error abort_error = impl_->abort();
++      return core::Result<std::size_t>::failure(
++          abort_error ? abort_error.number : invalidation.number);
++    }
++  }
++  return core::Result<std::size_t>::success(expired.size());
++}
++
++core::Error CapabilityCache::callback_lost() {
++  std::lock_guard lock(impl_->mutex);
++  if (!impl_->callback_healthy) return {};
++  impl_->callback_healthy = false;
++  bool incomplete = !impl_->uses.empty();
++  core::Error first_error{};
++  for (const auto& [key, entry] : impl_->entries) {
++    (void)entry;
++    const core::Error error = impl_->invalidate(key);
++    if (error && !first_error) first_error = error;
++  }
++  impl_->entries.clear();
++  impl_->pending_recall.reset();
++  if (impl_->inode_cache != nullptr) impl_->inode_cache->clear();
++  incomplete = incomplete || static_cast<bool>(first_error);
++  if (!incomplete) return {};
++  const core::Error abort_error = impl_->abort();
++  return abort_error;
++}
++
++bool CapabilityCache::safe_to_serve() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->callback_healthy && !impl_->connection_was_aborted;
++}
++
++bool CapabilityCache::connection_aborted() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->connection_was_aborted;
++}
++
++std::uint64_t CapabilityCache::acknowledged_recall() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->acknowledged;
++}
++
++std::size_t CapabilityCache::size() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->entries.size();
++}
++
++std::size_t CapabilityCache::in_flight() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->uses.size();
++}
++
++struct FailStopSupervisor::Impl {
++  core::Error advance(MonotonicTime now) {
++    if (has_time && now < last_time) return {EINVAL};
++    has_time = true;
++    last_time = now;
++    return {};
++  }
++
++  bool configuration_valid() const {
++    return driver != nullptr && config.heartbeat_timeout != 0 &&
++           config.request_timeout != 0;
++  }
++
++  core::Error schedule_restart(MonotonicTime now) {
++    if (config.restart_backoff >
++        std::numeric_limits<MonotonicTime>::max() - now) {
++      state = SupervisorState::fail_stopped;
++      return {EOVERFLOW};
++    }
++    restart_at = now + config.restart_backoff;
++    state = SupervisorState::restart_wait;
++    return {};
++  }
++
++  core::Error start_new(MonotonicTime now) {
++    if (mount_epoch == std::numeric_limits<std::uint64_t>::max()) {
++      state = SupervisorState::fail_stopped;
++      return {EOVERFLOW};
++    }
++    auto started = driver->start_mount();
++    if (!started) {
++      const core::Error scheduled = schedule_restart(now);
++      return scheduled ? scheduled : started.error();
++    }
++    if (started.value().process == 0 || started.value().connection == 0) {
++      state = SupervisorState::fail_stopped;
++      return {EPROTO};
++    }
++    ++mount_epoch;
++    instance = started.value();
++    heartbeat_at = now;
++    requests.clear();
++    state = SupervisorState::running;
++    return {};
++  }
++
++  void count_eio_requests() {
++    const std::size_t room =
++        std::numeric_limits<std::size_t>::max() - failed_with_eio;
++    failed_with_eio += std::min(room, requests.size());
++    requests.clear();
++  }
++
++  core::Error fail_stop(RestartCause reason, MonotonicTime now,
++                        bool child_is_gone) {
++    if (!instance) return {ENOTCONN};
++    cause = reason;
++    const MountInstance failed = *instance;
++    // This ordering is the core fail-stop invariant: the kernel connection is
++    // fenced before either the old process is stopped or a new mount starts.
++    const core::Error abort_error =
++        driver->abort_connection(failed.connection);
++    count_eio_requests();
++    if (abort_error) {
++      state = SupervisorState::fail_stopped;
++      return abort_error;
++    }
++    if (!child_is_gone) {
++      const core::Error stop_error = driver->stop_mount(failed);
++      if (stop_error) {
++        state = SupervisorState::fail_stopped;
++        return stop_error;
++      }
++    }
++    instance.reset();
++    return schedule_restart(now);
++  }
++
++  core::Error verify_running(std::uint64_t epoch) const {
++    if (epoch != mount_epoch) return {ESTALE};
++    if (state != SupervisorState::running || !instance) return {ENOTCONN};
++    return {};
++  }
++
++  mutable std::mutex mutex;
++  std::shared_ptr<MountDriver> driver;
++  SupervisorConfig config{};
++  SupervisorState state{SupervisorState::stopped};
++  RestartCause cause{RestartCause::none};
++  std::optional<MountInstance> instance;
++  std::map<std::uint64_t, MonotonicTime> requests;
++  std::uint64_t mount_epoch{};
++  MonotonicTime heartbeat_at{};
++  MonotonicTime restart_at{};
++  MonotonicTime last_time{};
++  std::size_t failed_with_eio{};
++  bool has_time{};
++};
++
++FailStopSupervisor::FailStopSupervisor(std::shared_ptr<MountDriver> driver,
++                                       SupervisorConfig config)
++    : impl_(std::make_unique<Impl>()) {
++  impl_->driver = std::move(driver);
++  impl_->config = config;
++}
++
++FailStopSupervisor::~FailStopSupervisor() = default;
++FailStopSupervisor::FailStopSupervisor(FailStopSupervisor&&) noexcept =
++    default;
++FailStopSupervisor& FailStopSupervisor::operator=(
++    FailStopSupervisor&&) noexcept = default;
++
++core::Error FailStopSupervisor::start(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  if (!impl_->configuration_valid()) return {EINVAL};
++  if (impl_->state != SupervisorState::stopped) return {EALREADY};
++  impl_->cause = RestartCause::none;
++  return impl_->start_new(now);
++}
++
++core::Error FailStopSupervisor::stop(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  if (impl_->state == SupervisorState::stopped) return {};
++  if (impl_->state == SupervisorState::restart_wait) {
++    impl_->state = SupervisorState::stopped;
++    impl_->cause = RestartCause::none;
++    return {};
++  }
++  if (impl_->state == SupervisorState::fail_stopped) return {EIO};
++  if (!impl_->requests.empty()) return {EBUSY};
++  const core::Error stop_error = impl_->driver->stop_mount(*impl_->instance);
++  if (stop_error) {
++    const core::Error abort_error =
++        impl_->driver->abort_connection(impl_->instance->connection);
++    if (abort_error) {
++      impl_->state = SupervisorState::fail_stopped;
++      return abort_error;
++    }
++    impl_->instance.reset();
++    impl_->state = SupervisorState::stopped;
++    return stop_error;
++  }
++  impl_->instance.reset();
++  impl_->state = SupervisorState::stopped;
++  impl_->cause = RestartCause::none;
++  return {};
++}
++
++core::Error FailStopSupervisor::remount(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  if (impl_->state != SupervisorState::running || !impl_->instance) {
++    return {ENOTCONN};
++  }
++  if (!impl_->requests.empty()) return {EBUSY};
++  const core::Error stop_error = impl_->driver->stop_mount(*impl_->instance);
++  if (stop_error) {
++    const core::Error abort_error =
++        impl_->driver->abort_connection(impl_->instance->connection);
++    if (abort_error) {
++      impl_->state = SupervisorState::fail_stopped;
++      return abort_error;
++    }
++    impl_->instance.reset();
++    impl_->cause = RestartCause::requested;
++    const core::Error scheduled = impl_->schedule_restart(now);
++    return scheduled ? scheduled : stop_error;
++  }
++  impl_->instance.reset();
++  impl_->cause = RestartCause::requested;
++  return impl_->start_new(now);
++}
++
++core::Error FailStopSupervisor::heartbeat(std::uint64_t mount_epoch,
++                                          MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  const core::Error state_error = impl_->verify_running(mount_epoch);
++  if (state_error) return state_error;
++  impl_->heartbeat_at = now;
++  return {};
++}
++
++core::Error FailStopSupervisor::request_started(std::uint64_t mount_epoch,
++                                                std::uint64_t request,
++                                                MonotonicTime now) {
++  if (request == 0) return {EINVAL};
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  const core::Error state_error = impl_->verify_running(mount_epoch);
++  if (state_error) return state_error;
++  if (!impl_->requests.emplace(request, now).second) return {EALREADY};
++  return {};
++}
++
++core::Error FailStopSupervisor::request_finished(std::uint64_t mount_epoch,
++                                                 std::uint64_t request,
++                                                 MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  const core::Error state_error = impl_->verify_running(mount_epoch);
++  if (state_error) return state_error;
++  if (impl_->requests.erase(request) == 0) return {ENOENT};
++  return {};
++}
++
++core::Error FailStopSupervisor::callback_lost(std::uint64_t mount_epoch,
++                                              MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  const core::Error state_error = impl_->verify_running(mount_epoch);
++  if (state_error) return state_error;
++  const core::Error stopped =
++      impl_->fail_stop(RestartCause::callback_loss, now, false);
++  if (stopped || impl_->restart_at > now) return stopped;
++  return impl_->start_new(now);
++}
++
++core::Error FailStopSupervisor::child_exited(std::uint64_t mount_epoch,
++                                             MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  const core::Error state_error = impl_->verify_running(mount_epoch);
++  if (state_error) return state_error;
++  const core::Error stopped =
++      impl_->fail_stop(RestartCause::child_exit, now, true);
++  if (stopped || impl_->restart_at > now) return stopped;
++  return impl_->start_new(now);
++}
++
++core::Error FailStopSupervisor::poll(MonotonicTime now) {
++  std::lock_guard lock(impl_->mutex);
++  const core::Error time_error = impl_->advance(now);
++  if (time_error) return time_error;
++  if (impl_->state == SupervisorState::restart_wait) {
++    return now >= impl_->restart_at ? impl_->start_new(now) : core::Error{};
++  }
++  if (impl_->state != SupervisorState::running) {
++    return impl_->state == SupervisorState::fail_stopped ? core::Error{EIO}
++                                                         : core::Error{};
++  }
++
++  RestartCause reason = RestartCause::none;
++  if (now - impl_->heartbeat_at >= impl_->config.heartbeat_timeout) {
++    reason = RestartCause::heartbeat_timeout;
++  } else {
++    const bool hung = std::any_of(
++        impl_->requests.begin(), impl_->requests.end(), [&](const auto& item) {
++          return now - item.second >= impl_->config.request_timeout;
++        });
++    if (hung) reason = RestartCause::request_timeout;
++  }
++  if (reason == RestartCause::none) return {};
++  const core::Error stopped = impl_->fail_stop(reason, now, false);
++  if (stopped || impl_->restart_at > now) return stopped;
++  return impl_->start_new(now);
++}
++
++SupervisorState FailStopSupervisor::state() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state;
++}
++
++RestartCause FailStopSupervisor::last_restart_cause() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->cause;
++}
++
++std::uint64_t FailStopSupervisor::mount_epoch() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->mount_epoch;
++}
++
++std::optional<MountInstance> FailStopSupervisor::instance() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->instance;
++}
++
++std::size_t FailStopSupervisor::outstanding_requests() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->requests.size();
++}
++
++std::size_t FailStopSupervisor::requests_failed_with_eio() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->failed_with_eio;
++}
++
++}  // namespace harnessfs::client::supervisor
+diff --git a/tests/cpp/client/locking/hfs-module.cmake b/tests/cpp/client/locking/hfs-module.cmake
+new file mode 100644
+index 0000000..fd7fad2
+--- /dev/null
++++ b/tests/cpp/client/locking/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_locking_contract
++  TYPE TEST
++  SOURCES locking_contract_test.cc
++  MODULE_DEPENDENCIES client_locking
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_locking_contract
++    PROPERTIES LABELS "cpp;unit;client-locking;fencing" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/locking/locking_contract_test.cc b/tests/cpp/client/locking/locking_contract_test.cc
+new file mode 100644
+index 0000000..f0e60a8
+--- /dev/null
++++ b/tests/cpp/client/locking/locking_contract_test.cc
+@@ -0,0 +1,236 @@
++#include <harnessfs/client/locking/locking.hpp>
++
++#include <cerrno>
++#include <cstdint>
++#include <iostream>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace locking = harnessfs::client::locking;
++namespace core = harnessfs::client::core;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++template <class T>
++void expect_error(const core::Result<T>& actual, int error,
++                  std::string_view message) {
++  expect(!actual && actual.error().number == error, message);
++}
++
++void expect_error(core::Error actual, int error, std::string_view message) {
++  expect(actual.number == error, message);
++}
++
++locking::SessionToken connect(locking::SessionLockManager& manager,
++                              std::uint64_t id,
++                              locking::MonotonicTime now = 0) {
++  auto result = manager.connect(id, now);
++  expect(static_cast<bool>(result), "session connects");
++  return result ? result.value() : locking::SessionToken{};
++}
++
++locking::LockResult request(locking::SessionLockManager& manager,
++                            locking::SessionToken token,
++                            const locking::LockAttempt& attempt,
++                            std::string_view message) {
++  auto result = manager.request(token, attempt);
++  expect(static_cast<bool>(result), message);
++  return result ? result.value() : locking::LockResult{};
++}
++
++void conflicts_queue_without_bypassing_an_exclusive_waiter() {
++  locking::SessionLockManager manager(50);
++  const auto first = connect(manager, 1);
++  const auto second = connect(manager, 2);
++  const auto third = connect(manager, 3);
++  const auto fourth = connect(manager, 4);
++  const locking::FileIdentity file{7, 9};
++
++  const auto first_read = request(
++      manager, first,
++      {file, 11, {0, 100}, locking::LockMode::shared, false},
++      "first shared range is granted");
++  const auto second_read = request(
++      manager, second,
++      {file, 22, {50, 100}, locking::LockMode::shared, false},
++      "overlapping shared range is granted");
++  expect(first_read.state == locking::LockState::granted &&
++             second_read.state == locking::LockState::granted,
++         "shared locks coexist");
++
++  const auto nonblocking = manager.request(
++      third, {file, 33, {75, 1}, locking::LockMode::exclusive, false});
++  expect_error(nonblocking, EWOULDBLOCK,
++               "nonblocking exclusive conflict returns EWOULDBLOCK");
++  const auto writer = request(
++      manager, third,
++      {file, 33, {75, 1}, locking::LockMode::exclusive, true},
++      "blocking exclusive conflict is retained");
++  const auto late_reader = request(
++      manager, fourth,
++      {file, 44, {75, 1}, locking::LockMode::shared, true},
++      "later shared request queues behind the writer");
++  expect(writer.state == locking::LockState::waiting &&
++             late_reader.state == locking::LockState::waiting &&
++             manager.pending_count() == 2,
++         "conflicting waiters are FIFO queued");
++
++  expect(!manager.unlock(first, file, 11, {0, 100}),
++         "first reader unlocks");
++  auto writer_state = manager.poll(third, writer.request);
++  expect(writer_state && writer_state.value() == locking::LockState::waiting,
++         "writer remains blocked by the second reader");
++  expect(!manager.unlock(second, file, 22, {50, 100}),
++         "second reader unlocks");
++  writer_state = manager.poll(third, writer.request);
++  auto reader_state = manager.poll(fourth, late_reader.request);
++  expect(writer_state && writer_state.value() == locking::LockState::granted &&
++             reader_state &&
++             reader_state.value() == locking::LockState::waiting,
++         "exclusive waiter is promoted without reader bypass");
++  expect(!manager.unlock(third, file, 33, {75, 1}),
++         "promoted writer unlocks");
++  reader_state = manager.poll(fourth, late_reader.request);
++  expect(reader_state && reader_state.value() == locking::LockState::granted,
++         "next waiter is promoted after conflict disappears");
++}
++
++void range_replacement_and_partial_unlock_are_precise() {
++  locking::SessionLockManager manager(10);
++  const auto session = connect(manager, 10);
++  const locking::FileIdentity file{40, 2};
++
++  request(manager, session,
++          {file, 1, {0, 0}, locking::LockMode::exclusive, false},
++          "lock through EOF is granted");
++  request(manager, session,
++          {file, 1, {20, 10}, locking::LockMode::shared, false},
++          "same owner replaces the requested subrange mode");
++  auto locks = manager.locks();
++  expect(locks.size() == 3 && locks[0].range == locking::ByteRange{0, 20} &&
++             locks[0].mode == locking::LockMode::exclusive &&
++             locks[1].range == locking::ByteRange{20, 10} &&
++             locks[1].mode == locking::LockMode::shared &&
++             locks[2].range == locking::ByteRange{30, 0},
++         "mode replacement splits both sides of the original range");
++
++  expect(!manager.unlock(session, file, 1, {25, 10}),
++         "partial unlock crosses two held segments");
++  locks = manager.locks();
++  expect(locks.size() == 3 && locks[0].range == locking::ByteRange{0, 20} &&
++             locks[1].range == locking::ByteRange{20, 5} &&
++             locks[2].range == locking::ByteRange{35, 0},
++         "partial unlock removes exactly the intersecting bytes");
++  expect_error(manager.unlock(session, file, 1, {25, 10}), ENOENT,
++               "unlocking an already empty subrange is reported");
++
++  const auto overflow = manager.request(
++      session,
++      {file, 1, {UINT64_MAX, 1}, locking::LockMode::shared, false});
++  expect_error(overflow, EOVERFLOW,
++               "a finite range with an unrepresentable end fails closed");
++}
++
++void disconnect_reclaim_rotates_fence_and_preserves_locks() {
++  locking::SessionLockManager manager(50);
++  const auto holder = connect(manager, 20, 100);
++  const auto contender = connect(manager, 21, 100);
++  const locking::FileIdentity file{50, 3};
++  request(manager, holder,
++          {file, 1, {0, 0}, locking::LockMode::exclusive, false},
++          "holder acquires the file lock");
++  const auto waiting = request(
++      manager, contender,
++      {file, 2, {0, 0}, locking::LockMode::exclusive, true},
++      "contender waits for disconnected holder");
++
++  expect(!manager.disconnect(holder, 110), "disconnect starts reclaim grace");
++  expect(!manager.connected(holder) && manager.locks().size() == 1,
++         "disconnected session retains its lock but cannot operate");
++  expect_error(manager.unlock(holder, file, 1, {0, 0}), ENOTCONN,
++               "disconnected token cannot mutate retained locks");
++  auto reclaimed = manager.reclaim(holder, 159);
++  expect(reclaimed && reclaimed.value().fence == holder.fence + 1,
++         "reclaim within grace rotates the fencing token");
++  if (!reclaimed) return;
++  expect_error(manager.poll(holder, 1), ESTALE,
++               "the pre-reclaim token is fenced immediately");
++  const auto retained = manager.locks();
++  expect(retained.size() == 1 && retained[0].session == reclaimed.value(),
++         "retained lock is rebound to the new fence");
++  expect(!manager.unlock(reclaimed.value(), file, 1, {0, 0}),
++         "reclaimed owner releases its retained lock");
++  const auto state = manager.poll(contender, waiting.request);
++  expect(state && state.value() == locking::LockState::granted,
++         "contender is promoted only after reclaimed lock release");
++}
++
++void grace_expiry_and_client_death_fence_before_promotion() {
++  locking::SessionLockManager manager(10);
++  const auto dead = connect(manager, 30, 0);
++  const auto waiting_session = connect(manager, 31, 0);
++  const locking::FileIdentity file{60, 4};
++  request(manager, dead,
++          {file, 1, {0, 10}, locking::LockMode::exclusive, false},
++          "expiring client holds a lock");
++  const auto waiter = request(
++      manager, waiting_session,
++      {file, 2, {0, 10}, locking::LockMode::exclusive, true},
++      "second client waits");
++  expect(!manager.disconnect(dead, 5), "client enters grace");
++  expect(manager.expire(14) == 0, "lock remains fenced by unexpired grace");
++  expect(manager.expire(15) == 1, "deadline fences the missing client");
++  auto state = manager.poll(waiting_session, waiter.request);
++  expect(state && state.value() == locking::LockState::granted,
++         "waiter promotes only after the missing client is fenced");
++  expect_error(manager.reclaim(dead, 15), ESTALE,
++               "expired client cannot reclaim an old token");
++
++  auto replacement = manager.connect(dead.session, 16);
++  expect(replacement && replacement.value().fence != dead.fence,
++         "session ID reuse receives a distinct fence");
++  expect_error(manager.unlock(dead, file, 1, {0, 10}), ESTALE,
++               "dead token cannot affect a later lock owner");
++
++  const auto doomed = connect(manager, 32, 20);
++  const locking::FileIdentity other{61, 1};
++  request(manager, doomed,
++          {other, 3, {0, 1}, locking::LockMode::exclusive, false},
++          "doomed client acquires another lock");
++  const auto survivor = request(
++      manager, waiting_session,
++      {other, 4, {0, 1}, locking::LockMode::exclusive, true},
++      "survivor queues behind doomed client");
++  expect(!manager.client_died(doomed),
++         "reported client death fences synchronously");
++  state = manager.poll(waiting_session, survivor.request);
++  expect(state && state.value() == locking::LockState::granted,
++         "client death releases locks before waiter promotion");
++  expect_error(manager.client_died(doomed), ESTALE,
++               "duplicate death notice cannot reuse authority");
++}
++
++}  // namespace
++
++int main() {
++  conflicts_queue_without_bypassing_an_exclusive_waiter();
++  range_replacement_and_partial_unlock_are_precise();
++  disconnect_reclaim_rotates_fence_and_preserves_locks();
++  grace_expiry_and_client_death_fence_before_promotion();
++  if (failures != 0) {
++    std::cerr << failures << " client locking contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "client locking contract passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/client/supervisor/hfs-module.cmake b/tests/cpp/client/supervisor/hfs-module.cmake
+new file mode 100644
+index 0000000..9e049bf
+--- /dev/null
++++ b/tests/cpp/client/supervisor/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_supervisor_contract
++  TYPE TEST
++  SOURCES supervisor_contract_test.cc
++  MODULE_DEPENDENCIES client_supervisor
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_supervisor_contract
++    PROPERTIES LABELS "cpp;unit;client-supervisor;mount-smoke" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/supervisor/supervisor_contract_test.cc b/tests/cpp/client/supervisor/supervisor_contract_test.cc
+new file mode 100644
+index 0000000..fd67d49
+--- /dev/null
++++ b/tests/cpp/client/supervisor/supervisor_contract_test.cc
+@@ -0,0 +1,305 @@
++#include <harnessfs/client/supervisor/supervisor.hpp>
++
++#include <cerrno>
++#include <cstdint>
++#include <iostream>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace supervisor = harnessfs::client::supervisor;
++namespace core = harnessfs::client::core;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++void expect_error(core::Error actual, int error, std::string_view message) {
++  expect(actual.number == error, message);
++}
++
++template <class T>
++void expect_error(const core::Result<T>& actual, int error,
++                  std::string_view message) {
++  expect(!actual && actual.error().number == error, message);
++}
++
++class FakeKernel final : public supervisor::KernelCacheControl {
++ public:
++  core::Error invalidate(supervisor::CacheKey key) noexcept override {
++    events.push_back("invalidate:" + std::to_string(key.object));
++    return key.object == failing_object ? core::Error{EIO} : core::Error{};
++  }
++
++  core::Error abort_connection() noexcept override {
++    events.emplace_back("abort");
++    return abort_fails ? core::Error{EIO} : core::Error{};
++  }
++
++  std::uint64_t failing_object{};
++  bool abort_fails{};
++  std::vector<std::string> events;
++};
++
++class FakeMountDriver final : public supervisor::MountDriver {
++ public:
++  core::Result<supervisor::MountInstance> start_mount() override {
++    events.push_back("start:" + std::to_string(next));
++    if (start_error != 0) {
++      return core::Result<supervisor::MountInstance>::failure(start_error);
++    }
++    const std::uint64_t value = next++;
++    return core::Result<supervisor::MountInstance>::success(
++        {value, 100 + value});
++  }
++
++  core::Error stop_mount(supervisor::MountInstance instance) override {
++    events.push_back("stop:" + std::to_string(instance.process));
++    return {stop_error};
++  }
++
++  core::Error abort_connection(std::uint64_t connection) override {
++    events.push_back("abort:" + std::to_string(connection));
++    return {abort_error};
++  }
++
++  std::uint64_t next{1};
++  int start_error{};
++  int stop_error{};
++  int abort_error{};
++  std::vector<std::string> events;
++};
++
++void recall_drains_before_invalidation_and_ack() {
++  auto kernel = std::make_shared<FakeKernel>();
++  auto inode_cache = std::make_shared<core::InodeCache>();
++  const core::Inode inode{7, 3, 9, 10, 0644, 1, 1};
++  expect(!inode_cache->remember(inode), "core inode cache fixture is stored");
++  supervisor::CapabilityCache cache(kernel, inode_cache);
++  const supervisor::CacheAuthority authority{5, 8, 13};
++  const supervisor::CacheKey key{
++      supervisor::CapabilityKind::attributes, inode.number, inode.generation};
++  expect(!cache.restore_callback(authority), "callback channel is established");
++  expect(!cache.install({key, authority, 100}, 10),
++         "term/session/fence-bound grant is installed");
++  auto use = cache.begin_use(key, 20);
++  expect(static_cast<bool>(use), "cache use begins before lease expiry");
++
++  expect_error(cache.recall(1, key), EBUSY,
++               "recall blocks behind in-flight cache use");
++  expect(cache.acknowledged_recall() == 0 && kernel->events.empty(),
++         "blocked recall neither invalidates early nor acknowledges");
++  expect_error(cache.begin_use(key, 21), ESTALE,
++               "recall immediately blocks new cache use");
++  if (use) expect(!cache.finish_use(use.value()), "in-flight use drains");
++  expect(!cache.recall(1, key), "retry completes the drained recall");
++  expect(cache.acknowledged_recall() == 1 && cache.size() == 0 &&
++             kernel->events == std::vector<std::string>{"invalidate:7"},
++         "kernel invalidation precedes the recall ACK");
++  expect_error(inode_cache->find(inode.number, inode.generation), ENOENT,
++               "recall also invalidates user-space inode state");
++  expect(!cache.recall(1, key), "duplicate callback delivery is idempotent");
++
++  expect(!cache.callback_lost(), "drained callback channel closes safely");
++  const supervisor::CacheAuthority replacement{6, 8, 14};
++  expect(!cache.restore_callback(replacement),
++         "replacement callback channel is established");
++  expect(!cache.install({key, replacement, 200}, 30),
++         "replacement channel installs fresh state");
++  expect(!cache.recall(1, key) && cache.acknowledged_recall() == 1 &&
++             kernel->events == std::vector<std::string>{"invalidate:7",
++                                                        "invalidate:7"},
++         "recall sequence restarts per channel without stale ACK aliasing");
++}
++
++void expired_and_wrong_authority_cache_is_never_served() {
++  auto kernel = std::make_shared<FakeKernel>();
++  supervisor::CapabilityCache cache(kernel);
++  const supervisor::CacheAuthority authority{1, 2, 3};
++  const supervisor::CacheKey key{supervisor::CapabilityKind::data, 8, 4};
++  expect(!cache.restore_callback(authority), "expiry callback starts");
++  expect_error(cache.install({key, {2, 2, 3}, 50}, 1), ESTALE,
++               "grant from a different Raft term is rejected");
++  expect(!cache.install({key, authority, 50}, 1),
++         "current authority grant is accepted");
++  expect_error(cache.begin_use(key, 50), ESTALE,
++               "lease is unusable at its exact expiry boundary");
++  expect(cache.size() == 0 &&
++             kernel->events == std::vector<std::string>{"invalidate:8"},
++         "expired cache is invalidated instead of served");
++
++  const supervisor::CacheKey second{
++      supervisor::CapabilityKind::lookup, 9, 1};
++  expect(!cache.install({second, authority, 70}, 5),
++         "second expiring grant is installed");
++  auto expired = cache.expire(70);
++  expect(expired && expired.value() == 1 && cache.size() == 0,
++         "expiry sweep evicts every lease at its boundary");
++}
++
++void callback_loss_clears_state_and_aborts_uninvalidatable_access() {
++  auto kernel = std::make_shared<FakeKernel>();
++  auto inode_cache = std::make_shared<core::InodeCache>();
++  const core::Inode inode{10, 2, 1, 0, 0600, 0, 0};
++  expect(!inode_cache->remember(inode), "callback-loss inode is cached");
++  supervisor::CapabilityCache cache(kernel, inode_cache);
++  const supervisor::CacheAuthority authority{4, 5, 6};
++  const supervisor::CacheKey key{
++      supervisor::CapabilityKind::data, inode.number, inode.generation};
++  expect(!cache.restore_callback(authority), "callback-loss channel starts");
++  expect(!cache.install({key, authority, 100}, 0),
++         "callback-loss grant is cached");
++  auto use = cache.begin_use(key, 1);
++  expect(static_cast<bool>(use), "passthrough-like access is in flight");
++
++  expect(!cache.callback_lost(),
++         "callback loss reaches a safe state via connection abort");
++  expect(!cache.safe_to_serve() && cache.connection_aborted() &&
++             cache.size() == 0 &&
++             kernel->events ==
++                 std::vector<std::string>{"invalidate:10", "abort"},
++         "loss invalidates first and aborts access it cannot drain");
++  expect_error(cache.begin_use(key, 2), ENOTCONN,
++               "no cache can be served after callback loss");
++  expect_error(inode_cache->find(inode.number, inode.generation), ENOENT,
++               "callback loss clears all user-space inode state");
++  expect_error(cache.restore_callback({5, 5, 7}), EBUSY,
++               "new callback authority waits for old in-flight use to end");
++  if (use) expect(!cache.finish_use(use.value()), "old access completes");
++  expect(!cache.restore_callback({5, 5, 7}),
++         "fresh authority reconnects only with an empty cache");
++  expect(cache.safe_to_serve() && !cache.connection_aborted(),
++         "reconnect starts from a clean safe cache");
++  expect(cache.acknowledged_recall() == 0,
++         "a new callback channel starts a new recall sequence");
++
++  const supervisor::CacheKey failing{
++      supervisor::CapabilityKind::attributes, 99, 1};
++  expect(!cache.install({failing, {5, 5, 7}, 100}, 3),
++         "failed-invalidation fixture is installed");
++  kernel->failing_object = 99;
++  expect(!cache.callback_lost(),
++         "failed invalidation is contained by a successful abort");
++  expect(cache.connection_aborted() && !cache.safe_to_serve(),
++         "invalidation failure cannot leave cache service enabled");
++}
++
++void healthy_mount_and_planned_remount_complete() {
++  auto driver = std::make_shared<FakeMountDriver>();
++  supervisor::FailStopSupervisor mount(driver, {100, 20, 5});
++  expect(!mount.start(0), "healthy mount starts");
++  const std::uint64_t first_epoch = mount.mount_epoch();
++  expect(first_epoch == 1 && mount.state() == supervisor::SupervisorState::running,
++         "first mount receives a fencing epoch");
++  expect(!mount.request_started(first_epoch, 1, 2),
++         "healthy request is tracked");
++  expect(!mount.request_finished(first_epoch, 1, 3),
++         "healthy request completes");
++  expect(!mount.heartbeat(first_epoch, 10), "healthy heartbeat advances");
++  expect(!mount.poll(29) && mount.state() == supervisor::SupervisorState::running,
++         "healthy mount stays running");
++
++  expect(!mount.remount(30), "drained planned remount completes");
++  const std::uint64_t second_epoch = mount.mount_epoch();
++  expect(second_epoch == 2 &&
++             driver->events == std::vector<std::string>{
++                                   "start:1", "stop:1", "start:2"},
++         "healthy remount orderly stops then starts a new instance");
++  expect_error(mount.heartbeat(first_epoch, 31), ESTALE,
++               "old mount epoch cannot heartbeat after remount");
++  expect(!mount.stop(32), "healthy remount stops cleanly");
++  expect(mount.state() == supervisor::SupervisorState::stopped &&
++             !mount.transparent_takeover(),
++         "supervisor explicitly makes no transparent takeover claim");
++}
++
++void hung_request_aborts_before_bounded_remount_and_reports_eio() {
++  auto driver = std::make_shared<FakeMountDriver>();
++  supervisor::FailStopSupervisor mount(driver, {100, 10, 5});
++  expect(!mount.start(0), "hung-request mount starts");
++  const std::uint64_t old_epoch = mount.mount_epoch();
++  expect(!mount.request_started(old_epoch, 77, 1),
++         "potentially hung request begins");
++  expect(!mount.poll(10), "request is live before its exact deadline");
++  expect(!mount.poll(11), "deadline triggers safe fail-stop transition");
++  expect(mount.state() == supervisor::SupervisorState::restart_wait &&
++             mount.last_restart_cause() ==
++                 supervisor::RestartCause::request_timeout &&
++             mount.requests_failed_with_eio() == 1 &&
++             driver->events == std::vector<std::string>{
++                                   "start:1", "abort:101", "stop:1"},
++         "hung connection aborts before process stop and pending request EIO");
++  expect(!mount.poll(15) &&
++             mount.state() == supervisor::SupervisorState::restart_wait,
++         "restart respects configured backoff");
++  expect(!mount.poll(16) &&
++             mount.state() == supervisor::SupervisorState::running &&
++             mount.mount_epoch() == old_epoch + 1 &&
++             driver->events.back() == "start:2",
++         "bounded poll remounts with a new fencing epoch");
++  expect_error(mount.request_finished(old_epoch, 77, 17), ESTALE,
++               "late completion from the dead mount is fenced");
++}
++
++void callback_loss_child_exit_and_abort_failure_remain_fail_stop() {
++  auto callback_driver = std::make_shared<FakeMountDriver>();
++  supervisor::FailStopSupervisor callback_mount(callback_driver, {50, 50, 0});
++  expect(!callback_mount.start(0), "callback supervisor starts");
++  const auto callback_epoch = callback_mount.mount_epoch();
++  expect(!callback_mount.callback_lost(callback_epoch, 1),
++         "callback loss aborts and immediately remounts");
++  expect(callback_mount.mount_epoch() == callback_epoch + 1 &&
++             callback_mount.last_restart_cause() ==
++                 supervisor::RestartCause::callback_loss &&
++             callback_driver->events == std::vector<std::string>{
++                                            "start:1", "abort:101", "stop:1",
++                                            "start:2"},
++         "callback-loss remount cannot precede kernel abort");
++
++  auto death_driver = std::make_shared<FakeMountDriver>();
++  supervisor::FailStopSupervisor death_mount(death_driver, {50, 50, 0});
++  expect(!death_mount.start(0), "child-death supervisor starts");
++  expect(!death_mount.child_exited(death_mount.mount_epoch(), 1),
++         "dead child connection is aborted and remounted");
++  expect(death_driver->events == std::vector<std::string>{
++                                     "start:1", "abort:101", "start:2"},
++         "already-dead child is not stopped again");
++
++  auto failed_driver = std::make_shared<FakeMountDriver>();
++  failed_driver->abort_error = EIO;
++  supervisor::FailStopSupervisor failed_mount(failed_driver, {5, 5, 0});
++  expect(!failed_mount.start(0), "abort-failure supervisor starts");
++  expect_error(failed_mount.poll(5), EIO,
++               "failed kernel abort surfaces EIO");
++  expect(failed_mount.state() == supervisor::SupervisorState::fail_stopped &&
++             failed_mount.mount_epoch() == 1 &&
++             failed_driver->events ==
++                 std::vector<std::string>{"start:1", "abort:101"},
++         "uncertain abort never starts an unsafe replacement mount");
++}
++
++}  // namespace
++
++int main() {
++  recall_drains_before_invalidation_and_ack();
++  expired_and_wrong_authority_cache_is_never_served();
++  callback_loss_clears_state_and_aborts_uninvalidatable_access();
++  healthy_mount_and_planned_remount_complete();
++  hung_request_aborts_before_bounded_remount_and_reports_eio();
++  callback_loss_child_exit_and_abort_failure_remain_fail_stop();
++  if (failures != 0) {
++    std::cerr << failures << " client supervisor contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "client supervisor contract passed\n";
++  return 0;
++}

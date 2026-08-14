@@ -1,0 +1,289 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0072",
+  "claim_id": "hfs-c-0072-1786328796-445a4e1673",
+  "integration_id": "master-hfs-c-0072-1786330544-0a41f4d8",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "4cc5d93dbced91d5951bc11c790afd5cf9f1cf7dcbd0da838b43b8f08519be92",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "fbe52e89c2a988456f7e129c9e40056dfda4bce1c208fa7f9ea1800882e9f01f",
+  "handoff_digest": "5436a2200d379f519d26fbe86b667dd7359a4b9b4736e78d1c19ba35af071de4",
+  "worker_claim_sha256": "a330f809c581ce4f3a9400e95675db41e46497388348bc6bba8769096acaa915",
+  "worker_result_sha256": "5671d2847fec3e3bc1404a51144b76a8a6687ea8aa2ac2a0ca1d4dcd5d42c233",
+  "worker_patch_sha256": "3b7e9d8095a046c8dd1ef490138e73d0911590935a085fc3ff4494d4fcafa2b7",
+  "worker_loc_auditor_sha256": "929d0bd8615cb7319a2ec2181fb985723a8276b2a78be3f999b02129703e4d55",
+  "deliverable": "generation-preserving append, truncate, sparse-write, hole-punch, preallocation, and synchronized-open mutation paths",
+  "acceptance": "positive, boundary, retry, and crash histories for `O_TRUNC`, truncate, append, sparse write, hole punch, and every supported `fallocate` mode obey Design §11, never expose an intermediate size/allocation map, and agree with the publication model",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/file/mutation/mutation.hpp",
+    "src/file/mutation/hfs-module.cmake",
+    "src/file/mutation/mutation.cc",
+    "tests/cpp/publication/mutation/hfs-module.cmake",
+    "tests/cpp/publication/mutation/mutation_contract_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/file/mutation/mutation.hpp",
+    "src/file/mutation/hfs-module.cmake",
+    "src/file/mutation/mutation.cc",
+    "tests/cpp/publication/mutation/hfs-module.cmake",
+    "tests/cpp/publication/mutation/mutation_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, authority-pin, LOC-lineage, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable card matched sha256 fbe52e89c2a988456f7e129c9e40056dfda4bce1c208fa7f9ea1800882e9f01f and mode 0444. Handoff, claim, worker result, patch, and worker auditor hashes matched every recursive binding and authority pin. The patch contained exactly the five declared absent paths, every path matched an owned glob, both dependency evidence hashes matched, Git HEAD matched, the frozen canonical source and authority validated, the Blueprint retained structural digest 66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a, HFS-C-0072 remained [_], final evidence/candidate/result were absent, and git apply --check --binary passed before application. The Blueprint raw-byte preimage differed only by controller reordering of the unchanged pending HFS-C-0072 stanza six seconds after materialization; its structural authority bytes, item fields, pending mark, and evidence reference were unchanged."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0072/hfs-c-0072-1786328796-445a4e1673/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0072/hfs-c-0072-1786328796-445a4e1673/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0072/hfs-c-0072-1786328796-445a4e1673/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent LOC auditor reproduced the immutable worker auditor byte-for-byte at sha256 929d0bd8615cb7319a2ec2181fb985723a8276b2a78be3f999b02129703e4d55: additions=1952, deletions=0, total=1952, total<4000, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline controller exact-patch reconstruction, byte/mode comparison, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller.verify_integrated_worker_patch passed. The immutable patch sha256 3b7e9d8095a046c8dd1ef490138e73d0911590935a085fc3ff4494d4fcafa2b7 reconstructed all five canonical files byte-for-byte and executable-mode-for-executable-mode from absent preimages, and git apply --reverse --check --binary passed against the live canonical tree."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-cpp-build.D2pr4j",
+      "exit_code": 0,
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including the new hfs_file_mutation library and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-cpp-unit.oVAnct",
+      "exit_code": 0,
+      "result": "All 28/28 freshly configured and built C++ unit, property, lifecycle, storage, publication, mutation, client, and build-contract tests passed, including module self-registration."
+    },
+    {
+      "profile": "rust-unit-setup",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-rust-unit.grSCmW",
+      "exit_code": 0,
+      "result": "The fresh offline Rust profile built every locked model/tool target and passed all 7/7 registered Rust unit and build-contract tests, producing the fresh tree used by the required model-replay command."
+    },
+    {
+      "profile": "model-replay",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-rust-unit.grSCmW",
+      "exit_code": 0,
+      "result": "Exactly 1/1 rust.model_replay test passed on the fresh Rust build tree."
+    },
+    {
+      "profile": "semantic-mutation-contract",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-V",
+        "-R",
+        "^cpp\\.publication_mutation_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-cpp-unit.oVAnct",
+      "exit_code": 0,
+      "result": "Exactly 1/1 focused mutation contract passed. It covers O_TRUNC protection and retry, truncate shrink/expand, append, sparse and empty writes, allocate, KEEP_SIZE, PUNCH_HOLE|KEEP_SIZE, ZERO_RANGE with and without KEEP_SIZE, COLLAPSE_RANGE, INSERT_RANGE, unsupported and boundary failures, overflow, ENOSPC-before-staging, retry conflict, receipt replay, fencing, abort, every pre/post-publication crash cut, publication-model byte equivalence, and concurrent untorn reads."
+    },
+    {
+      "profile": "mutation-repetition",
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition mutation contract runner>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The freshly built mutation contract passed 1000/1000 consecutive executions, repeating all positive, boundary, retry, crash-cut, model-comparison, and concurrent-observer cases."
+    },
+    {
+      "profile": "mutation-sanitizers",
+      "argv": [
+        "/usr/bin/c++",
+        "<inline ASan/UBSan mutation contract build and execution>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0072-master-sanitize.Iv6gRb",
+      "exit_code": 0,
+      "result": "A separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 build executed the complete mutation contract without compile diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, the single root, topological closure, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact-patch, frozen-source, Blueprint/registry/Gantt ownership, pending-item, and evidence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Master wrote only the five exact patch product/test paths. The frozen source and Git HEAD remained exact. Blueprint sha256 92744df7f4e2c582088846bd39a42c32b669129c3ddd58e8b0a7cc21f9af30e5 retained structural authority digest 66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a; registry sha256 9e963e9261aae57f19427836b9699daac592ca95fcedc8a1372f5ae8e6bec194 retained live generation 20 digest cb902b19378acdce1d4caf7a9ddcee10186ad87ab21a17367823763ddf54f26a, compatible with the card pin. HFS-C-0072 remained [_], final evidence stayed absent, profile_entries remained empty, and Master issued no write to the validation registry, SSOT, final evidence path, or controller-derived Gantt."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "additions": 1952,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4000,
+    "total": 1952,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0072/1786330544-0a41f4d8/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T03:01:01Z"
+}

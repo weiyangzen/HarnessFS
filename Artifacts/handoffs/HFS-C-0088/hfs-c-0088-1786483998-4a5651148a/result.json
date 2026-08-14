@@ -1,0 +1,317 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "benchmarks/adapters/README.md",
+    "benchmarks/adapters/beegfs.v1.json",
+    "benchmarks/adapters/cephfs.v1.json",
+    "benchmarks/adapters/harnessfs-community.v1.json",
+    "benchmarks/adapters/local-nvme.v1.json",
+    "benchmarks/adapters/nfsv4.2.v1.json",
+    "benchmarks/adapters/system_adapter.cc",
+    "benchmarks/adapters/system_adapter.hpp",
+    "benchmarks/environment/community-reference.v1.json",
+    "benchmarks/runner/adapters/main.cc",
+    "tests/benchmark/adapters/adapter_manifest_contract.cmake",
+    "tests/benchmark/adapters/hfs-module.cmake",
+    "tests/benchmark/adapters/system_adapters_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0088-1786483998-4a5651148a",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0088-final.BLsgAo",
+      "result": "Fresh offline Release configuration built the complete registered C++20 product graph to 100%, including the five-system benchmark adapter library and hfs_benchmark_adapter_runner."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0088-final.BLsgAo",
+      "result": "Fresh offline Debug configuration built all product and test targets and passed 101/101 tests, including the five durable adapter fixtures, byte-pinned manifest contract, full Community production flow, and module self-registration isolation."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c0088-final.BLsgAo",
+      "result": "The exact selector passed 3/3 tests: the integrated Community production flow, nonempty durable fixtures and fail-closed scoring for all five adapters, and byte-exact public manifest/compiled-plan binding."
+    }
+  ],
+  "completed_at_epoch": 1786485574,
+  "item_id": "HFS-C-0088",
+  "loc_report": {
+    "additions": 1190,
+    "current_patch": {
+      "additions": 1190,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 74,
+          "deletions": 0,
+          "path": "benchmarks/adapters/README.md"
+        },
+        {
+          "additions": 30,
+          "deletions": 0,
+          "path": "benchmarks/adapters/beegfs.v1.json"
+        },
+        {
+          "additions": 34,
+          "deletions": 0,
+          "path": "benchmarks/adapters/cephfs.v1.json"
+        },
+        {
+          "additions": 28,
+          "deletions": 0,
+          "path": "benchmarks/adapters/harnessfs-community.v1.json"
+        },
+        {
+          "additions": 30,
+          "deletions": 0,
+          "path": "benchmarks/adapters/local-nvme.v1.json"
+        },
+        {
+          "additions": 29,
+          "deletions": 0,
+          "path": "benchmarks/adapters/nfsv4.2.v1.json"
+        },
+        {
+          "additions": 361,
+          "deletions": 0,
+          "path": "benchmarks/adapters/system_adapter.cc"
+        },
+        {
+          "additions": 117,
+          "deletions": 0,
+          "path": "benchmarks/adapters/system_adapter.hpp"
+        },
+        {
+          "additions": 132,
+          "deletions": 0,
+          "path": "benchmarks/environment/community-reference.v1.json"
+        },
+        {
+          "additions": 48,
+          "deletions": 0,
+          "path": "benchmarks/runner/adapters/main.cc"
+        },
+        {
+          "additions": 110,
+          "deletions": 0,
+          "path": "tests/benchmark/adapters/adapter_manifest_contract.cmake"
+        },
+        {
+          "additions": 37,
+          "deletions": 0,
+          "path": "tests/benchmark/adapters/hfs-module.cmake"
+        },
+        {
+          "additions": 160,
+          "deletions": 0,
+          "path": "tests/benchmark/adapters/system_adapters_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "f1e5bf318ace281e56e201f786ea05136f31f841c9ba89a528503ed894926147"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1190,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 74,
+            "deletions": 0,
+            "path": "benchmarks/adapters/README.md"
+          },
+          {
+            "additions": 30,
+            "deletions": 0,
+            "path": "benchmarks/adapters/beegfs.v1.json"
+          },
+          {
+            "additions": 34,
+            "deletions": 0,
+            "path": "benchmarks/adapters/cephfs.v1.json"
+          },
+          {
+            "additions": 28,
+            "deletions": 0,
+            "path": "benchmarks/adapters/harnessfs-community.v1.json"
+          },
+          {
+            "additions": 30,
+            "deletions": 0,
+            "path": "benchmarks/adapters/local-nvme.v1.json"
+          },
+          {
+            "additions": 29,
+            "deletions": 0,
+            "path": "benchmarks/adapters/nfsv4.2.v1.json"
+          },
+          {
+            "additions": 361,
+            "deletions": 0,
+            "path": "benchmarks/adapters/system_adapter.cc"
+          },
+          {
+            "additions": 117,
+            "deletions": 0,
+            "path": "benchmarks/adapters/system_adapter.hpp"
+          },
+          {
+            "additions": 132,
+            "deletions": 0,
+            "path": "benchmarks/environment/community-reference.v1.json"
+          },
+          {
+            "additions": 48,
+            "deletions": 0,
+            "path": "benchmarks/runner/adapters/main.cc"
+          },
+          {
+            "additions": 110,
+            "deletions": 0,
+            "path": "tests/benchmark/adapters/adapter_manifest_contract.cmake"
+          },
+          {
+            "additions": 37,
+            "deletions": 0,
+            "path": "tests/benchmark/adapters/hfs-module.cmake"
+          },
+          {
+            "additions": 160,
+            "deletions": 0,
+            "path": "tests/benchmark/adapters/system_adapters_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "f1e5bf318ace281e56e201f786ea05136f31f841c9ba89a528503ed894926147",
+        "total": 1190
+      }
+    ],
+    "files": [
+      {
+        "additions": 74,
+        "deletions": 0,
+        "path": "benchmarks/adapters/README.md"
+      },
+      {
+        "additions": 30,
+        "deletions": 0,
+        "path": "benchmarks/adapters/beegfs.v1.json"
+      },
+      {
+        "additions": 34,
+        "deletions": 0,
+        "path": "benchmarks/adapters/cephfs.v1.json"
+      },
+      {
+        "additions": 28,
+        "deletions": 0,
+        "path": "benchmarks/adapters/harnessfs-community.v1.json"
+      },
+      {
+        "additions": 30,
+        "deletions": 0,
+        "path": "benchmarks/adapters/local-nvme.v1.json"
+      },
+      {
+        "additions": 29,
+        "deletions": 0,
+        "path": "benchmarks/adapters/nfsv4.2.v1.json"
+      },
+      {
+        "additions": 361,
+        "deletions": 0,
+        "path": "benchmarks/adapters/system_adapter.cc"
+      },
+      {
+        "additions": 117,
+        "deletions": 0,
+        "path": "benchmarks/adapters/system_adapter.hpp"
+      },
+      {
+        "additions": 132,
+        "deletions": 0,
+        "path": "benchmarks/environment/community-reference.v1.json"
+      },
+      {
+        "additions": 48,
+        "deletions": 0,
+        "path": "benchmarks/runner/adapters/main.cc"
+      },
+      {
+        "additions": 110,
+        "deletions": 0,
+        "path": "tests/benchmark/adapters/adapter_manifest_contract.cmake"
+      },
+      {
+        "additions": 37,
+        "deletions": 0,
+        "path": "tests/benchmark/adapters/hfs-module.cmake"
+      },
+      {
+        "additions": 160,
+        "deletions": 0,
+        "path": "tests/benchmark/adapters/system_adapters_contract_test.cc"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "1a5021283980b13938021fa4b4666c12475901afdb97adabda698f4366f42bf8",
+    "planned_max": 4500,
+    "total": 1190
+  },
+  "patch_sha256": "f1e5bf318ace281e56e201f786ea05136f31f841c9ba89a528503ed894926147",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786483998-4a5651148a",
+  "schema_version": 2,
+  "spec_digest": "39eb0791a3c8ec7acefaeb073ae877ed016e75d7e237704a6292bfde272b4497",
+  "status": "self_tested",
+  "validation_registry_digest": "f50ffc84472e7bf9cea8e34d9fb867f6650de9221a709649eb1a8dfb11d4deed"
+}

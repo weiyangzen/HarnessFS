@@ -1,0 +1,292 @@
+{
+  "acceptance": "files with REP2 manifests remain consistent after either payload-domain loss and expose the documented quorum/read state",
+  "authority": {
+    "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+    "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+    "blueprint_generation": 10,
+    "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af"
+  },
+  "coverage_summary": {
+    "cases": 4,
+    "metadata_modes": 2,
+    "payload_domains": 2,
+    "symmetric_payload_loss": true
+  },
+  "decision": {
+    "basis": "all four metadata-mode by payload-domain cases preserve the committed identity, never return unverified bytes, and expose the exact separated quorum, readability, writability, protection, and self-heal state",
+    "status": "satisfied"
+  },
+  "dependency_evidence": {
+    "HFS-C-0025": "sha256:1a33e27790b88c0b731862a321ce155198006bf78badc0d2e4c003b6ec419944@Artifacts/evidence/HFS-C-0025/acceptance.yaml",
+    "HFS-C-0026": "sha256:f538ae0b3db1b13ce108890bbb9986c5dce5b1ae8729c089cc485a5774efd713@Artifacts/evidence/HFS-C-0026/acceptance.yaml",
+    "HFS-C-0040": "sha256:443fafd8fe263a2caec8a78508253fa5f703ba2428bef5c9a4c7c82811db7123@Artifacts/evidence/HFS-C-0040/acceptance.yaml"
+  },
+  "design_reference": "HarnessFS Design Specification section 12.1 gate 14",
+  "failure_matrix": [
+    {
+      "case_id": "two_of_two_cp-loss-storage_a",
+      "file_state": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "publication_allowed": false,
+        "read_state": "stopped_no_metadata_quorum",
+        "readable": false,
+        "unverified_bytes_returned": false,
+        "writable": false
+      },
+      "lost_payload_domain": "storage_a",
+      "metadata": {
+        "namespace_mutations_allowed": false,
+        "quorum_available": false,
+        "quorum_required": 2,
+        "reachable_voters": 1,
+        "voters": 2
+      },
+      "metadata_mode": "two_of_two_cp",
+      "payload": {
+        "payload_decodable": true,
+        "protection_satisfied": false,
+        "rep2_width": 2,
+        "self_heals_in_place": false,
+        "verified_survivors": 1
+      },
+      "recovery": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "metadata_quorum_available": true,
+        "publication_allowed": true,
+        "readable": true,
+        "replicas_reverified": 2,
+        "returned_payload_domain": "storage_a",
+        "writable": true
+      },
+      "surviving_payload_domain": "storage_b"
+    },
+    {
+      "case_id": "two_of_two_cp-loss-storage_b",
+      "file_state": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "publication_allowed": false,
+        "read_state": "stopped_no_metadata_quorum",
+        "readable": false,
+        "unverified_bytes_returned": false,
+        "writable": false
+      },
+      "lost_payload_domain": "storage_b",
+      "metadata": {
+        "namespace_mutations_allowed": false,
+        "quorum_available": false,
+        "quorum_required": 2,
+        "reachable_voters": 1,
+        "voters": 2
+      },
+      "metadata_mode": "two_of_two_cp",
+      "payload": {
+        "payload_decodable": true,
+        "protection_satisfied": false,
+        "rep2_width": 2,
+        "self_heals_in_place": false,
+        "verified_survivors": 1
+      },
+      "recovery": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "metadata_quorum_available": true,
+        "publication_allowed": true,
+        "readable": true,
+        "replicas_reverified": 2,
+        "returned_payload_domain": "storage_b",
+        "writable": true
+      },
+      "surviving_payload_domain": "storage_a"
+    },
+    {
+      "case_id": "independent_witness-loss-storage_a",
+      "file_state": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "publication_allowed": false,
+        "read_state": "degraded_verified_replica",
+        "readable": true,
+        "unverified_bytes_returned": false,
+        "writable": false
+      },
+      "lost_payload_domain": "storage_a",
+      "metadata": {
+        "namespace_mutations_allowed": true,
+        "quorum_available": true,
+        "quorum_required": 2,
+        "reachable_voters": 2,
+        "voters": 3
+      },
+      "metadata_mode": "independent_witness",
+      "payload": {
+        "payload_decodable": true,
+        "protection_satisfied": false,
+        "rep2_width": 2,
+        "self_heals_in_place": false,
+        "verified_survivors": 1
+      },
+      "recovery": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "metadata_quorum_available": true,
+        "publication_allowed": true,
+        "readable": true,
+        "replicas_reverified": 2,
+        "returned_payload_domain": "storage_a",
+        "writable": true
+      },
+      "surviving_payload_domain": "storage_b"
+    },
+    {
+      "case_id": "independent_witness-loss-storage_b",
+      "file_state": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "publication_allowed": false,
+        "read_state": "degraded_verified_replica",
+        "readable": true,
+        "unverified_bytes_returned": false,
+        "writable": false
+      },
+      "lost_payload_domain": "storage_b",
+      "metadata": {
+        "namespace_mutations_allowed": true,
+        "quorum_available": true,
+        "quorum_required": 2,
+        "reachable_voters": 2,
+        "voters": 3
+      },
+      "metadata_mode": "independent_witness",
+      "payload": {
+        "payload_decodable": true,
+        "protection_satisfied": false,
+        "rep2_width": 2,
+        "self_heals_in_place": false,
+        "verified_survivors": 1
+      },
+      "recovery": {
+        "committed_bytes_unchanged": true,
+        "committed_generation_unchanged": true,
+        "committed_manifest_root_unchanged": true,
+        "metadata_quorum_available": true,
+        "publication_allowed": true,
+        "readable": true,
+        "replicas_reverified": 2,
+        "returned_payload_domain": "storage_b",
+        "writable": true
+      },
+      "surviving_payload_domain": "storage_a"
+    }
+  ],
+  "invariants": [
+    "a manifest block is committed only after durable receipts from both distinct payload domains",
+    "one verified REP2 survivor preserves decodability but does not by itself establish metadata-authorized readability",
+    "reads require both metadata quorum and at least one verified replica",
+    "loss of either payload domain freezes file publication until both replicas are protected again",
+    "namespace-only mutations may continue only in the independent-witness mode that retains metadata quorum",
+    "the committed manifest root, generation, and bytes do not change across loss or recovery",
+    "the two-node topology cannot self-heal in place while either payload domain is absent",
+    "unverified bytes are never returned"
+  ],
+  "item_id": "HFS-C-0059",
+  "schema": "harnessfs.community.rep2-manifest-recovery-evidence.v1",
+  "schema_version": 1,
+  "scope": {
+    "durable_receipts_required": 2,
+    "manifest_protection": "REP2",
+    "payload_domains": [
+      "storage_a",
+      "storage_b"
+    ],
+    "read_admission": "metadata_quorum_and_at_least_one_verified_replica",
+    "storage_nodes": 2,
+    "verified_replicas_required_for_read": 1
+  },
+  "source_bindings": [
+    {
+      "path": "include/harnessfs/manifest/manifest.hpp",
+      "role": "REP2 manifest protection and commit/read contract",
+      "sha256": "2457609137795e387c6bdb508437aef4698c74f4cf49d2628ab5c98a34afc086"
+    },
+    {
+      "path": "src/manifest/manifest.cc",
+      "role": "fully-protected manifest commit enforcement",
+      "sha256": "b529e6faf4e32ae617566c59a7ab9f36d0b8b7517dc538bd045020546160cf52"
+    },
+    {
+      "path": "tests/cpp/manifest/manifest_contract_test.cc",
+      "role": "two-node REP2 receipts, reachability, identity, and fail-closed tests",
+      "sha256": "3d2e9da8e5615ccb1e4e816b08335709e08270ff824cb99cdcc6674d4ee03c94"
+    },
+    {
+      "path": "tests/cpp/distributed/hot/hot_contract_test.cc",
+      "role": "REP2 distinct-domain publication and verified read tests",
+      "sha256": "6fa06a875f270725614f5486161533dec2c6071dcbf86c534e6a0bb60288d50a"
+    },
+    {
+      "path": "tests/fault/failover/failover_history_matrix_test.cc",
+      "role": "2/2 stopped state and independent-witness quorum state",
+      "sha256": "5b8352f05242310f05f5f2f850031c6cba30469520716bcdc1972d88cdc8b185"
+    },
+    {
+      "path": "tests/fault/publication/src/lib.rs",
+      "role": "old-or-new committed-generation crash recovery",
+      "sha256": "f3fd4ed20bc87c4e72a76aaefe969d4ad515ca9386927969d9e2b944d268fe6a"
+    },
+    {
+      "path": "tests/fault/distributed_layout/cold_loss_matrix_test.cc",
+      "role": "exact separated loss-state vocabulary and verified-only survivor oracle",
+      "sha256": "9aa864ae6efe5dee36839043a60b6b144f12f192c09389d79036568e0794872c"
+    }
+  ],
+  "validation_profiles": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "oracle": "exactly rust.publication_crash_matrix passes all 396 crash/restart cases and returns exactly an old or new committed generation",
+      "profile": "fault",
+      "proof_role": "whole committed-generation consistency across publication, checkpoint, and cleaner crashes"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-layout$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "oracle": "the distributed layout tests pass their exact loss subsets, verified-only reconstruction, and fail-closed unavailable or under-policy states",
+      "profile": "distributed-layout",
+      "proof_role": "independent exact readable/writable loss-threshold semantics; REP2-specific proof remains bound to HFS-C-0025 and the manifest/HOT source oracles"
+    }
+  ]
+}

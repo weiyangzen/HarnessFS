@@ -1,0 +1,29 @@
+{
+  "schema_version": "harnessfs.system-adapter.v1",
+  "id": "nfsv4.2",
+  "role": "competitor",
+  "version": "nfs-utils-2.6.4/ubuntu-24.04",
+  "environment": "benchmarks/environment/community-reference.v1.json",
+  "configuration": {
+    "server_backing": "md-raid1-ext4",
+    "export_line": "/srv/hfsbench 10.88.0.10(rw,sync,no_wdelay,no_subtree_check,fsid=42,sec=sys)",
+    "required_stable_members": 2,
+    "mount_options": ["vers=4.2", "proto=tcp", "sync", "noac"],
+    "write_cache": "disabled"
+  },
+  "command_plan": [
+    ["exportfs", "-rav"],
+    ["mount", "-t", "nfs4", "-o", "vers=4.2,proto=tcp,sync,noac", "{server}:/bench", "{mount}"],
+    ["nfsstat", "--zero"],
+    ["vmtouch", "-e", "{mount}"],
+    ["blockdev", "--flushbufs", "/dev/md/hfsbench"],
+    ["tshark", "-r", "{capture}", "-Y", "nfs.procedure_v4==38 && nfs.write.stable_how==2"],
+    ["exportfs", "-v"]
+  ],
+  "positive_proof": {
+    "stable_write": "fixture fsync response is NFS4_OK and captured WRITE stable_how=FILE_SYNC4 plus COMMIT verifier",
+    "protection": "server backing md.level=raid1 and active_members=2",
+    "metadata": "sync export plus backing ext4 journal and directory fsync verified after remount",
+    "cache_reset": "all commands exit=0, client residency_after=0, server buffers flushed, generation increased"
+  }
+}

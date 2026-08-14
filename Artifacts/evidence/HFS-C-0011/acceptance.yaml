@@ -1,0 +1,218 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0011",
+  "claim_id": "hfs-c-0011-1786321322-703ad3db43",
+  "integration_id": "master-hfs-c-0011-1786321880-7382723d",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "e949b6bd9a143e171815dfea1b895650292c08b527bc9816a94a32442f428333",
+  "handoff_digest": "ab896329fe2cd9f6f3941b6aa33eed6c694a496256b896296c3caf13cf01a792",
+  "worker_claim_sha256": "c70d110ebf736ef66ecd48c297ae76d1fb30cc91f83fb1eb4f9812c850b8b59c",
+  "worker_result_sha256": "b177683f19a225034bff7da7a0c15c01afb53dbfd1700ed5e7f35cc5c2fe95da",
+  "worker_patch_sha256": "fd06a80e25e565e77756b68110639e9fdad74259b946ea7f4cb7308f5eb5c6db",
+  "worker_loc_auditor_sha256": "80eac1c6a45f520ad61efe69c5cdc95d855a4f27508747d0fa58681886025d4b",
+  "deliverable": "checksummed temporary append, durable sealing, immutable 256 MiB segments, record lookup, and verified reads",
+  "acceptance": "a healthy append seals and reads byte-identically; incomplete temporary objects stay invisible, sealed headers/footers delimit every record, and injected header or payload corruption is detected before bytes are returned",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/store/segment/segment.hpp",
+    "src/store/segment/hfs-module.cmake",
+    "src/store/segment/segment.cc",
+    "tests/cpp/store/segment/hfs-module.cmake",
+    "tests/cpp/store/segment/segment_contract_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/store/segment/segment.hpp",
+    "src/store/segment/hfs-module.cmake",
+    "src/store/segment/segment.cc",
+    "tests/cpp/store/segment/hfs-module.cmake",
+    "tests/cpp/store/segment/segment_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/bash",
+        "<inline immutable-card, handoff, authority-pin, ownership, preimage, dependency, source-snapshot, LOC-lineage, deadline, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable card matched sha256 e949b6bd9a143e171815dfea1b895650292c08b527bc9816a94a32442f428333 and mode 0444. Handoff, claim, worker result, patch, and worker auditor hashes matched every binding; all authority pins, five owned changed paths, absent product preimages, Blueprint preimage, three accepted dependency evidence hashes, LOC lineage, deadline, and exact patch applicability passed. The schema-v2 canonical snapshot self-digest matched 55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70 and all 143 declared entries matched current path state, size, and content."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0011-master-cpp-build.qeU8L2",
+      "exit_code": 0,
+      "result": "Fresh Release configure and the aggregate hfs_cpp_build target completed successfully, including the registered hfs_store_segment immutable-segment product library."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0011-master-cpp-unit.r0oMoW",
+      "exit_code": 0,
+      "result": "Fresh Debug configure and complete C++ build passed all 16 CTest cases; cpp.store_segment_contract passed with no failure."
+    },
+    {
+      "profile": "semantic-segment-contract",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "--verbose",
+        "-R",
+        "^cpp\\.store_segment_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0011-master-cpp-unit.r0oMoW",
+      "exit_code": 0,
+      "result": "The isolated segment contract passed. It directly covers multi-record byte-identical lookup/read, temporary discovery invisibility, canonical sealed naming, read-only publication, 256 MiB geometry, per-record checksummed header/footer delimiters, duplicate/empty/oversize/full bounds, abort/destructor cleanup, atomic no-overwrite sealing, temporary payload corruption before publication, and sealed record-header, record-footer, footer-index, and payload corruption before any successful byte return."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0011/hfs-c-0011-1786321322-703ad3db43/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0011/hfs-c-0011-1786321322-703ad3db43/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0011/hfs-c-0011-1786321322-703ad3db43/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent audit reproduced the immutable worker auditor byte-for-byte at sha256 80eac1c6a45f520ad61efe69c5cdc95d855a4f27508747d0fa58681886025d4b: additions=1590, deletions=0, total=1590, total<=4300, total<5000, valid=true, errors=[]."
+    },
+    {
+      "profile": "exact-patch-and-source-inventory",
+      "argv": [
+        "/usr/bin/bash",
+        "<inline exact patch reconstruction, reverse-check, frozen-source verification, and canonical live-inventory comparison>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "A clean temporary reconstruction from the five absent preimages plus the worker patch matched every integrated file byte-for-byte and mode-for-mode, and git apply --reverse --check --binary passed. All 143 frozen source entries remain exact; the live source inventory is exactly their union with accepted HFS-C-0066/HFS-C-0067 successors and the five authorized HFS-C-0011 paths."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, the single root, topological closure, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/bash",
+        "<inline Blueprint, registry, source-snapshot, evidence, item-mark, and unrelated-path verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Blueprint sha256 1107e43f91017bf8a24f4213be1d77103ac57e117d9c50832981c9826fae12fc, registry bytes and embedded digest 380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54, and canonical snapshot bytes remain unchanged. HFS-C-0011 remains [_], final evidence remains absent, and no Master command wrote the derived Gantt; the controller scheduler regenerated that derived file independently during integration."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1590,
+    "deletions": 0,
+    "total": 1590,
+    "planned_max": 4300,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0011/1786321880-7382723d/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T00:37:05Z"
+}

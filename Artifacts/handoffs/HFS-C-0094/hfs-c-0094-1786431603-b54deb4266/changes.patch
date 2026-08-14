@@ -1,0 +1,1195 @@
+diff --git a/include/harnessfs/extensions/control/dispatcher.hpp b/include/harnessfs/extensions/control/dispatcher.hpp
+new file mode 100644
+index 0000000..8cf1485
+--- /dev/null
++++ b/include/harnessfs/extensions/control/dispatcher.hpp
+@@ -0,0 +1,111 @@
++#pragma once
++
++#include <harnessfs/extensions/control/extension.h>
++#include <harnessfs/placement/planner.hpp>
++
++#include <array>
++#include <cstdint>
++#include <span>
++#include <string>
++#include <vector>
++
++namespace harnessfs::extensions::control {
++
++enum class ResultSource : std::uint8_t { community = 1, extension = 2 };
++
++enum class FallbackReason : std::uint8_t {
++  none = 0,
++  absent,
++  quarantined,
++  input_too_large,
++  failed,
++  malformed,
++  over_budget,
++  slow,
++};
++
++struct QueueItem {
++  std::uint64_t ticket{};
++  std::uint64_t enqueue_sequence{};
++  std::uint64_t fencing_epoch{};
++  std::uint32_t credit_cost{};
++  bool cancelled{};
++};
++
++struct ScheduleDecision {
++  hfs_control_schedule_outcome_v1 outcome{HFS_CONTROL_SCHEDULE_NO_WORK};
++  std::size_t selected_index{};
++  std::uint64_t selected_ticket{};
++  std::uint64_t selected_enqueue_sequence{};
++  ResultSource source{ResultSource::community};
++  FallbackReason fallback{FallbackReason::none};
++
++  [[nodiscard]] bool selected() const noexcept {
++    return outcome == HFS_CONTROL_SCHEDULE_SELECTED;
++  }
++};
++
++// Community ordering is the lowest (enqueue_sequence, ticket).  Cancelled and
++// stale-fence items are ineligible.  If that first item lacks credit, later
++// work cannot bypass it.  The extension can only reproduce this decision.
++[[nodiscard]] ScheduleDecision schedule(
++    std::span<const QueueItem> queue, std::uint64_t current_fencing_epoch,
++    std::uint64_t available_credits) noexcept;
++
++struct PlacementTarget {
++  std::uint8_t shard_index{};
++  std::string node_identity;
++  std::string device_identity;
++  friend bool operator==(const PlacementTarget&, const PlacementTarget&) =
++      default;
++};
++
++struct PlacementDecision {
++  bool found{};
++  std::uint32_t pg_index{};
++  std::uint64_t shard_capacity_bytes{};
++  std::vector<PlacementTarget> targets;
++  ResultSource source{ResultSource::community};
++  FallbackReason fallback{FallbackReason::none};
++};
++
++// The Community table remains authoritative.  A hook result is used only when
++// every byte is identical to the requested Community row.
++[[nodiscard]] PlacementDecision lookup_placement(
++    const placement::PlacementTable& table, std::uint32_t pg_index,
++    std::uint64_t map_generation,
++    const std::array<std::uint8_t, 32>& map_identity);
++
++struct Statistics {
++  std::uint64_t calls{};
++  std::uint64_t accepted{};
++  std::uint64_t fallback_absent{};
++  std::uint64_t fallback_quarantined{};
++  std::uint64_t fallback_input_too_large{};
++  std::uint64_t fallback_failed{};
++  std::uint64_t fallback_malformed{};
++  std::uint64_t fallback_over_budget{};
++  std::uint64_t fallback_slow{};
++};
++
++// Monotonic process-local counters suitable for the Community metrics bridge.
++[[nodiscard]] Statistics statistics() noexcept;
++
++// RAII registration for an item-local in-process extension translation unit.
++class Registration {
++ public:
++  explicit Registration(const hfs_control_extension_v1& extension) noexcept;
++  ~Registration();
++  Registration(const Registration&) = delete;
++  Registration& operator=(const Registration&) = delete;
++
++  [[nodiscard]] hfs_control_extension_status_v1 status() const noexcept;
++  [[nodiscard]] bool registered() const noexcept;
++
++ private:
++  hfs_control_extension_handle_v1 handle_{};
++  hfs_control_extension_status_v1 status_{
++      HFS_CONTROL_EXTENSION_INVALID_ARGUMENT};
++};
++
++}  // namespace harnessfs::extensions::control
+diff --git a/include/harnessfs/extensions/control/extension.h b/include/harnessfs/extensions/control/extension.h
+new file mode 100644
+index 0000000..889663c
+--- /dev/null
++++ b/include/harnessfs/extensions/control/extension.h
+@@ -0,0 +1,164 @@
++#ifndef HARNESSFS_EXTENSIONS_CONTROL_EXTENSION_H
++#define HARNESSFS_EXTENSIONS_CONTROL_EXTENSION_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Stable, allocation-free control/placement extension ABI.
++ *
++ * The caller owns requests and results.  An extension may retain neither.
++ * The descriptor is copied at registration; its context remains borrowed until
++ * hfs_control_extension_unregister_v1 returns.  Calls are synchronous and no
++ * exception, allocator ownership, or independently authoritative decision may
++ * cross this boundary.
++ */
++#define HFS_CONTROL_EXTENSION_ABI_V1 UINT32_C(0x00010000)
++#define HFS_CONTROL_MAX_QUEUE_CANDIDATES_V1 UINT32_C(64)
++#define HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1 UINT32_C(6)
++#define HFS_CONTROL_MAX_IDENTITY_BYTES_V1 UINT32_C(128)
++#define HFS_CONTROL_MAX_WORK_BUDGET_V1 UINT32_C(4096)
++#define HFS_CONTROL_MAX_CALL_NANOSECONDS_V1 UINT64_C(10000000)
++
++typedef int32_t hfs_control_extension_status_v1;
++#define HFS_CONTROL_EXTENSION_OK INT32_C(0)
++#define HFS_CONTROL_EXTENSION_INVALID_ARGUMENT INT32_C(1)
++#define HFS_CONTROL_EXTENSION_INCOMPATIBLE INT32_C(2)
++#define HFS_CONTROL_EXTENSION_ALREADY_REGISTERED INT32_C(3)
++#define HFS_CONTROL_EXTENSION_NOT_REGISTERED INT32_C(4)
++#define HFS_CONTROL_EXTENSION_BUSY INT32_C(5)
++
++typedef uint32_t hfs_control_schedule_outcome_v1;
++#define HFS_CONTROL_SCHEDULE_SELECTED UINT32_C(1)
++#define HFS_CONTROL_SCHEDULE_NO_WORK UINT32_C(2)
++
++typedef uint32_t hfs_control_queue_flags_v1;
++#define HFS_CONTROL_QUEUE_CANCELLED UINT32_C(1)
++
++typedef struct hfs_control_queue_candidate_v1 {
++  uint64_t ticket;
++  uint64_t enqueue_sequence;
++  uint64_t fencing_epoch;
++  uint32_t credit_cost;
++  hfs_control_queue_flags_v1 flags;
++} hfs_control_queue_candidate_v1;
++
++typedef struct hfs_control_schedule_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t candidate_count;
++  uint32_t reserved0;
++  uint64_t current_fencing_epoch;
++  uint64_t available_credits;
++  hfs_control_queue_candidate_v1
++      candidates[HFS_CONTROL_MAX_QUEUE_CANDIDATES_V1];
++  uint8_t reserved[32];
++} hfs_control_schedule_request_v1;
++
++typedef struct hfs_control_schedule_result_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  hfs_control_schedule_outcome_v1 outcome;
++  uint32_t selected_index;
++  uint32_t work_used;
++  uint32_t reserved0;
++  uint64_t selected_ticket;
++  uint64_t selected_enqueue_sequence;
++  uint8_t reserved[32];
++} hfs_control_schedule_result_v1;
++
++typedef struct hfs_control_placement_request_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t pg_index;
++  uint32_t target_capacity;
++  uint64_t map_generation;
++  uint8_t map_identity[32];
++  uint8_t reserved[32];
++} hfs_control_placement_request_v1;
++
++typedef struct hfs_control_placement_target_v1 {
++  uint32_t node_identity_length;
++  uint32_t device_identity_length;
++  uint32_t shard_index;
++  uint32_t reserved0;
++  uint8_t node_identity[HFS_CONTROL_MAX_IDENTITY_BYTES_V1];
++  uint8_t device_identity[HFS_CONTROL_MAX_IDENTITY_BYTES_V1];
++} hfs_control_placement_target_v1;
++
++typedef struct hfs_control_placement_result_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t pg_index;
++  uint32_t target_count;
++  uint32_t work_used;
++  uint32_t reserved0;
++  uint64_t shard_capacity_bytes;
++  hfs_control_placement_target_v1
++      targets[HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1];
++  uint8_t reserved[32];
++} hfs_control_placement_result_v1;
++
++typedef int32_t (*hfs_control_schedule_v1_fn)(
++    void* context, const hfs_control_schedule_request_v1* request,
++    hfs_control_schedule_result_v1* result);
++typedef int32_t (*hfs_control_placement_lookup_v1_fn)(
++    void* context, const hfs_control_placement_request_v1* request,
++    hfs_control_placement_result_v1* result);
++
++typedef struct hfs_control_extension_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint32_t flags;
++  uint32_t control_work_budget;
++  uint32_t placement_work_budget;
++  uint32_t reserved0;
++  uint64_t maximum_call_nanoseconds;
++  void* context;
++  hfs_control_schedule_v1_fn schedule;
++  hfs_control_placement_lookup_v1_fn placement_lookup;
++  uint8_t reserved[32];
++} hfs_control_extension_v1;
++
++typedef struct hfs_control_extension_handle_v1 {
++  uint32_t struct_size;
++  uint32_t abi_version;
++  uint64_t generation;
++  uint8_t reserved[16];
++} hfs_control_extension_handle_v1;
++
++#define HFS_CONTROL_QUEUE_CANDIDATE_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_queue_candidate_v1))
++#define HFS_CONTROL_SCHEDULE_REQUEST_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_schedule_request_v1))
++#define HFS_CONTROL_SCHEDULE_RESULT_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_schedule_result_v1))
++#define HFS_CONTROL_PLACEMENT_REQUEST_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_placement_request_v1))
++#define HFS_CONTROL_PLACEMENT_TARGET_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_placement_target_v1))
++#define HFS_CONTROL_PLACEMENT_RESULT_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_placement_result_v1))
++#define HFS_CONTROL_EXTENSION_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_extension_v1))
++#define HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE \
++  ((uint32_t)sizeof(hfs_control_extension_handle_v1))
++
++/* On every registration failure, handle is initialized with generation zero. */
++hfs_control_extension_status_v1 hfs_control_extension_register_v1(
++    const hfs_control_extension_v1* extension,
++    hfs_control_extension_handle_v1* handle);
++
++/* Waits for all borrowed-context calls to finish before returning success. */
++hfs_control_extension_status_v1 hfs_control_extension_unregister_v1(
++    const hfs_control_extension_handle_v1* handle);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/src/extensions/control/HFS-C-0094/dispatcher.cc b/src/extensions/control/HFS-C-0094/dispatcher.cc
+new file mode 100644
+index 0000000..d3f6626
+--- /dev/null
++++ b/src/extensions/control/HFS-C-0094/dispatcher.cc
+@@ -0,0 +1,459 @@
++#include <harnessfs/extensions/control/dispatcher.hpp>
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstring>
++#include <limits>
++#include <memory>
++#include <mutex>
++#include <type_traits>
++
++namespace harnessfs::extensions::control {
++namespace {
++
++using Clock = std::chrono::steady_clock;
++
++static_assert(std::is_standard_layout_v<hfs_control_extension_v1>);
++static_assert(std::is_standard_layout_v<hfs_control_schedule_request_v1>);
++static_assert(std::is_standard_layout_v<hfs_control_placement_result_v1>);
++static_assert(sizeof(std::uint32_t) == 4 && sizeof(std::uint64_t) == 8);
++
++template <std::size_t N>
++bool all_zero(const std::uint8_t (&bytes)[N]) noexcept {
++  return std::all_of(std::begin(bytes), std::end(bytes),
++                     [](std::uint8_t byte) { return byte == 0; });
++}
++
++struct State {
++  hfs_control_extension_v1 extension{};
++  std::uint64_t generation{};
++  std::size_t in_flight{};
++  bool closing{};
++  bool quarantined{};
++  std::condition_variable drained;
++};
++
++struct Counters {
++  std::atomic<std::uint64_t> calls{};
++  std::atomic<std::uint64_t> accepted{};
++  std::atomic<std::uint64_t> absent{};
++  std::atomic<std::uint64_t> quarantined{};
++  std::atomic<std::uint64_t> input_too_large{};
++  std::atomic<std::uint64_t> failed{};
++  std::atomic<std::uint64_t> malformed{};
++  std::atomic<std::uint64_t> over_budget{};
++  std::atomic<std::uint64_t> slow{};
++};
++
++std::mutex registry_mutex;
++std::shared_ptr<State> registered;
++std::uint64_t next_generation{1};
++Counters counters;
++thread_local State* calling_state{};
++
++void count(FallbackReason reason) noexcept {
++  switch (reason) {
++    case FallbackReason::none: break;
++    case FallbackReason::absent: ++counters.absent; break;
++    case FallbackReason::quarantined: ++counters.quarantined; break;
++    case FallbackReason::input_too_large: ++counters.input_too_large; break;
++    case FallbackReason::failed: ++counters.failed; break;
++    case FallbackReason::malformed: ++counters.malformed; break;
++    case FallbackReason::over_budget: ++counters.over_budget; break;
++    case FallbackReason::slow: ++counters.slow; break;
++  }
++}
++
++struct Lease {
++  std::shared_ptr<State> state;
++  FallbackReason unavailable{FallbackReason::absent};
++
++  Lease() = default;
++  Lease(const Lease&) = delete;
++  Lease& operator=(const Lease&) = delete;
++  Lease(Lease&& other) noexcept
++      : state(std::move(other.state)), unavailable(other.unavailable) {}
++  ~Lease() {
++    if (!state) return;
++    std::lock_guard lock(registry_mutex);
++    --state->in_flight;
++    if (state->closing && state->in_flight == 0) state->drained.notify_all();
++  }
++};
++
++Lease acquire(bool control_hook) noexcept {
++  std::lock_guard lock(registry_mutex);
++  Lease lease;
++  if (!registered) return lease;
++  if (registered->quarantined) {
++    lease.unavailable = FallbackReason::quarantined;
++    return lease;
++  }
++  const bool present = control_hook ? registered->extension.schedule != nullptr
++                                    : registered->extension.placement_lookup != nullptr;
++  if (!present) return lease;
++  ++registered->in_flight;
++  lease.state = registered;
++  lease.unavailable = FallbackReason::none;
++  return lease;
++}
++
++void quarantine(const std::shared_ptr<State>& state) noexcept {
++  std::lock_guard lock(registry_mutex);
++  state->quarantined = true;
++}
++
++FallbackReason classify_call(const std::shared_ptr<State>& state,
++                             std::int32_t status, std::uint32_t work_used,
++                             std::uint32_t work_budget,
++                             Clock::duration elapsed) noexcept {
++  if (status != 0) return FallbackReason::failed;
++  if (work_used > work_budget) return FallbackReason::over_budget;
++  const auto nanoseconds =
++      std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
++  if (nanoseconds < 0 ||
++      static_cast<std::uint64_t>(nanoseconds) >
++          state->extension.maximum_call_nanoseconds) {
++    return FallbackReason::slow;
++  }
++  return FallbackReason::none;
++}
++
++ScheduleDecision community_schedule(std::span<const QueueItem> queue,
++                                    std::uint64_t fence,
++                                    std::uint64_t credits) noexcept {
++  ScheduleDecision answer;
++  std::size_t first = queue.size();
++  for (std::size_t index = 0; index != queue.size(); ++index) {
++    const auto& item = queue[index];
++    if (item.cancelled || item.fencing_epoch != fence || item.ticket == 0 ||
++        item.enqueue_sequence == 0) {
++      continue;
++    }
++    if (first == queue.size() ||
++        std::pair{item.enqueue_sequence, item.ticket} <
++            std::pair{queue[first].enqueue_sequence, queue[first].ticket}) {
++      first = index;
++    }
++  }
++  if (first == queue.size() || queue[first].credit_cost > credits) return answer;
++  answer.outcome = HFS_CONTROL_SCHEDULE_SELECTED;
++  answer.selected_index = first;
++  answer.selected_ticket = queue[first].ticket;
++  answer.selected_enqueue_sequence = queue[first].enqueue_sequence;
++  return answer;
++}
++
++bool valid_schedule_result(const hfs_control_schedule_result_v1& output,
++                           const ScheduleDecision& community,
++                           std::size_t queue_size) noexcept {
++  if (output.struct_size != HFS_CONTROL_SCHEDULE_RESULT_V1_SIZE ||
++      output.abi_version != HFS_CONTROL_EXTENSION_ABI_V1 ||
++      output.reserved0 != 0 || !all_zero(output.reserved) ||
++      (output.outcome != HFS_CONTROL_SCHEDULE_SELECTED &&
++       output.outcome != HFS_CONTROL_SCHEDULE_NO_WORK)) {
++    return false;
++  }
++  if (output.outcome == HFS_CONTROL_SCHEDULE_NO_WORK) {
++    return !community.selected() && output.selected_index == UINT32_MAX &&
++           output.selected_ticket == 0 && output.selected_enqueue_sequence == 0;
++  }
++  return community.selected() && output.selected_index < queue_size &&
++         output.selected_index == community.selected_index &&
++         output.selected_ticket == community.selected_ticket &&
++         output.selected_enqueue_sequence == community.selected_enqueue_sequence;
++}
++
++PlacementDecision community_placement(const placement::PlacementTable& table,
++                                      std::uint32_t pg_index) {
++  PlacementDecision answer;
++  answer.pg_index = pg_index;
++  if (!placement::validate(table) || pg_index >= table.rows.size()) return answer;
++  const auto& row = table.rows[pg_index];
++  if (row.pg_index != pg_index) return answer;
++  answer.found = true;
++  answer.shard_capacity_bytes = row.shard_capacity_bytes;
++  answer.targets.reserve(row.shards.size());
++  for (const auto& shard : row.shards) {
++    answer.targets.push_back({shard.shard_index, shard.node_id, shard.device_id});
++  }
++  return answer;
++}
++
++bool zero_tail(const std::uint8_t* bytes, std::size_t used,
++               std::size_t capacity) noexcept {
++  return std::all_of(bytes + used, bytes + capacity,
++                     [](std::uint8_t value) { return value == 0; });
++}
++
++bool valid_placement_result(const hfs_control_placement_result_v1& output,
++                            const PlacementDecision& community) noexcept {
++  if (output.struct_size != HFS_CONTROL_PLACEMENT_RESULT_V1_SIZE ||
++      output.abi_version != HFS_CONTROL_EXTENSION_ABI_V1 ||
++      output.reserved0 != 0 || !all_zero(output.reserved) || !community.found ||
++      output.pg_index != community.pg_index ||
++      output.target_count != community.targets.size() ||
++      output.target_count > HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1 ||
++      output.shard_capacity_bytes != community.shard_capacity_bytes) {
++    return false;
++  }
++  for (std::size_t index = 0; index != output.target_count; ++index) {
++    const auto& actual = output.targets[index];
++    const auto& expected = community.targets[index];
++    if (actual.reserved0 != 0 || actual.shard_index != expected.shard_index ||
++        actual.node_identity_length != expected.node_identity.size() ||
++        actual.device_identity_length != expected.device_identity.size() ||
++        std::memcmp(actual.node_identity, expected.node_identity.data(),
++                    expected.node_identity.size()) != 0 ||
++        std::memcmp(actual.device_identity, expected.device_identity.data(),
++                    expected.device_identity.size()) != 0 ||
++        !zero_tail(actual.node_identity, actual.node_identity_length,
++                   sizeof(actual.node_identity)) ||
++        !zero_tail(actual.device_identity, actual.device_identity_length,
++                   sizeof(actual.device_identity))) {
++      return false;
++    }
++  }
++  for (std::size_t index = output.target_count;
++       index != HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1; ++index) {
++    const auto* bytes = reinterpret_cast<const std::uint8_t*>(&output.targets[index]);
++    if (!std::all_of(bytes, bytes + sizeof(output.targets[index]),
++                     [](std::uint8_t value) { return value == 0; })) return false;
++  }
++  return true;
++}
++
++}  // namespace
++
++ScheduleDecision schedule(std::span<const QueueItem> queue,
++                          std::uint64_t current_fencing_epoch,
++                          std::uint64_t available_credits) noexcept {
++  auto community = community_schedule(queue, current_fencing_epoch,
++                                      available_credits);
++  if (queue.size() > HFS_CONTROL_MAX_QUEUE_CANDIDATES_V1) {
++    community.fallback = FallbackReason::input_too_large;
++    count(community.fallback);
++    return community;
++  }
++  auto lease = acquire(true);
++  if (!lease.state) {
++    community.fallback = lease.unavailable;
++    count(community.fallback);
++    return community;
++  }
++
++  hfs_control_schedule_request_v1 request{};
++  request.struct_size = HFS_CONTROL_SCHEDULE_REQUEST_V1_SIZE;
++  request.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  request.candidate_count = static_cast<std::uint32_t>(queue.size());
++  request.current_fencing_epoch = current_fencing_epoch;
++  request.available_credits = available_credits;
++  for (std::size_t index = 0; index != queue.size(); ++index) {
++    request.candidates[index] = {queue[index].ticket,
++                                 queue[index].enqueue_sequence,
++                                 queue[index].fencing_epoch,
++                                 queue[index].credit_cost,
++                                 queue[index].cancelled
++                                     ? HFS_CONTROL_QUEUE_CANCELLED
++                                     : UINT32_C(0)};
++  }
++  hfs_control_schedule_result_v1 output{};
++  output.struct_size = HFS_CONTROL_SCHEDULE_RESULT_V1_SIZE;
++  output.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  output.selected_index = UINT32_MAX;
++  ++counters.calls;
++  const auto started = Clock::now();
++  std::int32_t status = -1;
++  auto* previous = calling_state;
++  calling_state = lease.state.get();
++  try {
++    status = lease.state->extension.schedule(lease.state->extension.context,
++                                             &request, &output);
++  } catch (...) {
++    status = -1;
++  }
++  calling_state = previous;
++  auto reason = classify_call(lease.state, status, output.work_used,
++                              lease.state->extension.control_work_budget,
++                              Clock::now() - started);
++  if (reason == FallbackReason::none &&
++      !valid_schedule_result(output, community, queue.size())) {
++    reason = FallbackReason::malformed;
++  }
++  if (reason != FallbackReason::none) {
++    quarantine(lease.state);
++    community.fallback = reason;
++    count(reason);
++    return community;
++  }
++  community.source = ResultSource::extension;
++  ++counters.accepted;
++  return community;
++}
++
++PlacementDecision lookup_placement(
++    const placement::PlacementTable& table, std::uint32_t pg_index,
++    std::uint64_t map_generation,
++    const std::array<std::uint8_t, 32>& map_identity) {
++  auto community = community_placement(table, pg_index);
++  if (!community.found) return community;
++  const bool bounded = community.targets.size() <=
++                           HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1 &&
++                       std::all_of(community.targets.begin(),
++                                   community.targets.end(), [](const auto& target) {
++                                     return target.node_identity.size() <=
++                                                HFS_CONTROL_MAX_IDENTITY_BYTES_V1 &&
++                                            target.device_identity.size() <=
++                                                HFS_CONTROL_MAX_IDENTITY_BYTES_V1;
++                                   });
++  if (!bounded) {
++    community.fallback = FallbackReason::input_too_large;
++    count(community.fallback);
++    return community;
++  }
++  auto lease = acquire(false);
++  if (!lease.state) {
++    community.fallback = lease.unavailable;
++    count(community.fallback);
++    return community;
++  }
++  hfs_control_placement_request_v1 request{};
++  request.struct_size = HFS_CONTROL_PLACEMENT_REQUEST_V1_SIZE;
++  request.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  request.pg_index = pg_index;
++  request.target_capacity = HFS_CONTROL_MAX_PLACEMENT_TARGETS_V1;
++  request.map_generation = map_generation;
++  std::copy(map_identity.begin(), map_identity.end(), request.map_identity);
++  hfs_control_placement_result_v1 output{};
++  output.struct_size = HFS_CONTROL_PLACEMENT_RESULT_V1_SIZE;
++  output.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  ++counters.calls;
++  const auto started = Clock::now();
++  std::int32_t status = -1;
++  auto* previous = calling_state;
++  calling_state = lease.state.get();
++  try {
++    status = lease.state->extension.placement_lookup(
++        lease.state->extension.context, &request, &output);
++  } catch (...) {
++    status = -1;
++  }
++  calling_state = previous;
++  auto reason = classify_call(lease.state, status, output.work_used,
++                              lease.state->extension.placement_work_budget,
++                              Clock::now() - started);
++  if (reason == FallbackReason::none &&
++      !valid_placement_result(output, community)) {
++    reason = FallbackReason::malformed;
++  }
++  if (reason != FallbackReason::none) {
++    quarantine(lease.state);
++    community.fallback = reason;
++    count(reason);
++    return community;
++  }
++  community.source = ResultSource::extension;
++  ++counters.accepted;
++  return community;
++}
++
++Statistics statistics() noexcept {
++  return {counters.calls.load(),
++          counters.accepted.load(),
++          counters.absent.load(),
++          counters.quarantined.load(),
++          counters.input_too_large.load(),
++          counters.failed.load(),
++          counters.malformed.load(),
++          counters.over_budget.load(),
++          counters.slow.load()};
++}
++
++Registration::Registration(const hfs_control_extension_v1& extension) noexcept {
++  status_ = hfs_control_extension_register_v1(&extension, &handle_);
++}
++
++Registration::~Registration() {
++  if (registered()) (void)hfs_control_extension_unregister_v1(&handle_);
++}
++
++hfs_control_extension_status_v1 Registration::status() const noexcept {
++  return status_;
++}
++
++bool Registration::registered() const noexcept {
++  return status_ == HFS_CONTROL_EXTENSION_OK && handle_.generation != 0;
++}
++
++}  // namespace harnessfs::extensions::control
++
++extern "C" hfs_control_extension_status_v1 hfs_control_extension_register_v1(
++    const hfs_control_extension_v1* extension,
++    hfs_control_extension_handle_v1* handle) {
++  using namespace harnessfs::extensions::control;
++  if (handle == nullptr) return HFS_CONTROL_EXTENSION_INVALID_ARGUMENT;
++  *handle = {};
++  handle->struct_size = HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE;
++  handle->abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  if (extension == nullptr) return HFS_CONTROL_EXTENSION_INVALID_ARGUMENT;
++  if (extension->struct_size != HFS_CONTROL_EXTENSION_V1_SIZE ||
++      extension->abi_version != HFS_CONTROL_EXTENSION_ABI_V1 ||
++      extension->flags != 0 || extension->reserved0 != 0 ||
++      !all_zero(extension->reserved) ||
++      (extension->schedule == nullptr && extension->placement_lookup == nullptr)) {
++    return HFS_CONTROL_EXTENSION_INCOMPATIBLE;
++  }
++  if (extension->maximum_call_nanoseconds == 0 ||
++      extension->maximum_call_nanoseconds >
++          HFS_CONTROL_MAX_CALL_NANOSECONDS_V1 ||
++      (extension->schedule == nullptr
++           ? extension->control_work_budget != 0
++           : extension->control_work_budget == 0 ||
++                 extension->control_work_budget >
++                     HFS_CONTROL_MAX_WORK_BUDGET_V1) ||
++      (extension->placement_lookup == nullptr
++           ? extension->placement_work_budget != 0
++           : extension->placement_work_budget == 0 ||
++                 extension->placement_work_budget >
++                     HFS_CONTROL_MAX_WORK_BUDGET_V1)) {
++    return HFS_CONTROL_EXTENSION_INCOMPATIBLE;
++  }
++  std::lock_guard lock(registry_mutex);
++  if (registered) return HFS_CONTROL_EXTENSION_ALREADY_REGISTERED;
++  try {
++    auto state = std::make_shared<State>();
++    state->extension = *extension;
++    if (next_generation == std::numeric_limits<std::uint64_t>::max()) {
++      return HFS_CONTROL_EXTENSION_BUSY;
++    }
++    state->generation = next_generation++;
++    handle->generation = state->generation;
++    registered = std::move(state);
++  } catch (...) {
++    return HFS_CONTROL_EXTENSION_BUSY;
++  }
++  return HFS_CONTROL_EXTENSION_OK;
++}
++
++extern "C" hfs_control_extension_status_v1 hfs_control_extension_unregister_v1(
++    const hfs_control_extension_handle_v1* handle) {
++  using namespace harnessfs::extensions::control;
++  if (handle == nullptr ||
++      handle->struct_size != HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE ||
++      handle->abi_version != HFS_CONTROL_EXTENSION_ABI_V1 ||
++      handle->generation == 0 || !all_zero(handle->reserved)) {
++    return HFS_CONTROL_EXTENSION_INVALID_ARGUMENT;
++  }
++  std::unique_lock lock(registry_mutex);
++  if (!registered || registered->generation != handle->generation) {
++    return HFS_CONTROL_EXTENSION_NOT_REGISTERED;
++  }
++  if (calling_state == registered.get()) return HFS_CONTROL_EXTENSION_BUSY;
++  auto state = registered;
++  registered.reset();
++  state->closing = true;
++  state->drained.wait(lock, [&] { return state->in_flight == 0; });
++  return HFS_CONTROL_EXTENSION_OK;
++}
+diff --git a/src/extensions/control/HFS-C-0094/hfs-module.cmake b/src/extensions/control/HFS-C-0094/hfs-module.cmake
+new file mode 100644
+index 0000000..f26f0dd
+--- /dev/null
++++ b/src/extensions/control/HFS-C-0094/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME extension_control_spi
++    TYPE STATIC_LIBRARY
++    SOURCES dispatcher.cc
++    MODULE_DEPENDENCIES placement
++  )
++  target_include_directories(
++    hfs_extension_control_spi
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.c b/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.c
+new file mode 100644
+index 0000000..53da9e5
+--- /dev/null
++++ b/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.c
+@@ -0,0 +1,24 @@
++#include <harnessfs/extensions/control/extension.h>
++
++static int32_t schedule_hook(void* context,
++                             const hfs_control_schedule_request_v1* request,
++                             hfs_control_schedule_result_v1* result) {
++  (void)context;
++  if (request->abi_version != HFS_CONTROL_EXTENSION_ABI_V1) return -1;
++  result->outcome = HFS_CONTROL_SCHEDULE_NO_WORK;
++  result->selected_index = UINT32_MAX;
++  return 0;
++}
++
++int main(void) {
++  hfs_control_extension_v1 extension = {0};
++  hfs_control_extension_handle_v1 handle = {0};
++  extension.struct_size = HFS_CONTROL_EXTENSION_V1_SIZE;
++  extension.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  extension.schedule = schedule_hook;
++  handle.struct_size = HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE;
++  return extension.struct_size == sizeof(extension) &&
++                 handle.struct_size == sizeof(handle)
++             ? 0
++             : 1;
++}
+diff --git a/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.cmake b/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.cmake
+new file mode 100644
+index 0000000..e69ae3a
+--- /dev/null
++++ b/tests/cpp/extensions/control/HFS-C-0094/abi_c11_contract.cmake
+@@ -0,0 +1,21 @@
++if(NOT DEFINED HFS_C_COMPILER OR NOT DEFINED HFS_SOURCE_ROOT OR
++   NOT DEFINED HFS_TEST_SOURCE OR NOT DEFINED HFS_TEST_BINARY)
++  message(FATAL_ERROR "C11 ABI test is missing an input")
++endif()
++
++execute_process(
++  COMMAND "${HFS_C_COMPILER}" -std=c11 -Wall -Wextra -Werror -pedantic-errors
++          -I "${HFS_SOURCE_ROOT}/include" "${HFS_TEST_SOURCE}"
++          -o "${HFS_TEST_BINARY}"
++  RESULT_VARIABLE compile_result
++  OUTPUT_VARIABLE compile_output
++  ERROR_VARIABLE compile_error
++)
++if(NOT compile_result EQUAL 0)
++  message(FATAL_ERROR "C11 ABI compile failed:\n${compile_output}${compile_error}")
++endif()
++
++execute_process(COMMAND "${HFS_TEST_BINARY}" RESULT_VARIABLE run_result)
++if(NOT run_result EQUAL 0)
++  message(FATAL_ERROR "C11 ABI executable failed: ${run_result}")
++endif()
+diff --git a/tests/cpp/extensions/control/HFS-C-0094/control_extension_contract_test.cc b/tests/cpp/extensions/control/HFS-C-0094/control_extension_contract_test.cc
+new file mode 100644
+index 0000000..5e9924e
+--- /dev/null
++++ b/tests/cpp/extensions/control/HFS-C-0094/control_extension_contract_test.cc
+@@ -0,0 +1,323 @@
++#include <harnessfs/extensions/control/dispatcher.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdint>
++#include <cstring>
++#include <iostream>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++#include <thread>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::extensions::control;
++
++int failures{};
++
++void check(bool condition, const char* expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
++
++enum class Behavior { valid, failed, malformed, over_budget, throwing, blocking };
++
++struct Context {
++  std::atomic<unsigned> schedule_calls{};
++  std::atomic<unsigned> placement_calls{};
++  Behavior behavior{Behavior::valid};
++  PlacementDecision placement;
++  std::mutex mutex;
++  std::condition_variable condition;
++  bool entered{};
++  bool release{};
++};
++
++void wait_if_blocked(Context& context) {
++  if (context.behavior != Behavior::blocking) return;
++  std::unique_lock lock(context.mutex);
++  context.entered = true;
++  context.condition.notify_all();
++  context.condition.wait(lock, [&] { return context.release; });
++}
++
++extern "C" std::int32_t schedule_callback(
++    void* opaque, const hfs_control_schedule_request_v1* request,
++    hfs_control_schedule_result_v1* result) {
++  auto& context = *static_cast<Context*>(opaque);
++  ++context.schedule_calls;
++  wait_if_blocked(context);
++  if (context.behavior == Behavior::throwing) throw std::runtime_error("unwind");
++  if (context.behavior == Behavior::failed) return 19;
++  if (context.behavior == Behavior::malformed) {
++    result->struct_size = 1;
++    return 0;
++  }
++  result->work_used = context.behavior == Behavior::over_budget ? 9 : 1;
++  std::uint32_t first = UINT32_MAX;
++  for (std::uint32_t index = 0; index != request->candidate_count; ++index) {
++    const auto& candidate = request->candidates[index];
++    if ((candidate.flags & HFS_CONTROL_QUEUE_CANCELLED) != 0 ||
++        candidate.fencing_epoch != request->current_fencing_epoch ||
++        candidate.ticket == 0 || candidate.enqueue_sequence == 0) {
++      continue;
++    }
++    if (first == UINT32_MAX ||
++        std::pair{candidate.enqueue_sequence, candidate.ticket} <
++            std::pair{request->candidates[first].enqueue_sequence,
++                      request->candidates[first].ticket}) {
++      first = index;
++    }
++  }
++  if (first == UINT32_MAX ||
++      request->candidates[first].credit_cost > request->available_credits) {
++    result->outcome = HFS_CONTROL_SCHEDULE_NO_WORK;
++    result->selected_index = UINT32_MAX;
++    return 0;
++  }
++  result->outcome = HFS_CONTROL_SCHEDULE_SELECTED;
++  result->selected_index = first;
++  result->selected_ticket = request->candidates[first].ticket;
++  result->selected_enqueue_sequence =
++      request->candidates[first].enqueue_sequence;
++  return 0;
++}
++
++extern "C" std::int32_t placement_callback(
++    void* opaque, const hfs_control_placement_request_v1* request,
++    hfs_control_placement_result_v1* result) {
++  auto& context = *static_cast<Context*>(opaque);
++  ++context.placement_calls;
++  if (context.behavior == Behavior::throwing) throw std::runtime_error("unwind");
++  if (context.behavior == Behavior::failed) return 23;
++  result->work_used = context.behavior == Behavior::over_budget ? 9 : 1;
++  result->pg_index = request->pg_index;
++  result->target_count = static_cast<std::uint32_t>(context.placement.targets.size());
++  result->shard_capacity_bytes = context.placement.shard_capacity_bytes;
++  for (std::size_t index = 0; index != context.placement.targets.size(); ++index) {
++    const auto& source = context.placement.targets[index];
++    auto& target = result->targets[index];
++    target.shard_index = source.shard_index;
++    target.node_identity_length = static_cast<std::uint32_t>(source.node_identity.size());
++    target.device_identity_length =
++        static_cast<std::uint32_t>(source.device_identity.size());
++    std::memcpy(target.node_identity, source.node_identity.data(),
++                source.node_identity.size());
++    std::memcpy(target.device_identity, source.device_identity.data(),
++                source.device_identity.size());
++  }
++  return 0;
++}
++
++hfs_control_extension_v1 descriptor(Context& context,
++                                    bool with_placement = true) {
++  hfs_control_extension_v1 extension{};
++  extension.struct_size = HFS_CONTROL_EXTENSION_V1_SIZE;
++  extension.abi_version = HFS_CONTROL_EXTENSION_ABI_V1;
++  extension.control_work_budget = 4;
++  extension.placement_work_budget = with_placement ? 4 : 0;
++  extension.maximum_call_nanoseconds = HFS_CONTROL_MAX_CALL_NANOSECONDS_V1;
++  extension.context = &context;
++  extension.schedule = schedule_callback;
++  extension.placement_lookup = with_placement ? placement_callback : nullptr;
++  return extension;
++}
++
++std::vector<QueueItem> queue() {
++  return {{90, 9, 12, 1, true},
++          {30, 3, 11, 1, false},
++          {20, 2, 12, 7, false},
++          {10, 1, 12, 2, false}};
++}
++
++harnessfs::placement::PlacementTable table() {
++  harnessfs::placement::CompileRequest request;
++  request.policy = harnessfs::placement::Policy::raid5;
++  request.nodes = {{"node-a", {{"device-a", 100}}},
++                   {"node-b", {{"device-b", 100}}},
++                   {"node-c", {{"device-c", 100}}}};
++  auto result = harnessfs::placement::compile(request);
++  CHECK(result);
++  return std::move(result.table);
++}
++
++void community_fallback_preserves_queue_semantics() {
++  auto items = queue();
++  auto result = schedule(items, 12, 9);
++  CHECK(result.selected());
++  CHECK(result.selected_index == 3);
++  CHECK(result.selected_ticket == 10);
++  CHECK(result.source == ResultSource::community);
++  CHECK(result.fallback == FallbackReason::absent);
++
++  result = schedule(items, 12, 1);
++  CHECK(!result.selected());
++  CHECK(result.fallback == FallbackReason::absent);
++
++  items[3].cancelled = true;
++  result = schedule(items, 12, 7);
++  CHECK(result.selected());
++  CHECK(result.selected_ticket == 20);
++
++  std::vector<QueueItem> oversized(65, QueueItem{1, 1, 12, 0, false});
++  result = schedule(oversized, 12, 1);
++  CHECK(result.source == ResultSource::community);
++  CHECK(result.fallback == FallbackReason::input_too_large);
++}
++
++void abi_negotiation_and_registration_ownership() {
++  Context context;
++  const auto placement_table = table();
++  std::array<std::uint8_t, 32> identity{};
++  identity[0] = 7;
++  context.placement = lookup_placement(placement_table, 0, 41, identity);
++  CHECK(context.placement.source == ResultSource::community);
++  auto extension = descriptor(context);
++  hfs_control_extension_handle_v1 handle{};
++
++  auto incompatible = extension;
++  incompatible.abi_version++;
++  CHECK(hfs_control_extension_register_v1(&incompatible, &handle) ==
++        HFS_CONTROL_EXTENSION_INCOMPATIBLE);
++  CHECK(handle.struct_size == HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE);
++  CHECK(handle.abi_version == HFS_CONTROL_EXTENSION_ABI_V1);
++  CHECK(handle.generation == 0);
++
++  CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
++        HFS_CONTROL_EXTENSION_OK);
++  CHECK(handle.generation != 0);
++  hfs_control_extension_handle_v1 second{};
++  CHECK(hfs_control_extension_register_v1(&extension, &second) ==
++        HFS_CONTROL_EXTENSION_ALREADY_REGISTERED);
++  CHECK(second.generation == 0);
++
++  const auto scheduled = schedule(queue(), 12, 9);
++  CHECK(scheduled.source == ResultSource::extension);
++  CHECK(scheduled.selected_ticket == 10);
++
++  const auto placed = lookup_placement(placement_table, 0, 41, identity);
++  CHECK(placed.source == ResultSource::extension);
++  CHECK(placed.targets == context.placement.targets);
++
++  CHECK(hfs_control_extension_unregister_v1(&handle) == HFS_CONTROL_EXTENSION_OK);
++  CHECK(hfs_control_extension_unregister_v1(&handle) ==
++        HFS_CONTROL_EXTENSION_NOT_REGISTERED);
++  CHECK(schedule(queue(), 12, 9).source == ResultSource::community);
++}
++
++void fallback_matrix_and_quarantine() {
++  for (const auto behavior : {Behavior::failed, Behavior::malformed,
++                              Behavior::over_budget, Behavior::throwing}) {
++    Context context;
++    context.behavior = behavior;
++    auto extension = descriptor(context, false);
++    hfs_control_extension_handle_v1 handle{};
++    CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
++          HFS_CONTROL_EXTENSION_OK);
++    const auto fallback = schedule(queue(), 12, 9);
++    CHECK(fallback.source == ResultSource::community);
++    const auto expected = behavior == Behavior::malformed
++                              ? FallbackReason::malformed
++                          : behavior == Behavior::over_budget
++                              ? FallbackReason::over_budget
++                              : FallbackReason::failed;
++    CHECK(fallback.fallback == expected);
++    const auto calls = context.schedule_calls.load();
++    CHECK(schedule(queue(), 12, 9).fallback == FallbackReason::quarantined);
++    CHECK(context.schedule_calls.load() == calls);
++    CHECK(hfs_control_extension_unregister_v1(&handle) ==
++          HFS_CONTROL_EXTENSION_OK);
++  }
++
++  Context slow;
++  auto extension = descriptor(slow, false);
++  extension.maximum_call_nanoseconds = 1;
++  hfs_control_extension_handle_v1 handle{};
++  CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
++        HFS_CONTROL_EXTENSION_OK);
++  const auto fallback = schedule(queue(), 12, 9);
++  CHECK(fallback.source == ResultSource::community);
++  CHECK(fallback.fallback == FallbackReason::slow);
++  CHECK(hfs_control_extension_unregister_v1(&handle) == HFS_CONTROL_EXTENSION_OK);
++}
++
++void unregister_waits_for_concurrent_borrowers() {
++  Context context;
++  context.behavior = Behavior::blocking;
++  auto extension = descriptor(context, false);
++  hfs_control_extension_handle_v1 handle{};
++  CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
++        HFS_CONTROL_EXTENSION_OK);
++
++  std::thread caller([&] { (void)schedule(queue(), 12, 9); });
++  {
++    std::unique_lock lock(context.mutex);
++    context.condition.wait(lock, [&] { return context.entered; });
++  }
++  std::atomic<bool> unregistered{};
++  std::thread owner([&] {
++    CHECK(hfs_control_extension_unregister_v1(&handle) ==
++          HFS_CONTROL_EXTENSION_OK);
++    unregistered = true;
++  });
++  std::this_thread::yield();
++  CHECK(!unregistered.load());
++  {
++    std::lock_guard lock(context.mutex);
++    context.release = true;
++  }
++  context.condition.notify_all();
++  caller.join();
++  owner.join();
++  CHECK(unregistered.load());
++}
++
++void concurrent_dispatch_is_safe_and_metrics_are_monotonic() {
++  Context context;
++  auto extension = descriptor(context, false);
++  hfs_control_extension_handle_v1 handle{};
++  CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
++        HFS_CONTROL_EXTENSION_OK);
++  const auto before = statistics();
++  std::atomic<unsigned> accepted{};
++  std::vector<std::thread> threads;
++  for (unsigned thread = 0; thread != 8; ++thread) {
++    threads.emplace_back([&] {
++      for (unsigned call = 0; call != 100; ++call) {
++        if (schedule(queue(), 12, 9).source == ResultSource::extension) ++accepted;
++      }
++    });
++  }
++  for (auto& thread : threads) thread.join();
++  const auto after = statistics();
++  CHECK(accepted == 800);
++  CHECK(context.schedule_calls == 800);
++  CHECK(after.calls - before.calls == 800);
++  CHECK(after.accepted - before.accepted == 800);
++  CHECK(after.fallback_failed >= before.fallback_failed);
++  CHECK(after.fallback_malformed >= before.fallback_malformed);
++  CHECK(after.fallback_over_budget >= before.fallback_over_budget);
++  CHECK(after.fallback_slow >= before.fallback_slow);
++  CHECK(hfs_control_extension_unregister_v1(&handle) == HFS_CONTROL_EXTENSION_OK);
++}
++
++}  // namespace
++
++int main() {
++  community_fallback_preserves_queue_semantics();
++  abi_negotiation_and_registration_ownership();
++  fallback_matrix_and_quarantine();
++  unregister_waits_for_concurrent_borrowers();
++  concurrent_dispatch_is_safe_and_metrics_are_monotonic();
++  if (failures != 0) std::cerr << failures << " extension contract checks failed\n";
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/extensions/control/HFS-C-0094/hfs-module.cmake b/tests/cpp/extensions/control/HFS-C-0094/hfs-module.cmake
+new file mode 100644
+index 0000000..7e0903e
+--- /dev/null
++++ b/tests/cpp/extensions/control/HFS-C-0094/hfs-module.cmake
+@@ -0,0 +1,33 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  hfs_add_cpp_module(
++    NAME extension_control_spi_contract
++    TYPE TEST
++    SOURCES control_extension_contract_test.cc
++    MODULE_DEPENDENCIES extension_control_spi placement
++  )
++  target_include_directories(
++    hfs_extension_control_spi_contract
++    PRIVATE "${HFS_REPOSITORY_ROOT}/include"
++  )
++  set_tests_properties(
++    cpp.extension_control_spi_contract
++    PROPERTIES
++      LABELS "cpp;unit;extension-control-spi;metrics-integration;placement"
++      TIMEOUT 30
++  )
++
++  find_program(HFS_C0094_C11_COMPILER NAMES cc clang gcc REQUIRED)
++  add_test(
++    NAME extension.control_abi_c11_contract
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_C_COMPILER=${HFS_C0094_C11_COMPILER}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            "-DHFS_TEST_SOURCE=${CMAKE_CURRENT_LIST_DIR}/abi_c11_contract.c"
++            "-DHFS_TEST_BINARY=${CMAKE_CURRENT_BINARY_DIR}/extension-control-abi-c11"
++            -P "${CMAKE_CURRENT_LIST_DIR}/abi_c11_contract.cmake"
++  )
++  set_tests_properties(
++    extension.control_abi_c11_contract
++    PROPERTIES LABELS "cpp;unit;extension-control-spi" TIMEOUT 30
++  )
++endif()

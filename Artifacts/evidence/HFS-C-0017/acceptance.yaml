@@ -1,0 +1,291 @@
+{
+  "acceptance": "a healthy run copies live records, commits locator updates, and reclaims an eligible segment; crashes at every cut point leak at most reclaimable space and never remove reachable data",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/gc/cleaner/cleaner.hpp",
+    "src/gc/cleaner/cleaner.cc",
+    "src/gc/cleaner/hfs-module.cmake",
+    "tests/cpp/gc/cleaner/cleaner_contract_test.cc",
+    "tests/cpp/gc/cleaner/cleaner_fault_test.cc",
+    "tests/cpp/gc/cleaner/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "include/harnessfs/gc/cleaner/cleaner.hpp",
+    "src/gc/cleaner/cleaner.cc",
+    "src/gc/cleaner/hfs-module.cmake",
+    "tests/cpp/gc/cleaner/cleaner_contract_test.cc",
+    "tests/cpp/gc/cleaner/cleaner_fault_test.cc",
+    "tests/cpp/gc/cleaner/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0017-1786335351-dd5c1fd502",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The read-only integration card matched sha256 e7ce7bbe3ee7840b55e88308f99fd26ac100ed47d7072e5b950458c361757c89 and mode 0444. Handoff, claim, worker result, exact patch, and LOC-auditor digests matched every recursive identity, authority, deliverable, acceptance, ownership, command, and LOC binding. All 143 frozen source entries and 245 materialized read-only files matched, Git HEAD was cf74c55552df5fdec8fd51a3b9b6eba870f72030, all four dependency evidence hashes matched, every canonical/saved preimage matched, HFS-C-0017 remained pending, protected outputs were absent, and git apply --check --binary passed for exactly the six owned paths."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0017/hfs-c-0017-1786335351-dd5c1fd502/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0017/hfs-c-0017-1786335351-dd5c1fd502/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0017/hfs-c-0017-1786335351-dd5c1fd502/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 b6d209cdadf417ce465a1427670279df60c955b2c74e19137e06ff74089a034c: additions=1946, deletions=0, total=1946, total<=4600, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline empty-root reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "The immutable patch sha256 af6a27fe51fc81e1191afc12d17689df1a15c8793482d7d36a75fb3642f35595 reconstructed exactly the six declared files. Controller.verify_integrated_worker_patch and git apply --reverse --check --binary both passed, proving canonical bytes and executable modes equal the audited handoff."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0017-master-cpp-build.1T2j3s",
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including the new hfs_gc_cleaner static library and every registered product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0017-master-cpp-unit.V1YqcY",
+      "result": "All 38/38 freshly configured and built C++ unit, property, lifecycle, storage, publication, locator, cleaner, namespace, client, and build-contract tests passed, including cpp.gc_cleaner_contract and cpp.cleaner_fault."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^cleaner-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cleaner-fault",
+      "resolved_build_root": "/tmp/hfs-c-0017-master-cpp-unit.V1YqcY",
+      "result": "Exactly 1/1 cpp.cleaner_fault passed. Real forked children exited at each of the nine durable cut points; every pre-crash reachable record remained reachable, checksummed intent/index replay succeeded, resume completed idempotently, only the old source was reclaimed, normal restart reads passed, and corrupt intent failed closed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.(gc_cleaner_contract|cleaner_fault)$",
+        "--repeat",
+        "until-fail:100"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cleaner-semantic-repetition",
+      "resolved_build_root": "/tmp/hfs-c-0017-master-cpp-unit.V1YqcY",
+      "result": "Both complete cleaner contracts passed 100/100 consecutive executions. Every healthy run copied only live records, durably advanced locators, honored the reader-grace proof, reclaimed exactly the eligible source, and restarted readable; every fault run repeated all nine real process-crash boundaries with no reachable-data loss and only reclaimable temporary space."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<inline warning-clean ASan/UBSan cleaner contracts build and execution>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "cleaner-sanitizers",
+      "resolved_build_root": "/tmp/hfs-c-0017-master-sanitize.pqeSdL",
+      "result": "Separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 builds executed the complete healthy and forked fault contracts with no compile diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, 100-node topological closure, the single HFS-C-0001 root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline granted-path, protected-preimage, derived-Gantt ownership, pending-item, evidence, registry-profile, frozen-source, and unrelated-dirty-state audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-preservation",
+      "result": "Master applied only the six exact patch product/test paths. Blueprint sha256 d8d5f70b13e3853abd8e48a756e2a6fcf072df388b73e4ef64b3aa48a00ed0f8 and registry sha256 53a3088b888c58a8c0de39db410f07bbb9570432222d308e33382264d9439639 retained their exact preimages; all 143 frozen source and 245 materialized read-only files remained exact; HFS-C-0017 stayed pending; final evidence stayed absent; and cleaner-fault stayed absent from the live registry. No Master command targeted the derived Gantt; its observed refresh aligned with the controller state/status refresh, and all unrelated dirty paths were preserved."
+    }
+  ],
+  "deliverable": "restart-safe live-record copying and proof-gated reclamation",
+  "handoff_digest": "fe312fdcb2e09d33b382229ac17491ec1a6ba4d38324bf8beaece989bdb60773",
+  "integration_card_sha256": "e7ce7bbe3ee7840b55e88308f99fd26ac100ed47d7072e5b950458c361757c89",
+  "integration_id": "master-hfs-c-0017-1786336662-d6cb1b1c",
+  "item_id": "HFS-C-0017",
+  "loc_report": {
+    "additions": 1946,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4600,
+    "total": 1946,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0017/1786336662-d6cb1b1c/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "cleaner-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^cleaner-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning temporary segment, index, and cleaner-intent fixtures beneath /tmp; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/gc/cleaner/cleaner.hpp",
+        "include/harnessfs/store/index/index.hpp",
+        "include/harnessfs/store/recovery/recovery.hpp",
+        "include/harnessfs/store/segment/segment.hpp",
+        "src/gc/cleaner/**",
+        "src/store/index/**",
+        "src/store/recovery/**",
+        "src/store/segment/**",
+        "tests/cpp/gc/cleaner/**"
+      ],
+      "oracle": "exit 0; exactly cpp.cleaner_fault passes, proving real process crashes at all nine durable cleaner cut points preserve every reachable record, checksummed intent/index replay and idempotent resume reclaim only the eligible source with no copy temporary left behind, normal restart reads remain exact, and corrupt intent fails closed",
+      "producer": "HFS-C-0017"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "validated_at": "2026-08-10T04:46:18Z",
+  "validation_registry_digest": "6f14ac2964522e123dd0deba7a216ec72e321c85c296388d2b5b091bc81ae656",
+  "worker_claim_sha256": "0990a2d654970755e8ec1bf9ebb7c07b6ea81231a6c4b6cf570e0b1b0c664d4e",
+  "worker_loc_auditor_sha256": "b6d209cdadf417ce465a1427670279df60c955b2c74e19137e06ff74089a034c",
+  "worker_patch_sha256": "af6a27fe51fc81e1191afc12d17689df1a15c8793482d7d36a75fb3642f35595",
+  "worker_result_sha256": "727ab38df0cd5c4a6591c06ae5162cd658abb0d4a49854780bbeeaf699049b3b"
+}

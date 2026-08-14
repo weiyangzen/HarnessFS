@@ -1,0 +1,276 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/raft/checkpoint/checkpoint.hpp",
+    "include/harnessfs/raft/membership/membership.hpp",
+    "src/raft/checkpoint/checkpoint.cc",
+    "src/raft/checkpoint/hfs-module.cmake",
+    "src/raft/membership/hfs-module.cmake",
+    "src/raft/membership/membership.cc",
+    "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc",
+    "tests/cpp/raft/checkpoint/hfs-module.cmake",
+    "tests/cpp/raft/membership/hfs-module.cmake",
+    "tests/cpp/raft/membership/membership_contract_test.cc",
+    "tests/fault/raft/hfs-module.cmake",
+    "tests/fault/raft/raft_fault_matrix_test.cc"
+  ],
+  "claim_id": "hfs-c-0077-1786396370-7dabbbf03a",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    }
+  ],
+  "completed_at_epoch": 1786397340,
+  "item_id": "HFS-C-0077",
+  "loc_report": {
+    "additions": 1628,
+    "current_patch": {
+      "additions": 1628,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 147,
+          "deletions": 0,
+          "path": "include/harnessfs/raft/checkpoint/checkpoint.hpp"
+        },
+        {
+          "additions": 189,
+          "deletions": 0,
+          "path": "include/harnessfs/raft/membership/membership.hpp"
+        },
+        {
+          "additions": 380,
+          "deletions": 0,
+          "path": "src/raft/checkpoint/checkpoint.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/raft/checkpoint/hfs-module.cmake"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/raft/membership/hfs-module.cmake"
+        },
+        {
+          "additions": 276,
+          "deletions": 0,
+          "path": "src/raft/membership/membership.cc"
+        },
+        {
+          "additions": 201,
+          "deletions": 0,
+          "path": "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/raft/checkpoint/hfs-module.cmake"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/raft/membership/hfs-module.cmake"
+        },
+        {
+          "additions": 205,
+          "deletions": 0,
+          "path": "tests/cpp/raft/membership/membership_contract_test.cc"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/fault/raft/hfs-module.cmake"
+        },
+        {
+          "additions": 166,
+          "deletions": 0,
+          "path": "tests/fault/raft/raft_fault_matrix_test.cc"
+        }
+      ],
+      "patch_sha256": "3cc4a884a36b67f43ad85e99a924c6105b3a7b289d3575825410d184b06c9302"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1628,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 147,
+            "deletions": 0,
+            "path": "include/harnessfs/raft/checkpoint/checkpoint.hpp"
+          },
+          {
+            "additions": 189,
+            "deletions": 0,
+            "path": "include/harnessfs/raft/membership/membership.hpp"
+          },
+          {
+            "additions": 380,
+            "deletions": 0,
+            "path": "src/raft/checkpoint/checkpoint.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/raft/checkpoint/hfs-module.cmake"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/raft/membership/hfs-module.cmake"
+          },
+          {
+            "additions": 276,
+            "deletions": 0,
+            "path": "src/raft/membership/membership.cc"
+          },
+          {
+            "additions": 201,
+            "deletions": 0,
+            "path": "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/raft/checkpoint/hfs-module.cmake"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/raft/membership/hfs-module.cmake"
+          },
+          {
+            "additions": 205,
+            "deletions": 0,
+            "path": "tests/cpp/raft/membership/membership_contract_test.cc"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/fault/raft/hfs-module.cmake"
+          },
+          {
+            "additions": 166,
+            "deletions": 0,
+            "path": "tests/fault/raft/raft_fault_matrix_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "3cc4a884a36b67f43ad85e99a924c6105b3a7b289d3575825410d184b06c9302",
+        "total": 1628
+      }
+    ],
+    "files": [
+      {
+        "additions": 147,
+        "deletions": 0,
+        "path": "include/harnessfs/raft/checkpoint/checkpoint.hpp"
+      },
+      {
+        "additions": 189,
+        "deletions": 0,
+        "path": "include/harnessfs/raft/membership/membership.hpp"
+      },
+      {
+        "additions": 380,
+        "deletions": 0,
+        "path": "src/raft/checkpoint/checkpoint.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/raft/checkpoint/hfs-module.cmake"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/raft/membership/hfs-module.cmake"
+      },
+      {
+        "additions": 276,
+        "deletions": 0,
+        "path": "src/raft/membership/membership.cc"
+      },
+      {
+        "additions": 201,
+        "deletions": 0,
+        "path": "tests/cpp/raft/checkpoint/checkpoint_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/raft/checkpoint/hfs-module.cmake"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/raft/membership/hfs-module.cmake"
+      },
+      {
+        "additions": 205,
+        "deletions": 0,
+        "path": "tests/cpp/raft/membership/membership_contract_test.cc"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/fault/raft/hfs-module.cmake"
+      },
+      {
+        "additions": 166,
+        "deletions": 0,
+        "path": "tests/fault/raft/raft_fault_matrix_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "6e7e1744a25f80cac5d61b9a2748be70e4c8cc315c2592174cab345a574394cf",
+    "planned_max": 4400,
+    "total": 1628
+  },
+  "patch_sha256": "3cc4a884a36b67f43ad85e99a924c6105b3a7b289d3575825410d184b06c9302",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786396370-7dabbbf03a",
+  "schema_version": 2,
+  "spec_digest": "fe24f6df49b25f3db389667632ca83f51aebc50f79b50bd9260efb06e17002a1",
+  "status": "self_tested",
+  "validation_registry_digest": "9bb763067d5076858a112ec996c5caffb6fecda9ed59d7a6fd119ec98fe4329c"
+}

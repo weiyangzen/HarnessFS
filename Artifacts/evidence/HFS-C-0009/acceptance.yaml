@@ -1,0 +1,432 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0009",
+  "claim_id": "master-only-hfs-c-0009-1786311429-b462308c",
+  "integration_id": "master-only-hfs-c-0009-1786311429-b462308c",
+  "execution_mode": "master_only",
+  "actor_role": "canonical_master",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 6,
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "validation_registry_digest": "989887f71dc8fed037d4fd1a39fde146c318feadfb89c90e9546eadcdf59aa18",
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "integration_card_sha256": "689840daceb808039d1d7ef3498344d4c6fafe57f6e39479c1c72a956cd05cb0",
+  "deliverable": "integrated M0 acceptance manifest",
+  "acceptance": "arbitrary payload survival, corruption rejection, exhaustive two-to-four-node Community placement/repair certification, arbitrary-`N` plan-only labeling, and byte-identical replay all pass together",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "dependency_evidence": {
+    "HFS-C-0004": {
+      "evidence": "sha256:6f327a8866d9569d2cf16d89968be539a1b40ecf44ff9ebdd2b1410b719c5875@Artifacts/evidence/HFS-C-0004/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0004/acceptance.yaml",
+      "sha256": "6f327a8866d9569d2cf16d89968be539a1b40ecf44ff9ebdd2b1410b719c5875"
+    },
+    "HFS-C-0005": {
+      "evidence": "sha256:2faad8af20645cdf05f60cf888d476b3c9444f6f5a7fb68dcbebf38af5a9f1a9@Artifacts/evidence/HFS-C-0005/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0005/acceptance.yaml",
+      "sha256": "2faad8af20645cdf05f60cf888d476b3c9444f6f5a7fb68dcbebf38af5a9f1a9"
+    },
+    "HFS-C-0007": {
+      "evidence": "sha256:54fca9e72cdca7e00e6e479dcaebcab01d7bb19fb369bd20ae197b24a14678e0@Artifacts/evidence/HFS-C-0007/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0007/acceptance.yaml",
+      "sha256": "54fca9e72cdca7e00e6e479dcaebcab01d7bb19fb369bd20ae197b24a14678e0"
+    },
+    "HFS-C-0065": {
+      "evidence": "sha256:db0668203e89a80aab47a30f6cfc763b0e1bc0f78c37d0da429aa80710ad36be@Artifacts/evidence/HFS-C-0065/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0065/acceptance.yaml",
+      "sha256": "db0668203e89a80aab47a30f6cfc763b0e1bc0f78c37d0da429aa80710ad36be"
+    }
+  },
+  "integration_card_dependency_evidence": {
+    "HFS-C-0004": {
+      "evidence": "sha256:6f327a8866d9569d2cf16d89968be539a1b40ecf44ff9ebdd2b1410b719c5875@Artifacts/evidence/HFS-C-0004/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0004/acceptance.yaml",
+      "sha256": "6f327a8866d9569d2cf16d89968be539a1b40ecf44ff9ebdd2b1410b719c5875"
+    },
+    "HFS-C-0005": {
+      "evidence": "sha256:2faad8af20645cdf05f60cf888d476b3c9444f6f5a7fb68dcbebf38af5a9f1a9@Artifacts/evidence/HFS-C-0005/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0005/acceptance.yaml",
+      "sha256": "2faad8af20645cdf05f60cf888d476b3c9444f6f5a7fb68dcbebf38af5a9f1a9"
+    },
+    "HFS-C-0007": {
+      "evidence": "sha256:5d1536572bada836d45ade6d28aac6728a75681bd3576b372e53eb75111b648c@Artifacts/evidence/HFS-C-0007/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0007/acceptance.yaml",
+      "sha256": "5d1536572bada836d45ade6d28aac6728a75681bd3576b372e53eb75111b648c"
+    },
+    "HFS-C-0065": {
+      "evidence": "sha256:db0668203e89a80aab47a30f6cfc763b0e1bc0f78c37d0da429aa80710ad36be@Artifacts/evidence/HFS-C-0065/acceptance.yaml",
+      "path": "Artifacts/evidence/HFS-C-0065/acceptance.yaml",
+      "sha256": "db0668203e89a80aab47a30f6cfc763b0e1bc0f78c37d0da429aa80710ad36be"
+    }
+  },
+  "dependency_evidence_amendments": {
+    "HFS-C-0007": {
+      "superseded_sha256": "5d1536572bada836d45ade6d28aac6728a75681bd3576b372e53eb75111b648c",
+      "canonical_sha256": "54fca9e72cdca7e00e6e479dcaebcab01d7bb19fb369bd20ae197b24a14678e0",
+      "same_goal_lineage_master_verified": true
+    }
+  },
+  "changed_paths": [],
+  "changed_canonical_product_paths": [],
+  "commands": [
+    {
+      "profile": "immutable-card-authority-and-amended-dependency-preflight",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, authority-preimage, amended-dependency, and protected-surface manifest verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/00-preflight.log",
+      "log_sha256": "af4f41582675f15f3efcbaa21f43a616705d0be54c5290db6d98f38d9b4ecd03",
+      "started_at": "2026-08-09T22:14:39Z",
+      "completed_at": "2026-08-09T22:14:39Z",
+      "oracle": "immutable card, same-goal repair lineage, authority pins, and all current accepted dependencies are valid before testing",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: immutable card sha256 689840daceb808039d1d7ef3498344d4c6fafe57f6e39479c1c72a956cd05cb0 matched; HFS-C-0004, HFS-C-0005, amended HFS-C-0007 sha256 54fca9e72cdca7e00e6e479dcaebcab01d7bb19fb369bd20ae197b24a14678e0, and HFS-C-0065 were accepted and checksum-valid; candidate and final evidence were absent."
+    },
+    {
+      "profile": "planner-unit",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/01-planner-unit.log",
+      "log_sha256": "8d93f4549567f487b9f56834ea0a78977ed829bc26f476fe3deb9f5c45b608cd",
+      "started_at": "2026-08-09T22:14:43Z",
+      "completed_at": "2026-08-09T22:14:43Z",
+      "artifact_policy": "no generated artifacts",
+      "oracle": "exit 0; every discovered planner case passes",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: all 23 discovered planner tests passed."
+    },
+    {
+      "profile": "planner-smoke",
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/02-planner-smoke.log",
+      "log_sha256": "b198ee7f84a707d5bfd7296acebb25b19dc06d2c1cb5c57fbf8da0d1556c6e0d",
+      "started_at": "2026-08-09T22:14:48Z",
+      "completed_at": "2026-08-09T22:14:48Z",
+      "artifact_policy": "stdout evidence only",
+      "oracle": "exit 0; Enterprise raid6 4+2 six-node 18.00-TB sizing calculation only",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: output was HarnessFS Enterprise raid6, COLD 4+2, six storage nodes, 18.00 TB raw."
+    },
+    {
+      "profile": "planner-clean",
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "environment": {},
+      "execution_environment_overlay": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/03-planner-clean.log",
+      "log_sha256": "a29d657493c6ee1d14b086000e5a92ca9bd38732b80e7602699e7dc73d743eb3",
+      "started_at": "2026-08-09T22:14:53Z",
+      "completed_at": "2026-08-09T22:14:53Z",
+      "artifact_policy": "no generated artifacts",
+      "oracle": "exit 0 and empty stdout",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: exit 0 with empty stdout under PYTHONDONTWRITEBYTECODE=1."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/04-cpp-build.log",
+      "log_sha256": "7425e8ecdd265ff62bea4883986ccffec0a013e284e4c663431a12a6b0193008",
+      "started_at": "2026-08-09T22:15:01Z",
+      "completed_at": "2026-08-09T22:15:06Z",
+      "artifact_policy": "build artifacts only beneath <fresh-build-root>/cpp-build; source-tree bytes remain unchanged",
+      "oracle": "exit 0; a clean C++20 configure succeeds and every registered product target in hfs_cpp_build completes",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: clean configure and all hfs_cpp_build product targets completed."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/05-cpp-unit.log",
+      "log_sha256": "e9450af39b7a78848c3ae1c4bdec1855815e4e020161e01ee4577e1efd5b9a61",
+      "started_at": "2026-08-09T22:15:12Z",
+      "completed_at": "2026-08-09T22:15:45Z",
+      "artifact_policy": "build and CTest artifacts only beneath <fresh-build-root>/cpp-unit; source-tree bytes remain unchanged",
+      "oracle": "exit 0; every registered C++ unit and build-contract test passes, including item-local self-registration with shared build files byte-stable",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: all 11 registered C++ unit and build-contract tests passed."
+    },
+    {
+      "profile": "codec-property",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/06-codec-property.log",
+      "log_sha256": "1eda02cf0c424636d02236c2027d14c9283012c8520b8bfd06f5a3166ca0b61b",
+      "started_at": "2026-08-09T22:15:51Z",
+      "completed_at": "2026-08-09T22:16:10Z",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "oracle": "exit 0; exactly the codec-property labeled test passes 256 generated payload cases over REP2, REP3, and all COLD k=2..4/m=1..2 geometries, recovering exact verified bytes for every allowed erasure/corruption assignment and rejecting unverified bytes",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: exactly one test, cpp.codec_property, ran and passed."
+    },
+    {
+      "profile": "placement-property",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/07-placement-property.log",
+      "log_sha256": "3f932d07d9194b7e5e90e6f3d199e355a974de8648d301a6ff4deca63687818c",
+      "started_at": "2026-08-09T22:16:16Z",
+      "completed_at": "2026-08-09T22:16:19Z",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "oracle": "exit 0; exactly cpp.placement_contract passes its exhaustive two-, three-, and four-node capacity grid and its arbitrary-N RAID5/RAID6 property matrix, proving deterministic tables, one shard per node, device and node capacity accounting, width<=6, load error<=1 byte, exact Community N=2..4 certification gates, and plan-only N>=5 authority",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: exactly cpp.placement_contract ran and passed."
+    },
+    {
+      "profile": "repair-flow-property",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.repair_flow_property$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/08-repair-flow-property.log",
+      "log_sha256": "885de0984fb612d5bee3a02920fadd070f81064e9253bef62ef23ceb297b0f80",
+      "started_at": "2026-08-09T22:16:24Z",
+      "completed_at": "2026-08-09T22:16:25Z",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "oracle": "exit 0; exactly cpp.repair_flow_property passes deterministic grouped bipartite placement, survivor and aggregate device-byte proofs, precise infeasibility reasons, exhaustive one/two host/device failure matrices for every supported Community N=2..4 RAID5/RAID6 topology with HOT and COLD layouts, runtime/release signing and tamper rejection, and explicit planning-only rejection of every N>=5 report at all Community gates",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: exactly cpp.repair_flow_property ran and passed."
+    },
+    {
+      "profile": "supporting-rust-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/09-supporting-rust-unit.log",
+      "log_sha256": "4dadd15602e8ad4753dabd5ff0cd11d211aad84441c47e0a6a15d2922adab658",
+      "started_at": "2026-08-09T22:16:35Z",
+      "completed_at": "2026-08-09T22:16:46Z",
+      "artifact_policy": "supporting fresh build and CTest artifacts only beneath <fresh-build-root>/rust-unit; source-tree bytes remain unchanged",
+      "oracle": "exit 0; produce the registered rust-unit tree required by model-replay and pass all registered Rust tests",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: fresh configure/build completed and all 7 registered Rust/build-contract tests passed, including rust.model_replay."
+    },
+    {
+      "profile": "model-replay",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/10-model-replay.log",
+      "log_sha256": "8d404b5fdd4567d0d5518db278a8d02e634b1d79c3bfd6206533df57fca96cf4",
+      "started_at": "2026-08-09T22:16:51Z",
+      "completed_at": "2026-08-09T22:16:51Z",
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit and immutable model fixtures; writes only Cargo and CTest artifacts beneath that fresh build root; source-tree bytes remain unchanged",
+      "oracle": "exit 0; exactly the rust.model_replay test passes byte-identical arbitrary combined-history replay, whole receipted-generation visibility, snapshot/open-pin retention, proof-gated cleanup, stale-authority rejection without mutation, atomic failed-event indexing, and the complete frozen namespace operation/result inventory",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: exactly one test, rust.model_replay, ran and passed."
+    },
+    {
+      "profile": "postflight-canonical-stability",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline protected-SSOT, dependency, final-evidence, candidate-prewrite, and planner-clean verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/11-postflight.log",
+      "log_sha256": "a6cd60aee5fb881c979819214091a5405751c55caba421dd4f8ae7b4d5294620",
+      "started_at": "2026-08-09T22:17:15Z",
+      "completed_at": "2026-08-09T22:17:15Z",
+      "oracle": "protected SSOT and dependency bytes unchanged; no Master canonical product writes; final evidence and candidate absent before result transaction; planner-clean remains true",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: protected Blueprint/registry/dependency bytes were unchanged, final evidence remained absent, no canonical product path was written, and planner-clean remained true. A concurrent controller refreshed only the derived Gantt."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline zero pre-transaction canonical product delta LOC verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "resolved_output_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+      "exit_code": 0,
+      "log_path": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/logs/12-item-loc-budget.log",
+      "log_sha256": "ae973dfb7ac5d0130a143515f5bca19f6016a84b385482308041e29a22a11acf",
+      "started_at": "2026-08-09T22:17:21Z",
+      "completed_at": "2026-08-09T22:17:21Z",
+      "oracle": "zero pre-transaction canonical product additions/deletions; total <= planned_max and total < max_exclusive",
+      "oracle_satisfied": true,
+      "oracle_conclusion": "PASS: additions=0, deletions=0, total=0, planned_max=1550, max_exclusive=5000, changed_paths=[]."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 0,
+    "deletions": 0,
+    "total": 0,
+    "planned_max": 1550,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/acceptance-transaction/comparison.json"
+  },
+  "gate_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002",
+  "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0009/1786311429-b462308c/m0-gate-attempt-002/build",
+  "validated_at": "2026-08-09T22:17:21Z"
+}

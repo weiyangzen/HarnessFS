@@ -1,0 +1,258 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0010",
+  "claim_id": "hfs-c-0010-1786316453-cf72927dc8",
+  "integration_id": "master-hfs-c-0010-1786317134-dfe5dfeb",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "380810807e62d1b85c5a47daeb9488418c5e702e012dee2520581c7527f4ce54",
+  "spec_digest": "f9beae3c070fcbf89c569f52ca45bf9a6a139afb08b8bbec6e667f70d5b76b37",
+  "canonical_source_snapshot_digest": "5647980332be2a2003c6b63b838fb833bad454ffd3ad724956a5d8b1b836f189",
+  "integration_card_sha256": "090d9d95ac5c0fd1f451e4693223d86954039a1878edf204b30745b385723822",
+  "handoff_digest": "ea7f70cebdf90a50d2f84213ab9ab631c694a360cbee2cd89f4b098f3484a704",
+  "worker_claim_sha256": "d733b2f6b72708e8323a622721dd577ca9dcbcf11f7ffefee5c38467cb34beb6",
+  "worker_result_sha256": "281db87b4514203f8efe553eee41d680bba0169ff00e28303e75184d21ac0cfa",
+  "worker_patch_sha256": "b84dd08f0fef8b9d5e8c32857834cd55b8bfefd953f78cdb269fd691c3677a69",
+  "worker_loc_auditor_sha256": "d8c7eca5d53b9c09d88d02561a9eb5b02ee5ae1ffd89a95289dc4347841a4d3e",
+  "deliverable": "one `hfsd` lifecycle, canonical versioned frame codec, and loopback service dispatch",
+  "acceptance": "startup, orderly and forced shutdown, loopback request/response, version negotiation, complete epoch/operation/deadline/session/generation/length/CRC frames, and malformed-frame rejection pass without unbounded allocation",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/rpc/frame/frame.hpp",
+    "include/harnessfs/rpc/service/daemon.hpp",
+    "include/harnessfs/rpc/service/service.hpp",
+    "include/harnessfs/rpc/version/version.hpp",
+    "src/daemon/core/daemon.cc",
+    "src/daemon/core/hfs-module.cmake",
+    "src/daemon/core/main.cc",
+    "src/rpc/frame/frame.cc",
+    "src/rpc/frame/hfs-module.cmake",
+    "src/rpc/service/hfs-module.cmake",
+    "src/rpc/service/service.cc",
+    "src/rpc/version/hfs-module.cmake",
+    "src/rpc/version/version.cc",
+    "tests/cpp/rpc/core/hfs-module.cmake",
+    "tests/cpp/rpc/core/hfsd_lifecycle_contract_test.cc",
+    "tests/cpp/rpc/core/rpc_core_contract_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/rpc/frame/frame.hpp",
+    "include/harnessfs/rpc/service/daemon.hpp",
+    "include/harnessfs/rpc/service/service.hpp",
+    "include/harnessfs/rpc/version/version.hpp",
+    "src/daemon/core/daemon.cc",
+    "src/daemon/core/hfs-module.cmake",
+    "src/daemon/core/main.cc",
+    "src/rpc/frame/frame.cc",
+    "src/rpc/frame/hfs-module.cmake",
+    "src/rpc/service/hfs-module.cmake",
+    "src/rpc/service/service.cc",
+    "src/rpc/version/hfs-module.cmake",
+    "src/rpc/version/version.cc",
+    "tests/cpp/rpc/core/hfs-module.cmake",
+    "tests/cpp/rpc/core/hfsd_lifecycle_contract_test.cc",
+    "tests/cpp/rpc/core/rpc_core_contract_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, dependency, control-WAL source-snapshot, exact-patch, and unrelated-source verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable card matched sha256 090d9d95ac5c0fd1f451e4693223d86954039a1878edf204b30745b385723822 with mode 0444. Handoff, claim, worker result, patch, and worker auditor digests; every authority pin; accepted HFS-C-0009 dependency evidence; 16 owned changed paths; absent product preimages; Blueprint preimage; exact patch applicability; and deadline all passed. The committed generation-7 control-5 schema-v2 snapshot bound 127 exact live source entries at canonical digest 5647980332be2a2003c6b63b838fb833bad454ffd3ad724956a5d8b1b836f189, with its WAL and immutable members verified."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0010-master-cpp-build-exact.qbwV3M",
+      "exit_code": 0,
+      "result": "Fresh configure and the aggregate hfs_cpp_build target passed, including rpc_version, rpc_frame, rpc_service, daemon_core, and the hfsd executable."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0010-master-cpp-unit.7iK5ss",
+      "exit_code": 0,
+      "result": "All 13 freshly configured and built C++ unit, property, lifecycle, and build-contract tests passed; cpp.rpc_core_contract and cpp.hfsd_lifecycle_contract both passed."
+    },
+    {
+      "profile": "semantic-rpc-lifecycle",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "rpc-core"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0010-master-cpp-unit.7iK5ss",
+      "exit_code": 0,
+      "result": "Exactly the two rpc-core tests passed. They cover highest-common version negotiation and rejection, every complete routing/fencing frame field, header and payload CRC32C, every truncation, hostile lengths before allocation, corruption and trailing-byte rejection, loopback request/response identity, orderly drain, forced cancellation, and real SIGTERM/SIGINT hfsd lifecycles."
+    },
+    {
+      "profile": "hfsd-self-test",
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfsd",
+        "--self-test"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0010-master-cpp-unit.7iK5ss",
+      "exit_code": 0,
+      "result": "The built hfsd started its daemon, negotiated RPC 1.1, completed an encoded loopback echo, shut down orderly, and exited zero."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0010/hfs-c-0010-1786316453-cf72927dc8/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0010/hfs-c-0010-1786316453-cf72927dc8/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0010/hfs-c-0010-1786316453-cf72927dc8/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent audit reproduced the immutable worker auditor byte-for-byte at sha256 d8c7eca5d53b9c09d88d02561a9eb5b02ee5ae1ffd89a95289dc4347841a4d3e: additions=1723, deletions=0, total=1723, total<=3700, total<5000, valid=true, errors=[]."
+    },
+    {
+      "profile": "exact-patch-and-bounded-allocation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch, reverse-check, canonical source successor, and allocation-bound verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller reconstruction and git reverse-check prove all 16 canonical product paths equal the worker patch byte-for-byte and mode-for-mode. All 127 preexisting canonical source entries remain exact and the live inventory is exactly those entries plus the 16 authorized successors. Decode checks the fixed header and <=1 MiB declared payload before payload allocation; daemon input, handler, and queue bounds are explicit."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, root, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline protected Blueprint, registry, canonical snapshot, evidence, and unrelated canonical-source audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Blueprint sha256 40002e356265a6c1b0061e0847c22001ce04fba5203faf43ad97d495df9348bf, registry bytes, and the control-5 canonical snapshot bytes remain unchanged; HFS-C-0010 remains [_], final evidence is absent, and no unrelated canonical source entry changed. Concurrent HFS-C-0102 repair harvest refreshed only its handoff artifacts, mutable controller state/status, and the derived Gantt outside this integration's writes."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1723,
+    "deletions": 0,
+    "total": 1723,
+    "planned_max": 3700,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0010/1786317134-dfe5dfeb/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T23:19:02Z"
+}

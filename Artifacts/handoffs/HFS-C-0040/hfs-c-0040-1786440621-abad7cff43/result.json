@@ -1,0 +1,416 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0040/acceptance.yaml",
+    "tests/acceptance/m3/community_production_gate.cmake",
+    "tests/acceptance/m3/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0040-1786440621-abad7cff43",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Fresh Release configure and aggregate hfs_cpp_build completed successfully with all registered Community C++20 product targets."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Fresh Debug configure and build passed all 99/99 registered C++ tests. The new acceptance.community_production aggregate passed in 39.11 seconds and the complete profile passed in 81.23 seconds."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^coldifier-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "coldifier-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Exactly cpp.coldifier_contract passed, including its restart and coldifier fault contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "placement-property",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Exactly cpp.placement_contract passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 5/5 Raft-fault tests passed: edition boundary, checkpoint, membership, fault matrix, and Community bootstrap."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^snapshot-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "snapshot-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Exactly cpp.snapshot_fault passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^rebalance-GC-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rebalance-GC-fault",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Exactly cpp.rebalance_gc_fault passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 4/4 backup export, chain/sink, empty-cluster restore, and restore CLI disaster-recovery tests passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^edition-membership$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "edition-membership",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 3/3 C++ decision, C11 ABI, and CLI Community membership tests passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-control-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-control-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Both control extension C++ and C11 ABI SPI contracts passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-io-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-io-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Both I/O extension C++ and C11 ABI SPI contracts passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^extension-repair-spi$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "extension-repair-spi",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Both repair extension C++ and C11 ABI SPI contracts passed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 4/4 signed package, compatibility, upgrade fault, and upgrade CLI tests passed, including rollback."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^metrics-integration$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "metrics-integration",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 4/4 control/repair extension and observability tests passed, including p99 aggregation, pre-admission repair backoff, admission stop, and bounded status rendering."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "Exactly rust.publication_crash_matrix passed its locked offline 396-cell publication/checkpoint/cleaner crash matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0040-validation.fJMG1G",
+      "result": "All 3/3 Community bootstrap, join CLI, and signed reproducible DEB install/upgrade/downgrade package tests passed."
+    }
+  ],
+  "completed_at_epoch": 1786441749,
+  "item_id": "HFS-C-0040",
+  "loc_report": {
+    "additions": 170,
+    "current_patch": {
+      "additions": 170,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 39,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml"
+        },
+        {
+          "additions": 113,
+          "deletions": 0,
+          "path": "tests/acceptance/m3/community_production_gate.cmake"
+        },
+        {
+          "additions": 18,
+          "deletions": 0,
+          "path": "tests/acceptance/m3/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "ea5edc06baaa87c4b0599e1cc90e2bfec2a464297953b8d12d7b18a1a8e83392"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 170,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 39,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml"
+          },
+          {
+            "additions": 113,
+            "deletions": 0,
+            "path": "tests/acceptance/m3/community_production_gate.cmake"
+          },
+          {
+            "additions": 18,
+            "deletions": 0,
+            "path": "tests/acceptance/m3/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "ea5edc06baaa87c4b0599e1cc90e2bfec2a464297953b8d12d7b18a1a8e83392",
+        "total": 170
+      }
+    ],
+    "files": [
+      {
+        "additions": 39,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0040/acceptance.yaml"
+      },
+      {
+        "additions": 113,
+        "deletions": 0,
+        "path": "tests/acceptance/m3/community_production_gate.cmake"
+      },
+      {
+        "additions": 18,
+        "deletions": 0,
+        "path": "tests/acceptance/m3/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "cbfa81a14280e9d4cd9aa6650ed35e43a09c43e0f8a4abc9243eff8ddcbe55df",
+    "planned_max": 2350,
+    "total": 170
+  },
+  "patch_sha256": "ea5edc06baaa87c4b0599e1cc90e2bfec2a464297953b8d12d7b18a1a8e83392",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786440621-abad7cff43",
+  "schema_version": 2,
+  "spec_digest": "46ba26be1469e1644882e9c8b1149c6bbbddb53994b5e4f58a128f96ae47abc6",
+  "status": "self_tested",
+  "validation_registry_digest": "d48ea01f4df18284c2daf2f83cec770a2306c4793c3bfee408346ce6ed57b1c5"
+}

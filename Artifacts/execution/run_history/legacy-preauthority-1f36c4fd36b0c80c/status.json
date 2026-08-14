@@ -1,0 +1,278 @@
+{
+  "claims": {
+    "HFS-C-0001": {
+      "acceptance": "Master proves the claim-card bootstrap argv on a clean tree, appends complete `cpp-build`/`cpp-unit`/`rust-build`/`rust-unit` entries to the versioned registry, and freezes a module self-registration contract so later item-local manifests require no undeclared shared-build-file edits",
+      "authenticated_at": "2026-08-09T13:38:45+00:00",
+      "blueprint_structural_digest": "d39669fd05b12962dc5b0c1f66a541a3182f98211e001d8b9b16905fb56b4373",
+      "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+      "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+      "claim_card_digest": "f856935e6bd4e11e2fa86bff8e169f4ee5ef8a8892a0a4afc86e593643032660",
+      "claim_id": "hfs-c-0001-1786282493-deb7306243",
+      "codex_argv": [
+        "/home/sansha/.local/node_modules/.bin/codex",
+        "-C",
+        "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/work",
+        "-c",
+        "features.goals=true",
+        "-c",
+        "features.multi_agent=false",
+        "--no-alt-screen",
+        "-m",
+        "gpt-5.6-sol",
+        "-c",
+        "model_reasoning_effort=\"xhigh\"",
+        "-c",
+        "service_tier=\"fast\"",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust"
+      ],
+      "codex_home": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/codex-home",
+      "created_at": "2026-08-09T13:34:53+00:00",
+      "cwd": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/work",
+      "deadline_epoch": 1786304093,
+      "deliverable": "reproducible clean C++20 product and Rust independent-tool configure, build, and unit-test profiles with pinned dependency policy",
+      "dependencies": [],
+      "dependency_evidence": {},
+      "design_input": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/inputs/design.md",
+      "design_ref": null,
+      "goal_completion_token": "GOAL_READY_HFS_C_0001_1786282493_DEB7306243",
+      "goal_id": "02e9ae37-c27f-472a-b76a-972974f6657a",
+      "goal_objective": "Execute HFS-C-0001 only. Immutable card /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/claim.json sha256:f856935e6bd4e11e2fa86bff8e169f4ee5ef8a8892a0a4afc86e593643032660. Work only in /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/work; canonical checkout is forbidden. Obey the card, implement and test the full item, then run python3 /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/finalize.py to write the required result and patch. One goal only. GOAL_READY_HFS_C_0001_1786282493_DEB7306243",
+      "goal_status": "active",
+      "goal_submissions": 1,
+      "goal_submissions_allowed": 1,
+      "goal_submitted_at": "2026-08-09T13:38:44+00:00",
+      "handoff_digest": "8f65ad4d6bf057f7c4669f33296cf3a2e8c676f99e0b1d45752611ee1029e569",
+      "handoff_generation": 1,
+      "handoff_path": "Artifacts/handoffs/HFS-C-0001/hfs-c-0001-1786282493-deb7306243/handoff.json",
+      "item_id": "HFS-C-0001",
+      "loc_budget": {
+        "max_exclusive": 5000,
+        "metric": "canonical_handwritten_delta_ploc_v1",
+        "planned_max": 2600
+      },
+      "materialized_read_only_files": [],
+      "materialized_writable_files": [],
+      "mode": "worker",
+      "model": "gpt-5.6-sol",
+      "owned_paths": [
+        "tools/build/**",
+        "src/build_smoke.cc",
+        "tests/cpp/build_smoke.cc",
+        "Docs/decisions/build_system.md"
+      ],
+      "pane_pid": 154338,
+      "pane_pid_start_ticks": "8540305",
+      "patch_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/changes.patch",
+      "provider": "sub2api",
+      "reasoning_effort": "xhigh",
+      "registers_profiles": [
+        "cpp-build",
+        "cpp-unit",
+        "rust-build",
+        "rust-unit"
+      ],
+      "result_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/result.json",
+      "retry_budget": 3,
+      "route": {
+        "model": "gpt-5.6-sol",
+        "provider": "sub2api",
+        "provider_base_url": "http://192.168.50.206:18080",
+        "reasoning_effort": "xhigh",
+        "service_tier": "fast",
+        "supports_websockets": true,
+        "wire_api": "responses"
+      },
+      "run_id": "1786282493-deb7306243",
+      "schema_version": 1,
+      "spec_digest": "1f36c4fd36b0c80c4615a1e8b7254678c49a09c4056bd13a31f78a31ffa66154",
+      "status": "handoff_ready",
+      "task_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243",
+      "technology": {
+        "allowed": [
+          "cpp20",
+          "rust"
+        ],
+        "artifact_role": "build_infrastructure",
+        "ffi": "none",
+        "primary": "mixed"
+      },
+      "thread_id": "019fe6bf-4bfc-79f3-a59d-6ea3a6e774a1",
+      "title": "Freeze the C++20 build and validation entry points.",
+      "tmux_session": "hfs-worker-hfs-c-0001",
+      "tmux_socket": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/tmux.sock",
+      "tmux_started_at": "2026-08-09T13:38:44+00:00",
+      "validation_commands": [],
+      "validation_profiles": [
+        "item-loc-budget"
+      ],
+      "work_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/work",
+      "worker_commands_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0001/1786282493-deb7306243/worker_commands.json"
+    },
+    "HFS-C-0005": {
+      "acceptance": "the claim card freezes `tools/hfs_plan.py` and `tests/test_hfs_plan.py` as individually justified read-only fixtures and records their baseline blob digests; without modifying either file, all existing planner unit cases pass, the six-node raid6 smoke remains a read-only Enterprise sizing calculation, every `N >= 5` output is conspicuously plan-only/runtime-unvalidated, no result authorizes membership, device formatting, repair certification, or runtime support, and no generated cache file remains; any required planner change must use a new bounded Rust validator/reference-tool item or the existing C++20 product-planning items, with these Python blobs retained only as a read-only differential oracle",
+      "authenticated_at": "2026-08-09T13:38:47+00:00",
+      "blueprint_structural_digest": "d39669fd05b12962dc5b0c1f66a541a3182f98211e001d8b9b16905fb56b4373",
+      "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+      "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+      "claim_card_digest": "51d473d7efe72f9a91888cff2525db1832c6d7b9db5fbd2763bf0d76acc5330e",
+      "claim_id": "hfs-c-0005-1786282493-ffde95ddb3",
+      "codex_argv": [
+        "/home/sansha/.local/node_modules/.bin/codex",
+        "resume",
+        "019fe6bf-52fb-79f2-ba01-c70cd92f10fa",
+        "-C",
+        "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/work",
+        "-c",
+        "features.goals=true",
+        "-c",
+        "features.multi_agent=false",
+        "--no-alt-screen",
+        "-m",
+        "gpt-5.6-sol",
+        "-c",
+        "model_reasoning_effort=\"xhigh\"",
+        "-c",
+        "service_tier=\"fast\"",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust"
+      ],
+      "codex_home": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/codex-home",
+      "created_at": "2026-08-09T13:34:54+00:00",
+      "cwd": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/work",
+      "deadline_epoch": 1786304094,
+      "deliverable": "digest-pinned acceptance record for the existing Python capacity planner and tests as read-only bootstrap/reference assets, separated from future C++20 product implementation",
+      "dependencies": [],
+      "dependency_evidence": {},
+      "design_input": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/inputs/design.md",
+      "design_ref": null,
+      "failed_result_sha256": "3a875a485d5eea9c2a9d0b54ecc3f0515a9b4d0480389561b135231aa38de377",
+      "goal_completion_token": "GOAL_READY_HFS_C_0005_1786282493_FFDE95DDB3",
+      "goal_id": "4ec941e4-364a-4de4-9f6b-b85a1ef77223",
+      "goal_objective": "Execute HFS-C-0005 only. Immutable card /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/claim.json sha256:51d473d7efe72f9a91888cff2525db1832c6d7b9db5fbd2763bf0d76acc5330e. Work only in /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/work; canonical checkout is forbidden. Obey the card, implement and test the full item, then run python3 /home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/finalize.py to write the required result and patch. One goal only. GOAL_READY_HFS_C_0005_1786282493_FFDE95DDB3",
+      "goal_status": "complete",
+      "goal_submissions": 1,
+      "goal_submissions_allowed": 1,
+      "goal_submitted_at": "2026-08-09T13:38:46+00:00",
+      "handoff_digest": "107df7253c5368f2ac416f35df25c4186c8fb04b5e14dc13383ef92cd7ee0b8c",
+      "handoff_generation": 1,
+      "handoff_path": "Artifacts/handoffs/HFS-C-0005/hfs-c-0005-1786282493-ffde95ddb3/attempt-001/handoff.json",
+      "item_id": "HFS-C-0005",
+      "loc_budget": {
+        "max_exclusive": 5000,
+        "metric": "canonical_handwritten_delta_ploc_v1",
+        "planned_max": 1200
+      },
+      "materialized_read_only_files": [
+        "tests/test_hfs_plan.py",
+        "tools/__init__.py",
+        "tools/hfs_plan.py"
+      ],
+      "materialized_writable_files": [],
+      "mode": "validation_only",
+      "model": "gpt-5.6-sol",
+      "owned_paths": [
+        "Artifacts/evidence/HFS-C-0005/**"
+      ],
+      "pane_pid": 162340,
+      "pane_pid_start_ticks": "8673636",
+      "patch_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/changes.patch",
+      "provider": "sub2api",
+      "reasoning_effort": "xhigh",
+      "registers_profiles": [],
+      "repair_authenticated_at": "2026-08-09T14:01:22+00:00",
+      "repair_turns": 1,
+      "result_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/result.json",
+      "retry_budget": 3,
+      "route": {
+        "model": "gpt-5.6-sol",
+        "provider": "sub2api",
+        "provider_base_url": "http://192.168.50.206:18080",
+        "reasoning_effort": "xhigh",
+        "service_tier": "fast",
+        "supports_websockets": true,
+        "wire_api": "responses"
+      },
+      "run_id": "1786282493-ffde95ddb3",
+      "schema_version": 1,
+      "spec_digest": "1f36c4fd36b0c80c4615a1e8b7254678c49a09c4056bd13a31f78a31ffa66154",
+      "status": "repair_blocked",
+      "task_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3",
+      "technology": {
+        "allowed": [],
+        "artifact_role": "validation-only acceptance of frozen bootstrap/reference assets; no implementation change",
+        "ffi": "none",
+        "primary": "not_applicable"
+      },
+      "thread_id": "019fe6bf-52fb-79f2-ba01-c70cd92f10fa",
+      "title": "Accept the heterogeneous-capacity planner baseline.",
+      "tmux_session": "hfs-worker-hfs-c-0005",
+      "tmux_socket": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/tmux.sock",
+      "tmux_started_at": "2026-08-09T14:00:57+00:00",
+      "validation_commands": [
+        {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "-v",
+            "tests.test_hfs_plan"
+          ],
+          "environment": {
+            "PYTHONDONTWRITEBYTECODE": "1"
+          },
+          "profile": "planner-unit"
+        },
+        {
+          "argv": [
+            "python3",
+            "tools/hfs_plan.py",
+            "--nodes",
+            "6",
+            "--raw-tb",
+            "18",
+            "--policy",
+            "raid6"
+          ],
+          "environment": {
+            "PYTHONDONTWRITEBYTECODE": "1"
+          },
+          "profile": "planner-smoke"
+        },
+        {
+          "argv": [
+            "python3",
+            "-c",
+            "import pathlib,sys; p=[x for x in pathlib.Path('.').rglob('*') if x.name=='__pycache__' or x.suffix=='.pyc']; print(p); sys.exit(bool(p))"
+          ],
+          "environment": {
+            "PYTHONDONTWRITEBYTECODE": "1"
+          },
+          "profile": "planner-clean"
+        }
+      ],
+      "validation_profiles": [
+        "planner-unit",
+        "planner-smoke",
+        "planner-clean",
+        "item-loc-budget"
+      ],
+      "work_root": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/work",
+      "worker_commands_path": "/home/sansha/.local/state/harnessfs-community-execution/tasks/HFS-C-0005/1786282493-ffde95ddb3/worker_commands.json"
+    }
+  },
+  "counts": {
+    "accepted": 0,
+    "handoff": 2,
+    "todo": 92
+  },
+  "generated_at": "2026-08-09T14:20:01+00:00",
+  "integrations": {},
+  "last_tick": "2026-08-09T14:20:01+00:00",
+  "schema_version": 1,
+  "ssot": "Docs/HarnessFS_Community_Blueprint.md",
+  "structural_digest": "d39669fd05b12962dc5b0c1f66a541a3182f98211e001d8b9b16905fb56b4373",
+  "underfill_reasons": [
+    "controller:admission-drain:missing-preclaim-authority-selector-ledger-and-sealed-successor"
+  ]
+}

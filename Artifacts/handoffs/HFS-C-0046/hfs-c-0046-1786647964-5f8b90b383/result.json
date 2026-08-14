@@ -1,0 +1,295 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0046/acceptance.yaml",
+    "tests/acceptance/m4/hfs-module.cmake",
+    "tests/acceptance/m4/m4_fast_path_contract.cmake"
+  ],
+  "claim_id": "hfs-c-0046-1786647964-5f8b90b383",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "duration_seconds": 1,
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "/tmp/hfs-c0046-build2.D1NXHV",
+        "cpp-build"
+      ],
+      "result": "Fresh offline Release build reached 100% for the complete registered C++20 graph."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "duration_seconds": 71,
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "/tmp/hfs-c0046-build2.D1NXHV",
+        "cpp-unit"
+      ],
+      "result": "All 105/105 C++ tests passed, including acceptance.m4_fast_path and the three fast-path contract tests."
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "artifacts": {
+        "fsx_source_digest": "/tmp/hfs-c0046-posix-artifacts.root8/fsx-source-digest.log",
+        "fsx_source_digest_sha256": "65337b7211a281d759856e0da822067265b64f94184083a8259acf13e0d61454",
+        "native_probes": "/tmp/hfs-c0046-posix-artifacts.root8/native-probes.log",
+        "native_probes_sha256": "d81a9aa533797c0c38ddc869cf988dae0d4d629c914e9ae99982168f1a7ab83b",
+        "root": "/tmp/hfs-c0046-posix-artifacts.root8",
+        "summary": "/tmp/hfs-c0046-posix-artifacts.root8/summary.tsv",
+        "summary_sha256": "b60c12b2a64005fa606ce47d70f2b72c137096bd964daef4d4c7452352a00fba",
+        "upstream_diff": "/tmp/hfs-c0046-posix-artifacts.root8/upstream-diff.log",
+        "upstream_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "upstream_revision": "/tmp/hfs-c0046-posix-artifacts.root8/upstream-revision.log",
+        "upstream_revision_sha256": "f6710297747d00dbbef01b3ba4c3e25fb0fd1dde01f0800856dd03b532a7829e",
+        "xfstests_check_log": "/tmp/hfs-c0046-posix-artifacts.root8/xfstests/check.log",
+        "xfstests_check_log_sha256": "d730c3d8632beedf8cdfc68461332a12c4db87f0aa4fd84503674c25b6baa4aa",
+        "xfstests_log": "/tmp/hfs-c0046-posix-artifacts.root8/xfstests.log",
+        "xfstests_log_sha256": "bba926d8527c7c15ca5278ed621238c05ca991b9197a1d11bb0b9892e6129a5a"
+      },
+      "duration_seconds": 371,
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix",
+      "resolved_argv": [
+        "/tmp/hfs-c0046-build2.D1NXHV/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "/tmp/hfs-c0046-posix-target.root8",
+        "--xfstests-root",
+        "/tmp/hfs-c0043-xfstests-built.3Ro4cR",
+        "--xfstests-config",
+        "/tmp/hfs-c0046-posix-config.root8",
+        "--artifacts",
+        "/tmp/hfs-c0046-posix-artifacts.root8"
+      ],
+      "resolved_runner": {
+        "container_image": "hfs-c0042-busybox:local",
+        "effective_uid": 0,
+        "flags": [
+          "HFS_ALLOW_FILE_DEVICE=1",
+          "HFS_DEFER_FILE_DURABILITY=1"
+        ],
+        "privileged": true,
+        "store": "/tmp/hfs-c0046-posix-fresh-root8",
+        "store_initialization": "hfs init --name posix --advertise 127.0.0.1:0 --disk /tmp/hfs-c0046-posix-fresh-root8/device --apply sha256:c0e02d5a0aa9c76e128e7b793faee52cf61664fadd9c4a64634e14ef02c27ce2",
+        "xfs_io": "xfs_io version 6.6.0",
+        "xfstests_revision": "acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509"
+      },
+      "result": "Fresh privileged isolated profile passed: native probes passed; all 8 fixed fsx seeds completed 20,000 operations each; both exact-order xfstests iterations passed all 22 reviewed cases with zero skips; summary.tsv reports status pass."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "duration_seconds": 20,
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_argv": [
+        "ctest",
+        "--test-dir",
+        "/tmp/hfs-c0046-build.fbbdAD/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "result": "rust.publication_crash_matrix passed 1/1."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "duration_seconds": 7,
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "benchmark",
+      "resolved_argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "benchmarks/analysis/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--test",
+        "analysis_contract",
+        "--",
+        "--test-threads=1"
+      ],
+      "resolved_target_dir": "/tmp/hfs-c0046-bench-target.repair",
+      "result": "Fresh locked offline analysis_contract passed 5/5; a writable external Cargo target was used because materialized generated target files are read-only."
+    }
+  ],
+  "completed_at_epoch": 1786654440,
+  "item_id": "HFS-C-0046",
+  "loc_report": {
+    "additions": 321,
+    "current_patch": {
+      "additions": 313,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 110,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0046/acceptance.yaml"
+        },
+        {
+          "additions": 15,
+          "deletions": 0,
+          "path": "tests/acceptance/m4/hfs-module.cmake"
+        },
+        {
+          "additions": 188,
+          "deletions": 0,
+          "path": "tests/acceptance/m4/m4_fast_path_contract.cmake"
+        }
+      ],
+      "patch_sha256": "2145d322e647f3f024cf158a8433fd2d361a9c67a81b3506b9d27a75a12daa8c"
+    },
+    "deletions": 8,
+    "events": [
+      {
+        "additions": 286,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 83,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0046/acceptance.yaml"
+          },
+          {
+            "additions": 15,
+            "deletions": 0,
+            "path": "tests/acceptance/m4/hfs-module.cmake"
+          },
+          {
+            "additions": 188,
+            "deletions": 0,
+            "path": "tests/acceptance/m4/m4_fast_path_contract.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "164c95a5a515f2c53730641cd73e79cdc2f72f1c0597fe46b212069e7954fcfb",
+        "total": 286
+      },
+      {
+        "additions": 35,
+        "attempt": 1,
+        "deletions": 8,
+        "files": [
+          {
+            "additions": 35,
+            "deletions": 8,
+            "path": "Artifacts/evidence/HFS-C-0046/acceptance.yaml"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "2145d322e647f3f024cf158a8433fd2d361a9c67a81b3506b9d27a75a12daa8c",
+        "total": 43
+      }
+    ],
+    "files": [
+      {
+        "additions": 118,
+        "deletions": 8,
+        "path": "Artifacts/evidence/HFS-C-0046/acceptance.yaml"
+      },
+      {
+        "additions": 15,
+        "deletions": 0,
+        "path": "tests/acceptance/m4/hfs-module.cmake"
+      },
+      {
+        "additions": 188,
+        "deletions": 0,
+        "path": "tests/acceptance/m4/m4_fast_path_contract.cmake"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8474a8533b796903dba74993e7c32c514f6469dec9849ae3ef9e0cc4272d018d",
+    "planned_max": 1900,
+    "total": 329
+  },
+  "patch_sha256": "2145d322e647f3f024cf158a8433fd2d361a9c67a81b3506b9d27a75a12daa8c",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786647964-5f8b90b383",
+  "schema_version": 2,
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "status": "self_tested",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07"
+}

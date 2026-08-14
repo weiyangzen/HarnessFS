@@ -1,0 +1,1136 @@
+diff --git a/include/harnessfs/client/namespace_ops/namespace_ops.hpp b/include/harnessfs/client/namespace_ops/namespace_ops.hpp
+new file mode 100644
+index 0000000..71314fe
+--- /dev/null
++++ b/include/harnessfs/client/namespace_ops/namespace_ops.hpp
+@@ -0,0 +1,171 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <harnessfs/client/core/core.hpp>
++
++namespace harnessfs::client::namespace_ops {
++
++// Namespace identities are never inferred from an inode number alone.  The
++// generation travels with every operation so a cached identity cannot name a
++// later incarnation after recovery or client-side handle reuse.
++struct InodeHandle {
++  std::uint64_t inode{};
++  std::uint64_t generation{};
++  friend constexpr bool operator==(const InodeHandle&, const InodeHandle&) =
++      default;
++};
++
++enum class NodeKind {
++  regular,
++  directory,
++  symlink,
++};
++
++struct NodeAttributes {
++  InodeHandle handle{};
++  NodeKind kind{NodeKind::regular};
++  std::uint32_t mode{};
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::uint64_t nlink{};
++  std::uint64_t size{};
++  std::uint64_t attribute_generation{};
++  std::optional<std::uint64_t> directory_generation;
++  std::uint64_t changed_at_sequence{};
++  friend bool operator==(const NodeAttributes&, const NodeAttributes&) = default;
++};
++
++struct CreateSpec {
++  NodeKind kind{NodeKind::regular};
++  std::uint32_t mode{};
++  std::uint32_t uid{};
++  std::uint32_t gid{};
++  std::string symlink_target;
++
++  [[nodiscard]] static CreateSpec regular(std::uint32_t mode,
++                                          std::uint32_t uid,
++                                          std::uint32_t gid);
++  [[nodiscard]] static CreateSpec directory(std::uint32_t mode,
++                                            std::uint32_t uid,
++                                            std::uint32_t gid);
++  [[nodiscard]] static CreateSpec symlink(std::string target,
++                                          std::uint32_t uid,
++                                          std::uint32_t gid);
++};
++
++struct DentryView {
++  std::string name;
++  InodeHandle handle{};
++  NodeKind kind{NodeKind::regular};
++  std::uint64_t observed_directory_generation{};
++  friend bool operator==(const DentryView&, const DentryView&) = default;
++};
++
++struct DirectoryCookie {
++  InodeHandle directory{};
++  std::uint64_t generation{};
++  std::string after;
++  friend bool operator==(const DirectoryCookie&, const DirectoryCookie&) =
++      default;
++};
++
++struct DirectoryPage {
++  InodeHandle directory{};
++  std::uint64_t generation{};
++  std::vector<DentryView> entries;
++  std::optional<DirectoryCookie> next_cookie;
++  friend bool operator==(const DirectoryPage&, const DirectoryPage&) = default;
++};
++
++struct UnlinkResult {
++  InodeHandle inode{};
++  bool reclaimed{};
++  friend constexpr bool operator==(const UnlinkResult&, const UnlinkResult&) =
++      default;
++};
++
++enum class RenameMode {
++  replace,
++  no_replace,
++  exchange,
++};
++
++struct RenameResult {
++  InodeHandle inode{};
++  std::optional<InodeHandle> replaced;
++  friend constexpr bool operator==(const RenameResult&, const RenameResult&) =
++      default;
++};
++
++// Deterministic C++20 namespace state used by the FUSE client boundary.  It
++// follows model/namespace: byte names, monotonic inode identities, atomic
++// dentry mutations, directory-generation cookies, and POSIX link counts.
++// All methods are safe to call concurrently.
++class MemoryNamespace final {
++ public:
++  MemoryNamespace();
++  ~MemoryNamespace();
++  MemoryNamespace(MemoryNamespace&&) noexcept;
++  MemoryNamespace& operator=(MemoryNamespace&&) noexcept;
++  MemoryNamespace(const MemoryNamespace&) = delete;
++  MemoryNamespace& operator=(const MemoryNamespace&) = delete;
++
++  [[nodiscard]] InodeHandle root() const noexcept;
++  [[nodiscard]] core::Result<NodeAttributes> getattr(InodeHandle inode) const;
++  [[nodiscard]] core::Result<DentryView> lookup(InodeHandle parent,
++                                                std::string_view name) const;
++
++  [[nodiscard]] core::Result<NodeAttributes> create(InodeHandle parent,
++                                                    std::string_view name,
++                                                    const CreateSpec& spec);
++  [[nodiscard]] core::Result<NodeAttributes> create_regular(
++      InodeHandle parent, std::string_view name, std::uint32_t mode,
++      std::uint32_t uid, std::uint32_t gid);
++  [[nodiscard]] core::Result<NodeAttributes> mkdir(
++      InodeHandle parent, std::string_view name, std::uint32_t mode,
++      std::uint32_t uid, std::uint32_t gid);
++  [[nodiscard]] core::Result<NodeAttributes> symlink(
++      InodeHandle parent, std::string_view name, std::string_view target,
++      std::uint32_t uid, std::uint32_t gid);
++  [[nodiscard]] core::Result<std::string> readlink(InodeHandle inode) const;
++
++  [[nodiscard]] core::Result<NodeAttributes> link(InodeHandle inode,
++                                                  InodeHandle parent,
++                                                  std::string_view name);
++
++  // unlink mirrors the reference-model operation and can remove an empty
++  // directory.  rmdir is the POSIX-typed convenience operation and rejects a
++  // non-directory.  expected provides compare-and-swap protection for a
++  // dentry observed by lookup.
++  [[nodiscard]] core::Result<UnlinkResult> unlink(
++      InodeHandle parent, std::string_view name,
++      std::optional<InodeHandle> expected = std::nullopt);
++  [[nodiscard]] core::Result<UnlinkResult> rmdir(
++      InodeHandle parent, std::string_view name,
++      std::optional<InodeHandle> expected = std::nullopt);
++
++  [[nodiscard]] core::Result<RenameResult> rename(
++      InodeHandle old_parent, std::string_view old_name,
++      InodeHandle new_parent, std::string_view new_name,
++      RenameMode mode = RenameMode::replace,
++      std::optional<InodeHandle> expected_source = std::nullopt);
++
++  [[nodiscard]] core::Result<DirectoryPage> readdir(
++      InodeHandle directory, std::optional<DirectoryCookie> cookie,
++      std::size_t limit) const;
++
++  [[nodiscard]] std::size_t inode_count() const noexcept;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::client::namespace_ops
+diff --git a/src/client/namespace_ops/hfs-module.cmake b/src/client/namespace_ops/hfs-module.cmake
+new file mode 100644
+index 0000000..5cd142a
+--- /dev/null
++++ b/src/client/namespace_ops/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME client_namespace_ops
++    TYPE STATIC_LIBRARY
++    SOURCES namespace_ops.cc
++    MODULE_DEPENDENCIES client_core
++  )
++  target_include_directories(
++    hfs_client_namespace_ops
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/client/namespace_ops/namespace_ops.cc b/src/client/namespace_ops/namespace_ops.cc
+new file mode 100644
+index 0000000..b5e3509
+--- /dev/null
++++ b/src/client/namespace_ops/namespace_ops.cc
+@@ -0,0 +1,619 @@
++#include <harnessfs/client/namespace_ops/namespace_ops.hpp>
++
++#include <algorithm>
++#include <cerrno>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <utility>
++
++namespace harnessfs::client::namespace_ops {
++namespace {
++
++constexpr std::size_t kMaximumNameBytes = 255;
++constexpr std::size_t kMaximumSymlinkBytes = 4096;
++constexpr InodeHandle kRoot{1, 1};
++
++int validate_name(std::string_view name) {
++  if (name.size() > kMaximumNameBytes) return ENAMETOOLONG;
++  if (name.empty() || name == "." || name == ".." ||
++      name.find('/') != std::string_view::npos ||
++      name.find('\0') != std::string_view::npos) {
++    return EINVAL;
++  }
++  return 0;
++}
++
++int validate_symlink_target(std::string_view target) {
++  if (target.size() > kMaximumSymlinkBytes) return ENAMETOOLONG;
++  if (target.empty() || target.find('\0') != std::string_view::npos) {
++    return EINVAL;
++  }
++  return 0;
++}
++
++struct ByteLess {
++  bool operator()(const std::string& left, const std::string& right) const {
++    return std::lexicographical_compare(
++        left.begin(), left.end(), right.begin(), right.end(),
++        [](char a, char b) {
++          return static_cast<unsigned char>(a) <
++                 static_cast<unsigned char>(b);
++        });
++  }
++};
++
++struct LinkKey {
++  std::uint64_t parent{};
++  std::string name;
++};
++
++struct LinkLess {
++  bool operator()(const LinkKey& left, const LinkKey& right) const {
++    if (left.parent != right.parent) return left.parent < right.parent;
++    return ByteLess{}(left.name, right.name);
++  }
++};
++
++template <class T>
++core::Result<T> failure(int error) {
++  return core::Result<T>::failure(error);
++}
++
++}  // namespace
++
++CreateSpec CreateSpec::regular(std::uint32_t mode, std::uint32_t uid,
++                               std::uint32_t gid) {
++  return {NodeKind::regular, mode, uid, gid, {}};
++}
++
++CreateSpec CreateSpec::directory(std::uint32_t mode, std::uint32_t uid,
++                                 std::uint32_t gid) {
++  return {NodeKind::directory, mode, uid, gid, {}};
++}
++
++CreateSpec CreateSpec::symlink(std::string target, std::uint32_t uid,
++                               std::uint32_t gid) {
++  return {NodeKind::symlink, 0777, uid, gid, std::move(target)};
++}
++
++struct MemoryNamespace::Impl {
++  struct Record {
++    NodeAttributes attributes;
++    std::optional<std::uint64_t> directory_parent;
++    std::set<LinkKey, LinkLess> links;
++    std::map<std::string, InodeHandle, ByteLess> entries;
++    std::string symlink_target;
++  };
++
++  Impl() {
++    NodeAttributes attributes{kRoot,
++                              NodeKind::directory,
++                              0755,
++                              0,
++                              0,
++                              2,
++                              0,
++                              1,
++                              1,
++                              0};
++    inodes.emplace(kRoot.inode,
++                   Record{attributes, std::nullopt, {}, {}, {}});
++  }
++
++  const Record* inode(InodeHandle handle) const {
++    const auto found = inodes.find(handle.inode);
++    if (found == inodes.end() || found->second.attributes.handle != handle) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  Record* inode(InodeHandle handle) {
++    const auto found = inodes.find(handle.inode);
++    if (found == inodes.end() || found->second.attributes.handle != handle) {
++      return nullptr;
++    }
++    return &found->second;
++  }
++
++  const Record* directory(InodeHandle handle, int& error) const {
++    const Record* record = inode(handle);
++    if (record == nullptr) {
++      error = ESTALE;
++    } else if (record->attributes.kind != NodeKind::directory) {
++      error = ENOTDIR;
++      record = nullptr;
++    }
++    return record;
++  }
++
++  Record* directory(InodeHandle handle, int& error) {
++    Record* record = inode(handle);
++    if (record == nullptr) {
++      error = ESTALE;
++    } else if (record->attributes.kind != NodeKind::directory) {
++      error = ENOTDIR;
++      record = nullptr;
++    }
++    return record;
++  }
++
++  bool is_descendant_or_self(std::uint64_t candidate,
++                             std::uint64_t ancestor) const {
++    for (std::size_t depth = 0; depth <= inodes.size(); ++depth) {
++      if (candidate == ancestor) return true;
++      const auto found = inodes.find(candidate);
++      if (found == inodes.end() || !found->second.directory_parent) {
++        return false;
++      }
++      candidate = *found->second.directory_parent;
++    }
++    return true;
++  }
++
++  void touch_inode(std::uint64_t inode_number, std::uint64_t sequence) {
++    Record& record = inodes.at(inode_number);
++    ++record.attributes.attribute_generation;
++    record.attributes.changed_at_sequence = sequence;
++  }
++
++  void touch_directory(std::uint64_t inode_number, int nlink_delta,
++                       std::uint64_t sequence) {
++    Record& record = inodes.at(inode_number);
++    ++*record.attributes.directory_generation;
++    ++record.attributes.attribute_generation;
++    if (nlink_delta < 0) {
++      record.attributes.nlink -= static_cast<std::uint64_t>(-nlink_delta);
++    } else {
++      record.attributes.nlink += static_cast<std::uint64_t>(nlink_delta);
++    }
++    record.attributes.changed_at_sequence = sequence;
++  }
++
++  bool counter_room(const Record& record) const {
++    constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
++    return record.attributes.attribute_generation != maximum &&
++           (!record.attributes.directory_generation ||
++            *record.attributes.directory_generation != maximum);
++  }
++
++  DentryView dentry(std::string name, InodeHandle child,
++                    std::uint64_t directory_generation) const {
++    return {std::move(name), child, inodes.at(child.inode).attributes.kind,
++            directory_generation};
++  }
++
++  core::Result<UnlinkResult> remove(
++      InodeHandle parent, std::string_view name,
++      std::optional<InodeHandle> expected,
++      std::optional<NodeKind> required_kind) {
++    const int name_error = validate_name(name);
++    if (name_error != 0) return failure<UnlinkResult>(name_error);
++    int error = 0;
++    Record* directory_record = directory(parent, error);
++    if (directory_record == nullptr) return failure<UnlinkResult>(error);
++    const auto entry = directory_record->entries.find(std::string(name));
++    if (entry == directory_record->entries.end()) {
++      return failure<UnlinkResult>(ENOENT);
++    }
++    const InodeHandle child_handle = entry->second;
++    if (expected && *expected != child_handle) {
++      return failure<UnlinkResult>(ESTALE);
++    }
++    Record* child = inode(child_handle);
++    if (child == nullptr) return failure<UnlinkResult>(ESTALE);
++    if (required_kind && child->attributes.kind != *required_kind) {
++      return failure<UnlinkResult>(ENOTDIR);
++    }
++    if (child->attributes.kind == NodeKind::directory &&
++        !child->entries.empty()) {
++      return failure<UnlinkResult>(ENOTEMPTY);
++    }
++    constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
++    if (next_sequence == maximum || !counter_room(*directory_record) ||
++        child->attributes.attribute_generation == maximum) {
++      return failure<UnlinkResult>(EOVERFLOW);
++    }
++
++    const std::uint64_t sequence = next_sequence++;
++    const NodeKind kind = child->attributes.kind;
++    directory_record->entries.erase(entry);
++    child->links.erase(LinkKey{parent.inode, std::string(name)});
++    child->attributes.nlink =
++        kind == NodeKind::directory ? 0 : child->attributes.nlink - 1;
++    ++child->attributes.attribute_generation;
++    child->attributes.changed_at_sequence = sequence;
++    touch_directory(parent.inode, kind == NodeKind::directory ? -1 : 0,
++                    sequence);
++    const bool reclaimed = child->attributes.nlink == 0;
++    if (reclaimed) inodes.erase(child_handle.inode);
++    return core::Result<UnlinkResult>::success({child_handle, reclaimed});
++  }
++
++  mutable std::mutex mutex;
++  std::map<std::uint64_t, Record> inodes;
++  std::uint64_t next_inode{2};
++  std::uint64_t next_generation{2};
++  std::uint64_t next_sequence{1};
++};
++
++MemoryNamespace::MemoryNamespace() : impl_(std::make_unique<Impl>()) {}
++MemoryNamespace::~MemoryNamespace() = default;
++MemoryNamespace::MemoryNamespace(MemoryNamespace&&) noexcept = default;
++MemoryNamespace& MemoryNamespace::operator=(MemoryNamespace&&) noexcept =
++    default;
++
++InodeHandle MemoryNamespace::root() const noexcept { return kRoot; }
++
++core::Result<NodeAttributes> MemoryNamespace::getattr(InodeHandle inode) const {
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->inode(inode);
++  if (record == nullptr) return failure<NodeAttributes>(ESTALE);
++  return core::Result<NodeAttributes>::success(record->attributes);
++}
++
++core::Result<DentryView> MemoryNamespace::lookup(InodeHandle parent,
++                                                 std::string_view name) const {
++  const int name_error = validate_name(name);
++  if (name_error != 0) return failure<DentryView>(name_error);
++  std::lock_guard lock(impl_->mutex);
++  int error = 0;
++  const Impl::Record* directory = impl_->directory(parent, error);
++  if (directory == nullptr) return failure<DentryView>(error);
++  const auto found = directory->entries.find(std::string(name));
++  if (found == directory->entries.end()) return failure<DentryView>(ENOENT);
++  if (impl_->inode(found->second) == nullptr) return failure<DentryView>(ESTALE);
++  return core::Result<DentryView>::success(impl_->dentry(
++      std::string(name), found->second, *directory->attributes.directory_generation));
++}
++
++core::Result<NodeAttributes> MemoryNamespace::create(
++    InodeHandle parent, std::string_view name, const CreateSpec& spec) {
++  const int name_error = validate_name(name);
++  if (name_error != 0) return failure<NodeAttributes>(name_error);
++  if (spec.kind != NodeKind::regular && spec.kind != NodeKind::directory &&
++      spec.kind != NodeKind::symlink) {
++    return failure<NodeAttributes>(EINVAL);
++  }
++  if (spec.kind == NodeKind::symlink) {
++    const int target_error = validate_symlink_target(spec.symlink_target);
++    if (target_error != 0) return failure<NodeAttributes>(target_error);
++  } else if (!spec.symlink_target.empty()) {
++    return failure<NodeAttributes>(EINVAL);
++  }
++
++  std::lock_guard lock(impl_->mutex);
++  int error = 0;
++  Impl::Record* directory = impl_->directory(parent, error);
++  if (directory == nullptr) return failure<NodeAttributes>(error);
++  const std::string stable_name(name);
++  if (directory->entries.contains(stable_name)) {
++    return failure<NodeAttributes>(EEXIST);
++  }
++  constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
++  if (impl_->next_inode == maximum || impl_->next_generation == maximum ||
++      impl_->next_sequence == maximum || !impl_->counter_room(*directory) ||
++      (spec.kind == NodeKind::directory &&
++       directory->attributes.nlink == maximum)) {
++    return failure<NodeAttributes>(EOVERFLOW);
++  }
++
++  const InodeHandle handle{impl_->next_inode++, impl_->next_generation++};
++  const std::uint64_t sequence = impl_->next_sequence++;
++  const std::uint64_t size =
++      spec.kind == NodeKind::symlink ? spec.symlink_target.size() : 0;
++  NodeAttributes attributes{
++      handle,
++      spec.kind,
++      spec.mode,
++      spec.uid,
++      spec.gid,
++      spec.kind == NodeKind::directory ? 2U : 1U,
++      size,
++      1,
++      spec.kind == NodeKind::directory
++          ? std::optional<std::uint64_t>{1}
++          : std::nullopt,
++      sequence};
++  const LinkKey link{parent.inode, stable_name};
++  impl_->inodes.emplace(
++      handle.inode,
++      Impl::Record{attributes,
++                   spec.kind == NodeKind::directory
++                       ? std::optional<std::uint64_t>{parent.inode}
++                       : std::nullopt,
++                   {link},
++                   {},
++                   spec.symlink_target});
++  directory = impl_->inode(parent);
++  directory->entries.emplace(stable_name, handle);
++  impl_->touch_directory(parent.inode,
++                         spec.kind == NodeKind::directory ? 1 : 0, sequence);
++  return core::Result<NodeAttributes>::success(std::move(attributes));
++}
++
++core::Result<NodeAttributes> MemoryNamespace::create_regular(
++    InodeHandle parent, std::string_view name, std::uint32_t mode,
++    std::uint32_t uid, std::uint32_t gid) {
++  return create(parent, name, CreateSpec::regular(mode, uid, gid));
++}
++
++core::Result<NodeAttributes> MemoryNamespace::mkdir(
++    InodeHandle parent, std::string_view name, std::uint32_t mode,
++    std::uint32_t uid, std::uint32_t gid) {
++  return create(parent, name, CreateSpec::directory(mode, uid, gid));
++}
++
++core::Result<NodeAttributes> MemoryNamespace::symlink(
++    InodeHandle parent, std::string_view name, std::string_view target,
++    std::uint32_t uid, std::uint32_t gid) {
++  return create(parent, name,
++                CreateSpec::symlink(std::string(target), uid, gid));
++}
++
++core::Result<std::string> MemoryNamespace::readlink(InodeHandle inode) const {
++  std::lock_guard lock(impl_->mutex);
++  const Impl::Record* record = impl_->inode(inode);
++  if (record == nullptr) return failure<std::string>(ESTALE);
++  if (record->attributes.kind != NodeKind::symlink) {
++    return failure<std::string>(EINVAL);
++  }
++  return core::Result<std::string>::success(record->symlink_target);
++}
++
++core::Result<NodeAttributes> MemoryNamespace::link(InodeHandle inode,
++                                                   InodeHandle parent,
++                                                   std::string_view name) {
++  const int name_error = validate_name(name);
++  if (name_error != 0) return failure<NodeAttributes>(name_error);
++  std::lock_guard lock(impl_->mutex);
++  Impl::Record* child = impl_->inode(inode);
++  if (child == nullptr) return failure<NodeAttributes>(ESTALE);
++  if (child->attributes.kind == NodeKind::directory) {
++    return failure<NodeAttributes>(EPERM);
++  }
++  int error = 0;
++  Impl::Record* directory = impl_->directory(parent, error);
++  if (directory == nullptr) return failure<NodeAttributes>(error);
++  const std::string stable_name(name);
++  if (directory->entries.contains(stable_name)) {
++    return failure<NodeAttributes>(EEXIST);
++  }
++  constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
++  if (impl_->next_sequence == maximum ||
++      child->attributes.nlink == maximum ||
++      child->attributes.attribute_generation == maximum ||
++      !impl_->counter_room(*directory)) {
++    return failure<NodeAttributes>(EOVERFLOW);
++  }
++
++  const std::uint64_t sequence = impl_->next_sequence++;
++  directory->entries.emplace(stable_name, inode);
++  child->links.emplace(LinkKey{parent.inode, stable_name});
++  ++child->attributes.nlink;
++  ++child->attributes.attribute_generation;
++  child->attributes.changed_at_sequence = sequence;
++  const NodeAttributes attributes = child->attributes;
++  impl_->touch_directory(parent.inode, 0, sequence);
++  return core::Result<NodeAttributes>::success(attributes);
++}
++
++core::Result<UnlinkResult> MemoryNamespace::unlink(
++    InodeHandle parent, std::string_view name,
++    std::optional<InodeHandle> expected) {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->remove(parent, name, expected, std::nullopt);
++}
++
++core::Result<UnlinkResult> MemoryNamespace::rmdir(
++    InodeHandle parent, std::string_view name,
++    std::optional<InodeHandle> expected) {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->remove(parent, name, expected, NodeKind::directory);
++}
++
++core::Result<RenameResult> MemoryNamespace::rename(
++    InodeHandle old_parent, std::string_view old_name, InodeHandle new_parent,
++    std::string_view new_name, RenameMode mode,
++    std::optional<InodeHandle> expected_source) {
++  const int old_name_error = validate_name(old_name);
++  if (old_name_error != 0) return failure<RenameResult>(old_name_error);
++  const int new_name_error = validate_name(new_name);
++  if (new_name_error != 0) return failure<RenameResult>(new_name_error);
++  if (mode != RenameMode::replace && mode != RenameMode::no_replace &&
++      mode != RenameMode::exchange) {
++    return failure<RenameResult>(EOPNOTSUPP);
++  }
++
++  std::lock_guard lock(impl_->mutex);
++  int error = 0;
++  Impl::Record* old_directory = impl_->directory(old_parent, error);
++  if (old_directory == nullptr) return failure<RenameResult>(error);
++  Impl::Record* new_directory = impl_->directory(new_parent, error);
++  if (new_directory == nullptr) return failure<RenameResult>(error);
++  const std::string stable_old_name(old_name);
++  const std::string stable_new_name(new_name);
++  const auto source_entry = old_directory->entries.find(stable_old_name);
++  if (source_entry == old_directory->entries.end()) {
++    return failure<RenameResult>(ENOENT);
++  }
++  const InodeHandle source_handle = source_entry->second;
++  if (expected_source && *expected_source != source_handle) {
++    return failure<RenameResult>(ESTALE);
++  }
++  Impl::Record* source = impl_->inode(source_handle);
++  if (source == nullptr) return failure<RenameResult>(ESTALE);
++
++  const auto target_entry = new_directory->entries.find(stable_new_name);
++  const std::optional<InodeHandle> target_handle =
++      target_entry == new_directory->entries.end()
++          ? std::nullopt
++          : std::optional<InodeHandle>{target_entry->second};
++  if (mode == RenameMode::no_replace && target_handle) {
++    return failure<RenameResult>(EEXIST);
++  }
++  if (mode == RenameMode::exchange && !target_handle) {
++    return failure<RenameResult>(ENOENT);
++  }
++  constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
++  if ((old_parent == new_parent && stable_old_name == stable_new_name) ||
++      target_handle == source_handle) {
++    if (impl_->next_sequence == maximum) {
++      return failure<RenameResult>(EOVERFLOW);
++    }
++    ++impl_->next_sequence;
++    return core::Result<RenameResult>::success({source_handle, std::nullopt});
++  }
++
++  const NodeKind source_kind = source->attributes.kind;
++  if (source_kind == NodeKind::directory &&
++      impl_->is_descendant_or_self(new_parent.inode, source_handle.inode)) {
++    return failure<RenameResult>(EINVAL);
++  }
++  Impl::Record* target =
++      target_handle ? impl_->inode(*target_handle) : nullptr;
++  if (target_handle && target == nullptr) return failure<RenameResult>(ESTALE);
++  if (target != nullptr && mode == RenameMode::replace) {
++    if (source_kind == NodeKind::directory &&
++        target->attributes.kind != NodeKind::directory) {
++      return failure<RenameResult>(ENOTDIR);
++    }
++    if (source_kind != NodeKind::directory &&
++        target->attributes.kind == NodeKind::directory) {
++      return failure<RenameResult>(EISDIR);
++    }
++    if (target->attributes.kind == NodeKind::directory &&
++        !target->entries.empty()) {
++      return failure<RenameResult>(ENOTEMPTY);
++    }
++  }
++  if (target != nullptr && mode == RenameMode::exchange &&
++      target->attributes.kind == NodeKind::directory &&
++      impl_->is_descendant_or_self(old_parent.inode,
++                                  target->attributes.handle.inode)) {
++    return failure<RenameResult>(EINVAL);
++  }
++
++  std::map<std::uint64_t, int> parent_deltas;
++  parent_deltas[old_parent.inode] = 0;
++  parent_deltas[new_parent.inode] = 0;
++  if (source_kind == NodeKind::directory && old_parent != new_parent) {
++    --parent_deltas[old_parent.inode];
++    ++parent_deltas[new_parent.inode];
++  }
++  if (target != nullptr && mode == RenameMode::exchange &&
++      target->attributes.kind == NodeKind::directory &&
++      old_parent != new_parent) {
++    --parent_deltas[new_parent.inode];
++    ++parent_deltas[old_parent.inode];
++  }
++  if (target != nullptr && mode == RenameMode::replace &&
++      target->attributes.kind == NodeKind::directory) {
++    --parent_deltas[new_parent.inode];
++  }
++  if (impl_->next_sequence == maximum ||
++      source->attributes.attribute_generation == maximum ||
++      (target != nullptr &&
++       target->attributes.attribute_generation == maximum)) {
++    return failure<RenameResult>(EOVERFLOW);
++  }
++  for (const auto& [parent_inode, delta] : parent_deltas) {
++    const Impl::Record& parent = impl_->inodes.at(parent_inode);
++    if (!impl_->counter_room(parent) ||
++        (delta < 0 && parent.attributes.nlink <
++                          static_cast<std::uint64_t>(-delta)) ||
++        (delta > 0 &&
++         parent.attributes.nlink > maximum -
++                                       static_cast<std::uint64_t>(delta))) {
++      return failure<RenameResult>(EOVERFLOW);
++    }
++  }
++
++  const std::uint64_t sequence = impl_->next_sequence++;
++  old_directory->entries.erase(stable_old_name);
++  new_directory->entries.erase(stable_new_name);
++  source->links.erase(LinkKey{old_parent.inode, stable_old_name});
++  source->links.emplace(LinkKey{new_parent.inode, stable_new_name});
++  if (source_kind == NodeKind::directory) {
++    source->directory_parent = new_parent.inode;
++  }
++  new_directory->entries.emplace(stable_new_name, source_handle);
++
++  std::optional<InodeHandle> replaced;
++  bool reclaim_target = false;
++  if (target != nullptr) {
++    target->links.erase(LinkKey{new_parent.inode, stable_new_name});
++    if (mode == RenameMode::exchange) {
++      target->links.emplace(LinkKey{old_parent.inode, stable_old_name});
++      if (target->attributes.kind == NodeKind::directory) {
++        target->directory_parent = old_parent.inode;
++      }
++      old_directory->entries.emplace(stable_old_name, *target_handle);
++      impl_->touch_inode(target_handle->inode, sequence);
++    } else {
++      target->attributes.nlink =
++          target->attributes.kind == NodeKind::directory
++              ? 0
++              : target->attributes.nlink - 1;
++      ++target->attributes.attribute_generation;
++      target->attributes.changed_at_sequence = sequence;
++      reclaim_target = target->attributes.nlink == 0;
++    }
++    replaced = target_handle;
++  }
++  impl_->touch_inode(source_handle.inode, sequence);
++  for (const auto& [parent_inode, delta] : parent_deltas) {
++    impl_->touch_directory(parent_inode, delta, sequence);
++  }
++  if (reclaim_target) impl_->inodes.erase(target_handle->inode);
++  return core::Result<RenameResult>::success({source_handle, replaced});
++}
++
++core::Result<DirectoryPage> MemoryNamespace::readdir(
++    InodeHandle directory, std::optional<DirectoryCookie> cookie,
++    std::size_t limit) const {
++  if (limit == 0) return failure<DirectoryPage>(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  int error = 0;
++  const Impl::Record* record = impl_->directory(directory, error);
++  if (record == nullptr) return failure<DirectoryPage>(error);
++  const std::uint64_t generation = *record->attributes.directory_generation;
++  if (cookie) {
++    if (cookie->directory != directory ||
++        impl_->inode(cookie->directory) == nullptr) {
++      return failure<DirectoryPage>(ESTALE);
++    }
++    if (cookie->generation != generation) {
++      return failure<DirectoryPage>(ESTALE);
++    }
++    const int cookie_error = validate_name(cookie->after);
++    if (cookie_error != 0) return failure<DirectoryPage>(cookie_error);
++  }
++
++  auto entry = cookie ? record->entries.upper_bound(cookie->after)
++                      : record->entries.begin();
++  DirectoryPage page{directory, generation, {}, std::nullopt};
++  page.entries.reserve(std::min(limit, record->entries.size()));
++  for (; entry != record->entries.end() && page.entries.size() < limit;
++       ++entry) {
++    if (impl_->inode(entry->second) == nullptr) {
++      return failure<DirectoryPage>(ESTALE);
++    }
++    page.entries.push_back(
++        impl_->dentry(entry->first, entry->second, generation));
++  }
++  if (entry != record->entries.end() && !page.entries.empty()) {
++    page.next_cookie =
++        DirectoryCookie{directory, generation, page.entries.back().name};
++  }
++  return core::Result<DirectoryPage>::success(std::move(page));
++}
++
++std::size_t MemoryNamespace::inode_count() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->inodes.size();
++}
++
++}  // namespace harnessfs::client::namespace_ops
+diff --git a/tests/cpp/client/namespace_ops/hfs-module.cmake b/tests/cpp/client/namespace_ops/hfs-module.cmake
+new file mode 100644
+index 0000000..c4b6f09
+--- /dev/null
++++ b/tests/cpp/client/namespace_ops/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME client_namespace_ops_contract
++  TYPE TEST
++  SOURCES namespace_ops_contract_test.cc
++  MODULE_DEPENDENCIES client_namespace_ops
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.client_namespace_ops_contract
++    PROPERTIES LABELS "cpp;unit;client-namespace;fuse" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/client/namespace_ops/namespace_ops_contract_test.cc b/tests/cpp/client/namespace_ops/namespace_ops_contract_test.cc
+new file mode 100644
+index 0000000..7b60e53
+--- /dev/null
++++ b/tests/cpp/client/namespace_ops/namespace_ops_contract_test.cc
+@@ -0,0 +1,291 @@
++#include <harnessfs/client/namespace_ops/namespace_ops.hpp>
++
++#include <cerrno>
++#include <cstdint>
++#include <iostream>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace ns = harnessfs::client::namespace_ops;
++
++namespace {
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++template <class T>
++void expect_error(const harnessfs::client::core::Result<T>& result, int error,
++                  std::string_view message) {
++  expect(!result && result.error().number == error, message);
++}
++
++ns::NodeAttributes take(
++    harnessfs::client::core::Result<ns::NodeAttributes> result,
++    std::string_view message) {
++  expect(static_cast<bool>(result), message);
++  return result ? std::move(result).value() : ns::NodeAttributes{};
++}
++
++void positive_namespace_history_matches_the_reference_model() {
++  ns::MemoryNamespace model;
++  const ns::InodeHandle root = model.root();
++
++  const ns::NodeAttributes left =
++      take(model.mkdir(root, "left", 0755, 1000, 1000),
++           "mkdir creates a directory");
++  const ns::NodeAttributes right =
++      take(model.mkdir(root, "right", 0750, 1000, 1000),
++           "a second directory is independently created");
++  const ns::NodeAttributes file =
++      take(model.create_regular(left.handle, "file", 0640, 1000, 1000),
++           "regular create returns a generation-bearing identity");
++  expect(file.handle.inode != 0 && file.handle.generation != 0,
++         "created identity has nonzero inode and generation");
++
++  const auto lookup = model.lookup(left.handle, "file");
++  expect(lookup && lookup.value().handle == file.handle &&
++             lookup.value().kind == ns::NodeKind::regular,
++         "lookup returns the complete stable identity");
++
++  const auto linked = model.link(file.handle, right.handle, "hard");
++  expect(linked && linked.value().handle == file.handle &&
++             linked.value().nlink == 2,
++         "hard link reuses the identity and increments nlink");
++  const auto hard_lookup = model.lookup(right.handle, "hard");
++  expect(hard_lookup && hard_lookup.value().handle == file.handle,
++         "both hard-link names resolve to one stable handle");
++
++  const auto occupied = model.create_regular(right.handle, "occupied", 0600,
++                                              1000, 1000);
++  expect(static_cast<bool>(occupied), "rename target is created");
++  const ns::InodeHandle occupied_handle =
++      occupied ? occupied.value().handle : ns::InodeHandle{};
++  const auto no_replace =
++      model.rename(left.handle, "file", right.handle, "occupied",
++                   ns::RenameMode::no_replace, file.handle);
++  expect_error(no_replace, EEXIST,
++               "NOREPLACE rejects an occupied destination");
++  const auto source_after_rejection = model.lookup(left.handle, "file");
++  const auto target_after_rejection = model.lookup(right.handle, "occupied");
++  expect(source_after_rejection && target_after_rejection &&
++             source_after_rejection.value().handle == file.handle &&
++             target_after_rejection.value().handle == occupied_handle,
++         "failed rename exposes no partial state");
++
++  const auto exchange =
++      model.rename(left.handle, "file", right.handle, "occupied",
++                   ns::RenameMode::exchange, file.handle);
++  expect(exchange && exchange.value().inode == file.handle &&
++             exchange.value().replaced == occupied_handle,
++         "EXCHANGE reports both stable identities");
++  const auto exchanged_left = model.lookup(left.handle, "file");
++  const auto exchanged_right = model.lookup(right.handle, "occupied");
++  expect(exchanged_left && exchanged_right &&
++             exchanged_left.value().handle == occupied_handle &&
++             exchanged_right.value().handle == file.handle,
++         "EXCHANGE atomically swaps dentries");
++
++  const auto replaced =
++      model.rename(right.handle, "occupied", left.handle, "file",
++                   ns::RenameMode::replace, file.handle);
++  expect(replaced && replaced.value().inode == file.handle &&
++             replaced.value().replaced == occupied_handle,
++         "replacement reports the reclaimed target identity");
++  const auto renamed_lookup = model.lookup(left.handle, "file");
++  expect(renamed_lookup && renamed_lookup.value().handle == file.handle,
++         "rename preserves the source handle");
++  expect_error(model.getattr(occupied_handle), ESTALE,
++               "replaced final link makes the old target stale");
++
++  const auto symlink = model.symlink(right.handle, "latest", "../left/file",
++                                     1000, 1000);
++  expect(symlink && symlink.value().kind == ns::NodeKind::symlink &&
++             symlink.value().size == 12,
++         "symlink creates a typed inode with target length");
++  const auto target =
++      symlink ? model.readlink(symlink.value().handle)
++              : harnessfs::client::core::Result<std::string>::failure(EIO);
++  expect(target && target.value() == "../left/file",
++         "readlink returns the exact opaque target");
++  const auto symlink_hard =
++      symlink ? model.link(symlink.value().handle, right.handle, "latest-2")
++              : harnessfs::client::core::Result<ns::NodeAttributes>::failure(
++                    EIO);
++  expect(symlink_hard && symlink_hard.value().nlink == 2,
++         "symlinks may have hard links like the namespace model");
++
++  const auto root_attributes = model.getattr(root);
++  expect(root_attributes && root_attributes.value().nlink == 4,
++         "root directory link count includes its two child directories");
++}
++
++void readdir_is_byte_sorted_and_generation_bound() {
++  ns::MemoryNamespace model;
++  const ns::InodeHandle root = model.root();
++  for (const std::string& name :
++       std::vector<std::string>{"z", std::string(1, '\xff'), "a", "m"}) {
++    const auto created = model.create_regular(root, name, 0644, 0, 0);
++    expect(static_cast<bool>(created), "readdir fixture entry is created");
++  }
++
++  const auto first = model.readdir(root, std::nullopt, 2);
++  expect(first && first.value().entries.size() == 2 &&
++             first.value().entries[0].name == "a" &&
++             first.value().entries[1].name == "m" &&
++             first.value().next_cookie.has_value(),
++         "first nonempty page uses unsigned byte ordering");
++  if (!first || !first.value().next_cookie) return;
++  const ns::DirectoryCookie cookie = *first.value().next_cookie;
++  const auto second = model.readdir(root, cookie, 2);
++  expect(second && second.value().entries.size() == 2 &&
++             second.value().entries[0].name == "z" &&
++             second.value().entries[1].name == std::string(1, '\xff') &&
++             !second.value().next_cookie,
++         "cookie continues after the last returned byte name");
++
++  const auto mutation = model.create_regular(root, "b", 0644, 0, 0);
++  expect(static_cast<bool>(mutation), "directory mutation succeeds");
++  expect_error(model.readdir(root, cookie, 2), ESTALE,
++               "cookie becomes stale after a directory mutation");
++  ns::DirectoryCookie wrong_directory = cookie;
++  wrong_directory.directory = mutation ? mutation.value().handle
++                                        : ns::InodeHandle{99, 99};
++  expect_error(model.readdir(root, wrong_directory, 2), ESTALE,
++               "cookie is bound to its complete directory handle");
++}
++
++void stale_generation_is_rejected_by_every_namespace_operation() {
++  ns::MemoryNamespace model;
++  const ns::InodeHandle root = model.root();
++  const ns::InodeHandle stale_root{root.inode, root.generation + 1};
++  const ns::NodeAttributes file =
++      take(model.create_regular(root, "file", 0600, 1, 1),
++           "stale fixture file is created");
++  const ns::InodeHandle stale_file{file.handle.inode,
++                                   file.handle.generation + 1};
++
++  expect_error(model.create_regular(stale_root, "new", 0600, 1, 1), ESTALE,
++               "create rejects a stale parent generation");
++  expect_error(model.lookup(stale_root, "file"), ESTALE,
++               "lookup rejects a stale parent generation");
++  expect_error(model.link(stale_file, root, "hard"), ESTALE,
++               "link rejects a stale source generation");
++  expect_error(model.unlink(stale_root, "file"), ESTALE,
++               "unlink rejects a stale parent generation");
++  expect_error(model.unlink(root, "file", stale_file), ESTALE,
++               "unlink compare-and-swap rejects a stale generation");
++  expect_error(model.rename(stale_root, "file", root, "renamed"), ESTALE,
++               "rename rejects a stale old-parent generation");
++  expect_error(model.rename(root, "file", root, "renamed",
++                            ns::RenameMode::replace, stale_file),
++               ESTALE,
++               "rename compare-and-swap rejects a stale source generation");
++  expect_error(model.symlink(stale_root, "link", "file", 1, 1), ESTALE,
++               "symlink rejects a stale parent generation");
++  const auto live_symlink = model.symlink(root, "link", "file", 1, 1);
++  expect(static_cast<bool>(live_symlink), "stale readlink fixture is created");
++  if (live_symlink) {
++    const ns::InodeHandle stale_symlink{live_symlink.value().handle.inode,
++                                        live_symlink.value().handle.generation +
++                                            1};
++    expect_error(model.readlink(stale_symlink), ESTALE,
++                 "readlink rejects a stale symlink generation");
++  }
++  expect_error(model.readdir(stale_root, std::nullopt, 1), ESTALE,
++               "readdir rejects a stale directory generation");
++
++  const auto removed = model.unlink(root, "file", file.handle);
++  expect(removed && removed.value().reclaimed,
++         "last unlink reclaims an unpinned inode");
++  expect_error(model.getattr(file.handle), ESTALE,
++               "reclaimed full handle is stale");
++  const ns::NodeAttributes replacement =
++      take(model.create_regular(root, "replacement", 0600, 1, 1),
++           "a later inode can be created");
++  expect(replacement.handle.inode > file.handle.inode &&
++             replacement.handle.generation > file.handle.generation,
++         "inode numbers and generations are monotonic and never reused");
++  expect_error(model.getattr(file.handle), ESTALE,
++               "old handle cannot alias a later allocation");
++}
++
++void directory_rules_and_failed_mutations_are_atomic() {
++  ns::MemoryNamespace model;
++  const ns::InodeHandle root = model.root();
++  const ns::NodeAttributes parent =
++      take(model.mkdir(root, "parent", 0755, 0, 0),
++           "parent directory is created");
++  const ns::NodeAttributes child =
++      take(model.mkdir(parent.handle, "child", 0755, 0, 0),
++           "child directory is created");
++  const auto leaf = model.create_regular(child.handle, "leaf", 0600, 0, 0);
++  expect(static_cast<bool>(leaf), "child is made nonempty");
++
++  expect_error(model.link(parent.handle, root, "illegal"), EPERM,
++               "directory hard links are forbidden");
++  expect_error(model.unlink(parent.handle, "child", child.handle), ENOTEMPTY,
++               "nonempty directory removal is rejected");
++  expect_error(model.rename(root, "parent", child.handle, "cycle",
++                            ns::RenameMode::replace, parent.handle),
++               EINVAL, "directory rename cycle is rejected");
++  const auto still_parent = model.lookup(root, "parent");
++  const auto still_child = model.lookup(parent.handle, "child");
++  expect(still_parent && still_child &&
++             still_parent.value().handle == parent.handle &&
++             still_child.value().handle == child.handle,
++         "rejected directory mutations preserve the complete namespace");
++
++  expect_error(model.rmdir(child.handle, "leaf"), ENOTDIR,
++               "rmdir rejects a regular file");
++  const auto leaf_removed = model.unlink(child.handle, "leaf");
++  expect(leaf_removed && leaf_removed.value().reclaimed,
++         "unlink removes a regular file");
++  const auto child_removed = model.rmdir(parent.handle, "child", child.handle);
++  expect(child_removed && child_removed.value().reclaimed,
++         "rmdir removes an empty directory");
++  const auto parent_attributes = model.getattr(parent.handle);
++  expect(parent_attributes && parent_attributes.value().nlink == 2,
++         "parent link count drops after subdirectory removal");
++}
++
++void invalid_names_and_symlinks_fail_closed() {
++  ns::MemoryNamespace model;
++  const ns::InodeHandle root = model.root();
++  expect_error(model.create_regular(root, "", 0600, 0, 0), EINVAL,
++               "empty dentry name is rejected");
++  expect_error(model.mkdir(root, ".", 0755, 0, 0), EINVAL,
++               "dot dentry is reserved");
++  expect_error(model.lookup(root, "a/b"), EINVAL,
++               "slash in one dentry component is rejected");
++  expect_error(model.symlink(root, "empty", "", 0, 0), EINVAL,
++               "empty symlink target is rejected");
++  expect_error(model.create_regular(root, std::string(256, 'x'), 0600, 0, 0),
++               ENAMETOOLONG, "overlong dentry name is rejected");
++  expect(model.inode_count() == 1,
++         "invalid requests allocate no namespace identities");
++}
++
++}  // namespace
++
++int main() {
++  positive_namespace_history_matches_the_reference_model();
++  readdir_is_byte_sorted_and_generation_bound();
++  stale_generation_is_rejected_by_every_namespace_operation();
++  directory_rules_and_failed_mutations_are_atomic();
++  invalid_names_and_symlinks_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " namespace contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "client namespace operation contract passed\n";
++  return 0;
++}

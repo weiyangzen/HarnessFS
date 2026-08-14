@@ -1,0 +1,1199 @@
+diff --git a/include/harnessfs/codec/codec.hpp b/include/harnessfs/codec/codec.hpp
+new file mode 100644
+index 0000000..04c9902
+--- /dev/null
++++ b/include/harnessfs/codec/codec.hpp
+@@ -0,0 +1,244 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::codec {
++
++using Byte = std::uint8_t;
++using Bytes = std::vector<Byte>;
++using Shard = Bytes;
++
++// These values are persistent-format identifiers. They must never be reused or
++// renumbered. The bytes encode version, family, k, and m respectively.
++enum class MatrixId : std::uint32_t {
++  rep2_v1 = 0x01'01'01'01U,
++  rep3_v1 = 0x01'02'01'02U,
++  xor_2_1_v1 = 0x01'03'02'01U,
++  xor_3_1_v1 = 0x01'03'03'01U,
++  xor_4_1_v1 = 0x01'03'04'01U,
++  pq_2_2_v1 = 0x01'04'02'02U,
++  pq_3_2_v1 = 0x01'04'03'02U,
++  pq_4_2_v1 = 0x01'04'04'02U,
++};
++
++enum class Family : std::uint8_t {
++  rep2 = 1,
++  rep3 = 2,
++  xor_p = 3,
++  reed_solomon_pq = 4,
++};
++
++struct Geometry {
++  MatrixId matrix_id{};
++  Family family{};
++  std::uint8_t data_shards{};
++  std::uint8_t parity_shards{};
++
++  [[nodiscard]] constexpr std::size_t total_shards() const noexcept {
++    return static_cast<std::size_t>(data_shards) + parity_shards;
++  }
++  [[nodiscard]] constexpr bool replicated() const noexcept {
++    return family == Family::rep2 || family == Family::rep3;
++  }
++
++  friend constexpr bool operator==(const Geometry&, const Geometry&) = default;
++};
++
++inline constexpr std::array<Geometry, 8> kSupportedGeometries{{
++    {MatrixId::rep2_v1, Family::rep2, 1, 1},
++    {MatrixId::rep3_v1, Family::rep3, 1, 2},
++    {MatrixId::xor_2_1_v1, Family::xor_p, 2, 1},
++    {MatrixId::xor_3_1_v1, Family::xor_p, 3, 1},
++    {MatrixId::xor_4_1_v1, Family::xor_p, 4, 1},
++    {MatrixId::pq_2_2_v1, Family::reed_solomon_pq, 2, 2},
++    {MatrixId::pq_3_2_v1, Family::reed_solomon_pq, 3, 2},
++    {MatrixId::pq_4_2_v1, Family::reed_solomon_pq, 4, 2},
++}};
++
++inline constexpr std::uint16_t kGaloisPolynomial = 0x011dU;
++inline constexpr std::string_view kIsaLCompatibilityVersion = "2.31-ec-abi";
++inline constexpr std::size_t kMaximumLogicalExtent = 4U * 1024U * 1024U;
++inline constexpr std::size_t kMaximumShards = 6;
++
++[[nodiscard]] constexpr std::optional<Geometry> geometry(
++    MatrixId id) noexcept {
++  for (const auto candidate : kSupportedGeometries) {
++    if (candidate.matrix_id == id) {
++      return candidate;
++    }
++  }
++  return std::nullopt;
++}
++
++[[nodiscard]] constexpr std::optional<MatrixId> matrix_id(
++    std::uint8_t data_shards, std::uint8_t parity_shards) noexcept {
++  for (const auto candidate : kSupportedGeometries) {
++    if (candidate.data_shards == data_shards &&
++        candidate.parity_shards == parity_shards) {
++      return candidate.matrix_id;
++    }
++  }
++  return std::nullopt;
++}
++
++enum class CodecErrc {
++  none = 0,
++  unsupported_matrix,
++  invalid_length,
++  shard_count_mismatch,
++  shard_size_mismatch,
++  insufficient_shards,
++  singular_matrix,
++  noncanonical_padding,
++  inconsistent_shard,
++  backend_failure,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(CodecErrc code) noexcept {
++  switch (code) {
++    case CodecErrc::none:
++      return "none";
++    case CodecErrc::unsupported_matrix:
++      return "unsupported_matrix";
++    case CodecErrc::invalid_length:
++      return "invalid_length";
++    case CodecErrc::shard_count_mismatch:
++      return "shard_count_mismatch";
++    case CodecErrc::shard_size_mismatch:
++      return "shard_size_mismatch";
++    case CodecErrc::insufficient_shards:
++      return "insufficient_shards";
++    case CodecErrc::singular_matrix:
++      return "singular_matrix";
++    case CodecErrc::noncanonical_padding:
++      return "noncanonical_padding";
++    case CodecErrc::inconsistent_shard:
++      return "inconsistent_shard";
++    case CodecErrc::backend_failure:
++      return "backend_failure";
++  }
++  return "unknown";
++}
++
++inline constexpr std::size_t kNoShard = static_cast<std::size_t>(-1);
++
++struct CodecError {
++  CodecErrc code{CodecErrc::none};
++  std::size_t shard_index{kNoShard};
++
++  friend constexpr bool operator==(const CodecError&, const CodecError&) =
++      default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(CodecErrc code, std::size_t shard_index = kNoShard) {
++    Result result;
++    result.error_ = {code, shard_index};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const CodecError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  CodecError error_{};
++};
++
++// Row-major systematic generator matrix. Only rows*columns entries are used.
++struct Matrix {
++  std::uint8_t rows{};
++  std::uint8_t columns{};
++  std::array<Byte, kMaximumShards * kMaximumShards> coefficients{};
++
++  [[nodiscard]] constexpr Byte at(std::size_t row,
++                                  std::size_t column) const noexcept {
++    return coefficients[row * columns + column];
++  }
++};
++
++[[nodiscard]] Result<Matrix> generator_matrix(MatrixId id);
++
++enum class Backend {
++  production,
++  portable,
++};
++
++enum class ProductionEngine {
++  native_isa_l,
++  isa_l_compatible_tables,
++};
++
++// Native ISA-L is selected when its version-2 EC ABI is present at runtime.
++// The table engine is byte-compatible and keeps production usable on portable
++// builds; the scalar backend below remains the independent reference oracle.
++[[nodiscard]] ProductionEngine production_engine() noexcept;
++
++struct EncodedStripe {
++  MatrixId matrix_id{};
++  std::size_t logical_size{};
++  std::size_t shard_size{};
++  std::vector<Shard> shards;
++
++  friend bool operator==(const EncodedStripe&, const EncodedStripe&) = default;
++};
++
++// COLD input is divided into k contiguous, equal, zero-padded data shards.
++// REP2/REP3 retain the exact input in each replica. Empty or >4 MiB records are
++// rejected so padding and resource bounds are stable across implementations.
++[[nodiscard]] Result<EncodedStripe> encode(
++    MatrixId id, std::span<const Byte> logical,
++    Backend backend = Backend::production);
++
++// Every present shard must have the canonical shard size. At least k verified
++// shards are required. Present shards that disagree with the reconstructed
++// canonical stripe are rejected instead of silently choosing one copy.
++[[nodiscard]] Result<EncodedStripe> reconstruct(
++    MatrixId id, std::size_t logical_size,
++    std::span<const std::optional<Shard>> shards,
++    Backend backend = Backend::production);
++
++[[nodiscard]] Result<Bytes> decode(
++    MatrixId id, std::size_t logical_size,
++    std::span<const std::optional<Shard>> shards,
++    Backend backend = Backend::production);
++
++inline Result<EncodedStripe> encode_portable(MatrixId id,
++                                              std::span<const Byte> logical) {
++  return encode(id, logical, Backend::portable);
++}
++
++inline Result<EncodedStripe> reconstruct_portable(
++    MatrixId id, std::size_t logical_size,
++    std::span<const std::optional<Shard>> shards) {
++  return reconstruct(id, logical_size, shards, Backend::portable);
++}
++
++inline Result<Bytes> decode_portable(
++    MatrixId id, std::size_t logical_size,
++    std::span<const std::optional<Shard>> shards) {
++  return decode(id, logical_size, shards, Backend::portable);
++}
++
++}  // namespace harnessfs::codec
+diff --git a/src/codec/codec.cc b/src/codec/codec.cc
+new file mode 100644
+index 0000000..83401ab
+--- /dev/null
++++ b/src/codec/codec.cc
+@@ -0,0 +1,215 @@
++#include <harnessfs/codec/codec.hpp>
++
++#include "internal.hpp"
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <span>
++#include <vector>
++
++namespace harnessfs::codec {
++namespace {
++
++bool valid_backend(Backend backend) noexcept {
++  return backend == Backend::production || backend == Backend::portable;
++}
++
++std::vector<Shard> apply(Backend backend, std::span<const Shard> inputs,
++                         std::span<const Byte> coefficients,
++                         std::size_t output_rows, std::size_t shard_size) {
++  if (backend == Backend::portable) {
++    return detail::apply_portable(inputs, coefficients, output_rows,
++                                  shard_size);
++  }
++  return detail::apply_production(inputs, coefficients, output_rows,
++                                  shard_size);
++}
++
++std::size_t shard_size_for(std::size_t logical_size,
++                           const Geometry& descriptor) noexcept {
++  return (logical_size + descriptor.data_shards - 1U) /
++         descriptor.data_shards;
++}
++
++}  // namespace
++
++Result<Matrix> generator_matrix(MatrixId id) {
++  const auto descriptor = geometry(id);
++  if (!descriptor) {
++    return Result<Matrix>::failure(CodecErrc::unsupported_matrix);
++  }
++
++  Matrix matrix;
++  matrix.rows = static_cast<std::uint8_t>(descriptor->total_shards());
++  matrix.columns = descriptor->data_shards;
++  const std::size_t columns = matrix.columns;
++  for (std::size_t data = 0; data != columns; ++data) {
++    matrix.coefficients[data * columns + data] = 1;
++  }
++
++  // REP rows and the first parity row are the P vector (all ones).
++  const std::size_t first_parity = columns;
++  for (std::size_t column = 0; column != columns; ++column) {
++    matrix.coefficients[first_parity * columns + column] = 1;
++  }
++  if (descriptor->parity_shards == 2) {
++    // ISA-L's systematic RAID P/Q convention: Q[j] = 2^j in GF(2^8).
++    Byte coefficient = 1;
++    for (std::size_t column = 0; column != columns; ++column) {
++      matrix.coefficients[(first_parity + 1U) * columns + column] =
++          coefficient;
++      coefficient = detail::gf_multiply(coefficient, 2);
++    }
++  }
++  return Result<Matrix>::success(matrix);
++}
++
++Result<EncodedStripe> encode(MatrixId id, std::span<const Byte> logical,
++                             Backend backend) {
++  const auto descriptor = geometry(id);
++  if (!descriptor) {
++    return Result<EncodedStripe>::failure(CodecErrc::unsupported_matrix);
++  }
++  if (logical.empty() || logical.size() > kMaximumLogicalExtent) {
++    return Result<EncodedStripe>::failure(CodecErrc::invalid_length);
++  }
++  if (!valid_backend(backend)) {
++    return Result<EncodedStripe>::failure(CodecErrc::backend_failure);
++  }
++
++  const std::size_t shard_size = shard_size_for(logical.size(), *descriptor);
++  std::vector<Shard> data(descriptor->data_shards, Shard(shard_size, 0));
++  for (std::size_t index = 0; index != data.size(); ++index) {
++    const std::size_t begin = index * shard_size;
++    if (begin >= logical.size()) {
++      break;
++    }
++    const std::size_t length = std::min(shard_size, logical.size() - begin);
++    std::copy_n(logical.begin() + static_cast<std::ptrdiff_t>(begin), length,
++                data[index].begin());
++  }
++
++  auto matrix = generator_matrix(id);
++  if (!matrix) {
++    return Result<EncodedStripe>::failure(matrix.error().code);
++  }
++  const std::size_t coefficient_count =
++      static_cast<std::size_t>(matrix.value().rows) * matrix.value().columns;
++  auto shards = apply(
++      backend, data,
++      std::span<const Byte>(matrix.value().coefficients).first(
++          coefficient_count),
++      matrix.value().rows, shard_size);
++  return Result<EncodedStripe>::success(
++      {id, logical.size(), shard_size, std::move(shards)});
++}
++
++Result<EncodedStripe> reconstruct(
++    MatrixId id, std::size_t logical_size,
++    std::span<const std::optional<Shard>> shards, Backend backend) {
++  const auto descriptor = geometry(id);
++  if (!descriptor) {
++    return Result<EncodedStripe>::failure(CodecErrc::unsupported_matrix);
++  }
++  if (logical_size == 0 || logical_size > kMaximumLogicalExtent) {
++    return Result<EncodedStripe>::failure(CodecErrc::invalid_length);
++  }
++  if (!valid_backend(backend)) {
++    return Result<EncodedStripe>::failure(CodecErrc::backend_failure);
++  }
++  if (shards.size() != descriptor->total_shards()) {
++    return Result<EncodedStripe>::failure(CodecErrc::shard_count_mismatch);
++  }
++
++  const std::size_t expected_size = shard_size_for(logical_size, *descriptor);
++  std::vector<std::size_t> selected_indices;
++  selected_indices.reserve(descriptor->data_shards);
++  for (std::size_t index = 0; index != shards.size(); ++index) {
++    if (!shards[index]) {
++      continue;
++    }
++    if (shards[index]->size() != expected_size) {
++      return Result<EncodedStripe>::failure(CodecErrc::shard_size_mismatch,
++                                            index);
++    }
++    if (selected_indices.size() < descriptor->data_shards) {
++      selected_indices.push_back(index);
++    }
++  }
++  if (selected_indices.size() != descriptor->data_shards) {
++    return Result<EncodedStripe>::failure(CodecErrc::insufficient_shards);
++  }
++
++  auto matrix = generator_matrix(id);
++  if (!matrix) {
++    return Result<EncodedStripe>::failure(matrix.error().code);
++  }
++  const std::size_t columns = descriptor->data_shards;
++  std::array<Byte, kMaximumShards * kMaximumShards> selected_matrix{};
++  std::array<Byte, kMaximumShards * kMaximumShards> inverse{};
++  std::vector<Shard> selected_shards;
++  selected_shards.reserve(columns);
++  for (std::size_t row = 0; row != columns; ++row) {
++    const std::size_t source_row = selected_indices[row];
++    for (std::size_t column = 0; column != columns; ++column) {
++      selected_matrix[row * columns + column] =
++          matrix.value().at(source_row, column);
++    }
++    selected_shards.push_back(*shards[source_row]);
++  }
++  if (!detail::invert_matrix(
++          std::span<const Byte>(selected_matrix).first(columns * columns),
++          columns, std::span<Byte>(inverse).first(columns * columns))) {
++    return Result<EncodedStripe>::failure(CodecErrc::singular_matrix);
++  }
++
++  auto data = apply(backend, selected_shards,
++                    std::span<const Byte>(inverse).first(columns * columns),
++                    columns, expected_size);
++  const std::size_t padded_size = columns * expected_size;
++  for (std::size_t offset = logical_size; offset != padded_size; ++offset) {
++    const std::size_t data_index = offset / expected_size;
++    const std::size_t shard_offset = offset % expected_size;
++    if (data[data_index][shard_offset] != 0) {
++      return Result<EncodedStripe>::failure(CodecErrc::noncanonical_padding,
++                                            data_index);
++    }
++  }
++
++  const std::size_t coefficient_count = descriptor->total_shards() * columns;
++  auto canonical = apply(
++      backend, data,
++      std::span<const Byte>(matrix.value().coefficients).first(
++          coefficient_count),
++      descriptor->total_shards(), expected_size);
++  for (std::size_t index = 0; index != shards.size(); ++index) {
++    if (shards[index] && *shards[index] != canonical[index]) {
++      return Result<EncodedStripe>::failure(CodecErrc::inconsistent_shard,
++                                            index);
++    }
++  }
++  return Result<EncodedStripe>::success(
++      {id, logical_size, expected_size, std::move(canonical)});
++}
++
++Result<Bytes> decode(MatrixId id, std::size_t logical_size,
++                     std::span<const std::optional<Shard>> shards,
++                     Backend backend) {
++  auto stripe = reconstruct(id, logical_size, shards, backend);
++  if (!stripe) {
++    return Result<Bytes>::failure(stripe.error().code,
++                                  stripe.error().shard_index);
++  }
++  Bytes logical;
++  logical.reserve(logical_size);
++  const auto descriptor = geometry(id);
++  for (std::size_t index = 0; index != descriptor->data_shards; ++index) {
++    logical.insert(logical.end(), stripe.value().shards[index].begin(),
++                   stripe.value().shards[index].end());
++  }
++  logical.resize(logical_size);
++  return Result<Bytes>::success(std::move(logical));
++}
++
++}  // namespace harnessfs::codec
+diff --git a/src/codec/hfs-module.cmake b/src/codec/hfs-module.cmake
+new file mode 100644
+index 0000000..e0ecec9
+--- /dev/null
++++ b/src/codec/hfs-module.cmake
+@@ -0,0 +1,10 @@
++hfs_add_cpp_module(
++  NAME codec
++  TYPE STATIC_LIBRARY
++  SOURCES codec.cc isa_l.cc portable.cc
++)
++target_include_directories(
++  hfs_codec
++  PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++)
++target_link_libraries(hfs_codec PRIVATE "${CMAKE_DL_LIBS}")
+diff --git a/src/codec/internal.hpp b/src/codec/internal.hpp
+new file mode 100644
+index 0000000..6c936c1
+--- /dev/null
++++ b/src/codec/internal.hpp
+@@ -0,0 +1,28 @@
++#pragma once
++
++#include <harnessfs/codec/codec.hpp>
++
++#include <cstddef>
++#include <span>
++#include <vector>
++
++namespace harnessfs::codec::detail {
++
++[[nodiscard]] Byte gf_multiply(Byte left, Byte right) noexcept;
++[[nodiscard]] Byte gf_inverse(Byte value) noexcept;
++
++[[nodiscard]] bool invert_matrix(std::span<const Byte> input,
++                                 std::size_t size,
++                                 std::span<Byte> output) noexcept;
++
++[[nodiscard]] std::vector<Shard> apply_portable(
++    std::span<const Shard> inputs, std::span<const Byte> coefficients,
++    std::size_t output_rows, std::size_t shard_size);
++
++[[nodiscard]] std::vector<Shard> apply_production(
++    std::span<const Shard> inputs, std::span<const Byte> coefficients,
++    std::size_t output_rows, std::size_t shard_size);
++
++[[nodiscard]] bool native_isa_l_available() noexcept;
++
++}  // namespace harnessfs::codec::detail
+diff --git a/src/codec/isa_l.cc b/src/codec/isa_l.cc
+new file mode 100644
+index 0000000..f1ba5cc
+--- /dev/null
++++ b/src/codec/isa_l.cc
+@@ -0,0 +1,147 @@
++#include "internal.hpp"
++
++#include <dlfcn.h>
++
++#include <array>
++#include <cstring>
++#include <limits>
++#include <vector>
++
++namespace harnessfs::codec::detail {
++namespace {
++
++using InitTables = void (*)(int, int, unsigned char*, unsigned char*);
++using EncodeData = void (*)(int, int, int, unsigned char*, unsigned char**,
++                            unsigned char**);
++
++template <class Function>
++Function load_function(void* handle, const char* name) noexcept {
++  void* symbol = dlsym(handle, name);
++  Function function = nullptr;
++  static_assert(sizeof(function) == sizeof(symbol));
++  std::memcpy(&function, &symbol, sizeof(function));
++  return function;
++}
++
++struct NativeApi {
++  void* handle{};
++  InitTables init_tables{};
++  EncodeData encode_data{};
++
++  NativeApi() noexcept {
++    // Matrix IDs pin the ISA-L v2 EC ABI. Do not silently load a future ABI.
++    handle = dlopen("libisal.so.2", RTLD_NOW | RTLD_LOCAL);
++    if (handle == nullptr) {
++      return;
++    }
++    init_tables = load_function<InitTables>(handle, "ec_init_tables");
++    encode_data = load_function<EncodeData>(handle, "ec_encode_data");
++    if (init_tables == nullptr || encode_data == nullptr) {
++      init_tables = nullptr;
++      encode_data = nullptr;
++      dlclose(handle);
++      handle = nullptr;
++    }
++  }
++
++  NativeApi(const NativeApi&) = delete;
++  NativeApi& operator=(const NativeApi&) = delete;
++};
++
++NativeApi& native_api() noexcept {
++  // The library remains loaded for process lifetime so concurrent codec calls
++  // never observe dangling function pointers.
++  static NativeApi api;
++  return api;
++}
++
++std::vector<Shard> apply_native(std::span<const Shard> inputs,
++                                std::span<const Byte> coefficients,
++                                std::size_t output_rows,
++                                std::size_t shard_size) {
++  auto& api = native_api();
++  std::vector<Shard> outputs(output_rows, Shard(shard_size, 0));
++  std::vector<unsigned char> native_coefficients(coefficients.begin(),
++                                                  coefficients.end());
++  std::vector<unsigned char> tables(inputs.size() * output_rows * 32U);
++  std::vector<unsigned char*> input_pointers;
++  std::vector<unsigned char*> output_pointers;
++  input_pointers.reserve(inputs.size());
++  output_pointers.reserve(outputs.size());
++  for (const auto& input : inputs) {
++    input_pointers.push_back(const_cast<unsigned char*>(input.data()));
++  }
++  for (auto& output : outputs) {
++    output_pointers.push_back(output.data());
++  }
++  api.init_tables(static_cast<int>(inputs.size()),
++                  static_cast<int>(output_rows), native_coefficients.data(),
++                  tables.data());
++  api.encode_data(static_cast<int>(shard_size),
++                  static_cast<int>(inputs.size()),
++                  static_cast<int>(output_rows), tables.data(),
++                  input_pointers.data(), output_pointers.data());
++  return outputs;
++}
++
++std::vector<Shard> apply_tables(std::span<const Shard> inputs,
++                                std::span<const Byte> coefficients,
++                                std::size_t output_rows,
++                                std::size_t shard_size) {
++  const std::size_t columns = inputs.size();
++  std::vector<std::array<Byte, 32>> tables(output_rows * columns);
++  for (std::size_t row = 0; row != output_rows; ++row) {
++    for (std::size_t column = 0; column != columns; ++column) {
++      const Byte coefficient = coefficients[row * columns + column];
++      auto& table = tables[row * columns + column];
++      for (unsigned nibble = 0; nibble != 16; ++nibble) {
++        table[nibble] = gf_multiply(coefficient, static_cast<Byte>(nibble));
++        table[16U + nibble] =
++            gf_multiply(coefficient, static_cast<Byte>(nibble << 4U));
++      }
++    }
++  }
++
++  std::vector<Shard> outputs(output_rows, Shard(shard_size, 0));
++  for (std::size_t row = 0; row != output_rows; ++row) {
++    for (std::size_t column = 0; column != columns; ++column) {
++      const auto& table = tables[row * columns + column];
++      for (std::size_t offset = 0; offset != shard_size; ++offset) {
++        const Byte value = inputs[column][offset];
++        outputs[row][offset] ^=
++            table[value & 0x0fU] ^ table[16U + (value >> 4U)];
++      }
++    }
++  }
++  return outputs;
++}
++
++}  // namespace
++
++bool native_isa_l_available() noexcept {
++  const auto& api = native_api();
++  return api.init_tables != nullptr && api.encode_data != nullptr;
++}
++
++std::vector<Shard> apply_production(std::span<const Shard> inputs,
++                                    std::span<const Byte> coefficients,
++                                    std::size_t output_rows,
++                                    std::size_t shard_size) {
++  if (native_isa_l_available() &&
++      shard_size <= static_cast<std::size_t>(std::numeric_limits<int>::max())) {
++    return apply_native(inputs, coefficients, output_rows, shard_size);
++  }
++  return apply_tables(inputs, coefficients, output_rows, shard_size);
++}
++
++}  // namespace harnessfs::codec::detail
++
++namespace harnessfs::codec {
++
++ProductionEngine production_engine() noexcept {
++  return detail::native_isa_l_available()
++             ? ProductionEngine::native_isa_l
++             : ProductionEngine::isa_l_compatible_tables;
++}
++
++}  // namespace harnessfs::codec
+diff --git a/src/codec/portable.cc b/src/codec/portable.cc
+new file mode 100644
+index 0000000..a77fee1
+--- /dev/null
++++ b/src/codec/portable.cc
+@@ -0,0 +1,119 @@
++#include "internal.hpp"
++
++#include <algorithm>
++#include <array>
++
++namespace harnessfs::codec::detail {
++
++Byte gf_multiply(Byte left, Byte right) noexcept {
++  Byte product = 0;
++  while (right != 0) {
++    if ((right & 1U) != 0) {
++      product ^= left;
++    }
++    const bool carry = (left & 0x80U) != 0;
++    left = static_cast<Byte>(left << 1U);
++    if (carry) {
++      // x^8 = x^4 + x^3 + x^2 + 1 modulo 0x11d.
++      left ^= 0x1dU;
++    }
++    right = static_cast<Byte>(right >> 1U);
++  }
++  return product;
++}
++
++Byte gf_inverse(Byte value) noexcept {
++  if (value == 0) {
++    return 0;
++  }
++  Byte result = 1;
++  Byte power = value;
++  unsigned exponent = 254;
++  while (exponent != 0) {
++    if ((exponent & 1U) != 0) {
++      result = gf_multiply(result, power);
++    }
++    power = gf_multiply(power, power);
++    exponent >>= 1U;
++  }
++  return result;
++}
++
++bool invert_matrix(std::span<const Byte> input, std::size_t size,
++                   std::span<Byte> output) noexcept {
++  if (size == 0 || size > kMaximumShards || input.size() != size * size ||
++      output.size() != size * size) {
++    return false;
++  }
++
++  std::array<Byte, kMaximumShards * kMaximumShards * 2> augmented{};
++  const std::size_t width = size * 2;
++  for (std::size_t row = 0; row != size; ++row) {
++    for (std::size_t column = 0; column != size; ++column) {
++      augmented[row * width + column] = input[row * size + column];
++    }
++    augmented[row * width + size + row] = 1;
++  }
++
++  for (std::size_t pivot = 0; pivot != size; ++pivot) {
++    std::size_t selected = pivot;
++    while (selected != size && augmented[selected * width + pivot] == 0) {
++      ++selected;
++    }
++    if (selected == size) {
++      return false;
++    }
++    if (selected != pivot) {
++      for (std::size_t column = 0; column != width; ++column) {
++        std::swap(augmented[pivot * width + column],
++                  augmented[selected * width + column]);
++      }
++    }
++
++    const Byte scale = gf_inverse(augmented[pivot * width + pivot]);
++    for (std::size_t column = 0; column != width; ++column) {
++      augmented[pivot * width + column] =
++          gf_multiply(augmented[pivot * width + column], scale);
++    }
++
++    for (std::size_t row = 0; row != size; ++row) {
++      if (row == pivot) {
++        continue;
++      }
++      const Byte factor = augmented[row * width + pivot];
++      if (factor == 0) {
++        continue;
++      }
++      for (std::size_t column = 0; column != width; ++column) {
++        augmented[row * width + column] ^=
++            gf_multiply(factor, augmented[pivot * width + column]);
++      }
++    }
++  }
++
++  for (std::size_t row = 0; row != size; ++row) {
++    std::copy_n(augmented.begin() + static_cast<std::ptrdiff_t>(row * width + size),
++                size, output.begin() + static_cast<std::ptrdiff_t>(row * size));
++  }
++  return true;
++}
++
++std::vector<Shard> apply_portable(std::span<const Shard> inputs,
++                                  std::span<const Byte> coefficients,
++                                  std::size_t output_rows,
++                                  std::size_t shard_size) {
++  const std::size_t columns = inputs.size();
++  std::vector<Shard> outputs(output_rows, Shard(shard_size, 0));
++  for (std::size_t row = 0; row != output_rows; ++row) {
++    for (std::size_t column = 0; column != columns; ++column) {
++      const Byte coefficient = coefficients[row * columns + column];
++      for (std::size_t offset = 0; offset != shard_size; ++offset) {
++        outputs[row][offset] ^=
++            gf_multiply(coefficient, inputs[column][offset]);
++      }
++    }
++  }
++  return outputs;
++}
++
++}  // namespace harnessfs::codec::detail
+diff --git a/tests/cpp/codec/codec_contract_test.cc b/tests/cpp/codec/codec_contract_test.cc
+new file mode 100644
+index 0000000..ba6cc01
+--- /dev/null
++++ b/tests/cpp/codec/codec_contract_test.cc
+@@ -0,0 +1,310 @@
++#include <harnessfs/codec/codec.hpp>
++
++#include <algorithm>
++#include <array>
++#include <bit>
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <iostream>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <vector>
++
++namespace {
++
++using namespace harnessfs::codec;
++
++static_assert(static_cast<std::uint32_t>(MatrixId::rep2_v1) == 0x01010101U);
++static_assert(static_cast<std::uint32_t>(MatrixId::rep3_v1) == 0x01020102U);
++static_assert(static_cast<std::uint32_t>(MatrixId::xor_2_1_v1) == 0x01030201U);
++static_assert(static_cast<std::uint32_t>(MatrixId::xor_3_1_v1) == 0x01030301U);
++static_assert(static_cast<std::uint32_t>(MatrixId::xor_4_1_v1) == 0x01030401U);
++static_assert(static_cast<std::uint32_t>(MatrixId::pq_2_2_v1) == 0x01040202U);
++static_assert(static_cast<std::uint32_t>(MatrixId::pq_3_2_v1) == 0x01040302U);
++static_assert(static_cast<std::uint32_t>(MatrixId::pq_4_2_v1) == 0x01040402U);
++static_assert(kGaloisPolynomial == 0x11dU);
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++template <class T>
++void expect_error(const Result<T>& result, CodecErrc code, int line) {
++  if (result || result.error().code != code) {
++    std::cerr << "line " << line << ": expected " << to_string(code)
++              << ", got "
++              << (result ? "success" : to_string(result.error().code)) << '\n';
++    ++failures;
++  }
++}
++
++#define EXPECT_ERROR(result, code) expect_error((result), (code), __LINE__)
++
++Bytes input_of_size(std::size_t size) {
++  Bytes result(size);
++  for (std::size_t index = 0; index != size; ++index) {
++    result[index] = static_cast<Byte>((index * 73U + index / 7U + 19U) & 0xffU);
++  }
++  return result;
++}
++
++std::vector<std::optional<Shard>> available(const EncodedStripe& stripe) {
++  std::vector<std::optional<Shard>> result;
++  result.reserve(stripe.shards.size());
++  for (const auto& shard : stripe.shards) {
++    result.emplace_back(shard);
++  }
++  return result;
++}
++
++void check_matrix(MatrixId id, std::uint8_t rows, std::uint8_t columns,
++                  std::initializer_list<Byte> expected) {
++  const auto result = generator_matrix(id);
++  CHECK(result);
++  if (!result) {
++    return;
++  }
++  CHECK(result.value().rows == rows);
++  CHECK(result.value().columns == columns);
++  CHECK(expected.size() == static_cast<std::size_t>(rows) * columns);
++  CHECK(std::equal(expected.begin(), expected.end(),
++                   result.value().coefficients.begin()));
++}
++
++void test_frozen_identifiers_and_matrices() {
++  CHECK(kSupportedGeometries.size() == 8);
++  for (const auto descriptor : kSupportedGeometries) {
++    CHECK(geometry(descriptor.matrix_id) == descriptor);
++    CHECK(matrix_id(descriptor.data_shards, descriptor.parity_shards) ==
++          descriptor.matrix_id);
++    CHECK(descriptor.total_shards() <= kMaximumShards);
++  }
++  CHECK(!geometry(static_cast<MatrixId>(0)));
++  CHECK(!matrix_id(1, 0));
++  CHECK(!matrix_id(5, 1));
++
++  check_matrix(MatrixId::rep2_v1, 2, 1, {1, 1});
++  check_matrix(MatrixId::rep3_v1, 3, 1, {1, 1, 1});
++  check_matrix(MatrixId::xor_2_1_v1, 3, 2, {1, 0, 0, 1, 1, 1});
++  check_matrix(MatrixId::xor_3_1_v1, 4, 3,
++               {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1});
++  check_matrix(MatrixId::xor_4_1_v1, 5, 4,
++               {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
++                1, 1, 1, 1});
++  check_matrix(MatrixId::pq_2_2_v1, 4, 2,
++               {1, 0, 0, 1, 1, 1, 1, 2});
++  check_matrix(MatrixId::pq_3_2_v1, 5, 3,
++               {1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 2, 4});
++  check_matrix(MatrixId::pq_4_2_v1, 6, 4,
++               {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
++                1, 1, 1, 1, 1, 2, 4, 8});
++  EXPECT_ERROR(generator_matrix(static_cast<MatrixId>(0)),
++               CodecErrc::unsupported_matrix);
++}
++
++void test_frozen_vectors() {
++  const Bytes logical{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
++  struct Vector {
++    MatrixId id;
++    std::vector<Shard> shards;
++  };
++  const std::array<Vector, 8> vectors{{
++      {MatrixId::rep2_v1, {logical, logical}},
++      {MatrixId::rep3_v1, {logical, logical, logical}},
++      {MatrixId::xor_2_1_v1,
++       {{0, 1, 2, 3, 4}, {5, 6, 7, 8, 9}, {5, 7, 5, 11, 13}}},
++      {MatrixId::xor_3_1_v1,
++       {{0, 1, 2, 3}, {4, 5, 6, 7}, {8, 9, 0, 0}, {12, 13, 4, 4}}},
++      {MatrixId::xor_4_1_v1,
++       {{0, 1, 2}, {3, 4, 5}, {6, 7, 8}, {9, 0, 0}, {12, 2, 15}}},
++      {MatrixId::pq_2_2_v1,
++       {{0, 1, 2, 3, 4},
++        {5, 6, 7, 8, 9},
++        {5, 7, 5, 11, 13},
++        {10, 13, 12, 19, 22}}},
++      {MatrixId::pq_3_2_v1,
++       {{0, 1, 2, 3},
++        {4, 5, 6, 7},
++        {8, 9, 0, 0},
++        {12, 13, 4, 4},
++        {40, 47, 14, 13}}},
++      {MatrixId::pq_4_2_v1,
++       {{0, 1, 2},
++        {3, 4, 5},
++        {6, 7, 8},
++        {9, 0, 0},
++        {12, 2, 15},
++        {86, 21, 40}}},
++  }};
++
++  for (const auto& vector : vectors) {
++    const auto portable = encode_portable(vector.id, logical);
++    const auto production = encode(vector.id, logical);
++    CHECK(portable);
++    CHECK(production);
++    if (portable && production) {
++      CHECK(portable.value().shards == vector.shards);
++      CHECK(production.value() == portable.value());
++      CHECK(encode(vector.id, logical).value() == production.value());
++    }
++  }
++}
++
++void test_backend_compatibility_and_recovery() {
++  const std::array<std::size_t, 8> sizes{1, 2, 3, 7, 10, 31, 257, 4097};
++  for (const auto descriptor : kSupportedGeometries) {
++    for (const std::size_t size : sizes) {
++      const auto logical = input_of_size(size);
++      const auto production = encode(descriptor.matrix_id, logical);
++      const auto portable = encode_portable(descriptor.matrix_id, logical);
++      CHECK(production);
++      CHECK(portable);
++      if (!production || !portable) {
++        continue;
++      }
++      CHECK(production.value() == portable.value());
++
++      const unsigned combinations = 1U << descriptor.total_shards();
++      for (unsigned missing = 0; missing != combinations; ++missing) {
++        if (std::popcount(missing) > descriptor.parity_shards) {
++          continue;
++        }
++        auto shards = available(production.value());
++        for (std::size_t index = 0; index != shards.size(); ++index) {
++          if ((missing & (1U << index)) != 0) {
++            shards[index].reset();
++          }
++        }
++        const auto decoded_production =
++            decode(descriptor.matrix_id, logical.size(), shards);
++        const auto decoded_portable =
++            decode_portable(descriptor.matrix_id, logical.size(), shards);
++        const auto repaired_production =
++            reconstruct(descriptor.matrix_id, logical.size(), shards);
++        const auto repaired_portable =
++            reconstruct_portable(descriptor.matrix_id, logical.size(), shards);
++        CHECK(decoded_production);
++        CHECK(decoded_portable);
++        CHECK(repaired_production);
++        CHECK(repaired_portable);
++        if (decoded_production && decoded_portable && repaired_production &&
++            repaired_portable) {
++          CHECK(decoded_production.value() == logical);
++          CHECK(decoded_portable.value() == logical);
++          CHECK(repaired_production.value() == production.value());
++          CHECK(repaired_portable.value() == production.value());
++        }
++      }
++    }
++  }
++}
++
++void test_bounds_and_malformed_inputs() {
++  const Bytes one{42};
++  const Bytes empty;
++  const Bytes too_large(kMaximumLogicalExtent + 1U, 0);
++  EXPECT_ERROR(encode(MatrixId::rep2_v1, empty), CodecErrc::invalid_length);
++  EXPECT_ERROR(encode(MatrixId::rep2_v1, too_large),
++               CodecErrc::invalid_length);
++  EXPECT_ERROR(encode(static_cast<MatrixId>(0), one),
++               CodecErrc::unsupported_matrix);
++  EXPECT_ERROR(encode(MatrixId::rep2_v1, one, static_cast<Backend>(99)),
++               CodecErrc::backend_failure);
++
++  const Bytes logical = input_of_size(10);
++  const auto encoded = encode(MatrixId::pq_3_2_v1, logical);
++  CHECK(encoded);
++  if (!encoded) {
++    return;
++  }
++  auto shards = available(encoded.value());
++  shards.pop_back();
++  EXPECT_ERROR(decode(MatrixId::pq_3_2_v1, logical.size(), shards),
++               CodecErrc::shard_count_mismatch);
++
++  shards = available(encoded.value());
++  shards[2]->pop_back();
++  EXPECT_ERROR(decode(MatrixId::pq_3_2_v1, logical.size(), shards),
++               CodecErrc::shard_size_mismatch);
++
++  shards = available(encoded.value());
++  shards[0].reset();
++  shards[1].reset();
++  shards[2].reset();
++  EXPECT_ERROR(decode(MatrixId::pq_3_2_v1, logical.size(), shards),
++               CodecErrc::insufficient_shards);
++
++  shards = available(encoded.value());
++  (*shards[4])[0] ^= 1;
++  EXPECT_ERROR(decode(MatrixId::pq_3_2_v1, logical.size(), shards),
++               CodecErrc::inconsistent_shard);
++
++  const auto replicated = encode(MatrixId::rep3_v1, logical);
++  CHECK(replicated);
++  shards = available(replicated.value());
++  (*shards[1])[0] ^= 1;
++  EXPECT_ERROR(decode(MatrixId::rep3_v1, logical.size(), shards),
++               CodecErrc::inconsistent_shard);
++
++  const auto padded = encode(MatrixId::xor_3_1_v1, logical);
++  CHECK(padded);
++  shards = available(padded.value());
++  (*shards[2])[2] = 1;
++  (*shards[3])[2] ^= 1;
++  EXPECT_ERROR(decode(MatrixId::xor_3_1_v1, logical.size(), shards),
++               CodecErrc::noncanonical_padding);
++
++  EXPECT_ERROR(decode(MatrixId::rep2_v1, 0, {}),
++               CodecErrc::invalid_length);
++  EXPECT_ERROR(decode(MatrixId::rep2_v1, 1, {}, static_cast<Backend>(99)),
++               CodecErrc::backend_failure);
++}
++
++void test_maximum_extent() {
++  const auto logical = input_of_size(kMaximumLogicalExtent);
++  const auto encoded = encode(MatrixId::pq_4_2_v1, logical);
++  CHECK(encoded);
++  if (!encoded) {
++    return;
++  }
++  auto shards = available(encoded.value());
++  shards[0].reset();
++  shards[5].reset();
++  const auto decoded = decode(MatrixId::pq_4_2_v1, logical.size(), shards);
++  CHECK(decoded);
++  if (decoded) {
++    CHECK(decoded.value() == logical);
++  }
++}
++
++}  // namespace
++
++int main() {
++  test_frozen_identifiers_and_matrices();
++  test_frozen_vectors();
++  test_backend_compatibility_and_recovery();
++  test_bounds_and_malformed_inputs();
++  test_maximum_extent();
++
++  CHECK(production_engine() == ProductionEngine::native_isa_l ||
++        production_engine() == ProductionEngine::isa_l_compatible_tables);
++  if (std::getenv("HFS_EXPECT_NATIVE_ISAL") != nullptr) {
++    CHECK(production_engine() == ProductionEngine::native_isa_l);
++  }
++  if (failures != 0) {
++    std::cerr << failures << " codec contract checks failed\n";
++    return 1;
++  }
++  std::cout << "codec production/reference compatibility: ok\n";
++  return 0;
++}
+diff --git a/tests/cpp/codec/hfs-module.cmake b/tests/cpp/codec/hfs-module.cmake
+new file mode 100644
+index 0000000..c715750
+--- /dev/null
++++ b/tests/cpp/codec/hfs-module.cmake
+@@ -0,0 +1,25 @@
++hfs_add_cpp_module(
++  NAME codec_contract
++  TYPE TEST
++  SOURCES codec_contract_test.cc
++  MODULE_DEPENDENCIES codec
++)
++
++# Exercise the dynamically selected ISA-L v2 C ABI even on builders that do not
++# install ISA-L. The mock implements only the two ABI functions used by the
++# codec; the independently compiled portable backend remains the byte oracle.
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_library(codec_mock_isal SHARED
++              "${HFS_ACTIVE_MODULE_DIRECTORY}/mock_isa_l.cc")
++  set_target_properties(codec_mock_isal PROPERTIES OUTPUT_NAME isal SOVERSION 2)
++  target_compile_features(codec_mock_isal PRIVATE cxx_std_20)
++  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
++    target_compile_options(codec_mock_isal PRIVATE -Wall -Wextra -Wpedantic -Werror)
++  endif()
++  add_dependencies(hfs_codec_contract codec_mock_isal)
++  set_tests_properties(
++    cpp.codec_contract
++    PROPERTIES ENVIRONMENT
++               "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:codec_mock_isal>;HFS_EXPECT_NATIVE_ISAL=1"
++  )
++endif()
+diff --git a/tests/cpp/codec/mock_isa_l.cc b/tests/cpp/codec/mock_isa_l.cc
+new file mode 100644
+index 0000000..b201ecc
+--- /dev/null
++++ b/tests/cpp/codec/mock_isa_l.cc
+@@ -0,0 +1,47 @@
++#include <cstddef>
++
++namespace {
++
++unsigned char multiply(unsigned char left, unsigned char right) noexcept {
++  unsigned char product = 0;
++  while (right != 0) {
++    if ((right & 1U) != 0) {
++      product ^= left;
++    }
++    const bool carry = (left & 0x80U) != 0;
++    left = static_cast<unsigned char>(left << 1U);
++    if (carry) {
++      left ^= 0x1dU;
++    }
++    right = static_cast<unsigned char>(right >> 1U);
++  }
++  return product;
++}
++
++}  // namespace
++
++extern "C" void ec_init_tables(int data_shards, int output_rows,
++                               unsigned char* coefficients,
++                               unsigned char* tables) {
++  const std::size_t count = static_cast<std::size_t>(data_shards) *
++                            static_cast<std::size_t>(output_rows);
++  for (std::size_t index = 0; index != count; ++index) {
++    tables[index * 32U] = coefficients[index];
++  }
++}
++
++extern "C" void ec_encode_data(int length, int data_shards, int output_rows,
++                               unsigned char* tables, unsigned char** data,
++                               unsigned char** coding) {
++  for (int row = 0; row != output_rows; ++row) {
++    for (int offset = 0; offset != length; ++offset) {
++      unsigned char value = 0;
++      for (int column = 0; column != data_shards; ++column) {
++        const auto table_index =
++            static_cast<std::size_t>(row * data_shards + column) * 32U;
++        value ^= multiply(tables[table_index], data[column][offset]);
++      }
++      coding[row][offset] = value;
++    }
++  }
++}

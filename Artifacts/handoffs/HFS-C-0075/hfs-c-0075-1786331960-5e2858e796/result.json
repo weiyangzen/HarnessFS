@@ -1,0 +1,262 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "changed_paths": [
+    "include/harnessfs/namespace/directory/directory.hpp",
+    "include/harnessfs/namespace/handles/handles.hpp",
+    "src/namespace/directory/directory.cc",
+    "src/namespace/directory/hfs-module.cmake",
+    "src/namespace/handles/handles.cc",
+    "src/namespace/handles/hfs-module.cmake",
+    "tests/cpp/namespace/directory/directory_contract_test.cc",
+    "tests/cpp/namespace/directory/hfs-module.cmake",
+    "tests/cpp/namespace/handles/handles_contract_test.cc",
+    "tests/cpp/namespace/handles/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0075-1786331960-5e2858e796",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "model-replay"
+    }
+  ],
+  "completed_at_epoch": 1786332843,
+  "item_id": "HFS-C-0075",
+  "loc_report": {
+    "additions": 1781,
+    "current_patch": {
+      "additions": 1781,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 163,
+          "deletions": 0,
+          "path": "include/harnessfs/namespace/directory/directory.hpp"
+        },
+        {
+          "additions": 91,
+          "deletions": 0,
+          "path": "include/harnessfs/namespace/handles/handles.hpp"
+        },
+        {
+          "additions": 931,
+          "deletions": 0,
+          "path": "src/namespace/directory/directory.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/namespace/directory/hfs-module.cmake"
+        },
+        {
+          "additions": 171,
+          "deletions": 0,
+          "path": "src/namespace/handles/handles.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/namespace/handles/hfs-module.cmake"
+        },
+        {
+          "additions": 276,
+          "deletions": 0,
+          "path": "tests/cpp/namespace/directory/directory_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/namespace/directory/hfs-module.cmake"
+        },
+        {
+          "additions": 99,
+          "deletions": 0,
+          "path": "tests/cpp/namespace/handles/handles_contract_test.cc"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/cpp/namespace/handles/hfs-module.cmake"
+        }
+      ],
+      "patch_sha256": "8509dbc88f4f10b21159af6e284e354713747babcab670c3a81bf409faca6e07"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1781,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 163,
+            "deletions": 0,
+            "path": "include/harnessfs/namespace/directory/directory.hpp"
+          },
+          {
+            "additions": 91,
+            "deletions": 0,
+            "path": "include/harnessfs/namespace/handles/handles.hpp"
+          },
+          {
+            "additions": 931,
+            "deletions": 0,
+            "path": "src/namespace/directory/directory.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/namespace/directory/hfs-module.cmake"
+          },
+          {
+            "additions": 171,
+            "deletions": 0,
+            "path": "src/namespace/handles/handles.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/namespace/handles/hfs-module.cmake"
+          },
+          {
+            "additions": 276,
+            "deletions": 0,
+            "path": "tests/cpp/namespace/directory/directory_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/namespace/directory/hfs-module.cmake"
+          },
+          {
+            "additions": 99,
+            "deletions": 0,
+            "path": "tests/cpp/namespace/handles/handles_contract_test.cc"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/cpp/namespace/handles/hfs-module.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "8509dbc88f4f10b21159af6e284e354713747babcab670c3a81bf409faca6e07",
+        "total": 1781
+      }
+    ],
+    "files": [
+      {
+        "additions": 163,
+        "deletions": 0,
+        "path": "include/harnessfs/namespace/directory/directory.hpp"
+      },
+      {
+        "additions": 91,
+        "deletions": 0,
+        "path": "include/harnessfs/namespace/handles/handles.hpp"
+      },
+      {
+        "additions": 931,
+        "deletions": 0,
+        "path": "src/namespace/directory/directory.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/namespace/directory/hfs-module.cmake"
+      },
+      {
+        "additions": 171,
+        "deletions": 0,
+        "path": "src/namespace/handles/handles.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/namespace/handles/hfs-module.cmake"
+      },
+      {
+        "additions": 276,
+        "deletions": 0,
+        "path": "tests/cpp/namespace/directory/directory_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/namespace/directory/hfs-module.cmake"
+      },
+      {
+        "additions": 99,
+        "deletions": 0,
+        "path": "tests/cpp/namespace/handles/handles_contract_test.cc"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/cpp/namespace/handles/hfs-module.cmake"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4300,
+    "total": 1781
+  },
+  "patch_sha256": "8509dbc88f4f10b21159af6e284e354713747babcab670c3a81bf409faca6e07",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786331960-5e2858e796",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "self_tested",
+  "validation_registry_digest": "cb902b19378acdce1d4caf7a9ddcee10186ad87ab21a17367823763ddf54f26a"
+}

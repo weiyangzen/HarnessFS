@@ -1,0 +1,276 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0015",
+  "claim_id": "hfs-c-0015-1786328402-e4950b15f6",
+  "integration_id": "master-hfs-c-0015-1786329396-15ae6bda",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 7,
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "validation_registry_digest": "f00f02a737340c9b691504eb2623b8acf3f753f01e0cd4b392ba04088d596ce9",
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "integration_card_sha256": "e5d1e8d914cc53a2ec19fbf250cf54b7606d95a31fc4020e2943f9039a0e8ab5",
+  "handoff_digest": "f38fdb1d400d11b443ad9e72d7c9742230ba25ba664195f2e8fb9a07edc09a4a",
+  "worker_claim_sha256": "bfcb1aedfbd4c6cc0536cfe940041f839aad07d41aa9b3f833dfff8c69c2d175",
+  "worker_result_sha256": "b0ab97fd0780f3a1ed1ce087b46555af26a8ec07d3a447c4f41f58def248e77b",
+  "worker_patch_sha256": "6362e4a38523fcda8abcbdfa3b8733ceb55952cf3f537b760b23298f5eb1effe",
+  "worker_loc_auditor_sha256": "a6fec6bb98afd50c25a2e7ad017d6b4380608fe0b5aa80fe1ec3112287e3bc17",
+  "deliverable": "CAS-updated physical locators with epoch-pinned old versions and durable checkpoints",
+  "acceptance": "a healthy relocation seals a new encoding, atomically advances its locator and remains readable while pinned old readers finish; it never rewrites file manifests, and stale locator epochs cannot publish",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "include/harnessfs/locator/journal.hpp",
+    "src/locator/hfs-module.cmake",
+    "src/locator/journal.cc",
+    "tests/cpp/locator/hfs-module.cmake",
+    "tests/cpp/locator/locator_replay_test.cc"
+  ],
+  "changed_canonical_product_paths": [
+    "include/harnessfs/locator/journal.hpp",
+    "src/locator/hfs-module.cmake",
+    "src/locator/journal.cc",
+    "tests/cpp/locator/hfs-module.cmake",
+    "tests/cpp/locator/locator_replay_test.cc"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The read-only integration card matched sha256 e5d1e8d914cc53a2ec19fbf250cf54b7606d95a31fc4020e2943f9039a0e8ab5 and mode 0444. Handoff, claim, worker result, patch, and LOC-auditor hashes matched every recursive identity, authority, deliverable, acceptance, ownership, command, and LOC binding. All 143 frozen source entries and 183 materialized read-only files matched, Git HEAD was cf74c55552df5fdec8fd51a3b9b6eba870f72030, all three dependency evidence hashes matched, every declared preimage matched before application, HFS-C-0015 remained pending, protected outputs were absent, and git apply --check --binary passed for exactly the five owned paths."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0015/hfs-c-0015-1786328402-e4950b15f6/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0015/hfs-c-0015-1786328402-e4950b15f6/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0015/hfs-c-0015-1786328402-e4950b15f6/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 a6fec6bb98afd50c25a2e7ad017d6b4380608fe0b5aa80fe1ec3112287e3bc17: additions=1782, deletions=0, total=1782, total<=4600, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-reconstruction",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline empty-root reconstruction, byte/mode comparison, controller exact-patch verification, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable patch sha256 6362e4a38523fcda8abcbdfa3b8733ceb55952cf3f537b760b23298f5eb1effe reconstructed exactly the five declared files. Controller.verify_integrated_worker_patch and git apply --reverse --check --binary both passed, proving canonical bytes and executable modes equal the audited handoff."
+    },
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0015-master-cpp-build.w01eZg",
+      "exit_code": 0,
+      "result": "The fresh offline C++20 profile configured and built the aggregate hfs_cpp_build target, including the new hfs_locator_journal static library and every registered product target."
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0015-master-cpp-unit.NVpuVx",
+      "exit_code": 0,
+      "result": "All 26/26 freshly configured and built C++ unit, property, lifecycle, storage, publication, locator, manifest, client, and build-contract tests passed, including cpp.locator_replay."
+    },
+    {
+      "profile": "locator-replay",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.locator_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0015-master-cpp-unit.NVpuVx",
+      "exit_code": 0,
+      "result": "Exactly 1/1 locator replay test passed. It proves receipt-sealed k+m publication, exact epoch CAS, atomic visibility, pinned old-reader readability and reclamation gating, logical-manifest independence, durable checkpoint/WAL replay, torn-tail recovery, single-writer exclusion, concurrent stale-CAS rejection, and fail-closed complete-record and checkpoint corruption."
+    },
+    {
+      "profile": "locator-replay-repetition",
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition locator contract runner>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The freshly built locator contract passed 1000/1000 executions, repeatedly exercising healthy relocation, stale and concurrent CAS races, pin lifetime, checkpoints, restart replay, torn tails, and corruption rejection."
+    },
+    {
+      "profile": "locator-replay-sanitizers",
+      "argv": [
+        "/usr/bin/c++",
+        "<inline warning-clean ASan/UBSan locator contract build and execution>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "resolved_build_root": "/tmp/hfs-c-0015-master-sanitize.qYHfWa",
+      "exit_code": 0,
+      "result": "A separate -Wall -Wextra -Wpedantic -Werror ASan/UBSan C++20 build executed the complete locator contract with no compile diagnostics, sanitizer findings, leaks, or contract failures."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, topological closure, the single HFS-C-0001 root, selector, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "profile": "protected-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline granted-path, protected-preimage, derived-Gantt, pending-item, evidence, registry-profile, and unrelated-dirty-state audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Master wrote only the exact five patch product/test paths in the canonical repository. Blueprint sha256 21cf248cdcc2300b976966a60573e08ee6c2a6cc81c24f474a4fdd9f353bdcb7 and registry sha256 cc99ee7a3a04e28fc08f1250a8f36cadcd1d2f918e64a33ece9b7ed93f7b9257 retained their declared preimages; HFS-C-0015 remained pending, final evidence stayed absent, and locator-replay stayed absent from the live registry. No Master command targeted the derived Gantt, while DESIGN.md, README.md, ROADMAP.md, and all other unrelated dirty paths were preserved."
+    }
+  ],
+  "profile_entries": {
+    "locator-replay": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.locator_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/locator/journal.hpp",
+        "include/harnessfs/format/formats.hpp",
+        "src/locator/**",
+        "tests/cpp/locator/**"
+      ],
+      "oracle": "exit 0; exactly cpp.locator_replay passes, proving receipt-sealed k+m publication, exact locator-epoch CAS, pinned-old-version readability and reclamation gating, manifest independence, durable checkpoint/WAL replay, torn-tail recovery, single-writer exclusion, concurrent stale-CAS rejection, and fail-closed journal/checkpoint corruption",
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs and locator test state beneath its temporary/build directories; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0015"
+    }
+  },
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 1782,
+    "deletions": 0,
+    "total": 1782,
+    "planned_max": 4600,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0015/1786329396-15ae6bda/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-10T02:43:20Z"
+}

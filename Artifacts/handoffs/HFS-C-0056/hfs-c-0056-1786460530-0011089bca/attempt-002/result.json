@@ -1,0 +1,157 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "tests/release/HFS-C-0056/hfs-module.cmake",
+    "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc",
+    "tests/release/HFS-C-0056/recovery.cc",
+    "tests/release/HFS-C-0056/recovery.hpp"
+  ],
+  "claim_id": "hfs-c-0056-1786460530-0011089bca",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^disaster-recovery$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "disaster-recovery",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0056/1786460530-0011089bca/work/.validation-HFS-C-0056",
+      "result": "A fresh offline Debug cpp-unit configure/build passed the complete 100/100 registered C++ suite. The exact disaster-recovery selector then passed 5/5 tests, including cpp.quorum_recovery_contract covering all Community voter modes."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0056/1786460530-0011089bca/work/.validation-HFS-C-0056",
+      "result": "The exact Raft-fault selector passed 6/6 tests from the same fresh tree: Community edition, checkpoint, membership, Raft fault matrix, bootstrap, and quorum recovery contracts."
+    }
+  ],
+  "completed_at_epoch": 1786461683,
+  "item_id": "HFS-C-0056",
+  "loc_report": {
+    "additions": 1353,
+    "current_patch": {
+      "additions": 1353,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0056/hfs-module.cmake"
+        },
+        {
+          "additions": 383,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc"
+        },
+        {
+          "additions": 679,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0056/recovery.cc"
+        },
+        {
+          "additions": 277,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0056/recovery.hpp"
+        }
+      ],
+      "patch_sha256": "b26295c7787da5b830d1b9a6687869c38fa0c0f8ef1b063aab8cd21ccd286c3a"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1353,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0056/hfs-module.cmake"
+          },
+          {
+            "additions": 383,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc"
+          },
+          {
+            "additions": 679,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0056/recovery.cc"
+          },
+          {
+            "additions": 277,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0056/recovery.hpp"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "b26295c7787da5b830d1b9a6687869c38fa0c0f8ef1b063aab8cd21ccd286c3a",
+        "total": 1353
+      }
+    ],
+    "files": [
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0056/hfs-module.cmake"
+      },
+      {
+        "additions": 383,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0056/quorum_recovery_contract_test.cc"
+      },
+      {
+        "additions": 679,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0056/recovery.cc"
+      },
+      {
+        "additions": 277,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0056/recovery.hpp"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 3100,
+    "total": 1353
+  },
+  "patch_sha256": "b26295c7787da5b830d1b9a6687869c38fa0c0f8ef1b063aab8cd21ccd286c3a",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786460530-0011089bca",
+  "schema_version": 2,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "status": "self_tested",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+}

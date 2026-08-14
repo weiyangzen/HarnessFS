@@ -1,0 +1,54 @@
+{
+  "acceptance_transaction_path": "m/0030/1786424302-014ef7b4/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0030/acceptance.yaml",
+  "accepted_evidence_sha256": "da6de49673e0692587c5a0870cce4fad5c8ef27da9bad9c28189eb212f712394",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0030-1786419936-c2217ca4a1",
+  "committed_at": "2026-08-11T05:11:39+00:00",
+  "integration_card_sha256": "62f3254e55e3b96b10da1fc4e6ebeef141834b5f2e329e767cb81b24fc018cc9",
+  "integration_id": "master-hfs-c-0030-1786424302-014ef7b4",
+  "item_id": "HFS-C-0030",
+  "new_registry_digest": "62401cd3ce8746c02995d3cc2e1b76bd09213347b80644ef564849266d4ed7e7",
+  "old_registry_digest": "d27c0538a31670dd05372a2e5fc2f0ef33301547b309fba46b33c1209213cd2b",
+  "profile_entries": {
+    "coldifier-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^coldifier-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit; writes only CTest logs there and self-cleaning coldifier progress and locator journal directories beneath the platform temporary directory; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/coldifier/coldifier.hpp",
+        "include/harnessfs/distributed/cold/cold.hpp",
+        "include/harnessfs/distributed/hot/hot.hpp",
+        "include/harnessfs/locator/journal.hpp",
+        "src/coldifier/**",
+        "tests/cpp/coldifier/**"
+      ],
+      "oracle": "exit 0; exactly cpp.coldifier_contract passes, proving positive-progress HOT-to-COLD conversion completes for fixed Community 2+1, 3+1, and 2+2 geometries, preserves immutable manifest identity, publishes a locator only after all k+m verified durable shard seals, keeps REP2/REP3-only cases explicit, rejects incomplete or mismatched seals without locator mutation, and resumes idempotently after progress-journal, daemon, leader, shard-seal lost-reply, and locator-publication lost-reply restart",
+      "producer": "HFS-C-0030"
+    }
+  },
+  "profile_names": [
+    "coldifier-fault"
+  ],
+  "record_digest": "10275aebfaf455a03544d7c97cc61a45499d2ea073160b7246f73024fdb5190e",
+  "registry_after_sha256": "ee537e0d4badb9fc35ec345aa9c6c6cd0e1438f40e440a17f70d2a8f401b1847",
+  "registry_before_sha256": "ec054269d981a02f1046ffd40157b838057f530d4891fadb56efc652f24ee9f1",
+  "schema_version": 1,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "status": "committed"
+}

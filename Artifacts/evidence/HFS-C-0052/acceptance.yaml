@@ -1,0 +1,290 @@
+{
+  "acceptance": "every watermark fills and drains cleanly and foreground writes never consume repair reserve",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+  "changed_canonical_product_paths": [
+    "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json",
+    "tests/release/HFS-C-0052/Cargo.lock",
+    "tests/release/HFS-C-0052/Cargo.toml",
+    "tests/release/HFS-C-0052/hfs-module.cmake",
+    "tests/release/HFS-C-0052/release_contract.cmake",
+    "tests/release/HFS-C-0052/src/lib.rs",
+    "tests/release/HFS-C-0052/src/main.rs",
+    "tests/release/HFS-C-0052/verify_manifest.cmake"
+  ],
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json",
+    "tests/release/HFS-C-0052/Cargo.lock",
+    "tests/release/HFS-C-0052/Cargo.toml",
+    "tests/release/HFS-C-0052/hfs-module.cmake",
+    "tests/release/HFS-C-0052/release_contract.cmake",
+    "tests/release/HFS-C-0052/src/lib.rs",
+    "tests/release/HFS-C-0052/src/main.rs",
+    "tests/release/HFS-C-0052/verify_manifest.cmake"
+  ],
+  "claim_id": "hfs-c-0052-1786460529-5d9d672840",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, source-binding, exact-postimage, authority-compatibility, and forbidden-publication audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-and-protected-boundary-audit",
+      "result": "The immutable mode-0444 integration card matched sha256 eb1793945937629c696fdd5f2a943e850e7b91ff2f168c0bf0c64502246c393a. Handoff, claim, worker result, patch, and LOC-auditor bytes matched every recursive digest and identity/authority binding. All eight unique changed paths were owned and absent in their recorded preimages; the Blueprint preimage matched sha256 442576827ac2e0ae067904775118804b4de0c1e6c18bd720b6866345c03412b2. All three dependency manifests and all five production source bindings retained their pinned digests. A clean reconstruction matched all eight integrated postimages byte-for-byte and executable-mode-for-executable-mode, and git apply --reverse --check --binary passed. The prior blueprint, registry, and spec pins remain explicitly compatible with current valid authority. Git HEAD remained cf74c55552df5fdec8fd51a3b9b6eba870f72030; HFS-C-0052 remained [_]; final evidence and the generated candidate remained absent; and Master did not write the SSOT, registry, final evidence, candidate, or controller-derived Gantt."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit-setup",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "A fresh deterministic offline Rust configure/build passed all 15/15 registered tests. The integrated rust.watermark_repair_reserve_evidence fixture passed its four semantic/digest/tamper tests and established the rust-unit tree required by the frozen fault command."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "The exact card selector passed both fixture-linked tests (2/2) in 19.93 seconds. rust.watermark_repair_reserve_evidence verified the digest-bound manifest, independently replayed all 12 fill/drain transitions across six watermark states, exercised seven repair-reserve freeze/recovery events, and rejected a tampered manifest; rust.publication_crash_matrix passed all 396 crash/restart cells."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit-setup",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "A fresh deterministic C++ configure/build passed all 102/102 registered tests, including release.watermark_repair_reserve, both production quota contracts, and acceptance.community_production, establishing the cpp-unit tree required by the frozen Community production command."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "The exact card selector passed both fixture-linked tests (2/2) in 26.28 seconds. release.watermark_repair_reserve verified the authority- and digest-bound manifest and executed cpp.quota_reserve_contract plus cpp.quota_admission_contract; acceptance.community_production passed the complete installed Community production gate."
+    },
+    {
+      "argv": [
+        "cargo",
+        "run",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "tests/release/HFS-C-0052/Cargo.toml",
+        "--target-dir",
+        "<fresh-build-root>/semantic/cargo",
+        "--",
+        "--cmake",
+        "/usr/bin/cmake",
+        "--verifier",
+        "tests/release/HFS-C-0052/verify_manifest.cmake",
+        "--source-root",
+        ".",
+        "--manifest",
+        "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "watermark-repair-reserve-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "The standalone validator returned: watermark and repair-reserve evidence passed: 12 transitions, 7 reserve events. It bound the exact manifest to five production/test sources and all three dependency evidence references."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--locked",
+        "--offline",
+        "--manifest-path",
+        "tests/release/HFS-C-0052/Cargo.toml",
+        "--target-dir",
+        "<fresh-build-root>/semantic/cargo"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "watermark-repair-reserve-contract-tests",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "All 4/4 focused tests passed: every watermark fills and drains back to the starting usage, foreground never consumes repair reserve, the checked-in manifest is digest/semantics-bound, and a critical-watermark tamper fails closed."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "-V",
+        "-R",
+        "^release\\.watermark_repair_reserve$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "production-contract-evidence",
+      "resolved_build_root": "/tmp/hfs-c0052-master.W1q1v42c",
+      "result": "The focused release proof passed 1/1 and reported five source bindings, 12 watermark transitions, seven reserve events, and successful execution of exactly cpp.quota_reserve_contract and cpp.quota_admission_contract."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0052/hfs-c-0052-1786460529-5d9d672840/attempt-002/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0052/hfs-c-0052-1786460529-5d9d672840/attempt-002/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0052/hfs-c-0052-1786460529-5d9d672840/attempt-002/changes.patch",
+        "--output",
+        "/tmp/hfs-c0052-master.W1q1v42c/master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent audit reproduced the immutable worker auditor byte-for-byte at sha256 5aff6965a6cc6cbc423b15dcb798420e64a84bf2016236a50316a1d813497711 with valid=true and errors=[]; additions=1005, deletions=0, total=1005, total<=planned_max 2200, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges. The generation-10 authority explicitly preserves the card's prior blueprint, registry, and spec pins as compatible."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation. The controller refreshed only its own derived Gantt surface."
+    }
+  ],
+  "deliverable": "watermark transition and repair-reserve evidence manifest",
+  "handoff_digest": "157a01b7e3efa0738284bb8c43b65d4896a987025ea16e9165ef37c1ff06e349",
+  "integration_card_sha256": "eb1793945937629c696fdd5f2a943e850e7b91ff2f168c0bf0c64502246c393a",
+  "integration_id": "master-hfs-c-0052-1786480682-6d4813f4",
+  "item_id": "HFS-C-0052",
+  "loc_report": {
+    "additions": 1005,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2200,
+    "total": 1005,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0052/1786480682-6d4813f4/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0052/1786480682-6d4813f4/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0052/1786480682-6d4813f4/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0052/1786480682-6d4813f4/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0052/1786480682-6d4813f4/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "validated_at": "2026-08-11T20:52:03Z",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5",
+  "worker_claim_sha256": "63a13b1f698e82f4fe2ebf04f4340d757b1050fa771075595fe27a6f44457799",
+  "worker_loc_auditor_sha256": "5aff6965a6cc6cbc423b15dcb798420e64a84bf2016236a50316a1d813497711",
+  "worker_patch_sha256": "99006f1d6ae75fb189b1c558d29cf17c0ea0babd5fdbef0dddf50d512524c975",
+  "worker_result_sha256": "955ab7811d6fc98e2e30b91accd6d9c635fd4544ff7024ddcc45f979dbeb2c8b"
+}

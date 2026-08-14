@@ -1,0 +1,228 @@
+{
+  "acceptance": "heterogeneous multi-device two-to-four-node and adversarial topologies match planner bounds and PG certificates, preserve one shard per node and device eligibility, and report byte-exact usable, consumed, and stranded capacity for every device and host failure domain",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/topology/device/device.hpp",
+    "src/topology/device/device.cc",
+    "src/topology/device/hfs-module.cmake",
+    "tests/cpp/topology/device/device_contract_test.cc",
+    "tests/cpp/topology/device/hfs-module.cmake"
+  ],
+  "changed_paths": [
+    "include/harnessfs/topology/device/device.hpp",
+    "src/topology/device/device.cc",
+    "src/topology/device/hfs-module.cmake",
+    "tests/cpp/topology/device/device_contract_test.cc",
+    "tests/cpp/topology/device/hfs-module.cmake"
+  ],
+  "claim_id": "hfs-c-0031-1786419935-8db8e75590",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline immutable-card, recursive handoff, dependency, ownership, preimage, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The read-only integration card matched sha256 d340d38d7cb84e03d8b19b7b94b302a48f6956d4672952a11ab68aafb1b72b2b and mode 0444. Handoff, worker claim/result/patch/auditor, authority, acceptance, validation, ownership, and LOC bindings matched recursively; all four dependency evidence files matched their pinned digests. Every one of the five declared canonical preimages was absent, the patch passed canonical git apply --check, and current authority/controller validation accepted the later compatible control amendments."
+    },
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "profile": "planner-unit",
+      "result": "All 23 frozen planner unit cases passed, including heterogeneous nodes, multi-device boundaries, exact stranded capacity, eligibility preservation, adversarial skew, planner bounds, and repair-domain invariants."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/fresh-build",
+      "result": "Fresh offline C++20 configure and -Werror build completed for every product and test target, and all 68/68 registered C++ unit, property, model, fault, integration, deployment, storage, placement, repair, security, topology, and build-contract tests passed, including cpp.topology_device_contract."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.placement_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "placement-property",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/fresh-build",
+      "result": "The exact cpp.placement_contract selection passed 1/1 against the fresh cpp-unit tree, preserving the finite planner capacity bounds, canonical PG certificates, distinct-node shard invariant, and device accounting oracle."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/fresh-build/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.topology_device_contract$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "topology-device-semantic-acceptance",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/fresh-build",
+      "result": "The exact cpp.topology_device_contract selection passed 1/1. It exhaustively checked heterogeneous one-to-four-device inventories across two-to-four hosts, RAID5/RAID6 supported combinations, and 160 adversarial seeds per combination; it proved independent planner-waterline agreement, one shard per host, eligible-device-only placement, byte-exact cluster/host/device usable-consumed-stranded totals, deterministic reports, and fail-closed certificate and accounting tamper rejection."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0031/hfs-c-0031-1786419935-8db8e75590/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0031/hfs-c-0031-1786419935-8db8e75590/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0031/hfs-c-0031-1786419935-8db8e75590/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/final-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent LOC replay reproduced the immutable worker auditor byte-for-byte at sha256 bc067af8c2e233a57c126a123e0517de61b172833fe0d81baefde18600b571b5 with valid=true and errors=[]; additions=974, deletions=0, total=974, total<=planned_max 4100, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges, and the selector matched every immutable authority pin."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<inline exact postimage reconstruction, reverse-check, protected-surface, pending-item, and candidate-absence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "A fresh empty root plus the immutable patch reconstructed all five canonical files byte-for-byte and mode-for-mode, and git apply --reverse --check --binary passed. Blueprint remained pending at sha256 b2c2c5e8c95bd2af4af64939c4b66ff1b882fcac44c0fd411289242d441d3a64; the registry retained pinned logical digest 1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9; HFS-C-0031 remained [_]; final evidence and acceptance candidate remained absent; and no SSOT, validation registry, final evidence, or unrelated canonical product path was written by the Master."
+    }
+  ],
+  "deliverable": "per-device capacity and placement accounting with exact stranded-space diagnostics without changing node failure domains",
+  "handoff_digest": "98484869fad5580ea9db3d2791d700c4ce37279bbc81b55238cd6229b5a67dd4",
+  "integration_card_sha256": "d340d38d7cb84e03d8b19b7b94b302a48f6956d4672952a11ab68aafb1b72b2b",
+  "integration_id": "master-hfs-c-0031-1786421993-dfa8c737",
+  "item_id": "HFS-C-0031",
+  "loc_report": {
+    "additions": 974,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+    "planned_max": 4100,
+    "total": 974,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0031/1786421993-dfa8c737/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "validated_at": "2026-08-11T04:28:37Z",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9",
+  "worker_claim_sha256": "23ef4b0301bccb60f44b26465cfea689fb586a0e5246d96ef95ad55248a31550",
+  "worker_loc_auditor_sha256": "bc067af8c2e233a57c126a123e0517de61b172833fe0d81baefde18600b571b5",
+  "worker_patch_sha256": "3f18cd9934e9806012938ee8ec9e88f71980681d64a8b307b45d6ab42a4ad1d9",
+  "worker_result_sha256": "3b8d027f54f8bfdfb6ea21a663c00c0c27d612fdd59a034419a2692e601a7f92"
+}

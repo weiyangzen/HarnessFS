@@ -1,0 +1,329 @@
+{
+  "acceptance": "the claim card freezes nonempty operation/test inventories and repetitions covering every POSIX/resource behavior assigned by Design §11; every included case passes, and every exclusion maps to a documented non-goal or kernel limitation rather than silently dropping a contract",
+  "acceptance_amendment": {
+    "accepted_at": "2026-08-10T15:07:13+00:00",
+    "changed_path": "tests/posix/posix_profile.cc",
+    "delta": {
+      "additions": 33,
+      "amended_total": 2007,
+      "deletions": 2,
+      "max_exclusive": 5000,
+      "planned_max": 3700,
+      "prior_accepted_total": 1972,
+      "total": 35
+    },
+    "new_profile_sha256": "d263067a99fe9ffde79f6ce98760a90564731180a82b97426b746c13b4957f15",
+    "old_profile_sha256": "651e5362fb60701d8b719f891da6688a2f0c9192c6bd0f17510dc421d1856603",
+    "reason": "The downstream HFS-C-0104 fresh POSIX gate proved that direct-child wait completion can precede an inherited asynchronous xfstests writer.",
+    "source_gate_integration_id": "master-hfs-c-0104-1786372921-ed13404a",
+    "source_gate_item_id": "HFS-C-0104",
+    "source_gate_result_sha256": "76d488d93cc657327ff0f9ca7bf97d1c286adf002d90c8f343f12fbd05c51852",
+    "transaction_path": "/home/sansha/.local/state/hfc/74099410a6/structural/HFS-C-0105/10-control-8/accepted-dependency-amendment.json",
+    "transaction_sha256": "db946cf78484d16a25007105d822bd8707f130c7221a818952c91a2c90689310",
+    "validation_path": "/home/sansha/.local/state/hfc/74099410a6/structural/HFS-C-0105/10-control-8/posix-regression-validation.json",
+    "validation_sha256": "8734538ef9d226f0ff3188927d0f1d8525660abc175b7b1acd8e1454867555aa"
+  },
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "canonical_source_snapshot_digest": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+  "changed_canonical_product_paths": [
+    "tests/posix/README.md",
+    "tests/posix/contract.tsv",
+    "tests/posix/hfs-module.cmake",
+    "tests/posix/posix_profile.cc",
+    "tests/posix/suite.tsv"
+  ],
+  "changed_paths": [
+    "tests/posix/README.md",
+    "tests/posix/contract.tsv",
+    "tests/posix/hfs-module.cmake",
+    "tests/posix/posix_profile.cc",
+    "tests/posix/suite.tsv"
+  ],
+  "claim_id": "hfs-c-0019-1786338761-9c48399329",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, frozen-source, materialization, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 card matched sha256 1d96f6b52151c9c7e56f432ff87511d4f13b4724f03e532eece6bba2c4ee840c. Handoff, claim, worker result, patch, and LOC-auditor hashes matched every recursive binding and authority pin; all four dependency evidence hashes, 143 frozen-source entries, 272 materialized read-only files, canonical/saved preimages, and Git HEAD matched. HFS-C-0019 remained [_], final evidence and protected outputs were absent, posix was absent from the compatible live registry, and the exact five-path owned patch passed git apply --check --binary."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0019/hfs-c-0019-1786338761-9c48399329/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0019/hfs-c-0019-1786338761-9c48399329/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0019/hfs-c-0019-1786338761-9c48399329/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 bfd0dccc09d9fcaef621ed38d43b0144d7cbe6da8ab639e15349f1d8ba84491e: additions=1120, deletions=0, total=1120, total<=3700, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline controller preimage reconstruction, byte/mode comparison, and canonical reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "Controller.verify_integrated_worker_patch reconstructed all five files byte-for-byte and executable-mode-for-executable-mode from absent preimages; every live file matched the worker materialization, and git apply --reverse --check --binary passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0019-master-cpp-unit.P5dL9V",
+      "result": "A fresh registered C++20 build compiled hfs_posix_profile and all product/test targets; all 42/42 C++ unit, property, model, lifecycle, integration, and build-contract tests passed, including cpp.posix_profile and module self-registration."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-V",
+        "-R",
+        "^cpp\\.posix_profile$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix-profile-self-test",
+      "resolved_build_root": "/tmp/hfs-c-0019-master-cpp-unit.P5dL9V",
+      "result": "Exactly cpp.posix_profile passed and reported 7 required fsx operation classes, 8 deterministic seeds, 22 reviewed xfstests generic cases, and all 797 upstream generic scripts classified; native namespace, file, metadata, locking, and synchronization probes plus skip/failure parser rejection passed."
+    },
+    {
+      "argv": [
+        "/bin/sh",
+        "<inline 1000-repetition hfs_posix_profile --self-test runner>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "posix-profile-repetition",
+      "result": "The freshly built profile completed 1000/1000 self-test repetitions, repeatedly validating all frozen counts, references, native probes, operation accounting, and xfstests result parsing."
+    },
+    {
+      "argv": [
+        "/usr/bin/c++",
+        "<inline -std=c++20 -Wall -Wextra -Wpedantic -Werror ASan/UBSan build and self-test>"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+      },
+      "exit_code": 0,
+      "profile": "posix-profile-sanitizers",
+      "resolved_build_root": "/tmp/hfs-c-0019-master-sanitize.Wh9Hao",
+      "result": "The separate warning-denying ASan/UBSan C++20 build passed the complete profile self-test without compile diagnostics, sanitizer findings, undefined behavior, or leaks."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline pinned revision, tracked-input cleanliness, fsx-source digest, generic-count, and included-script audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "pinned-upstream-audit",
+      "result": "The clean upstream checkout was exactly acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509; ltp/fsx.c matched sha256 871575069de4dd749c69779e850c66fa9dfcaa56d3c8f1a1b49ff8de13aa735f; exactly 797 three-digit generic scripts existed; and all 22 included scripts were present."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Design-11 mapping, inventory, exclusion, runner-enforcement, and pinned-upstream semantic audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "semantic-acceptance-audit",
+      "result": "The exact 31-behavior Design section 11 set was present with valid native/fsx/xfstest/dependency/exclusion references. The runner fail-closes on non-HarnessFS mounts, wrong config/upstream pins, reused artifacts, missing operations, skips, failures, interruptions, and incomplete accounting; it requires 8x20,000=160,000 fsx operations and 22x2=44 exact-order xfstests executions. Every exclusion reason was non_goal or kernel_limitation and documented."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.registry_candidate validation of the complete posix profile entry>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "registry-candidate-validation",
+      "result": "The live registry generation 24 was a compatible successor to the card pin and still lacked posix. Controller.registry_candidate accepted the complete six-field posix entry without mutating the registry and produced generation 25 digest ed9ff9f85c0f078643e0ba43b14023e65afb924636ea2aedb10b32b693f66330."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[]; Community generation 7 has 100 nodes and 281 edges, and Enterprise remains sealed at 67 nodes and 242 edges."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[]; all 100 items, 281 edges, the single root, topological closure, route, caps, cadence, and embedded authority validation passed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline exact-grant, protected-preimage, frozen-source, materialization, pending-item, registry-profile, and final-evidence audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-preservation",
+      "result": "Only the exact five worker-patch files were integrated. Blueprint sha256 f6979408716e03a24891cc49bed4a750879248ae1809ae054a85f0fa2c887267 and registry sha256 67317010a9d938fc18e70c6e4b208e57ff4543508b4145b149038ba58de982c4 retained their saved preimages; all 143 frozen entries and 272 materialized files remained exact; HFS-C-0019 stayed [_]; final evidence stayed absent; posix stayed absent from the live registry; and no Master write targeted the derived Gantt."
+    }
+  ],
+  "deliverable": "reviewed fsx and xfstests generic-subset execution with explicit FUSE exclusions",
+  "handoff_digest": "8b4d3b20732f9f0bf7358428e999de78a3455d7b2186fb3599c5b2a3762c9f26",
+  "integration_card_sha256": "1d96f6b52151c9c7e56f432ff87511d4f13b4724f03e532eece6bba2c4ee840c",
+  "integration_id": "master-hfs-c-0019-1786339774-0412021a",
+  "item_id": "HFS-C-0019",
+  "loc_report": {
+    "additions": 1120,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 3700,
+    "total": 1120,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0019/1786339774-0412021a/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {
+    "posix": {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "artifact_policy": "creates only a previously absent <fresh-artifact-root> containing native-probe, per-seed fsx/operation, xfstests, upstream-validation, and summary logs; removes its target-side fsx/probe temporaries, never overwrites artifacts or mutates source, and permits xfstests mutations only inside the dedicated mounted test/scratch fixtures",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree and frozen tests/posix/{README.md,contract.tsv,suite.tsv}",
+        "an already-mounted dedicated fuse.harnessfs filesystem at <harnessfs-test-mount>, with any scratch mount isolated by the xfstests configuration",
+        "clean pinned xfstests checkout acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509 at <pinned-xfstests-root>, including built ltp/fsx with source sha256 871575069de4dd749c69779e850c66fa9dfcaa56d3c8f1a1b49ff8de13aa735f and exactly 797 generic scripts",
+        "no-sections <harnessfs-xfstests-config> with FSTYP=fuse, FUSE_SUBTYP=.harnessfs, and TEST_DIR exactly <harnessfs-test-mount>"
+      ],
+      "oracle": "exit 0; the runner verifies the exact fuse.harnessfs mount, pinned clean xfstests revision/source/inventory, 31 Design section 11 behavior mappings, and native probes; each of 8 fixed seeds completes 20,000 fsx operations with every required read, write, mapread, mapwrite, truncate, fallocate, and punch_hole class observed non-skipped; all 22 reviewed generic cases pass twice in exact order (44 executions total) with no skip, not-run, failure, interruption, missing log, or incomplete summary",
+      "producer": "HFS-C-0019"
+    }
+  },
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "validated_at": "2026-08-10T05:38:59Z",
+  "validation_registry_digest": "ccd46d447b6c0d728c1657b5df20038b5525eb0abe417e93644240af7a85df45",
+  "worker_claim_sha256": "e80b76ef5f9cdbe38494500c1b87023c6ea169f46dd42a6a7cb21086f07b892a",
+  "worker_loc_auditor_sha256": "bfd0dccc09d9fcaef621ed38d43b0144d7cbe6da8ab639e15349f1d8ba84491e",
+  "worker_patch_sha256": "fb9c34471ffd39594064a2c6d1fde0b08319ee41cd95f0f2d672d69b7f7dfa8e",
+  "worker_result_sha256": "c870bde37524451b304d3379baca72b9dda632c03706bb8fb88f88939ae4746a"
+}

@@ -1,0 +1,552 @@
+diff --git a/Docs/quickstart/community.md b/Docs/quickstart/community.md
+new file mode 100644
+index 0000000..70d4f50
+--- /dev/null
++++ b/Docs/quickstart/community.md
+@@ -0,0 +1,119 @@
++# HarnessFS Community quickstart
++
++This is the complete first-cluster path for the signed Ubuntu Community
++package. It needs two Ubuntu storage hosts, one explicitly selected empty block
++device on each host, working name resolution or fixed host addresses, and
++`/dev/fuse` on the client. The ten-minute release measurement starts after the
++package and its detached signature have downloaded.
++
++HarnessFS does not require Kubernetes, etcd, ZooKeeper, PostgreSQL, an object
++store, or a configuration-file edit. Commands that can change a disk or
++membership first print an immutable plan. Review the identities in that plan,
++then apply its exact hash.
++
++## 1. Verify and install the same package on both nodes
++
++Download `harnessfs_VERSION_ARCH.deb`, `harnessfs_VERSION_ARCH.deb.sig`, and
++`harnessfs-release.pub` from the same release. On both nodes, verify before
++installation:
++
++```bash
++openssl dgst -sha256 -verify harnessfs-release.pub \
++  -signature harnessfs_VERSION_ARCH.deb.sig harnessfs_VERSION_ARCH.deb
++sudo apt install ./harnessfs_VERSION_ARCH.deb
++dpkg-query -W -f='${Status} ${Version}\n' harnessfs
++hfsd --version
++```
++
++Continue only after OpenSSL prints `Verified OK`, dpkg reports `install ok
++installed`, and both nodes show the same version. Never use an unverified
++package or copy a plan hash between clusters.
++
++## 2. Initialize node 1
++
++Choose the advertised address and disk explicitly. The first command is
++read-only:
++
++```bash
++sudo hfs init --name harness --advertise 10.42.0.11 \
++  --disk /dev/nvme1n1 --plan
++```
++
++Confirm the printed model, serial/WWN, capacity, signatures, cluster identity,
++and `NO_CHANGES_APPLIED`. Apply the `PLAN_HASH` from that same output:
++
++```bash
++sudo hfs init --name harness --advertise 10.42.0.11 \
++  --disk /dev/nvme1n1 --apply 'PLAN_HASH_FROM_PREVIOUS_COMMAND'
++```
++
++Issue a ten-minute, single-use join token on node 1:
++
++```bash
++sudo hfs join-token --ttl 600
++```
++
++Copy the `JOIN_TOKEN hfsj_v1_...` value to node 2 over the protected operator
++channel. Treat it as a secret; it expires automatically and cannot be reused.
++
++## 3. Join node 2
++
++On node 2, plan the join against node 1. The storage count is derived by the
++authenticated endpoint; it is shown here so the edition decision is easy to
++audit:
++
++```bash
++sudo hfs join 10.42.0.11 --token 'hfsj_v1_...' \
++  --disk /dev/nvme1n1 --identity storage-2 --role storage \
++  --current-storage 1 --plan
++```
++
++Review the endpoint, disk identity, `EDITION_DECISION admitted`, and the
++proposed two-node roster. Submit the printed `JOIN_PLAN` through the same
++command's authenticated apply path:
++
++```bash
++sudo hfs join 10.42.0.11 --token 'hfsj_v1_...' \
++  --disk /dev/nvme1n1 --identity storage-2 --role storage \
++  --current-storage 1 --apply 'JOIN_PLAN_FROM_PREVIOUS_COMMAND'
++```
++
++Wait for `hfs status` to report `NODES 2/2`, `WRITE yes`, and the expected
++policy. A net fifth storage-node plan reports `enterprise_required` and
++`NO_CHANGES_APPLIED`; clients and metadata-only witnesses do not consume the
++Community two-through-four storage-node allowance.
++
++## 4. Mount and verify a durable file
++
++On either authorized client, mount, write, force the file durable, remember its
++digest, remount, and verify the bytes:
++
++```bash
++sudo mkdir -p /hfs
++sudo hfs mount /hfs
++sudo sh -c 'printf "%s\n" "HarnessFS durable quickstart" > /hfs/quickstart.txt'
++sudo sync -f /hfs/quickstart.txt
++sha256sum /hfs/quickstart.txt | sudo tee /var/tmp/hfs-quickstart.sha256
++sudo hfs unmount
++sudo hfs mount /hfs
++sudo sha256sum --check /var/tmp/hfs-quickstart.sha256
++hfs status
++```
++
++Success is `quickstart.txt: OK`. `hfs status` is bounded to a 120-column,
++30-row terminal and contains exactly one `NEXT` command. Stop and follow that
++command if health, write admission, or self-healing is degraded.
++
++## Add nodes 3 and 4
++
++Issue a fresh single-use token for each host and repeat the node-2 join with a
++unique identity, the next explicit disk, and the observed current storage
++count. The Community release admits nodes 3 and 4 with the same binaries. It
++rejects node 5 at the edition decision before token consumption, Raft
++membership, device formatting, or shard placement.
++
++Before production data, run `hfs scrub --plan` and keep an off-cluster backup.
++Backup/empty-cluster restore, upgrade/rollback, snapshot, repair,
++rebalance/proof-gated GC, fencing, repair-flow, and foreground-p99 gates are
++part of the `community-production` release profile, not optional quickstart
++substitutes.
+diff --git a/README.md b/README.md
+index 7fc9aef..9e0cd26 100644
+--- a/README.md
++++ b/README.md
+@@ -59,6 +59,11 @@ expansion of the future product stack.
+ Capacity and policy rules are executable through `tools/hfs_plan.py` and
+ covered by unit tests.
+ 
++The public [Community quickstart](Docs/quickstart/community.md) is the release
++path from offline package verification through a two-node bootstrap, mount,
++and a checksum-verified durable file. It uses only `hfs`, `hfsd`, and ordinary
++Ubuntu tools; no external database or orchestrator is part of the procedure.
++
+ HarnessFS is capacity-agnostic. Every storage node may contribute arbitrary
+ NVMe/U.2 device sizes and counts; the planner derives protected capacity from
+ the actual per-device topology rather than a fixed cluster-size example.
+diff --git a/src/cli/commands.cc b/src/cli/commands.cc
+index c675087..1aeabc7 100644
+--- a/src/cli/commands.cc
++++ b/src/cli/commands.cc
+@@ -167,7 +167,7 @@ int status_command(ControlPlane& control, Arguments arguments,
+       output << "HEALTH UNINITIALIZED  NODES 0/0  EDITION Community  "
+                 "VALIDATED 2-4  META 0/0\n"
+                 "POLICY none  COLD none  HOT none  WRITE no  SELF-HEAL "
+-                "no:not initialized\n";
++                "no:not initialized  NEXT hfs init --help\n";
+       return 0;
+     }
+     return print_error(status.error(), error);
+diff --git a/src/cli/extensions/HFS-C-0039/join_command.cc b/src/cli/extensions/HFS-C-0039/join_command.cc
+index 01d4720..9eb2a3f 100644
+--- a/src/cli/extensions/HFS-C-0039/join_command.cc
++++ b/src/cli/extensions/HFS-C-0039/join_command.cc
+@@ -3,10 +3,17 @@
+ #include <harnessfs/control/control.hpp>
+ 
+ #include <algorithm>
++#include <array>
+ #include <charconv>
++#include <chrono>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <iomanip>
+ #include <map>
+ #include <optional>
+ #include <ostream>
++#include <sstream>
+ #include <string>
+ #include <string_view>
+ 
+@@ -44,6 +51,101 @@ std::optional<edition::NodeRole> role(std::string_view text) {
+   return std::nullopt;
+ }
+ 
++class TokenMutationPort final : public edition::MutationPort {
++ public:
++  bool raft_quorum_available(std::uint64_t) const noexcept override {
++    return false;
++  }
++  bool commit_raft_membership(const edition::Proposal&) override {
++    return false;
++  }
++  bool format_storage_devices(const edition::Proposal&) override {
++    return false;
++  }
++  bool enable_shard_placement(const edition::Proposal&) override {
++    return false;
++  }
++};
++
++std::filesystem::path state_directory() {
++  const char* configured = std::getenv("HFS_STATE_DIRECTORY");
++  return configured == nullptr ? std::filesystem::path("/var/lib/harnessfs")
++                               : std::filesystem::path(configured);
++}
++
++std::optional<std::pair<std::string, std::string>> token_material() {
++  std::array<unsigned char, 56> random{};
++  std::ifstream source("/dev/urandom", std::ios::binary);
++  if (!source.read(reinterpret_cast<char*>(random.data()), random.size())) {
++    return std::nullopt;
++  }
++  static constexpr std::string_view alphabet =
++      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
++  std::string secret;
++  secret.reserve(48);
++  for (std::size_t index = 8; index != random.size(); ++index) {
++    secret.push_back(alphabet[random[index] & 63U]);
++  }
++  std::ostringstream identifier;
++  identifier << "join-" << std::hex << std::setfill('0');
++  for (std::size_t index = 0; index != 8; ++index) {
++    identifier << std::setw(2) << static_cast<unsigned>(random[index]);
++  }
++  return std::pair{identifier.str(), std::move(secret)};
++}
++
++int join_token_command(control::ControlPlane& control, Arguments arguments,
++                       std::ostream& output, std::ostream& error) {
++  std::uint64_t lifetime = 600;
++  if (!arguments.empty()) {
++    if (arguments.size() != 2 || arguments.front() != "--ttl" ||
++        !number(arguments.back(), lifetime) || lifetime == 0 ||
++        lifetime > kMaximumTokenLifetimeSeconds) {
++      error << "usage: hfs join-token [--ttl SECONDS]\n";
++      return 2;
++    }
++  }
++  auto status = control.status();
++  if (!status || status.value().phase != control::ClusterPhase::serving) {
++    error << "hfs: not_serving: initialize and reopen the cluster first\n";
++    return 2;
++  }
++  FileStateStore store(state_directory() / "bootstrap");
++  TokenMutationPort mutations;
++  const edition::DecisionEngine decisions;
++  const edition::AdmissionCoordinator admissions(decisions);
++  Service service(store, admissions, mutations);
++  if (!store.load()) {
++    const auto initialized = service.initialize_pending(
++        status.value().cluster_id, status.value().node_id);
++    if (initialized.code != Errc::none) {
++      error << "hfs: " << to_string(initialized.code) << ": "
++            << initialized.detail << '\n';
++      return 2;
++    }
++  }
++  const auto material = token_material();
++  if (!material) {
++    error << "hfs: state_unavailable: secure random source unavailable\n";
++    return 2;
++  }
++  const auto now = static_cast<std::uint64_t>(
++      std::chrono::duration_cast<std::chrono::seconds>(
++          std::chrono::system_clock::now().time_since_epoch())
++          .count());
++  const auto issued = service.issue_token(
++      {material->first, material->second, now, now + lifetime});
++  if (!issued) {
++    error << "hfs: " << to_string(issued.error.code) << ": "
++          << issued.error.detail << '\n';
++    return 2;
++  }
++  output << "JOIN_TOKEN " << issued.value->encoded << '\n'
++         << "EXPIRES " << issued.value->expires_at_unix_seconds << '\n'
++         << "SINGLE_USE yes\n";
++  return 0;
++}
++
+ int join_command(Arguments arguments, std::ostream& output,
+                  std::ostream& error) {
+   if (arguments.empty() || arguments.front().starts_with("--")) {
+@@ -124,7 +226,13 @@ int join_command(Arguments arguments, std::ostream& output,
+   return 0;
+ }
+ 
+-void install(control::CommandRegistry& registry, control::ControlPlane&) {
++void install(control::CommandRegistry& registry, control::ControlPlane& control) {
++  (void)registry.add(
++      "join-token", "issue a short-lived single-use Community join token",
++      [&control](Arguments arguments, std::ostream& output,
++                 std::ostream& error) {
++        return join_token_command(control, arguments, output, error);
++      });
+   (void)registry.add(
+       "join", "plan an expiring-token, edition-safe cluster join",
+       [](Arguments arguments, std::ostream& output, std::ostream& error) {
+diff --git a/src/control/control.cc b/src/control/control.cc
+index cd424f3..aabee50 100644
+--- a/src/control/control.cc
++++ b/src/control/control.cc
+@@ -1252,6 +1252,22 @@ std::string format_plan(const Plan& plan) {
+ }
+ 
+ std::string format_status(const ClusterStatus& status) {
++  std::string reason;
++  reason.reserve(std::min<std::size_t>(status.self_healing_reason.size(), 24));
++  for (const unsigned char byte : status.self_healing_reason) {
++    if (reason.size() == 24) break;
++    reason.push_back(byte < 0x20U || byte == 0x7fU ? ' '
++                                                    : static_cast<char>(byte));
++  }
++  while (!reason.empty() && reason.back() == ' ') reason.pop_back();
++  if (reason.empty()) reason = "not certified";
++
++  const std::string_view next =
++      status.phase != ClusterPhase::serving || status.total_nodes < 2
++          ? "hfs join --plan"
++          : !status.writable ? "hfs fsck"
++          : status.total_nodes < 4 ? "hfs join --plan"
++                                   : "hfs scrub --plan";
+   std::ostringstream output;
+   output << "HEALTH "
+          << (status.phase == ClusterPhase::serving ? "OK" : "PENDING")
+@@ -1262,7 +1278,7 @@ std::string format_status(const ClusterStatus& status) {
+          << "  HOT " << status.hot_layout << "  WRITE "
+          << (status.writable ? "yes" : "no") << "  SELF-HEAL "
+          << (status.self_healing ? "yes" : "no:")
+-         << (status.self_healing ? "" : status.self_healing_reason) << '\n';
++         << (status.self_healing ? "" : reason) << "  NEXT " << next << '\n';
+   return output.str();
+ }
+ 
+diff --git a/tests/acceptance/m3/community_production_contract.cmake b/tests/acceptance/m3/community_production_contract.cmake
+new file mode 100644
+index 0000000..a023be7
+--- /dev/null
++++ b/tests/acceptance/m3/community_production_contract.cmake
+@@ -0,0 +1,196 @@
++foreach(required HFS_CTEST_COMMAND HFS_TEST_DIRECTORY HFS_SOURCE_ROOT HFS_TEST_ROOT)
++  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
++    message(FATAL_ERROR "${required} is required")
++  endif()
++endforeach()
++
++set(quickstart "${HFS_SOURCE_ROOT}/Docs/quickstart/community.md")
++set(readme "${HFS_SOURCE_ROOT}/README.md")
++foreach(document "${quickstart}" "${readme}")
++  if(NOT EXISTS "${document}")
++    message(FATAL_ERROR "public operator documentation is missing: ${document}")
++  endif()
++endforeach()
++file(READ "${quickstart}" quickstart_text)
++file(READ "${readme}" readme_text)
++foreach(required_text
++    "openssl dgst -sha256 -verify"
++    "sudo apt install"
++    "hfs init"
++    "hfs join-token"
++    "hfs join"
++    "hfs mount"
++    "sync -f"
++    "sha256sum --check"
++    "NODES 2/2"
++    "enterprise_required"
++    "NO_CHANGES_APPLIED"
++    "community-production")
++  string(FIND "${quickstart_text}" "${required_text}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "quickstart omits required operator step: ${required_text}")
++  endif()
++endforeach()
++string(FIND "${readme_text}" "Docs/quickstart/community.md" quickstart_link)
++if(quickstart_link EQUAL -1)
++  message(FATAL_ERROR "README does not expose the public Community quickstart")
++endif()
++
++# Run the release-critical contracts together. This is deliberately narrower
++# than cpp-unit but broader than any component label: failure in package
++# provenance, the operator path, recovery, membership, repair, fencing, GC, or
++# p99 admission fails the one Community production gate.
++string(TIMESTAMP workflow_started "%s" UTC)
++set(release_tests
++    package.community_deb_contract
++    cpp.community_bootstrap_contract
++    cli.community_join_contract
++    cpp.one_host_deployment
++    cpp.snapshot_contract
++    cpp.snapshot_fault
++    cpp.backup_export_contract
++    cpp.backup_chain_sink_contract
++    cpp.disaster_restore_contract
++    cpp.disaster_restore_cli_contract
++    cpp.community_upgrade_contract
++    cpp.community_upgrade_fault_matrix
++    cpp.repair_scrub_contract
++    cpp.rebalance_contract
++    cpp.rebalance_gc_fault
++    cpp.fencing_fault_matrix
++    cpp.repair_flow_property
++    cpp.distributed_repair_conformance
++    cpp.coldifier_contract
++    cpp.raft_fault_matrix
++    cpp.failover_history_matrix
++    cpp.metrics_integration_contract)
++list(JOIN release_tests "|" release_regex)
++execute_process(
++  COMMAND "${HFS_CTEST_COMMAND}" --test-dir "${HFS_TEST_DIRECTORY}"
++          --output-on-failure -R "^(${release_regex})$"
++  RESULT_VARIABLE release_status
++  OUTPUT_VARIABLE release_output
++  ERROR_VARIABLE release_error
++)
++if(NOT release_status EQUAL 0)
++  message(FATAL_ERROR
++    "integrated Community release contracts failed:\n${release_output}${release_error}")
++endif()
++foreach(test IN LISTS release_tests)
++  string(FIND "${release_output}" "${test}" found)
++  if(found EQUAL -1)
++    message(FATAL_ERROR "integrated profile did not execute ${test}")
++  endif()
++endforeach()
++
++# The package contract leaves a clean alternate-root installation. Exercise
++# that installed CLI for the measured init/status portion so this gate cannot
++# silently substitute a development-only binary.
++set(installed_root "${HFS_TEST_DIRECTORY}/package-contract/root")
++set(installed_cli "${installed_root}/usr/bin/hfs")
++set(installed_daemon "${installed_root}/usr/bin/hfsd")
++if(NOT EXISTS "${installed_cli}" OR NOT EXISTS "${installed_daemon}")
++  message(FATAL_ERROR "signed-package contract left no clean installed binaries")
++endif()
++file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
++file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
++set(device "${HFS_TEST_ROOT}/node-1-device")
++set(state "${HFS_TEST_ROOT}/state")
++file(WRITE "${device}" "")
++find_program(HFS_TRUNCATE_EXECUTABLE NAMES truncate REQUIRED)
++execute_process(COMMAND "${HFS_TRUNCATE_EXECUTABLE}" -s 1T "${device}"
++                RESULT_VARIABLE truncate_status)
++if(NOT truncate_status EQUAL 0)
++  message(FATAL_ERROR "unable to create the clean sparse acceptance device")
++endif()
++
++function(run_installed expected output_variable error_variable)
++  execute_process(
++    COMMAND "${CMAKE_COMMAND}" -E env
++            HFS_ALLOW_FILE_DEVICE=1
++            "HFS_STATE_DIRECTORY=${state}"
++            "HFS_HFSD=${installed_daemon}"
++            "${installed_cli}" ${ARGN}
++    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
++  if(NOT status EQUAL expected)
++    message(FATAL_ERROR
++      "installed hfs ${ARGN} exited ${status}, expected ${expected}: ${output}${error}")
++  endif()
++  set(${output_variable} "${output}" PARENT_SCOPE)
++  set(${error_variable} "${error}" PARENT_SCOPE)
++endfunction()
++
++run_installed(0 init_plan init_error init --name harness
++              --advertise 10.42.0.11 --disk "${device}" --plan)
++string(REGEX MATCH "PLAN_HASH (sha256:[0-9a-f]+)" ignored "${init_plan}")
++set(init_hash "${CMAKE_MATCH_1}")
++if(init_hash STREQUAL "" OR NOT init_plan MATCHES "NO_CHANGES_APPLIED")
++  message(FATAL_ERROR "installed init did not produce a guarded immutable plan")
++endif()
++run_installed(0 init_apply init_apply_error init --name harness
++              --advertise 10.42.0.11 --disk "${device}" --apply "${init_hash}")
++if(NOT init_apply MATCHES "changed=yes.*phase=SERVING")
++  message(FATAL_ERROR "installed init did not reopen durable SERVING state")
++endif()
++run_installed(0 status_text status_error status)
++string(REPLACE "\n" ";" status_lines "${status_text}")
++set(row_count 0)
++set(next_count 0)
++foreach(line IN LISTS status_lines)
++  if(line STREQUAL "")
++    continue()
++  endif()
++  math(EXPR row_count "${row_count} + 1")
++  string(LENGTH "${line}" width)
++  if(width GREATER 120)
++    message(FATAL_ERROR "hfs status exceeds 120 columns: ${width}: ${line}")
++  endif()
++  if(line MATCHES "(^|  )NEXT hfs ")
++    math(EXPR next_count "${next_count} + 1")
++  endif()
++endforeach()
++if(row_count GREATER 30 OR NOT next_count EQUAL 1)
++  message(FATAL_ERROR
++    "hfs status must fit 120x30 with exactly one actionable NEXT step: ${status_text}")
++endif()
++
++run_installed(0 token_output token_error join-token --ttl 600)
++string(REGEX MATCH "JOIN_TOKEN ([^\n]+)" ignored "${token_output}")
++set(join_token "${CMAKE_MATCH_1}")
++if(NOT join_token MATCHES "^hfsj_v1_" OR
++   NOT token_output MATCHES "SINGLE_USE yes")
++  message(FATAL_ERROR "installed binary did not issue a bounded join token")
++endif()
++
++# The installed join frontend must expose the same 2-4 boundary as the durable
++# bootstrap service already exercised above, and a fifth-node apply attempt
++# must remain a successful plan-only denial.
++foreach(current RANGE 1 3)
++  math(EXPR proposed "${current} + 1")
++  run_installed(0 join_output join_error join 10.42.0.11
++                --token "${join_token}"
++                --disk "/dev/node-${proposed}" --identity "storage-${proposed}"
++                --role storage --current-storage "${current}" --plan)
++  if(NOT join_output MATCHES "EDITION_DECISION admitted" OR
++     NOT join_output MATCHES "NO_CHANGES_APPLIED")
++    message(FATAL_ERROR "installed binary did not admit Community node ${proposed}")
++  endif()
++endforeach()
++run_installed(0 fifth_output fifth_error join 10.42.0.11
++              --token invalid-before-edition-check --disk /dev/node-5
++              --identity storage-5 --role storage --current-storage 4
++              --apply sha256:must-not-mutate)
++if(NOT fifth_output MATCHES "EDITION_DECISION enterprise_required" OR
++   NOT fifth_output MATCHES "NO_CHANGES_APPLIED")
++  message(FATAL_ERROR "installed binary did not reject node five before mutation")
++endif()
++string(TIMESTAMP workflow_completed "%s" UTC)
++math(EXPR workflow_seconds "${workflow_completed} - ${workflow_started}")
++if(workflow_seconds GREATER_EQUAL 600)
++  message(FATAL_ERROR
++    "measured installed init/join/status workflow took ${workflow_seconds}s")
++endif()
++
++message(STATUS "Community production gate passed in ${workflow_seconds}s: "
++  "signed install; operator workflow; 2-4 membership and fifth-node denial; "
++  "durable mount; recovery; fencing; repair; GC; and p99 admission")
+diff --git a/tests/acceptance/m3/hfs-module.cmake b/tests/acceptance/m3/hfs-module.cmake
+new file mode 100644
+index 0000000..9842359
+--- /dev/null
++++ b/tests/acceptance/m3/hfs-module.cmake
+@@ -0,0 +1,15 @@
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  add_test(
++    NAME acceptance.community_production
++    COMMAND "${CMAKE_COMMAND}"
++            "-DHFS_CTEST_COMMAND=${CMAKE_CTEST_COMMAND}"
++            "-DHFS_TEST_DIRECTORY=${CMAKE_BINARY_DIR}"
++            "-DHFS_SOURCE_ROOT=${HFS_REPOSITORY_ROOT}"
++            "-DHFS_TEST_ROOT=${CMAKE_BINARY_DIR}/community-production"
++            -P "${HFS_ACTIVE_MODULE_DIRECTORY}/community_production_contract.cmake"
++  )
++  set_tests_properties(
++    acceptance.community_production
++    PROPERTIES LABELS "cpp;integration;community-production" TIMEOUT 600
++  )
++endif()

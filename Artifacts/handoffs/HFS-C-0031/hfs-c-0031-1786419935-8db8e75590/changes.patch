@@ -1,0 +1,1004 @@
+diff --git a/include/harnessfs/topology/device/device.hpp b/include/harnessfs/topology/device/device.hpp
+new file mode 100644
+index 0000000..303d13f
+--- /dev/null
++++ b/include/harnessfs/topology/device/device.hpp
+@@ -0,0 +1,136 @@
++#pragma once
++
++#include <harnessfs/placement/planner.hpp>
++
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace harnessfs::topology::device {
++
++// Usable bytes are the post-format bytes made available to HarnessFS. Device
++// eligibility is deliberately separate: taking a device out of placement must
++// not make its capacity disappear from operator diagnostics.
++struct Device {
++  std::string id;
++  std::uint64_t usable_bytes{};
++  bool eligible{true};
++
++  friend bool operator==(const Device&, const Device&) = default;
++};
++
++// A host is the coding failure domain. Its devices only add capacity and never
++// create additional failure domains for one placement-group row.
++struct Host {
++  std::string id;
++  std::vector<Device> devices;
++
++  friend bool operator==(const Host&, const Host&) = default;
++};
++
++struct CompileRequest {
++  placement::Policy policy{placement::Policy::raid6};
++  std::vector<Host> hosts;
++
++  friend bool operator==(const CompileRequest&, const CompileRequest&) =
++      default;
++};
++
++struct CapacityAccount {
++  std::uint64_t usable_bytes{};
++  std::uint64_t consumed_bytes{};
++  std::uint64_t stranded_bytes{};
++
++  friend bool operator==(const CapacityAccount&, const CapacityAccount&) =
++      default;
++};
++
++struct DeviceAccount {
++  std::string host_id;
++  std::string device_id;
++  bool eligible{};
++  CapacityAccount capacity;
++
++  friend bool operator==(const DeviceAccount&, const DeviceAccount&) =
++      default;
++};
++
++struct HostAccount {
++  std::string host_id;
++  CapacityAccount capacity;
++
++  friend bool operator==(const HostAccount&, const HostAccount&) = default;
++};
++
++struct Authority {
++  bool calculation_only{true};
++  bool community_topology_certified{};
++  bool pg_certificate_valid{};
++
++  friend bool operator==(const Authority&, const Authority&) = default;
++};
++
++// The report is also the device-accounting certificate. The embedded planner
++// table is retained so a consumer can verify every PG row, rather than trusting
++// aggregate counters that happen to add up.
++struct Report {
++  std::uint32_t schema_version{1};
++  CompileRequest request;
++  placement::PlacementTable placement_certificate;
++  CapacityAccount capacity;
++  std::uint64_t planner_stranded_bytes{};
++  std::uint64_t ineligible_stranded_bytes{};
++  std::vector<HostAccount> hosts;
++  std::vector<DeviceAccount> devices;
++  Authority authority;
++
++  friend bool operator==(const Report&, const Report&) = default;
++};
++
++enum class TopologyErrc : std::uint8_t {
++  none = 0,
++  too_few_hosts,
++  empty_host_id,
++  empty_device_id,
++  duplicate_host_id,
++  duplicate_device_id,
++  host_without_devices,
++  host_without_eligible_device,
++  zero_usable_capacity,
++  capacity_overflow,
++  planner_rejected,
++  invalid_pg_certificate,
++  pg_certificate_mismatch,
++  accounting_invariant,
++};
++
++struct CompileResult {
++  Report report;
++  TopologyErrc error{TopologyErrc::none};
++  placement::PlanErrc planner_error{placement::PlanErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == TopologyErrc::none;
++  }
++};
++
++[[nodiscard]] const char* to_string(TopologyErrc error) noexcept;
++
++// Compiles an exact placement certificate from all eligible devices and then
++// audits it into per-device and per-host accounting.
++[[nodiscard]] CompileResult compile(const CompileRequest& request);
++
++// Audits an externally supplied planner/PG certificate. The certificate must
++// be the canonical table for this exact inventory and eligibility set; a valid
++// table for a different topology is rejected.
++[[nodiscard]] CompileResult audit(
++    const CompileRequest& request,
++    const placement::PlacementTable& placement_certificate);
++
++// Recomputes the canonical report, including the full placement certificate.
++[[nodiscard]] bool validate(const Report& report) noexcept;
++
++// Canonical JSON. Host/device input order cannot change the output bytes.
++[[nodiscard]] std::string to_json(const Report& report);
++
++}  // namespace harnessfs::topology::device
+diff --git a/src/topology/device/device.cc b/src/topology/device/device.cc
+new file mode 100644
+index 0000000..c53c3a4
+--- /dev/null
++++ b/src/topology/device/device.cc
+@@ -0,0 +1,366 @@
++#include <harnessfs/topology/device/device.hpp>
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <set>
++#include <sstream>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::topology::device {
++namespace {
++
++struct CanonicalInput {
++  CompileRequest request;
++  placement::CompileRequest planner_request;
++};
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) {
++  return right > std::numeric_limits<std::uint64_t>::max() - left;
++}
++
++TopologyErrc canonicalize(const CompileRequest& input,
++                          CanonicalInput& output) {
++  if (input.hosts.size() < 2) {
++    return TopologyErrc::too_few_hosts;
++  }
++  output.request = input;
++  output.planner_request.policy = input.policy;
++  std::sort(output.request.hosts.begin(), output.request.hosts.end(),
++            [](const auto& left, const auto& right) {
++              return left.id < right.id;
++            });
++
++  std::set<std::string> host_ids;
++  std::set<std::string> device_ids;
++  std::uint64_t cluster_usable = 0;
++  for (auto& host : output.request.hosts) {
++    if (host.id.empty()) {
++      return TopologyErrc::empty_host_id;
++    }
++    if (!host_ids.insert(host.id).second) {
++      return TopologyErrc::duplicate_host_id;
++    }
++    if (host.devices.empty()) {
++      return TopologyErrc::host_without_devices;
++    }
++    std::sort(host.devices.begin(), host.devices.end(),
++              [](const auto& left, const auto& right) {
++                return left.id < right.id;
++              });
++
++    placement::NodeCapacity planner_host;
++    planner_host.id = host.id;
++    std::uint64_t host_usable = 0;
++    for (const auto& device : host.devices) {
++      if (device.id.empty()) {
++        return TopologyErrc::empty_device_id;
++      }
++      if (!device_ids.insert(device.id).second) {
++        return TopologyErrc::duplicate_device_id;
++      }
++      if (device.usable_bytes == 0) {
++        return TopologyErrc::zero_usable_capacity;
++      }
++      if (add_overflows(host_usable, device.usable_bytes) ||
++          add_overflows(cluster_usable, device.usable_bytes)) {
++        return TopologyErrc::capacity_overflow;
++      }
++      host_usable += device.usable_bytes;
++      cluster_usable += device.usable_bytes;
++      if (device.eligible) {
++        planner_host.devices.push_back({device.id, device.usable_bytes});
++      }
++    }
++    if (planner_host.devices.empty()) {
++      return TopologyErrc::host_without_eligible_device;
++    }
++    output.planner_request.nodes.push_back(std::move(planner_host));
++  }
++  return TopologyErrc::none;
++}
++
++void json_string(std::ostringstream& output, std::string_view value) {
++  output << '"';
++  for (const unsigned char byte : value) {
++    switch (byte) {
++      case '"': output << "\\\""; break;
++      case '\\': output << "\\\\"; break;
++      case '\b': output << "\\b"; break;
++      case '\f': output << "\\f"; break;
++      case '\n': output << "\\n"; break;
++      case '\r': output << "\\r"; break;
++      case '\t': output << "\\t"; break;
++      default:
++        if (byte < 0x20) {
++          constexpr char digits[] = "0123456789abcdef";
++          output << "\\u00" << digits[byte >> 4] << digits[byte & 0x0f];
++        } else {
++          output << static_cast<char>(byte);
++        }
++    }
++  }
++  output << '"';
++}
++
++const char* boolean(bool value) { return value ? "true" : "false"; }
++
++bool add_to(std::uint64_t value, std::uint64_t& total) {
++  if (add_overflows(total, value)) {
++    return false;
++  }
++  total += value;
++  return true;
++}
++
++CompileResult account(const CanonicalInput& canonical,
++                      const placement::PlacementTable& certificate) {
++  CompileResult result;
++  result.report.request = canonical.request;
++  result.report.placement_certificate = certificate;
++  result.report.schema_version = 1;
++
++  struct InventoryDevice {
++    std::string host_id;
++    bool eligible{};
++  };
++  std::map<std::string, InventoryDevice> inventory;
++  for (const auto& host : canonical.request.hosts) {
++    for (const auto& device : host.devices) {
++      inventory.emplace(device.id,
++                        InventoryDevice{host.id, device.eligible});
++    }
++  }
++
++  // Do not rely only on the aggregate planner validator for the two invariants
++  // that define this module: one shard per host failure domain and selection
++  // of eligible devices only.
++  for (const auto& row : certificate.rows) {
++    std::set<std::string> row_hosts;
++    for (const auto& shard : row.shards) {
++      const auto found = inventory.find(shard.device_id);
++      if (found == inventory.end() || !found->second.eligible ||
++          found->second.host_id != shard.node_id ||
++          !row_hosts.insert(shard.node_id).second) {
++        result.error = TopologyErrc::accounting_invariant;
++        return result;
++      }
++    }
++  }
++
++  std::map<std::string, std::uint64_t> assigned;
++  for (const auto& device : certificate.devices) {
++    assigned.emplace(device.device_id, device.assigned_bytes);
++  }
++
++  for (const auto& host : canonical.request.hosts) {
++    HostAccount host_account;
++    host_account.host_id = host.id;
++    for (const auto& device : host.devices) {
++      DeviceAccount device_account;
++      device_account.host_id = host.id;
++      device_account.device_id = device.id;
++      device_account.eligible = device.eligible;
++      device_account.capacity.usable_bytes = device.usable_bytes;
++      if (device.eligible) {
++        const auto found = assigned.find(device.id);
++        if (found == assigned.end() || found->second > device.usable_bytes) {
++          result.error = TopologyErrc::accounting_invariant;
++          return result;
++        }
++        device_account.capacity.consumed_bytes = found->second;
++      } else if (!add_to(device.usable_bytes,
++                         result.report.ineligible_stranded_bytes)) {
++        result.error = TopologyErrc::capacity_overflow;
++        return result;
++      }
++      device_account.capacity.stranded_bytes =
++          device_account.capacity.usable_bytes -
++          device_account.capacity.consumed_bytes;
++
++      if (!add_to(device_account.capacity.usable_bytes,
++                  host_account.capacity.usable_bytes) ||
++          !add_to(device_account.capacity.consumed_bytes,
++                  host_account.capacity.consumed_bytes)) {
++        result.error = TopologyErrc::capacity_overflow;
++        return result;
++      }
++      result.report.devices.push_back(std::move(device_account));
++    }
++    host_account.capacity.stranded_bytes =
++        host_account.capacity.usable_bytes -
++        host_account.capacity.consumed_bytes;
++    if (!add_to(host_account.capacity.usable_bytes,
++                result.report.capacity.usable_bytes) ||
++        !add_to(host_account.capacity.consumed_bytes,
++                result.report.capacity.consumed_bytes)) {
++      result.error = TopologyErrc::capacity_overflow;
++      return result;
++    }
++    result.report.hosts.push_back(std::move(host_account));
++  }
++  result.report.capacity.stranded_bytes =
++      result.report.capacity.usable_bytes -
++      result.report.capacity.consumed_bytes;
++  result.report.planner_stranded_bytes =
++      certificate.stranded_capacity_bytes;
++  if (add_overflows(result.report.planner_stranded_bytes,
++                    result.report.ineligible_stranded_bytes) ||
++      result.report.capacity.stranded_bytes !=
++          result.report.planner_stranded_bytes +
++              result.report.ineligible_stranded_bytes ||
++      result.report.capacity.consumed_bytes !=
++          certificate.physical_capacity_bytes) {
++    result.report = {};
++    result.error = TopologyErrc::accounting_invariant;
++    return result;
++  }
++
++  result.report.authority.calculation_only =
++      certificate.authority.calculation_only;
++  result.report.authority.community_topology_certified =
++      placement::community_registry_accepts(certificate);
++  result.report.authority.pg_certificate_valid = true;
++  return result;
++}
++
++}  // namespace
++
++const char* to_string(TopologyErrc error) noexcept {
++  switch (error) {
++    case TopologyErrc::none: return "none";
++    case TopologyErrc::too_few_hosts: return "too_few_hosts";
++    case TopologyErrc::empty_host_id: return "empty_host_id";
++    case TopologyErrc::empty_device_id: return "empty_device_id";
++    case TopologyErrc::duplicate_host_id: return "duplicate_host_id";
++    case TopologyErrc::duplicate_device_id: return "duplicate_device_id";
++    case TopologyErrc::host_without_devices: return "host_without_devices";
++    case TopologyErrc::host_without_eligible_device:
++      return "host_without_eligible_device";
++    case TopologyErrc::zero_usable_capacity: return "zero_usable_capacity";
++    case TopologyErrc::capacity_overflow: return "capacity_overflow";
++    case TopologyErrc::planner_rejected: return "planner_rejected";
++    case TopologyErrc::invalid_pg_certificate:
++      return "invalid_pg_certificate";
++    case TopologyErrc::pg_certificate_mismatch:
++      return "pg_certificate_mismatch";
++    case TopologyErrc::accounting_invariant: return "accounting_invariant";
++  }
++  return "unknown";
++}
++
++CompileResult compile(const CompileRequest& request) {
++  CanonicalInput canonical;
++  CompileResult result;
++  result.error = canonicalize(request, canonical);
++  if (result.error != TopologyErrc::none) {
++    return result;
++  }
++  const auto planner = placement::compile(canonical.planner_request);
++  if (!planner) {
++    result.error = TopologyErrc::planner_rejected;
++    result.planner_error = planner.error;
++    return result;
++  }
++  if (!placement::validate(planner.table)) {
++    result.error = TopologyErrc::invalid_pg_certificate;
++    return result;
++  }
++  return account(canonical, planner.table);
++}
++
++CompileResult audit(
++    const CompileRequest& request,
++    const placement::PlacementTable& placement_certificate) {
++  CanonicalInput canonical;
++  CompileResult result;
++  result.error = canonicalize(request, canonical);
++  if (result.error != TopologyErrc::none) {
++    return result;
++  }
++  const auto expected = placement::compile(canonical.planner_request);
++  if (!expected) {
++    result.error = TopologyErrc::planner_rejected;
++    result.planner_error = expected.error;
++    return result;
++  }
++  if (!placement::validate(placement_certificate)) {
++    result.error = TopologyErrc::invalid_pg_certificate;
++    return result;
++  }
++  if (placement_certificate != expected.table) {
++    result.error = TopologyErrc::pg_certificate_mismatch;
++    return result;
++  }
++  return account(canonical, placement_certificate);
++}
++
++bool validate(const Report& report) noexcept {
++  try {
++    if (report.schema_version != 1) {
++      return false;
++    }
++    const auto recomputed = audit(report.request, report.placement_certificate);
++    return recomputed && recomputed.report == report;
++  } catch (...) {
++    return false;
++  }
++}
++
++std::string to_json(const Report& report) {
++  std::ostringstream output;
++  output << "{\n  \"schema_version\": " << report.schema_version
++         << ",\n  \"status\": \"accounted\",\n  \"policy\": \""
++         << placement::to_string(report.request.policy)
++         << "\",\n  \"authority\": {\"calculation_only\": "
++         << boolean(report.authority.calculation_only)
++         << ", \"community_topology_certified\": "
++         << boolean(report.authority.community_topology_certified)
++         << ", \"pg_certificate_valid\": "
++         << boolean(report.authority.pg_certificate_valid)
++         << "},\n  \"capacity\": {\"usable_bytes\": "
++         << report.capacity.usable_bytes << ", \"consumed_bytes\": "
++         << report.capacity.consumed_bytes << ", \"stranded_bytes\": "
++         << report.capacity.stranded_bytes
++         << ", \"planner_stranded_bytes\": "
++         << report.planner_stranded_bytes
++         << ", \"ineligible_stranded_bytes\": "
++         << report.ineligible_stranded_bytes << "},\n";
++
++  output << "  \"host_accounts\": [";
++  for (std::size_t index = 0; index != report.hosts.size(); ++index) {
++    const auto& host = report.hosts[index];
++    output << (index == 0 ? "\n    {" : ",\n    {") << "\"host_id\": ";
++    json_string(output, host.host_id);
++    output << ", \"usable_bytes\": " << host.capacity.usable_bytes
++           << ", \"consumed_bytes\": " << host.capacity.consumed_bytes
++           << ", \"stranded_bytes\": " << host.capacity.stranded_bytes
++           << '}';
++  }
++  output << (report.hosts.empty() ? "" : "\n  ") << "],\n";
++
++  output << "  \"device_accounts\": [";
++  for (std::size_t index = 0; index != report.devices.size(); ++index) {
++    const auto& device = report.devices[index];
++    output << (index == 0 ? "\n    {" : ",\n    {") << "\"host_id\": ";
++    json_string(output, device.host_id);
++    output << ", \"device_id\": ";
++    json_string(output, device.device_id);
++    output << ", \"eligible\": " << boolean(device.eligible)
++           << ", \"usable_bytes\": " << device.capacity.usable_bytes
++           << ", \"consumed_bytes\": "
++           << device.capacity.consumed_bytes << ", \"stranded_bytes\": "
++           << device.capacity.stranded_bytes << '}';
++  }
++  output << (report.devices.empty() ? "" : "\n  ")
++         << "],\n  \"placement_certificate\": "
++         << placement::to_json(report.placement_certificate) << "}\n";
++  return output.str();
++}
++
++}  // namespace harnessfs::topology::device
+diff --git a/src/topology/device/hfs-module.cmake b/src/topology/device/hfs-module.cmake
+new file mode 100644
+index 0000000..4088ba0
+--- /dev/null
++++ b/src/topology/device/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME topology_device
++    TYPE STATIC_LIBRARY
++    SOURCES device.cc
++    MODULE_DEPENDENCIES placement
++  )
++  target_include_directories(
++    hfs_topology_device
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/topology/device/device_contract_test.cc b/tests/cpp/topology/device/device_contract_test.cc
+new file mode 100644
+index 0000000..348784f
+--- /dev/null
++++ b/tests/cpp/topology/device/device_contract_test.cc
+@@ -0,0 +1,454 @@
++#include <harnessfs/topology/device/device.hpp>
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <iostream>
++#include <limits>
++#include <map>
++#include <set>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace td = harnessfs::topology::device;
++namespace pp = harnessfs::placement;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++const td::HostAccount* host(const td::Report& report, std::string_view id) {
++  const auto found = std::find_if(
++      report.hosts.begin(), report.hosts.end(),
++      [&](const auto& value) { return value.host_id == id; });
++  return found == report.hosts.end() ? nullptr : &*found;
++}
++
++const td::DeviceAccount* device(const td::Report& report,
++                                std::string_view id) {
++  const auto found = std::find_if(
++      report.devices.begin(), report.devices.end(),
++      [&](const auto& value) { return value.device_id == id; });
++  return found == report.devices.end() ? nullptr : &*found;
++}
++
++void check_account(const td::CapacityAccount& account) {
++  CHECK(account.consumed_bytes <= account.usable_bytes);
++  CHECK(account.stranded_bytes ==
++        account.usable_bytes - account.consumed_bytes);
++}
++
++std::uint64_t independent_waterline(const td::CompileRequest& request,
++                                    std::uint8_t width) {
++  std::vector<std::uint64_t> hosts;
++  std::uint64_t total = 0;
++  for (const auto& input_host : request.hosts) {
++    std::uint64_t capacity = 0;
++    for (const auto& input_device : input_host.devices) {
++      if (input_device.eligible) {
++        capacity += input_device.usable_bytes;
++      }
++    }
++    hosts.push_back(capacity);
++    total += capacity;
++  }
++  std::uint64_t answer = 0;
++  for (std::uint64_t candidate = 1; candidate <= total / width;
++       ++candidate) {
++    std::uint64_t supplied = 0;
++    for (const auto capacity : hosts) {
++      supplied += std::min(capacity, candidate);
++    }
++    if (supplied < candidate * width) {
++      break;
++    }
++    answer = candidate;
++  }
++  return answer;
++}
++
++void check_full_report(const td::Report& report) {
++  CHECK(td::validate(report));
++  CHECK(pp::validate(report.placement_certificate));
++  CHECK(report.authority.pg_certificate_valid);
++  check_account(report.capacity);
++
++  std::uint64_t host_usable = 0;
++  std::uint64_t host_consumed = 0;
++  std::uint64_t host_stranded = 0;
++  for (const auto& account : report.hosts) {
++    check_account(account.capacity);
++    host_usable += account.capacity.usable_bytes;
++    host_consumed += account.capacity.consumed_bytes;
++    host_stranded += account.capacity.stranded_bytes;
++  }
++  CHECK(host_usable == report.capacity.usable_bytes);
++  CHECK(host_consumed == report.capacity.consumed_bytes);
++  CHECK(host_stranded == report.capacity.stranded_bytes);
++
++  std::uint64_t device_usable = 0;
++  std::uint64_t device_consumed = 0;
++  std::uint64_t device_stranded = 0;
++  std::uint64_t ineligible = 0;
++  for (const auto& account : report.devices) {
++    check_account(account.capacity);
++    device_usable += account.capacity.usable_bytes;
++    device_consumed += account.capacity.consumed_bytes;
++    device_stranded += account.capacity.stranded_bytes;
++    if (!account.eligible) {
++      CHECK(account.capacity.consumed_bytes == 0);
++      ineligible += account.capacity.usable_bytes;
++    }
++  }
++  CHECK(device_usable == report.capacity.usable_bytes);
++  CHECK(device_consumed == report.capacity.consumed_bytes);
++  CHECK(device_stranded == report.capacity.stranded_bytes);
++  CHECK(ineligible == report.ineligible_stranded_bytes);
++  CHECK(report.capacity.stranded_bytes ==
++        report.planner_stranded_bytes + report.ineligible_stranded_bytes);
++
++  std::map<std::string, bool> eligibility;
++  std::map<std::string, std::string> device_host;
++  std::map<std::string, std::uint64_t> observed_devices;
++  std::map<std::string, std::uint64_t> observed_hosts;
++  for (const auto& account : report.devices) {
++    eligibility[account.device_id] = account.eligible;
++    device_host[account.device_id] = account.host_id;
++  }
++  for (const auto& row : report.placement_certificate.rows) {
++    std::set<std::string> hosts;
++    CHECK(row.shards.size() == report.placement_certificate.geometry.width);
++    for (const auto& shard : row.shards) {
++      CHECK(hosts.insert(shard.node_id).second);
++      CHECK(eligibility[shard.device_id]);
++      CHECK(device_host[shard.device_id] == shard.node_id);
++      observed_devices[shard.device_id] += row.shard_capacity_bytes;
++      observed_hosts[shard.node_id] += row.shard_capacity_bytes;
++    }
++  }
++  for (const auto& account : report.devices) {
++    CHECK(observed_devices[account.device_id] ==
++          account.capacity.consumed_bytes);
++  }
++  for (const auto& account : report.hosts) {
++    CHECK(observed_hosts[account.host_id] ==
++          account.capacity.consumed_bytes);
++  }
++}
++
++void exact_eligibility_and_failure_domain_accounting() {
++  td::CompileRequest request;
++  request.policy = pp::Policy::raid5;
++  request.hosts = {
++      {"host-b", {{"b1", 60, true}, {"b0", 40, true}}},
++      {"host-a",
++       {{"a-offline", 11, false}, {"a1", 70, true}, {"a0", 30, true}}},
++  };
++  const auto result = td::compile(request);
++  CHECK(result);
++  if (!result) {
++    return;
++  }
++  const auto& report = result.report;
++  check_full_report(report);
++  CHECK(report.request.hosts.front().id == "host-a");
++  CHECK(report.placement_certificate.geometry == (pp::Geometry{1, 1, 2}));
++  CHECK(report.placement_certificate.shard_waterline_bytes == 100);
++  CHECK(report.capacity == (td::CapacityAccount{211, 200, 11}));
++  CHECK(report.planner_stranded_bytes == 0);
++  CHECK(report.ineligible_stranded_bytes == 11);
++  CHECK(report.authority.community_topology_certified);
++  CHECK(!report.authority.calculation_only);
++
++  const auto* a = host(report, "host-a");
++  const auto* b = host(report, "host-b");
++  const auto* offline = device(report, "a-offline");
++  CHECK(a != nullptr);
++  CHECK(b != nullptr);
++  CHECK(offline != nullptr);
++  if (a != nullptr) {
++    CHECK(a->capacity == (td::CapacityAccount{111, 100, 11}));
++  }
++  if (b != nullptr) {
++    CHECK(b->capacity == (td::CapacityAccount{100, 100, 0}));
++  }
++  if (offline != nullptr) {
++    CHECK(!offline->eligible);
++    CHECK(offline->capacity == (td::CapacityAccount{11, 0, 11}));
++  }
++}
++
++void heterogeneous_stranding_is_byte_exact() {
++  td::CompileRequest request;
++  request.policy = pp::Policy::raid6;
++  request.hosts = {
++      {"small", {{"small-0", 3, true}, {"small-1", 7, true}}},
++      {"middle", {{"middle-0", 4, true}, {"middle-1", 16, true}}},
++      {"large", {{"large-0", 25, true}, {"large-1", 75, true}}},
++  };
++  const auto result = td::compile(request);
++  CHECK(result);
++  if (!result) {
++    return;
++  }
++  const auto& report = result.report;
++  check_full_report(report);
++  CHECK(report.placement_certificate.geometry == (pp::Geometry{1, 2, 3}));
++  CHECK(report.placement_certificate.shard_waterline_bytes == 10);
++  CHECK(report.capacity == (td::CapacityAccount{130, 30, 100}));
++  CHECK(report.planner_stranded_bytes == 100);
++  CHECK(report.ineligible_stranded_bytes == 0);
++  CHECK(host(report, "small")->capacity ==
++        (td::CapacityAccount{10, 10, 0}));
++  CHECK(host(report, "middle")->capacity ==
++        (td::CapacityAccount{20, 10, 10}));
++  CHECK(host(report, "large")->capacity ==
++        (td::CapacityAccount{100, 10, 90}));
++  CHECK(device(report, "small-0")->capacity.consumed_bytes == 3);
++  CHECK(device(report, "small-1")->capacity.consumed_bytes == 7);
++  CHECK(device(report, "middle-0")->capacity.consumed_bytes == 2);
++  CHECK(device(report, "middle-1")->capacity.consumed_bytes == 8);
++  CHECK(device(report, "large-0")->capacity.consumed_bytes == 3);
++  CHECK(device(report, "large-1")->capacity.consumed_bytes == 7);
++}
++
++td::CompileRequest generated_request(std::size_t count, pp::Policy policy,
++                                     std::uint64_t seed) {
++  td::CompileRequest request;
++  request.policy = policy;
++  for (std::size_t host_index = 0; host_index != count; ++host_index) {
++    td::Host input_host;
++    input_host.id = "h-" + std::to_string(host_index);
++    const auto devices = 1 + ((seed + host_index * 7U) % 4U);
++    for (std::size_t device_index = 0; device_index != devices;
++         ++device_index) {
++      const auto value =
++          1 + ((seed * 17U + host_index * 31U + device_index * 13U) % 37U);
++      const bool eligible =
++          device_index == 0 || ((seed + host_index + device_index) % 3 != 0);
++      input_host.devices.push_back(
++          {"d-" + std::to_string(host_index) + "-" +
++               std::to_string(device_index),
++           value, eligible});
++    }
++    request.hosts.push_back(std::move(input_host));
++  }
++  return request;
++}
++
++void exhaustive_two_to_four_node_adversarial_grid() {
++  for (std::size_t count = 2; count <= 4; ++count) {
++    for (const auto policy : {pp::Policy::raid5, pp::Policy::raid6}) {
++      if (count == 2 && policy == pp::Policy::raid6) {
++        continue;
++      }
++      for (std::uint64_t seed = 0; seed != 160; ++seed) {
++        const auto request = generated_request(count, policy, seed);
++        const auto result = td::compile(request);
++        CHECK(result);
++        if (!result) {
++          continue;
++        }
++        const auto& report = result.report;
++        check_full_report(report);
++        CHECK(report.request.hosts.size() == count);
++        CHECK(report.placement_certificate.geometry.width == count);
++        const auto expected = independent_waterline(
++            request, report.placement_certificate.geometry.width);
++        CHECK(report.placement_certificate.shard_waterline_bytes == expected);
++        CHECK(report.placement_certificate.physical_capacity_bytes ==
++              expected * count);
++        CHECK(report.capacity.consumed_bytes == expected * count);
++        CHECK(report.authority.community_topology_certified);
++        CHECK(!report.authority.calculation_only);
++      }
++    }
++  }
++}
++
++void arbitrary_n_remains_calculation_only() {
++  auto request = generated_request(7, pp::Policy::raid5, 41);
++  const auto result = td::compile(request);
++  CHECK(result);
++  if (!result) {
++    return;
++  }
++  check_full_report(result.report);
++  const auto expected = independent_waterline(
++      request, result.report.placement_certificate.geometry.width);
++  CHECK(result.report.placement_certificate.shard_waterline_bytes == expected);
++  CHECK(result.report.authority.calculation_only);
++  CHECK(!result.report.authority.community_topology_certified);
++}
++
++void canonical_determinism_and_json() {
++  auto first = generated_request(4, pp::Policy::raid6, 77);
++  first.hosts[0].id = "host-\n\"";
++  first.hosts[0].devices[0].id = "device-\\\t";
++  auto second = first;
++  std::reverse(second.hosts.begin(), second.hosts.end());
++  for (auto& input_host : second.hosts) {
++    std::reverse(input_host.devices.begin(), input_host.devices.end());
++  }
++  const auto first_result = td::compile(first);
++  const auto second_result = td::compile(second);
++  CHECK(first_result);
++  CHECK(second_result);
++  if (!first_result || !second_result) {
++    return;
++  }
++  CHECK(first_result.report == second_result.report);
++  const auto first_json = td::to_json(first_result.report);
++  CHECK(first_json == td::to_json(second_result.report));
++  CHECK(first_json.find("host-\\n\\\"") != std::string::npos);
++  CHECK(first_json.find("device-\\\\\\t") != std::string::npos);
++  CHECK(first_json.find("\"usable_bytes\":") != std::string::npos);
++  CHECK(first_json.find("\"consumed_bytes\":") != std::string::npos);
++  CHECK(first_json.find("\"stranded_bytes\":") != std::string::npos);
++  CHECK(first_json.find("\"placement_certificate\":") !=
++        std::string::npos);
++}
++
++void expect_error(td::CompileRequest request, td::TopologyErrc expected,
++                  pp::PlanErrc planner = pp::PlanErrc::none) {
++  const auto result = td::compile(request);
++  CHECK(!result);
++  CHECK(result.error == expected);
++  CHECK(result.planner_error == planner);
++  CHECK(std::string_view(td::to_string(result.error)) != "unknown");
++}
++
++void invalid_topologies_fail_closed() {
++  expect_error({}, td::TopologyErrc::too_few_hosts);
++  auto request = generated_request(2, pp::Policy::raid5, 1);
++
++  auto changed = request;
++  changed.hosts[0].id.clear();
++  expect_error(changed, td::TopologyErrc::empty_host_id);
++
++  changed = request;
++  changed.hosts[1].id = changed.hosts[0].id;
++  expect_error(changed, td::TopologyErrc::duplicate_host_id);
++
++  changed = request;
++  changed.hosts[0].devices.clear();
++  expect_error(changed, td::TopologyErrc::host_without_devices);
++
++  changed = request;
++  changed.hosts[0].devices.front().id.clear();
++  expect_error(changed, td::TopologyErrc::empty_device_id);
++
++  changed = request;
++  changed.hosts[1].devices.front().id = changed.hosts[0].devices.front().id;
++  expect_error(changed, td::TopologyErrc::duplicate_device_id);
++
++  changed = request;
++  changed.hosts[0].devices.front().usable_bytes = 0;
++  expect_error(changed, td::TopologyErrc::zero_usable_capacity);
++
++  changed = request;
++  for (auto& value : changed.hosts[0].devices) {
++    value.eligible = false;
++  }
++  expect_error(changed, td::TopologyErrc::host_without_eligible_device);
++
++  changed = request;
++  changed.hosts[0].devices = {
++      {"maximum", std::numeric_limits<std::uint64_t>::max(), true},
++      {"overflow", 1, false}};
++  expect_error(changed, td::TopologyErrc::capacity_overflow);
++
++  changed = request;
++  changed.policy = static_cast<pp::Policy>(99);
++  expect_error(changed, td::TopologyErrc::planner_rejected,
++               pp::PlanErrc::policy_unavailable);
++
++  changed = generated_request(2, pp::Policy::raid6, 5);
++  expect_error(changed, td::TopologyErrc::planner_rejected,
++               pp::PlanErrc::policy_unavailable);
++}
++
++void pg_certificates_and_reports_fail_closed() {
++  const auto request = generated_request(4, pp::Policy::raid6, 89);
++  const auto compiled = td::compile(request);
++  CHECK(compiled);
++  if (!compiled) {
++    return;
++  }
++
++  const auto audited =
++      td::audit(request, compiled.report.placement_certificate);
++  CHECK(audited);
++  if (audited) {
++    CHECK(audited.report == compiled.report);
++  }
++
++  auto invalid = compiled.report.placement_certificate;
++  invalid.rows.front().shards[1].node_id =
++      invalid.rows.front().shards[0].node_id;
++  auto audit = td::audit(request, invalid);
++  CHECK(!audit);
++  CHECK(audit.error == td::TopologyErrc::invalid_pg_certificate);
++
++  auto noncanonical = compiled.report.placement_certificate;
++  if (noncanonical.rows.size() >= 2) {
++    std::swap(noncanonical.rows[0], noncanonical.rows[1]);
++    noncanonical.rows[0].pg_index = 0;
++    noncanonical.rows[1].pg_index = 1;
++    CHECK(pp::validate(noncanonical));
++    audit = td::audit(request, noncanonical);
++    CHECK(!audit);
++    CHECK(audit.error == td::TopologyErrc::pg_certificate_mismatch);
++  }
++
++  auto different = request;
++  ++different.hosts.front().devices.front().usable_bytes;
++  audit = td::audit(different, compiled.report.placement_certificate);
++  CHECK(!audit);
++  CHECK(audit.error == td::TopologyErrc::pg_certificate_mismatch);
++
++  auto report = compiled.report;
++  ++report.devices.front().capacity.stranded_bytes;
++  CHECK(!td::validate(report));
++  report = compiled.report;
++  report.devices.front().eligible = false;
++  CHECK(!td::validate(report));
++  report = compiled.report;
++  ++report.planner_stranded_bytes;
++  CHECK(!td::validate(report));
++  report = compiled.report;
++  report.authority.pg_certificate_valid = false;
++  CHECK(!td::validate(report));
++  report = compiled.report;
++  report.schema_version = 2;
++  CHECK(!td::validate(report));
++}
++
++}  // namespace
++
++int main() {
++  exact_eligibility_and_failure_domain_accounting();
++  heterogeneous_stranding_is_byte_exact();
++  exhaustive_two_to_four_node_adversarial_grid();
++  arbitrary_n_remains_calculation_only();
++  canonical_determinism_and_json();
++  invalid_topologies_fail_closed();
++  pg_certificates_and_reports_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " topology/device contract checks failed\n";
++    return 1;
++  }
++  return 0;
++}
+diff --git a/tests/cpp/topology/device/hfs-module.cmake b/tests/cpp/topology/device/hfs-module.cmake
+new file mode 100644
+index 0000000..a75d706
+--- /dev/null
++++ b/tests/cpp/topology/device/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME topology_device_contract
++  TYPE TEST
++  SOURCES device_contract_test.cc
++  MODULE_DEPENDENCIES topology_device placement
++)

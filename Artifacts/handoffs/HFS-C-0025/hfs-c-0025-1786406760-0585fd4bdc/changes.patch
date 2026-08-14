@@ -1,0 +1,1248 @@
+diff --git a/include/harnessfs/distributed/hot/hot.hpp b/include/harnessfs/distributed/hot/hot.hpp
+new file mode 100644
+index 0000000..ee801de
+--- /dev/null
++++ b/include/harnessfs/distributed/hot/hot.hpp
+@@ -0,0 +1,266 @@
++#pragma once
++
++#include <harnessfs/format/formats.hpp>
++#include <harnessfs/placement/planner.hpp>
++
++#include <compare>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::distributed::hot {
++
++using Byte = format::Byte;
++using Bytes = format::Bytes;
++using Digest256 = format::Digest256;
++using DurableReceipt = format::DurableReceipt;
++using PlacementMap = format::PlacementMap;
++using Uuid = format::Uuid;
++
++enum class Protection : std::uint8_t {
++  rep2 = 2,
++  rep3 = 3,
++};
++
++enum class HotErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_placement_map,
++  unsupported_topology,
++  policy_unavailable,
++  under_policy,
++  target_unavailable,
++  invalid_argument,
++  resource_limit,
++  immutable_conflict,
++  unknown_stage,
++  invalid_receipt,
++  unexpected_receipt,
++  receipt_mismatch,
++  receipt_conflict,
++  stale_layout_epoch,
++  placement_epoch_not_increasing,
++  incomplete_receipts,
++  no_published_record,
++  checksum_mismatch,
++  counter_exhausted,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(HotErrc error) noexcept {
++  switch (error) {
++    case HotErrc::none: return "none";
++    case HotErrc::invalid_config: return "invalid_config";
++    case HotErrc::invalid_placement_map: return "invalid_placement_map";
++    case HotErrc::unsupported_topology: return "unsupported_topology";
++    case HotErrc::policy_unavailable: return "policy_unavailable";
++    case HotErrc::under_policy: return "under_policy";
++    case HotErrc::target_unavailable: return "target_unavailable";
++    case HotErrc::invalid_argument: return "invalid_argument";
++    case HotErrc::resource_limit: return "resource_limit";
++    case HotErrc::immutable_conflict: return "immutable_conflict";
++    case HotErrc::unknown_stage: return "unknown_stage";
++    case HotErrc::invalid_receipt: return "invalid_receipt";
++    case HotErrc::unexpected_receipt: return "unexpected_receipt";
++    case HotErrc::receipt_mismatch: return "receipt_mismatch";
++    case HotErrc::receipt_conflict: return "receipt_conflict";
++    case HotErrc::stale_layout_epoch: return "stale_layout_epoch";
++    case HotErrc::placement_epoch_not_increasing:
++      return "placement_epoch_not_increasing";
++    case HotErrc::incomplete_receipts: return "incomplete_receipts";
++    case HotErrc::no_published_record: return "no_published_record";
++    case HotErrc::checksum_mismatch: return "checksum_mismatch";
++    case HotErrc::counter_exhausted: return "counter_exhausted";
++  }
++  return "unknown";
++}
++
++struct RecordKey {
++  Digest256 object_id{};
++  std::uint64_t data_generation{};
++  std::uint64_t extent_index{};
++
++  friend constexpr bool operator==(const RecordKey&, const RecordKey&) =
++      default;
++  friend constexpr auto operator<=>(const RecordKey&, const RecordKey&) =
++      default;
++};
++
++struct ReplicaTarget {
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++
++  friend constexpr bool operator==(const ReplicaTarget&,
++                                   const ReplicaTarget&) = default;
++  friend constexpr auto operator<=>(const ReplicaTarget&,
++                                    const ReplicaTarget&) = default;
++};
++
++struct HotError {
++  HotErrc code{HotErrc::none};
++  RecordKey record{};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  std::vector<std::uint8_t> missing_replicas;
++
++  friend bool operator==(const HotError&, const HotError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(HotErrc code, RecordKey record = {},
++                        std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        std::vector<std::uint8_t> missing = {}) {
++    Result result;
++    result.error_ = {code, record, expected, actual, std::move(missing)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const HotError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  HotError error_{};
++};
++
++struct Status {
++  HotError error{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == HotErrc::none;
++  }
++};
++
++struct HotConfig {
++  placement::Policy policy{placement::Policy::raid6};
++  PlacementMap placement;
++  std::size_t maximum_staged_records{65'536};
++  std::size_t maximum_published_records{4'000'000};
++};
++
++struct HotLayout {
++  std::uint32_t pg_index{};
++  std::uint64_t layout_epoch{};
++  Protection protection{Protection::rep2};
++  std::vector<ReplicaTarget> targets;
++
++  [[nodiscard]] constexpr std::uint8_t k() const noexcept { return 1; }
++  [[nodiscard]] constexpr std::uint8_t m() const noexcept {
++    return protection == Protection::rep2 ? 1 : 2;
++  }
++  [[nodiscard]] std::size_t width() const noexcept { return targets.size(); }
++
++  friend bool operator==(const HotLayout&, const HotLayout&) = default;
++};
++
++struct StageRequest {
++  RecordKey key;
++  std::uint32_t pg_index{};
++  Bytes payload;
++
++  friend bool operator==(const StageRequest&, const StageRequest&) = default;
++};
++
++struct PreparedRecord {
++  std::uint64_t stage{};
++  RecordKey key;
++  HotLayout layout;
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++  std::vector<std::optional<DurableReceipt>> receipts;
++
++  [[nodiscard]] bool fully_protected() const noexcept;
++  [[nodiscard]] std::vector<std::uint8_t> missing_replicas() const;
++
++  friend bool operator==(const PreparedRecord&, const PreparedRecord&) =
++      default;
++};
++
++struct PublishedRecord {
++  RecordKey key;
++  HotLayout layout;
++  std::uint32_t payload_length{};
++  Digest256 payload_blake3{};
++  std::uint64_t published_at_sequence{};
++
++  friend bool operator==(const PublishedRecord&, const PublishedRecord&) =
++      default;
++};
++
++// Thread-safe HOT record admission gate. The policy and full Community
++// membership select REP2/REP3; callers cannot request a smaller width. Staged
++// bytes are not readable, and publish() succeeds only while the layout epoch is
++// current and every exact replica target has supplied its durable receipt.
++class HotRecordStore {
++ public:
++  HotRecordStore() noexcept;
++  ~HotRecordStore();
++  HotRecordStore(HotRecordStore&&) noexcept;
++  HotRecordStore& operator=(HotRecordStore&&) noexcept;
++  HotRecordStore(const HotRecordStore&) = delete;
++  HotRecordStore& operator=(const HotRecordStore&) = delete;
++
++  [[nodiscard]] static Result<HotRecordStore> create(HotConfig config);
++
++  [[nodiscard]] Protection protection() const noexcept;
++  [[nodiscard]] std::size_t required_replicas() const noexcept;
++  [[nodiscard]] std::uint64_t layout_epoch() const noexcept;
++
++  // Selects a deterministic, topology-appropriate PG layout from eligible
++  // devices with at least payload_bytes available on distinct storage nodes.
++  [[nodiscard]] Result<HotLayout> layout_for(
++      std::uint32_t pg_index, std::uint32_t payload_bytes = 1) const;
++
++  [[nodiscard]] Result<PreparedRecord> stage(StageRequest request);
++  // Integration point for a certified PG compiler. The supplied set is still
++  // checked for exact width, unique failure domains, eligibility, and space.
++  [[nodiscard]] Result<PreparedRecord> stage_on(
++      StageRequest request, std::span<const ReplicaTarget> targets);
++
++  [[nodiscard]] Result<bool> record_receipt(
++      std::uint64_t stage, const DurableReceipt& receipt);
++  [[nodiscard]] Result<bool> record_receipt(
++      std::uint64_t stage, std::span<const Byte> encoded_receipt);
++
++  [[nodiscard]] Result<PublishedRecord> publish(
++      std::uint64_t stage, std::uint64_t expected_layout_epoch);
++  [[nodiscard]] Result<PreparedRecord> discard(std::uint64_t stage);
++
++  [[nodiscard]] std::optional<PreparedRecord> stage_state(
++      std::uint64_t stage) const;
++  [[nodiscard]] std::optional<PublishedRecord> published(
++      const RecordKey& key) const;
++  [[nodiscard]] Result<Bytes> read(const RecordKey& key) const;
++
++  // Installs only a structurally valid, same-cluster, strictly newer map.
++  // Existing published records remain readable; old staged layouts are fenced.
++  [[nodiscard]] Status install_placement(PlacementMap placement);
++
++  [[nodiscard]] std::uint64_t publication_sequence() const noexcept;
++
++ private:
++  struct Impl;
++  explicit HotRecordStore(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::distributed::hot
+diff --git a/src/distributed/hot/hfs-module.cmake b/src/distributed/hot/hfs-module.cmake
+new file mode 100644
+index 0000000..4889b57
+--- /dev/null
++++ b/src/distributed/hot/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME distributed_hot
++    TYPE STATIC_LIBRARY
++    SOURCES hot.cc
++    MODULE_DEPENDENCIES format manifest placement
++  )
++  target_include_directories(
++    hfs_distributed_hot
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/distributed/hot/hot.cc b/src/distributed/hot/hot.cc
+new file mode 100644
+index 0000000..b5cf68d
+--- /dev/null
++++ b/src/distributed/hot/hot.cc
+@@ -0,0 +1,552 @@
++#include <harnessfs/distributed/hot/hot.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <set>
++#include <shared_mutex>
++
++namespace harnessfs::distributed::hot {
++namespace {
++
++template <std::size_t Size>
++bool all_zero(const std::array<Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](Byte byte) { return byte == 0; });
++}
++
++struct MapValidation {
++  HotErrc error{HotErrc::none};
++  std::size_t node_count{};
++};
++
++MapValidation validate_map(const PlacementMap& map,
++                           placement::Policy policy) {
++  if (policy != placement::Policy::raid5 &&
++      policy != placement::Policy::raid6) {
++    return {HotErrc::invalid_config, 0};
++  }
++  if (!format::encode_placement_map(map)) {
++    return {HotErrc::invalid_placement_map, 0};
++  }
++  std::set<Uuid> nodes;
++  std::map<Uuid, Uuid> node_domains;
++  for (const auto& entry : map.entries) {
++    nodes.insert(entry.node_uuid);
++    const auto [position, inserted] =
++        node_domains.emplace(entry.node_uuid, entry.failure_domain_uuid);
++    if (!inserted && position->second != entry.failure_domain_uuid) {
++      return {HotErrc::invalid_placement_map, nodes.size()};
++    }
++  }
++  if (nodes.size() < 2 || nodes.size() > 4) {
++    return {HotErrc::unsupported_topology, nodes.size()};
++  }
++  if (policy == placement::Policy::raid6 && nodes.size() == 2) {
++    return {HotErrc::policy_unavailable, nodes.size()};
++  }
++  return {HotErrc::none, nodes.size()};
++}
++
++Protection protection_for(placement::Policy policy) noexcept {
++  return policy == placement::Policy::raid5 ? Protection::rep2
++                                             : Protection::rep3;
++}
++
++std::size_t width_of(Protection protection) noexcept {
++  return static_cast<std::size_t>(protection);
++}
++
++Status status_failure(HotErrc code, std::uint64_t expected = 0,
++                      std::uint64_t actual = 0) {
++  return {{code, {}, expected, actual, {}}};
++}
++
++}  // namespace
++
++bool PreparedRecord::fully_protected() const noexcept {
++  return !receipts.empty() && receipts.size() == layout.targets.size() &&
++         std::all_of(receipts.begin(), receipts.end(),
++                     [](const auto& receipt) { return receipt.has_value(); });
++}
++
++std::vector<std::uint8_t> PreparedRecord::missing_replicas() const {
++  std::vector<std::uint8_t> missing;
++  for (std::size_t index = 0; index != receipts.size(); ++index) {
++    if (!receipts[index]) {
++      missing.push_back(static_cast<std::uint8_t>(index));
++    }
++  }
++  return missing;
++}
++
++struct HotRecordStore::Impl {
++  struct Staged {
++    PreparedRecord prepared;
++    Bytes payload;
++  };
++
++  struct Stored {
++    PublishedRecord record;
++    Bytes payload;
++  };
++
++  explicit Impl(HotConfig initial_config)
++      : policy(initial_config.policy),
++        protection(protection_for(initial_config.policy)),
++        placement(std::move(initial_config.placement)),
++        maximum_staged_records(initial_config.maximum_staged_records),
++        maximum_published_records(initial_config.maximum_published_records) {}
++
++  placement::Policy policy;
++  Protection protection;
++  PlacementMap placement;
++  std::size_t maximum_staged_records;
++  std::size_t maximum_published_records;
++  mutable std::shared_mutex mutex;
++  std::uint64_t next_stage{1};
++  std::uint64_t publication_sequence{};
++  std::map<std::uint64_t, Staged> staging;
++  std::map<RecordKey, std::uint64_t> staged_keys;
++  std::map<RecordKey, Stored> published;
++
++  [[nodiscard]] std::size_t width() const noexcept {
++    return width_of(protection);
++  }
++
++  [[nodiscard]] Result<HotLayout> select_layout(
++      std::uint32_t pg_index, std::uint32_t payload_bytes) const {
++    if (payload_bytes == 0 || payload_bytes > format::kMaximumLogicalRecord) {
++      return Result<HotLayout>::failure(HotErrc::invalid_argument, {},
++                                        format::kMaximumLogicalRecord,
++                                        payload_bytes);
++    }
++    struct EligibleNode {
++      Uuid failure_domain{};
++      std::vector<const format::PlacementEntry*> devices;
++    };
++    std::map<Uuid, EligibleNode> eligible;
++    for (const auto& entry : placement.entries) {
++      if (entry.state == format::PlacementState::eligible &&
++          entry.available_bytes >= payload_bytes) {
++        auto& node = eligible[entry.node_uuid];
++        node.failure_domain = entry.failure_domain_uuid;
++        node.devices.push_back(&entry);
++      }
++    }
++    if (eligible.size() < width()) {
++      return Result<HotLayout>::failure(HotErrc::under_policy, {}, width(),
++                                        eligible.size());
++    }
++
++    std::vector<const EligibleNode*> nodes;
++    nodes.reserve(eligible.size());
++    for (const auto& [node, eligible_node] : eligible) {
++      static_cast<void>(node);
++      nodes.push_back(&eligible_node);
++    }
++    std::set<Uuid> distinct_domains;
++    for (const auto* node : nodes) {
++      distinct_domains.insert(node->failure_domain);
++    }
++    if (distinct_domains.size() < width()) {
++      return Result<HotLayout>::failure(HotErrc::under_policy, {}, width(),
++                                        distinct_domains.size());
++    }
++    HotLayout result;
++    result.pg_index = pg_index;
++    result.layout_epoch = placement.placement_epoch;
++    result.protection = protection;
++    result.targets.reserve(width());
++    const std::size_t first = pg_index % nodes.size();
++    const std::size_t device_rotation = pg_index / nodes.size();
++    std::set<Uuid> selected_domains;
++    for (std::size_t offset = 0;
++         offset != nodes.size() && result.targets.size() != width(); ++offset) {
++      const auto& node = *nodes[(first + offset) % nodes.size()];
++      if (!selected_domains.insert(node.failure_domain).second) continue;
++      const auto replica = result.targets.size();
++      const auto& devices = node.devices;
++      const auto* selected =
++          devices[(device_rotation + replica) % devices.size()];
++      result.targets.push_back({selected->node_uuid, selected->device_uuid});
++    }
++    return Result<HotLayout>::success(std::move(result));
++  }
++
++  [[nodiscard]] Result<HotLayout> validate_targets(
++      std::uint32_t pg_index, std::uint32_t payload_bytes,
++      std::span<const ReplicaTarget> targets) const {
++    if (targets.size() != width()) {
++      return Result<HotLayout>::failure(HotErrc::under_policy, {}, width(),
++                                        targets.size());
++    }
++    std::set<Uuid> nodes;
++    std::set<Uuid> devices;
++    std::set<Uuid> failure_domains;
++    for (const auto& target : targets) {
++      if (all_zero(target.storage_node_uuid) || all_zero(target.device_uuid)) {
++        return Result<HotLayout>::failure(HotErrc::invalid_argument);
++      }
++      nodes.insert(target.storage_node_uuid);
++      devices.insert(target.device_uuid);
++      const auto found = std::find_if(
++          placement.entries.begin(), placement.entries.end(),
++          [&](const auto& entry) {
++            return entry.node_uuid == target.storage_node_uuid &&
++                   entry.device_uuid == target.device_uuid;
++          });
++      if (found == placement.entries.end() ||
++          found->state != format::PlacementState::eligible ||
++          found->available_bytes < payload_bytes) {
++        return Result<HotLayout>::failure(HotErrc::target_unavailable, {},
++                                          payload_bytes,
++                                          found == placement.entries.end()
++                                              ? 0
++                                              : found->available_bytes);
++      }
++      failure_domains.insert(found->failure_domain_uuid);
++    }
++    if (nodes.size() != width() || devices.size() != width() ||
++        failure_domains.size() != width()) {
++      return Result<HotLayout>::failure(
++          HotErrc::under_policy, {}, width(),
++          std::min({nodes.size(), devices.size(), failure_domains.size()}));
++    }
++    HotLayout layout{pg_index, placement.placement_epoch, protection,
++                     {targets.begin(), targets.end()}};
++    return Result<HotLayout>::success(std::move(layout));
++  }
++
++  [[nodiscard]] Result<PreparedRecord> insert_stage(
++      StageRequest request, HotLayout layout) {
++    if (published.contains(request.key)) {
++      return Result<PreparedRecord>::failure(HotErrc::immutable_conflict,
++                                             request.key);
++    }
++    if (const auto existing = staged_keys.find(request.key);
++        existing != staged_keys.end()) {
++      const auto& staged = staging.at(existing->second);
++      if (staged.payload == request.payload &&
++          staged.prepared.layout == layout) {
++        return Result<PreparedRecord>::success(staged.prepared);
++      }
++      return Result<PreparedRecord>::failure(HotErrc::immutable_conflict,
++                                             request.key);
++    }
++    if (staging.size() >= maximum_staged_records) {
++      return Result<PreparedRecord>::failure(
++          HotErrc::resource_limit, request.key, maximum_staged_records,
++          staging.size());
++    }
++    if (next_stage == std::numeric_limits<std::uint64_t>::max()) {
++      return Result<PreparedRecord>::failure(HotErrc::counter_exhausted,
++                                             request.key);
++    }
++
++    const auto id = next_stage++;
++    PreparedRecord prepared{id,
++                            request.key,
++                            std::move(layout),
++                            static_cast<std::uint32_t>(request.payload.size()),
++                            manifest::blake3_256(request.payload),
++                            std::vector<std::optional<DurableReceipt>>(width())};
++    staged_keys.emplace(request.key, id);
++    staging.emplace(id, Staged{prepared, std::move(request.payload)});
++    return Result<PreparedRecord>::success(std::move(prepared));
++  }
++};
++
++HotRecordStore::HotRecordStore() noexcept = default;
++HotRecordStore::~HotRecordStore() = default;
++HotRecordStore::HotRecordStore(HotRecordStore&&) noexcept = default;
++HotRecordStore& HotRecordStore::operator=(HotRecordStore&&) noexcept = default;
++
++HotRecordStore::HotRecordStore(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<HotRecordStore> HotRecordStore::create(HotConfig config) {
++  if (config.maximum_staged_records == 0 ||
++      config.maximum_published_records == 0) {
++    return Result<HotRecordStore>::failure(HotErrc::invalid_config);
++  }
++  const auto validation = validate_map(config.placement, config.policy);
++  if (validation.error != HotErrc::none) {
++    return Result<HotRecordStore>::failure(validation.error, {}, 0,
++                                           validation.node_count);
++  }
++  return Result<HotRecordStore>::success(HotRecordStore(
++      std::make_unique<Impl>(std::move(config))));
++}
++
++Protection HotRecordStore::protection() const noexcept {
++  return impl_ ? impl_->protection : Protection::rep2;
++}
++
++std::size_t HotRecordStore::required_replicas() const noexcept {
++  return impl_ ? impl_->width() : 0;
++}
++
++std::uint64_t HotRecordStore::layout_epoch() const noexcept {
++  if (!impl_) return 0;
++  std::shared_lock lock(impl_->mutex);
++  return impl_->placement.placement_epoch;
++}
++
++Result<HotLayout> HotRecordStore::layout_for(
++    std::uint32_t pg_index, std::uint32_t payload_bytes) const {
++  if (!impl_) {
++    return Result<HotLayout>::failure(HotErrc::invalid_config);
++  }
++  std::shared_lock lock(impl_->mutex);
++  return impl_->select_layout(pg_index, payload_bytes);
++}
++
++Result<PreparedRecord> HotRecordStore::stage(StageRequest request) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(HotErrc::invalid_config,
++                                           request.key);
++  }
++  if (all_zero(request.key.object_id) || request.key.data_generation == 0 ||
++      request.payload.empty() ||
++      request.payload.size() > format::kMaximumLogicalRecord) {
++    return Result<PreparedRecord>::failure(
++        HotErrc::invalid_argument, request.key, format::kMaximumLogicalRecord,
++        request.payload.size());
++  }
++  std::unique_lock lock(impl_->mutex);
++  auto layout = impl_->select_layout(
++      request.pg_index, static_cast<std::uint32_t>(request.payload.size()));
++  if (!layout) {
++    return Result<PreparedRecord>::failure(
++        layout.error().code, request.key, layout.error().expected,
++        layout.error().actual, layout.error().missing_replicas);
++  }
++  return impl_->insert_stage(std::move(request), std::move(layout).value());
++}
++
++Result<PreparedRecord> HotRecordStore::stage_on(
++    StageRequest request, std::span<const ReplicaTarget> targets) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(HotErrc::invalid_config,
++                                           request.key);
++  }
++  if (all_zero(request.key.object_id) || request.key.data_generation == 0 ||
++      request.payload.empty() ||
++      request.payload.size() > format::kMaximumLogicalRecord) {
++    return Result<PreparedRecord>::failure(
++        HotErrc::invalid_argument, request.key, format::kMaximumLogicalRecord,
++        request.payload.size());
++  }
++  std::unique_lock lock(impl_->mutex);
++  auto layout = impl_->validate_targets(
++      request.pg_index, static_cast<std::uint32_t>(request.payload.size()),
++      targets);
++  if (!layout) {
++    return Result<PreparedRecord>::failure(
++        layout.error().code, request.key, layout.error().expected,
++        layout.error().actual, layout.error().missing_replicas);
++  }
++  return impl_->insert_stage(std::move(request), std::move(layout).value());
++}
++
++Result<bool> HotRecordStore::record_receipt(
++    std::uint64_t stage, const DurableReceipt& receipt) {
++  const auto encoded = format::encode_receipt(receipt);
++  if (!encoded) {
++    return Result<bool>::failure(
++        HotErrc::invalid_receipt, {}, 0,
++        static_cast<std::uint64_t>(encoded.error().code));
++  }
++  return record_receipt(stage, encoded.value());
++}
++
++Result<bool> HotRecordStore::record_receipt(
++    std::uint64_t stage, std::span<const Byte> encoded_receipt) {
++  if (!impl_) {
++    return Result<bool>::failure(HotErrc::invalid_config);
++  }
++  const auto decoded = format::decode_receipt(encoded_receipt);
++  if (!decoded) {
++    return Result<bool>::failure(
++        HotErrc::invalid_receipt, {}, 0,
++        static_cast<std::uint64_t>(decoded.error().code));
++  }
++  const auto& receipt = decoded.value();
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<bool>::failure(HotErrc::unknown_stage);
++  }
++  auto& prepared = found->second.prepared;
++  const auto current_epoch = impl_->placement.placement_epoch;
++  if (prepared.layout.layout_epoch != current_epoch ||
++      receipt.layout_epoch < current_epoch) {
++    return Result<bool>::failure(HotErrc::stale_layout_epoch, prepared.key,
++                                 current_epoch, receipt.layout_epoch);
++  }
++  const std::size_t replica = receipt.shard_index;
++  if (receipt.cluster_uuid != impl_->placement.cluster_uuid ||
++      receipt.object_id != prepared.key.object_id ||
++      receipt.data_generation != prepared.key.data_generation ||
++      receipt.extent_index != prepared.key.extent_index ||
++      receipt.layout_epoch != prepared.layout.layout_epoch || receipt.k != 1 ||
++      receipt.m != prepared.layout.m() ||
++      replica >= prepared.layout.targets.size() ||
++      receipt.payload_length != prepared.payload_length ||
++      receipt.payload_blake3 != prepared.payload_blake3 ||
++      (replica < prepared.layout.targets.size() &&
++       (receipt.storage_node_uuid !=
++            prepared.layout.targets[replica].storage_node_uuid ||
++        receipt.device_uuid != prepared.layout.targets[replica].device_uuid))) {
++    return Result<bool>::failure(HotErrc::receipt_mismatch, prepared.key,
++                                 impl_->width(), replica);
++  }
++  auto& slot = prepared.receipts[replica];
++  if (!slot) {
++    slot = receipt;
++    return Result<bool>::success(true);
++  }
++  if (*slot == receipt) {
++    return Result<bool>::success(false);
++  }
++  return Result<bool>::failure(HotErrc::receipt_conflict, prepared.key,
++                               slot->seal_sequence, receipt.seal_sequence);
++}
++
++Result<PublishedRecord> HotRecordStore::publish(
++    std::uint64_t stage, std::uint64_t expected_layout_epoch) {
++  if (!impl_) {
++    return Result<PublishedRecord>::failure(HotErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<PublishedRecord>::failure(HotErrc::unknown_stage);
++  }
++  const auto& prepared = found->second.prepared;
++  const auto current_epoch = impl_->placement.placement_epoch;
++  if (expected_layout_epoch != current_epoch ||
++      prepared.layout.layout_epoch != current_epoch) {
++    return Result<PublishedRecord>::failure(
++        HotErrc::stale_layout_epoch, prepared.key, current_epoch,
++        expected_layout_epoch != current_epoch
++            ? expected_layout_epoch
++            : prepared.layout.layout_epoch);
++  }
++  if (!prepared.fully_protected()) {
++    const auto missing = prepared.missing_replicas();
++    return Result<PublishedRecord>::failure(
++        HotErrc::incomplete_receipts, prepared.key, impl_->width(),
++        impl_->width() - missing.size(), missing);
++  }
++  if (impl_->published.size() >= impl_->maximum_published_records) {
++    return Result<PublishedRecord>::failure(
++        HotErrc::resource_limit, prepared.key,
++        impl_->maximum_published_records, impl_->published.size());
++  }
++  if (impl_->publication_sequence ==
++      std::numeric_limits<std::uint64_t>::max()) {
++    return Result<PublishedRecord>::failure(HotErrc::counter_exhausted,
++                                            prepared.key);
++  }
++  if (impl_->published.contains(prepared.key)) {
++    return Result<PublishedRecord>::failure(HotErrc::immutable_conflict,
++                                            prepared.key);
++  }
++
++  PublishedRecord published{prepared.key,
++                            prepared.layout,
++                            prepared.payload_length,
++                            prepared.payload_blake3,
++                            impl_->publication_sequence + 1};
++  auto payload = std::move(found->second.payload);
++  impl_->published.emplace(prepared.key, Impl::Stored{published,
++                                                      std::move(payload)});
++  impl_->staged_keys.erase(prepared.key);
++  impl_->staging.erase(found);
++  ++impl_->publication_sequence;
++  return Result<PublishedRecord>::success(std::move(published));
++}
++
++Result<PreparedRecord> HotRecordStore::discard(std::uint64_t stage) {
++  if (!impl_) {
++    return Result<PreparedRecord>::failure(HotErrc::invalid_config);
++  }
++  std::unique_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  if (found == impl_->staging.end()) {
++    return Result<PreparedRecord>::failure(HotErrc::unknown_stage);
++  }
++  auto prepared = std::move(found->second.prepared);
++  impl_->staged_keys.erase(prepared.key);
++  impl_->staging.erase(found);
++  return Result<PreparedRecord>::success(std::move(prepared));
++}
++
++std::optional<PreparedRecord> HotRecordStore::stage_state(
++    std::uint64_t stage) const {
++  if (!impl_) return std::nullopt;
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->staging.find(stage);
++  return found == impl_->staging.end()
++             ? std::nullopt
++             : std::optional<PreparedRecord>(found->second.prepared);
++}
++
++std::optional<PublishedRecord> HotRecordStore::published(
++    const RecordKey& key) const {
++  if (!impl_) return std::nullopt;
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->published.find(key);
++  return found == impl_->published.end()
++             ? std::nullopt
++             : std::optional<PublishedRecord>(found->second.record);
++}
++
++Result<Bytes> HotRecordStore::read(const RecordKey& key) const {
++  if (!impl_) {
++    return Result<Bytes>::failure(HotErrc::invalid_config, key);
++  }
++  std::shared_lock lock(impl_->mutex);
++  const auto found = impl_->published.find(key);
++  if (found == impl_->published.end()) {
++    return Result<Bytes>::failure(HotErrc::no_published_record, key);
++  }
++  if (found->second.payload.size() != found->second.record.payload_length ||
++      manifest::blake3_256(found->second.payload) !=
++          found->second.record.payload_blake3) {
++    return Result<Bytes>::failure(HotErrc::checksum_mismatch, key);
++  }
++  return Result<Bytes>::success(found->second.payload);
++}
++
++Status HotRecordStore::install_placement(PlacementMap placement) {
++  if (!impl_) return status_failure(HotErrc::invalid_config);
++  const auto validation = validate_map(placement, impl_->policy);
++  if (validation.error != HotErrc::none) {
++    return status_failure(validation.error, 0, validation.node_count);
++  }
++  std::unique_lock lock(impl_->mutex);
++  if (placement.cluster_uuid != impl_->placement.cluster_uuid) {
++    return status_failure(HotErrc::invalid_placement_map);
++  }
++  if (placement.placement_epoch <= impl_->placement.placement_epoch) {
++    return status_failure(HotErrc::placement_epoch_not_increasing,
++                          impl_->placement.placement_epoch + 1,
++                          placement.placement_epoch);
++  }
++  impl_->placement = std::move(placement);
++  return {};
++}
++
++std::uint64_t HotRecordStore::publication_sequence() const noexcept {
++  if (!impl_) return 0;
++  std::shared_lock lock(impl_->mutex);
++  return impl_->publication_sequence;
++}
++
++}  // namespace harnessfs::distributed::hot
+diff --git a/tests/cpp/distributed/hot/hfs-module.cmake b/tests/cpp/distributed/hot/hfs-module.cmake
+new file mode 100644
+index 0000000..e09e833
+--- /dev/null
++++ b/tests/cpp/distributed/hot/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME distributed_hot_contract
++  TYPE TEST
++  SOURCES hot_contract_test.cc
++  MODULE_DEPENDENCIES distributed_hot
++)
+diff --git a/tests/cpp/distributed/hot/hot_contract_test.cc b/tests/cpp/distributed/hot/hot_contract_test.cc
+new file mode 100644
+index 0000000..b1eaf63
+--- /dev/null
++++ b/tests/cpp/distributed/hot/hot_contract_test.cc
+@@ -0,0 +1,382 @@
++#include <harnessfs/distributed/hot/hot.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <iostream>
++#include <set>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace format = harnessfs::format;
++namespace hot = harnessfs::distributed::hot;
++namespace placement = harnessfs::placement;
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++hot::Uuid uuid(std::uint8_t value) {
++  hot::Uuid result{};
++  result.back() = value;
++  return result;
++}
++
++hot::Digest256 digest(std::uint8_t value) {
++  hot::Digest256 result{};
++  result.fill(value);
++  return result;
++}
++
++hot::Bytes bytes(std::string_view value) {
++  return {value.begin(), value.end()};
++}
++
++hot::PlacementMap placement_map(std::size_t node_count,
++                                std::uint64_t epoch = 7,
++                                std::size_t devices_per_node = 1) {
++  hot::PlacementMap map;
++  map.cluster_uuid = uuid(1);
++  map.placement_epoch = epoch;
++  map.committed_raft_index = epoch * 10;
++  map.signer_uuid = uuid(2);
++  map.signature.fill(0x5a);
++  for (std::size_t node = 0; node != node_count; ++node) {
++    for (std::size_t device = 0; device != devices_per_node; ++device) {
++      format::PlacementEntry entry;
++      entry.node_uuid = uuid(static_cast<std::uint8_t>(10 + node));
++      entry.device_uuid = uuid(
++          static_cast<std::uint8_t>(40 + node * devices_per_node + device));
++      entry.failure_domain_uuid =
++          uuid(static_cast<std::uint8_t>(80 + node));
++      entry.capacity_bytes = 1'000'000;
++      entry.available_bytes = 900'000;
++      entry.weight = 1;
++      entry.state = format::PlacementState::eligible;
++      map.entries.push_back(entry);
++    }
++  }
++  return map;
++}
++
++hot::RecordKey key(std::uint8_t identity, std::uint64_t generation = 1,
++                   std::uint64_t extent = 0) {
++  return {digest(identity), generation, extent};
++}
++
++hot::StageRequest request(hot::RecordKey record, std::uint32_t pg,
++                          std::string_view payload) {
++  return {record, pg, bytes(payload)};
++}
++
++hot::DurableReceipt receipt_for(const hot::PlacementMap& map,
++                                const hot::PreparedRecord& prepared,
++                                std::size_t replica) {
++  hot::DurableReceipt receipt;
++  receipt.cluster_uuid = map.cluster_uuid;
++  receipt.object_id = prepared.key.object_id;
++  receipt.data_generation = prepared.key.data_generation;
++  receipt.extent_index = prepared.key.extent_index;
++  receipt.layout_epoch = prepared.layout.layout_epoch;
++  receipt.storage_node_uuid =
++      prepared.layout.targets[replica].storage_node_uuid;
++  receipt.device_uuid = prepared.layout.targets[replica].device_uuid;
++  receipt.shard_index = static_cast<std::uint8_t>(replica);
++  receipt.k = prepared.layout.k();
++  receipt.m = prepared.layout.m();
++  receipt.payload_length = prepared.payload_length;
++  receipt.payload_blake3 = prepared.payload_blake3;
++  receipt.seal_sequence = 100 + replica;
++  return receipt;
++}
++
++void frozen_community_matrix_publishes_only_fully_protected_records() {
++  std::uint8_t identity = 1;
++  for (std::size_t nodes = 2; nodes <= 4; ++nodes) {
++    for (const auto policy : {placement::Policy::raid5,
++                              placement::Policy::raid6}) {
++      auto map = placement_map(nodes);
++      auto created = hot::HotRecordStore::create({policy, map});
++      if (nodes == 2 && policy == placement::Policy::raid6) {
++        CHECK(!created);
++        CHECK(created.error().code == hot::HotErrc::policy_unavailable);
++        continue;
++      }
++      CHECK(created);
++      if (!created) continue;
++      auto store = std::move(created).value();
++      const auto expected = policy == placement::Policy::raid5 ? 2U : 3U;
++      CHECK(store.required_replicas() == expected);
++      CHECK(store.protection() == (expected == 2 ? hot::Protection::rep2
++                                                 : hot::Protection::rep3));
++
++      const std::string payload = "matrix-" + std::to_string(nodes) + "-" +
++                                  std::to_string(expected);
++      const auto record = key(identity++);
++      auto staged = store.stage(request(record, 19, payload));
++      CHECK(staged);
++      if (!staged) continue;
++      CHECK(staged.value().layout.targets.size() == expected);
++      CHECK(staged.value().receipts.size() == expected);
++      CHECK(staged.value().layout.k() == 1);
++      CHECK(staged.value().layout.m() == expected - 1);
++      std::set<hot::Uuid> target_nodes;
++      std::set<hot::Uuid> target_devices;
++      for (const auto& target : staged.value().layout.targets) {
++        target_nodes.insert(target.storage_node_uuid);
++        target_devices.insert(target.device_uuid);
++      }
++      CHECK(target_nodes.size() == expected);
++      CHECK(target_devices.size() == expected);
++      CHECK(!store.read(record));
++
++      auto early = store.publish(staged.value().stage, map.placement_epoch);
++      CHECK(!early);
++      CHECK(early.error().code == hot::HotErrc::incomplete_receipts);
++      CHECK(early.error().missing_replicas.size() == expected);
++      for (std::size_t replica = 0; replica != expected; ++replica) {
++        auto receipt = receipt_for(map, staged.value(), replica);
++        auto submitted = replica == 0
++                             ? store.record_receipt(
++                                   staged.value().stage,
++                                   format::encode_receipt(receipt).value())
++                             : store.record_receipt(staged.value().stage,
++                                                    receipt);
++        CHECK(submitted);
++        if (replica + 1 != expected) {
++          auto incomplete =
++              store.publish(staged.value().stage, map.placement_epoch);
++          CHECK(!incomplete);
++          CHECK(incomplete.error().code ==
++                hot::HotErrc::incomplete_receipts);
++          CHECK(incomplete.error().actual == replica + 1);
++        }
++      }
++      auto published =
++          store.publish(staged.value().stage, map.placement_epoch);
++      CHECK(published);
++      CHECK(published.value().layout.protection == store.protection());
++      CHECK(published.value().published_at_sequence == 1);
++      CHECK(!store.stage_state(staged.value().stage));
++      CHECK(store.published(record).has_value());
++      auto read = store.read(record);
++      CHECK(read);
++      CHECK(read.value() == bytes(payload));
++    }
++  }
++}
++
++void unavailable_and_under_policy_device_sets_fail_explicitly() {
++  {
++    auto map = placement_map(3);
++    map.entries.back().state = format::PlacementState::unavailable;
++    auto created =
++        hot::HotRecordStore::create({placement::Policy::raid6, map});
++    CHECK(created);
++    if (created) {
++      auto store = std::move(created).value();
++      auto layout = store.layout_for(0, 4);
++      auto staged = store.stage(request(key(20), 0, "data"));
++      CHECK(!layout && !staged);
++      CHECK(layout.error().code == hot::HotErrc::under_policy);
++      CHECK(layout.error().expected == 3 && layout.error().actual == 2);
++      CHECK(staged.error().code == hot::HotErrc::under_policy);
++    }
++  }
++  {
++    auto map = placement_map(4);
++    auto created =
++        hot::HotRecordStore::create({placement::Policy::raid5, map});
++    CHECK(created);
++    if (created) {
++      auto store = std::move(created).value();
++      auto layout = store.layout_for(3, 4);
++      CHECK(layout);
++      if (!layout) return;
++      std::array one_target{layout.value().targets.front()};
++      auto narrow = store.stage_on(request(key(21), 3, "data"), one_target);
++      CHECK(!narrow);
++      CHECK(narrow.error().code == hot::HotErrc::under_policy);
++      CHECK(narrow.error().expected == 2 && narrow.error().actual == 1);
++
++      std::array duplicate{layout.value().targets.front(),
++                           layout.value().targets.front()};
++      auto collapsed =
++          store.stage_on(request(key(22), 3, "data"), duplicate);
++      CHECK(!collapsed);
++      CHECK(collapsed.error().code == hot::HotErrc::under_policy);
++
++      auto unavailable_map = map;
++      unavailable_map.entries.front().state =
++          format::PlacementState::unavailable;
++      auto unavailable_target = hot::ReplicaTarget{
++          unavailable_map.entries.front().node_uuid,
++          unavailable_map.entries.front().device_uuid};
++      auto advanced = unavailable_map;
++      advanced.placement_epoch = 8;
++      advanced.committed_raft_index = 80;
++      CHECK(store.install_placement(advanced));
++      auto targets = layout.value().targets;
++      targets.front() = unavailable_target;
++      auto unavailable =
++          store.stage_on(request(key(23), 3, "data"), targets);
++      CHECK(!unavailable);
++      CHECK(unavailable.error().code == hot::HotErrc::target_unavailable);
++    }
++  }
++  {
++    auto map = placement_map(2);
++    map.entries.front().available_bytes = 3;
++    auto created =
++        hot::HotRecordStore::create({placement::Policy::raid5, map});
++    CHECK(created);
++    if (created) {
++      auto store = std::move(created).value();
++      auto staged = store.stage(request(key(24), 0, "four"));
++      CHECK(!staged);
++      CHECK(staged.error().code == hot::HotErrc::under_policy);
++    }
++  }
++  {
++    auto map = placement_map(3);
++    map.entries.back().failure_domain_uuid =
++        map.entries.front().failure_domain_uuid;
++    auto created =
++        hot::HotRecordStore::create({placement::Policy::raid6, map});
++    CHECK(created);
++    if (created) {
++      auto store = std::move(created).value();
++      auto staged = store.stage(request(key(25), 0, "data"));
++      CHECK(!staged);
++      CHECK(staged.error().code == hot::HotErrc::under_policy);
++      CHECK(staged.error().expected == 3 && staged.error().actual == 2);
++    }
++  }
++  {
++    auto unsupported = hot::HotRecordStore::create(
++        {placement::Policy::raid5, placement_map(5)});
++    CHECK(!unsupported);
++    CHECK(unsupported.error().code == hot::HotErrc::unsupported_topology);
++  }
++}
++
++void stale_epochs_and_receipt_substitution_never_publish() {
++  auto map = placement_map(3, 12);
++  auto created =
++      hot::HotRecordStore::create({placement::Policy::raid6, map});
++  CHECK(created);
++  if (!created) return;
++  auto store = std::move(created).value();
++  auto staged = store.stage(request(key(30), 4, "protected"));
++  CHECK(staged);
++  if (!staged) return;
++
++  auto stale = receipt_for(map, staged.value(), 0);
++  stale.layout_epoch = 11;
++  auto stale_result = store.record_receipt(staged.value().stage, stale);
++  CHECK(!stale_result);
++  CHECK(stale_result.error().code == hot::HotErrc::stale_layout_epoch);
++
++  auto weakened = receipt_for(map, staged.value(), 0);
++  weakened.m = 1;
++  auto weakened_result = store.record_receipt(staged.value().stage, weakened);
++  CHECK(!weakened_result);
++  CHECK(weakened_result.error().code == hot::HotErrc::receipt_mismatch);
++  auto still_missing = store.publish(staged.value().stage, 12);
++  CHECK(!still_missing);
++  CHECK(still_missing.error().missing_replicas ==
++        std::vector<std::uint8_t>({0, 1, 2}));
++
++  for (std::size_t replica = 0; replica != 3; ++replica) {
++    CHECK(store.record_receipt(staged.value().stage,
++                               receipt_for(map, staged.value(), replica)));
++  }
++  auto conflict = receipt_for(map, staged.value(), 0);
++  ++conflict.seal_sequence;
++  auto conflict_result =
++      store.record_receipt(staged.value().stage, conflict);
++  CHECK(!conflict_result);
++  CHECK(conflict_result.error().code == hot::HotErrc::receipt_conflict);
++
++  auto next_map = map;
++  next_map.placement_epoch = 13;
++  next_map.committed_raft_index = 130;
++  CHECK(store.install_placement(next_map));
++  auto fenced = store.publish(staged.value().stage, 13);
++  CHECK(!fenced);
++  CHECK(fenced.error().code == hot::HotErrc::stale_layout_epoch);
++  CHECK(!store.read(staged.value().key));
++  auto old_receipt = receipt_for(map, staged.value(), 1);
++  auto fenced_receipt =
++      store.record_receipt(staged.value().stage, old_receipt);
++  CHECK(!fenced_receipt);
++  CHECK(fenced_receipt.error().code == hot::HotErrc::stale_layout_epoch);
++
++  auto same_epoch = store.install_placement(next_map);
++  CHECK(!same_epoch);
++  CHECK(same_epoch.error.code ==
++        hot::HotErrc::placement_epoch_not_increasing);
++  CHECK(store.discard(staged.value().stage));
++
++  auto current = store.stage(request(key(31), 4, "current"));
++  CHECK(current);
++  if (!current) return;
++  for (std::size_t replica = 0; replica != 3; ++replica) {
++    CHECK(store.record_receipt(
++        current.value().stage,
++        receipt_for(next_map, current.value(), replica)));
++  }
++  auto wrong_authority = store.publish(current.value().stage, 12);
++  CHECK(!wrong_authority);
++  CHECK(wrong_authority.error().code == hot::HotErrc::stale_layout_epoch);
++  CHECK(store.publish(current.value().stage, 13));
++  auto read = store.read(current.value().key);
++  CHECK(read && read.value() == bytes("current"));
++}
++
++void pg_selection_rotates_nodes_and_devices_without_lowering_width() {
++  auto map = placement_map(4, 21, 2);
++  auto created =
++      hot::HotRecordStore::create({placement::Policy::raid5, map});
++  CHECK(created);
++  if (!created) return;
++  auto store = std::move(created).value();
++  std::set<hot::ReplicaTarget> observed;
++  for (std::uint32_t pg = 0; pg != 8; ++pg) {
++    auto layout = store.layout_for(pg, 1);
++    CHECK(layout);
++    if (!layout) continue;
++    CHECK(layout.value().targets.size() == 2);
++    CHECK(layout.value().protection == hot::Protection::rep2);
++    observed.insert(layout.value().targets.begin(),
++                    layout.value().targets.end());
++  }
++  CHECK(observed.size() == 8);
++}
++
++}  // namespace
++
++int main() {
++  frozen_community_matrix_publishes_only_fully_protected_records();
++  unavailable_and_under_policy_device_sets_fail_explicitly();
++  stale_epochs_and_receipt_substitution_never_publish();
++  pg_selection_rotates_nodes_and_devices_without_lowering_width();
++  if (failures != 0) {
++    std::cerr << failures << " HOT record contract checks failed\n";
++    return 1;
++  }
++  std::cout << "HOT record contract checks passed\n";
++  return 0;
++}

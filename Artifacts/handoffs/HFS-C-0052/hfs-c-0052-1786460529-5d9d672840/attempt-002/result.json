@@ -1,0 +1,221 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json",
+    "tests/release/HFS-C-0052/Cargo.lock",
+    "tests/release/HFS-C-0052/Cargo.toml",
+    "tests/release/HFS-C-0052/hfs-module.cmake",
+    "tests/release/HFS-C-0052/release_contract.cmake",
+    "tests/release/HFS-C-0052/src/lib.rs",
+    "tests/release/HFS-C-0052/src/main.rs",
+    "tests/release/HFS-C-0052/verify_manifest.cmake"
+  ],
+  "claim_id": "hfs-c-0052-1786460529-5d9d672840",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0052-final.lUSiwC",
+      "result": "The exact selector passed both fixture-linked tests (2/2) in 19.53 seconds: rust.watermark_repair_reserve_evidence verified the digest-bound five-source manifest, independently replayed all 12 fill/drain transitions across six watermark states, exercised seven repair-reserve freeze/recovery events, and rejected a tampered manifest; rust.publication_crash_matrix then passed its complete 396-cell publication/checkpoint/cleaner crash matrix."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^community-production$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "community-production",
+      "resolved_build_root": "/tmp/hfs-c0052-final.lUSiwC",
+      "result": "The exact selector passed both fixture-linked tests (2/2) in 25.53 seconds. release.watermark_repair_reserve verified the authority- and digest-bound evidence manifest and executed both production C++ contracts (cpp.quota_reserve_contract and cpp.quota_admission_contract); acceptance.community_production passed the installed Community operator, membership, durability, recovery, fencing, repair, GC, and p99 admission gate. The immediately preceding complete cpp-unit rerun also passed 100/100 tests."
+    }
+  ],
+  "completed_at_epoch": 1786461854,
+  "item_id": "HFS-C-0052",
+  "loc_report": {
+    "additions": 1005,
+    "current_patch": {
+      "additions": 1005,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 100,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/Cargo.lock"
+        },
+        {
+          "additions": 16,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/Cargo.toml"
+        },
+        {
+          "additions": 51,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/hfs-module.cmake"
+        },
+        {
+          "additions": 38,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/release_contract.cmake"
+        },
+        {
+          "additions": 579,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/src/lib.rs"
+        },
+        {
+          "additions": 8,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/src/main.rs"
+        },
+        {
+          "additions": 206,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0052/verify_manifest.cmake"
+        }
+      ],
+      "patch_sha256": "99006f1d6ae75fb189b1c558d29cf17c0ea0babd5fdbef0dddf50d512524c975"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1005,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 100,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/Cargo.lock"
+          },
+          {
+            "additions": 16,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/Cargo.toml"
+          },
+          {
+            "additions": 51,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/hfs-module.cmake"
+          },
+          {
+            "additions": 38,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/release_contract.cmake"
+          },
+          {
+            "additions": 579,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/src/lib.rs"
+          },
+          {
+            "additions": 8,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/src/main.rs"
+          },
+          {
+            "additions": 206,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0052/verify_manifest.cmake"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "99006f1d6ae75fb189b1c558d29cf17c0ea0babd5fdbef0dddf50d512524c975",
+        "total": 1005
+      }
+    ],
+    "files": [
+      {
+        "additions": 100,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0052/watermark-repair-reserve.v1.json"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/Cargo.lock"
+      },
+      {
+        "additions": 16,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/Cargo.toml"
+      },
+      {
+        "additions": 51,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/hfs-module.cmake"
+      },
+      {
+        "additions": 38,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/release_contract.cmake"
+      },
+      {
+        "additions": 579,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/src/lib.rs"
+      },
+      {
+        "additions": 8,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/src/main.rs"
+      },
+      {
+        "additions": 206,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0052/verify_manifest.cmake"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2200,
+    "total": 1005
+  },
+  "patch_sha256": "99006f1d6ae75fb189b1c558d29cf17c0ea0babd5fdbef0dddf50d512524c975",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786460529-5d9d672840",
+  "schema_version": 2,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "status": "self_tested",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+}

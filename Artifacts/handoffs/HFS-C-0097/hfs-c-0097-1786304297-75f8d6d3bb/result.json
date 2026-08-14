@@ -1,0 +1,408 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "changed_paths": [
+    "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json",
+    "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json",
+    "tools/placement_reference/HFS-C-0097/Cargo.lock",
+    "tools/placement_reference/HFS-C-0097/Cargo.toml",
+    "tools/placement_reference/HFS-C-0097/README.md",
+    "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+    "tools/placement_reference/HFS-C-0097/src/lib.rs",
+    "tools/placement_reference/HFS-C-0097/src/main.rs",
+    "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+  ],
+  "claim_id": "hfs-c-0097-1786304297-75f8d6d3bb",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "context": "Executed once with a unique fresh /tmp build root, which was removed after the successful run.",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "output": "Built the registered hfs_rust_planner_reference and hfs_rust_build_smoke targets offline; validation profile 'rust-build' passed.",
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "context": "Executed once with a separate unique fresh /tmp build root, which was removed after the successful run.",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "output": "3/3 CTest tests passed: rust.build_smoke, rust.planner_reference, and build.rust_tool_self_registration; validation profile 'rust-unit' passed.",
+      "profile": "rust-unit"
+    },
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "context": "Executed once from the isolated work root with the claim-pinned environment.",
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "output": "Ran 23 tests in 0.031s; OK.",
+      "profile": "planner-unit"
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "context": "Executed once from the isolated work root with the frozen Python planner.",
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "output": "HarnessFS Enterprise: raid6, COLD 4+2, 6 storage nodes; 18.00 TB raw and 9.60 TB COLD-only planned ceiling.",
+      "profile": "planner-smoke"
+    },
+    {
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "context": "No __pycache__ directory or .pyc file was found under tools or tests.",
+      "environment": {},
+      "exit_code": 0,
+      "output": "",
+      "profile": "planner-clean"
+    }
+  ],
+  "completed_at_epoch": 1786304724,
+  "item_id": "HFS-C-0097",
+  "loc_report": {
+    "additions": 1946,
+    "current_patch": {
+      "additions": 463,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json"
+        },
+        {
+          "additions": 1,
+          "deletions": 0,
+          "path": "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/Cargo.lock"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/Cargo.toml"
+        },
+        {
+          "additions": 26,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/README.md"
+        },
+        {
+          "additions": 4,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/hfs-module.cmake"
+        },
+        {
+          "additions": 253,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/src/lib.rs"
+        },
+        {
+          "additions": 38,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/src/main.rs"
+        },
+        {
+          "additions": 122,
+          "deletions": 0,
+          "path": "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+        }
+      ],
+      "patch_sha256": "ba781a4a066c72b7d23ac54a816915da288c54e4b0b805d7c4bc47af39475754"
+    },
+    "deletions": 163,
+    "events": [
+      {
+        "additions": 1463,
+        "attempt": -1,
+        "deletions": 143,
+        "files": [
+          {
+            "additions": 23,
+            "deletions": 35,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          },
+          {
+            "additions": 1010,
+            "deletions": 16,
+            "path": "tools/harnessfs_execution_authority.py"
+          },
+          {
+            "additions": 86,
+            "deletions": 83,
+            "path": "tools/harnessfs_execution_controller.py"
+          },
+          {
+            "additions": 28,
+            "deletions": 0,
+            "path": "tools/harnessfs_task_finalize.py"
+          },
+          {
+            "additions": 316,
+            "deletions": 9,
+            "path": "tests/test_harnessfs_execution_controller.py"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "structural_generation": 2,
+        "total": 1606
+      },
+      {
+        "additions": 313,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json"
+          },
+          {
+            "additions": 1,
+            "deletions": 0,
+            "path": "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/Cargo.lock"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/Cargo.toml"
+          },
+          {
+            "additions": 20,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/README.md"
+          },
+          {
+            "additions": 4,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/hfs-module.cmake"
+          },
+          {
+            "additions": 234,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/src/lib.rs"
+          },
+          {
+            "additions": 35,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/src/main.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "775d63be195079819a01a4ea5bd6d7b66e7487085d8f6399e06356c46d46ab45",
+        "total": 313
+      },
+      {
+        "additions": 3,
+        "attempt": 1,
+        "deletions": 3,
+        "files": [
+          {
+            "additions": 3,
+            "deletions": 3,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "controller_handoff_harvest",
+        "patch_sha256": "8f3888e8dcdeb88da01ff4640b65d683dc5d2c5e17dc6306d6905bafc826ffcb",
+        "total": 6
+      },
+      {
+        "additions": 3,
+        "attempt": -1,
+        "deletions": 3,
+        "files": [
+          {
+            "additions": 3,
+            "deletions": 3,
+            "path": "Docs/HarnessFS_Community_Blueprint.md"
+          }
+        ],
+        "kind": "structural_pre_origin",
+        "patch_sha256": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+        "structural_generation": 3,
+        "total": 6
+      },
+      {
+        "additions": 164,
+        "attempt": 2,
+        "deletions": 14,
+        "files": [
+          {
+            "additions": 6,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/README.md"
+          },
+          {
+            "additions": 29,
+            "deletions": 10,
+            "path": "tools/placement_reference/HFS-C-0097/src/lib.rs"
+          },
+          {
+            "additions": 7,
+            "deletions": 4,
+            "path": "tools/placement_reference/HFS-C-0097/src/main.rs"
+          },
+          {
+            "additions": 122,
+            "deletions": 0,
+            "path": "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+          }
+        ],
+        "kind": "worker_repair",
+        "patch_sha256": "ba781a4a066c72b7d23ac54a816915da288c54e4b0b805d7c4bc47af39475754",
+        "total": 178
+      }
+    ],
+    "files": [
+      {
+        "additions": 29,
+        "deletions": 41,
+        "path": "Docs/HarnessFS_Community_Blueprint.md"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json"
+      },
+      {
+        "additions": 1,
+        "deletions": 0,
+        "path": "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json"
+      },
+      {
+        "additions": 316,
+        "deletions": 9,
+        "path": "tests/test_harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 1010,
+        "deletions": 16,
+        "path": "tools/harnessfs_execution_authority.py"
+      },
+      {
+        "additions": 86,
+        "deletions": 83,
+        "path": "tools/harnessfs_execution_controller.py"
+      },
+      {
+        "additions": 28,
+        "deletions": 0,
+        "path": "tools/harnessfs_task_finalize.py"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tools/placement_reference/HFS-C-0097/Cargo.lock"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "tools/placement_reference/HFS-C-0097/Cargo.toml"
+      },
+      {
+        "additions": 26,
+        "deletions": 0,
+        "path": "tools/placement_reference/HFS-C-0097/README.md"
+      },
+      {
+        "additions": 4,
+        "deletions": 0,
+        "path": "tools/placement_reference/HFS-C-0097/hfs-module.cmake"
+      },
+      {
+        "additions": 263,
+        "deletions": 10,
+        "path": "tools/placement_reference/HFS-C-0097/src/lib.rs"
+      },
+      {
+        "additions": 42,
+        "deletions": 4,
+        "path": "tools/placement_reference/HFS-C-0097/src/main.rs"
+      },
+      {
+        "additions": 122,
+        "deletions": 0,
+        "path": "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+    "planned_max": 4200,
+    "total": 2109
+  },
+  "patch_sha256": "ba781a4a066c72b7d23ac54a816915da288c54e4b0b805d7c4bc47af39475754",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786304297-75f8d6d3bb",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "self_tested",
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f"
+}

@@ -1,0 +1,52 @@
+{
+  "acceptance_transaction_path": "m/0015/1786329396-15ae6bda/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0015/acceptance.yaml",
+  "accepted_evidence_sha256": "856754c77667e8eba2628052c0d30871f60bafe59c75efa985d34735d17cba5b",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0015-1786328402-e4950b15f6",
+  "committed_at": "2026-08-10T02:46:51+00:00",
+  "integration_card_sha256": "e5d1e8d914cc53a2ec19fbf250cf54b7606d95a31fc4020e2943f9039a0e8ab5",
+  "integration_id": "master-hfs-c-0015-1786329396-15ae6bda",
+  "item_id": "HFS-C-0015",
+  "new_registry_digest": "cb902b19378acdce1d4caf7a9ddcee10186ad87ab21a17367823763ddf54f26a",
+  "old_registry_digest": "4cc5d93dbced91d5951bc11c790afd5cf9f1cf7dcbd0da838b43b8f08519be92",
+  "profile_entries": {
+    "locator-replay": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^cpp\\.locator_replay$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs and locator test state beneath its temporary/build directories; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/locator/journal.hpp",
+        "include/harnessfs/format/formats.hpp",
+        "src/locator/**",
+        "tests/cpp/locator/**"
+      ],
+      "oracle": "exit 0; exactly cpp.locator_replay passes, proving receipt-sealed k+m publication, exact locator-epoch CAS, pinned-old-version readability and reclamation gating, manifest independence, durable checkpoint/WAL replay, torn-tail recovery, single-writer exclusion, concurrent stale-CAS rejection, and fail-closed journal/checkpoint corruption",
+      "producer": "HFS-C-0015"
+    }
+  },
+  "profile_names": [
+    "locator-replay"
+  ],
+  "record_digest": "0f057a6727e479eaec7a12bfe792ddaf8532b261e4e2fc74a11a803f3cdcafa0",
+  "registry_after_sha256": "9e963e9261aae57f19427836b9699daac592ca95fcedc8a1372f5ae8e6bec194",
+  "registry_before_sha256": "cc99ee7a3a04e28fc08f1250a8f36cadcd1d2f918e64a33ece9b7ed93f7b9257",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

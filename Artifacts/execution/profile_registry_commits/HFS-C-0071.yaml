@@ -1,0 +1,51 @@
+{
+  "acceptance_transaction_path": "m/0071/1786328402-45905768/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0071/acceptance.yaml",
+  "accepted_evidence_sha256": "e33a6fff84ac08ef36741a3ee18ab5c4964b7b9e166e10edcefbcdb3dbb32a92",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "claim_id": "hfs-c-0071-1786327475-508492c928",
+  "committed_at": "2026-08-10T02:26:36+00:00",
+  "integration_card_sha256": "22e72dc32555d42bf27866ddc78fcb15721f5f1e619e820d3eb69b7444fd9884",
+  "integration_id": "master-hfs-c-0071-1786328402-45905768",
+  "item_id": "HFS-C-0071",
+  "new_registry_digest": "4cc5d93dbced91d5951bc11c790afd5cf9f1cf7dcbd0da838b43b8f08519be92",
+  "old_registry_digest": "f00f02a737340c9b691504eb2623b8acf3f753f01e0cd4b392ba04088d596ce9",
+  "profile_entries": {
+    "mount-smoke": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^mount-smoke$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/client/supervisor/supervisor.hpp",
+        "src/client/supervisor/**",
+        "tests/cpp/client/supervisor/**"
+      ],
+      "oracle": "exit 0; exactly cpp.client_supervisor_contract passes, proving healthy mount and planned remount, stale-cache and callback-loss invalidation, hung-request and child-death abort-before-remount, mount-epoch fencing, and fail-stop EIO",
+      "producer": "HFS-C-0071"
+    }
+  },
+  "profile_names": [
+    "mount-smoke"
+  ],
+  "record_digest": "b8d887dcd964f248c330ba2afbfa9915991021a66a212d2479e269696193d60c",
+  "registry_after_sha256": "cc99ee7a3a04e28fc08f1250a8f36cadcd1d2f918e64a33ece9b7ed93f7b9257",
+  "registry_before_sha256": "6204fe118cb440cf5d9066be227d778a9e29d09fe7cafb0abf4b91544fe780d1",
+  "schema_version": 1,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "committed"
+}

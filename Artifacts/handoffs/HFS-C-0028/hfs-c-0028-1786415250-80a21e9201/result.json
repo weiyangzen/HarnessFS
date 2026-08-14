@@ -1,0 +1,246 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/plan/operation_plan.hpp",
+    "schemas/plan/operation-plan.v1.schema.json",
+    "src/cli/extensions/HFS-C-0028/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0028/planned_fsck.cc",
+    "src/plan/hfs-module.cmake",
+    "src/plan/operation_plan.cc",
+    "tests/cpp/plan/hfs-module.cmake",
+    "tests/cpp/plan/operation_plan_contract_test.cc",
+    "tests/cpp/plan/planned_fsck_cli_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0028-1786415250-80a21e9201",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration"
+    }
+  ],
+  "completed_at_epoch": 1786417053,
+  "item_id": "HFS-C-0028",
+  "loc_report": {
+    "additions": 1788,
+    "current_patch": {
+      "additions": 1788,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 251,
+          "deletions": 0,
+          "path": "include/harnessfs/plan/operation_plan.hpp"
+        },
+        {
+          "additions": 85,
+          "deletions": 0,
+          "path": "schemas/plan/operation-plan.v1.schema.json"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0028/hfs-module.cmake"
+        },
+        {
+          "additions": 247,
+          "deletions": 0,
+          "path": "src/cli/extensions/HFS-C-0028/planned_fsck.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/plan/hfs-module.cmake"
+        },
+        {
+          "additions": 702,
+          "deletions": 0,
+          "path": "src/plan/operation_plan.cc"
+        },
+        {
+          "additions": 37,
+          "deletions": 0,
+          "path": "tests/cpp/plan/hfs-module.cmake"
+        },
+        {
+          "additions": 278,
+          "deletions": 0,
+          "path": "tests/cpp/plan/operation_plan_contract_test.cc"
+        },
+        {
+          "additions": 163,
+          "deletions": 0,
+          "path": "tests/cpp/plan/planned_fsck_cli_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "21dc180fdffa4fd3cfefa67ac0334b843fa173f856d8bb9f869020a5084fe487"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1788,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 251,
+            "deletions": 0,
+            "path": "include/harnessfs/plan/operation_plan.hpp"
+          },
+          {
+            "additions": 85,
+            "deletions": 0,
+            "path": "schemas/plan/operation-plan.v1.schema.json"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0028/hfs-module.cmake"
+          },
+          {
+            "additions": 247,
+            "deletions": 0,
+            "path": "src/cli/extensions/HFS-C-0028/planned_fsck.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/plan/hfs-module.cmake"
+          },
+          {
+            "additions": 702,
+            "deletions": 0,
+            "path": "src/plan/operation_plan.cc"
+          },
+          {
+            "additions": 37,
+            "deletions": 0,
+            "path": "tests/cpp/plan/hfs-module.cmake"
+          },
+          {
+            "additions": 278,
+            "deletions": 0,
+            "path": "tests/cpp/plan/operation_plan_contract_test.cc"
+          },
+          {
+            "additions": 163,
+            "deletions": 0,
+            "path": "tests/cpp/plan/planned_fsck_cli_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "21dc180fdffa4fd3cfefa67ac0334b843fa173f856d8bb9f869020a5084fe487",
+        "total": 1788
+      }
+    ],
+    "files": [
+      {
+        "additions": 251,
+        "deletions": 0,
+        "path": "include/harnessfs/plan/operation_plan.hpp"
+      },
+      {
+        "additions": 85,
+        "deletions": 0,
+        "path": "schemas/plan/operation-plan.v1.schema.json"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0028/hfs-module.cmake"
+      },
+      {
+        "additions": 247,
+        "deletions": 0,
+        "path": "src/cli/extensions/HFS-C-0028/planned_fsck.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/plan/hfs-module.cmake"
+      },
+      {
+        "additions": 702,
+        "deletions": 0,
+        "path": "src/plan/operation_plan.cc"
+      },
+      {
+        "additions": 37,
+        "deletions": 0,
+        "path": "tests/cpp/plan/hfs-module.cmake"
+      },
+      {
+        "additions": 278,
+        "deletions": 0,
+        "path": "tests/cpp/plan/operation_plan_contract_test.cc"
+      },
+      {
+        "additions": 163,
+        "deletions": 0,
+        "path": "tests/cpp/plan/planned_fsck_cli_contract_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "8b09899ed0402702ec48d8f64f59246d7bda4822f0a1a96a02ef80435e359e95",
+    "planned_max": 4500,
+    "total": 1788
+  },
+  "patch_sha256": "21dc180fdffa4fd3cfefa67ac0334b843fa173f856d8bb9f869020a5084fe487",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786415250-80a21e9201",
+  "schema_version": 2,
+  "spec_digest": "9dd09594abeb9dd7b23ceb248a17ce3dc4108e7c06ef2c65e1055ae536564216",
+  "status": "self_tested",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9"
+}

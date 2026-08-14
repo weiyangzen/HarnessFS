@@ -1,0 +1,1551 @@
+diff --git a/include/harnessfs/file/durability/durability.hpp b/include/harnessfs/file/durability/durability.hpp
+new file mode 100644
+index 0000000..03ad4dc
+--- /dev/null
++++ b/include/harnessfs/file/durability/durability.hpp
+@@ -0,0 +1,281 @@
++#pragma once
++
++#include <harnessfs/file/mutation/mutation.hpp>
++
++#include <cstdint>
++#include <map>
++#include <memory>
++#include <optional>
++#include <set>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::file::durability {
++
++enum class DurabilityErrc : std::uint8_t {
++  none = 0,
++  invalid_config,
++  invalid_metadata,
++  operation_conflict,
++  dirty_generation_exists,
++  unknown_operation,
++  receipt_mismatch,
++  incomplete_receipts,
++  boundary_conflict,
++  mutation_failure,
++  mixed_generation,
++  reply_lost,
++  invalid_recovery_image,
++  stale_recovery_epoch,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(
++    DurabilityErrc error) noexcept {
++  switch (error) {
++    case DurabilityErrc::none: return "none";
++    case DurabilityErrc::invalid_config: return "invalid_config";
++    case DurabilityErrc::invalid_metadata: return "invalid_metadata";
++    case DurabilityErrc::operation_conflict: return "operation_conflict";
++    case DurabilityErrc::dirty_generation_exists:
++      return "dirty_generation_exists";
++    case DurabilityErrc::unknown_operation: return "unknown_operation";
++    case DurabilityErrc::receipt_mismatch: return "receipt_mismatch";
++    case DurabilityErrc::incomplete_receipts: return "incomplete_receipts";
++    case DurabilityErrc::boundary_conflict: return "boundary_conflict";
++    case DurabilityErrc::mutation_failure: return "mutation_failure";
++    case DurabilityErrc::mixed_generation: return "mixed_generation";
++    case DurabilityErrc::reply_lost: return "reply_lost";
++    case DurabilityErrc::invalid_recovery_image:
++      return "invalid_recovery_image";
++    case DurabilityErrc::stale_recovery_epoch:
++      return "stale_recovery_epoch";
++  }
++  return "unknown";
++}
++
++struct DurabilityError {
++  DurabilityErrc code{DurabilityErrc::none};
++  std::uint64_t subject{};
++  std::uint64_t expected{};
++  std::uint64_t actual{};
++  mutation::MutationError mutation{};
++  std::vector<std::uint64_t> details;
++
++  friend bool operator==(const DurabilityError&,
++                         const DurabilityError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++
++  static Result failure(DurabilityErrc code, std::uint64_t subject = 0,
++                        std::uint64_t expected = 0,
++                        std::uint64_t actual = 0,
++                        mutation::MutationError mutation = {},
++                        std::vector<std::uint64_t> details = {}) {
++    Result result;
++    result.error_ = {code, subject, expected, actual, std::move(mutation),
++                     std::move(details)};
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const DurabilityError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  DurabilityError error_{};
++};
++
++// These bits describe metadata dirtied by the staged data generation. Size and
++// allocation changes are data-dependent and cannot be omitted by fdatasync or
++// O_DSYNC. Timestamps and independent inode attributes may be deferred there.
++enum class Metadata : std::uint8_t {
++  none = 0,
++  data_dependent = 1U << 0U,
++  timestamps = 1U << 1U,
++  independent_attributes = 1U << 2U,
++};
++
++[[nodiscard]] constexpr Metadata operator|(Metadata left,
++                                           Metadata right) noexcept {
++  return static_cast<Metadata>(static_cast<std::uint8_t>(left) |
++                               static_cast<std::uint8_t>(right));
++}
++
++[[nodiscard]] constexpr Metadata operator&(Metadata left,
++                                           Metadata right) noexcept {
++  return static_cast<Metadata>(static_cast<std::uint8_t>(left) &
++                               static_cast<std::uint8_t>(right));
++}
++
++[[nodiscard]] constexpr Metadata operator~(Metadata value) noexcept {
++  return static_cast<Metadata>(~static_cast<std::uint8_t>(value));
++}
++
++enum class OpenMode : std::uint8_t {
++  ordinary,
++  sync,
++  dsync,
++};
++
++enum class Boundary : std::uint8_t {
++  fsync,
++  fdatasync,
++  sync_write,
++  dsync_write,
++  close,
++};
++
++enum class ReplyDisposition : std::uint8_t {
++  delivered,
++  lost,
++};
++
++// A storage-domain proof is accepted only if it names the complete candidate
++// generation. sealed_extents is canonical (strictly sorted and unique), and
++// the manifest root itself must have reached durable sealed storage.
++struct GenerationReceipt {
++  mutation::OperationId operation{};
++  std::uint64_t stage{};
++  std::uint64_t inode{};
++  std::uint64_t data_generation{};
++  std::uint64_t domain{};
++  core::ObjectId manifest_root{};
++  std::vector<core::ObjectKey> sealed_extents;
++  bool manifest_root_durable{};
++
++  friend bool operator==(const GenerationReceipt&,
++                         const GenerationReceipt&) = default;
++};
++
++struct PreparedPublication {
++  mutation::OperationId operation{};
++  std::uint64_t stage{};
++  std::uint64_t inode{};
++  std::uint64_t expected_generation{};
++  std::uint64_t data_generation{};
++  core::ObjectId manifest_root{};
++  std::vector<core::ObjectKey> expected_extents;
++  std::vector<std::uint64_t> required_domains;
++  Metadata dirty_metadata{Metadata::none};
++  OpenMode mode{OpenMode::ordinary};
++  bool replayed{};
++  bool committed{};
++
++  friend bool operator==(const PreparedPublication&,
++                         const PreparedPublication&) = default;
++};
++
++struct BoundaryResult {
++  mutation::OperationId operation{};
++  Boundary boundary{Boundary::fsync};
++  std::uint64_t inode{};
++  std::uint64_t data_generation{};
++  core::ObjectId manifest_root{};
++  std::vector<std::uint64_t> receipted_domains;
++  Metadata committed_metadata{Metadata::none};
++  Metadata deferred_metadata{Metadata::none};
++  bool data_durable{};
++  bool manifest_root_durable{};
++  bool manifest_root_quorum_committed{};
++  // close publishes through the same protected commit but is not the POSIX
++  // durability acknowledgement applications obtain from fsync/fdatasync.
++  bool application_durability_confirmed{};
++  bool replayed{};
++
++  friend bool operator==(const BoundaryResult&,
++                         const BoundaryResult&) = default;
++};
++
++struct RecoveryRecord {
++  mutation::OperationId operation{};
++  mutation::MutationRequest request;
++  std::vector<std::uint64_t> required_domains;
++  Metadata dirty_metadata{Metadata::none};
++  OpenMode mode{OpenMode::ordinary};
++  Boundary boundary{Boundary::fsync};
++  BoundaryResult committed;
++
++  friend bool operator==(const RecoveryRecord&, const RecoveryRecord&) =
++      default;
++};
++
++// Only completed receipt-to-root transactions enter this image. A crash drops
++// every merely staged generation; sealed objects then remain invisible orphans.
++struct RecoveryImage {
++  std::uint16_t format_version{1};
++  std::uint64_t base_cluster_epoch{1};
++  std::uint64_t current_cluster_epoch{1};
++  std::vector<RecoveryRecord> committed;
++
++  friend bool operator==(const RecoveryImage&, const RecoveryImage&) =
++      default;
++};
++
++class DurabilityCoordinator {
++ public:
++  DurabilityCoordinator() noexcept;
++  ~DurabilityCoordinator();
++  DurabilityCoordinator(DurabilityCoordinator&&) noexcept;
++  DurabilityCoordinator& operator=(DurabilityCoordinator&&) noexcept;
++  DurabilityCoordinator(const DurabilityCoordinator&) = delete;
++  DurabilityCoordinator& operator=(const DurabilityCoordinator&) = delete;
++
++  [[nodiscard]] static Result<DurabilityCoordinator> create(
++      mutation::IntegrityProvider& integrity,
++      mutation::MutationConfig config = {});
++
++  // Replays only whole committed records, verifies their generation/root and
++  // boundary result, then advances the cluster epoch to fence pre-crash writers.
++  [[nodiscard]] static Result<DurabilityCoordinator> restart(
++      mutation::IntegrityProvider& integrity, mutation::MutationConfig config,
++      const RecoveryImage& image, std::uint64_t new_cluster_epoch);
++
++  [[nodiscard]] core::Result<core::WriteAuthority> acquire_write(
++      std::uint64_t inode);
++
++  // stage() is the internal half of write processing. O_SYNC/O_DSYNC callers
++  // must not acknowledge the write until complete() succeeds at sync_write or
++  // dsync_write respectively.
++  [[nodiscard]] Result<PreparedPublication> stage(
++      mutation::OperationId operation, mutation::MutationRequest request,
++      core::WriteAuthority authority,
++      std::span<const std::uint64_t> required_domains,
++      Metadata dirty_metadata, OpenMode mode = OpenMode::ordinary);
++
++  [[nodiscard]] Result<bool> submit_receipt(GenerationReceipt receipt);
++
++  [[nodiscard]] Result<BoundaryResult> complete(
++      mutation::OperationId operation, Boundary boundary,
++      ReplyDisposition reply = ReplyDisposition::delivered);
++
++  [[nodiscard]] Result<mutation::MutationView> visible(
++      std::uint64_t inode) const;
++  [[nodiscard]] core::Result<core::Bytes> read(
++      std::uint64_t inode, std::uint64_t logical_offset,
++      std::size_t length) const;
++  [[nodiscard]] RecoveryImage recovery_image() const;
++  [[nodiscard]] std::uint64_t cluster_epoch() const;
++
++ private:
++  struct Impl;
++  explicit DurabilityCoordinator(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::file::durability
+diff --git a/src/file/durability/durability.cc b/src/file/durability/durability.cc
+new file mode 100644
+index 0000000..b19e9cf
+--- /dev/null
++++ b/src/file/durability/durability.cc
+@@ -0,0 +1,484 @@
++#include <harnessfs/file/durability/durability.hpp>
++
++#include <algorithm>
++#include <limits>
++#include <mutex>
++
++namespace harnessfs::file::durability {
++namespace {
++
++constexpr Metadata kKnownMetadata =
++    Metadata::data_dependent | Metadata::timestamps |
++    Metadata::independent_attributes;
++constexpr Metadata kDeferredMetadata =
++    Metadata::timestamps | Metadata::independent_attributes;
++
++bool valid_metadata(Metadata value) noexcept {
++  const auto bits = static_cast<std::uint8_t>(value);
++  const auto known = static_cast<std::uint8_t>(kKnownMetadata);
++  return (bits & static_cast<std::uint8_t>(~known)) == 0 &&
++         (value & Metadata::data_dependent) == Metadata::data_dependent;
++}
++
++std::vector<core::ObjectKey> extent_set(
++    const mutation::MutationManifest& manifest) {
++  std::vector<core::ObjectKey> result;
++  result.reserve(manifest.data.leaves.size());
++  for (const auto& leaf : manifest.data.leaves) {
++    result.push_back(leaf.extent);
++  }
++  std::sort(result.begin(), result.end());
++  result.erase(std::unique(result.begin(), result.end()), result.end());
++  return result;
++}
++
++std::vector<std::uint64_t> domain_set(
++    std::span<const std::uint64_t> domains) {
++  std::vector<std::uint64_t> result(domains.begin(), domains.end());
++  std::sort(result.begin(), result.end());
++  result.erase(std::unique(result.begin(), result.end()), result.end());
++  return result;
++}
++
++bool boundary_matches(OpenMode mode, Boundary boundary) noexcept {
++  switch (mode) {
++    case OpenMode::ordinary:
++      return boundary == Boundary::fsync || boundary == Boundary::fdatasync ||
++             boundary == Boundary::close;
++    case OpenMode::sync: return boundary == Boundary::sync_write;
++    case OpenMode::dsync: return boundary == Boundary::dsync_write;
++  }
++  return false;
++}
++
++bool data_only(Boundary boundary) noexcept {
++  return boundary == Boundary::fdatasync ||
++         boundary == Boundary::dsync_write;
++}
++
++bool application_confirmed(Boundary boundary) noexcept {
++  return boundary != Boundary::close;
++}
++
++template <class T>
++Result<T> mutation_failure(const mutation::MutationError& error) {
++  return Result<T>::failure(DurabilityErrc::mutation_failure, error.subject,
++                            error.expected, error.actual, error);
++}
++
++}  // namespace
++
++struct DurabilityCoordinator::Impl {
++  enum class State : std::uint8_t { pending, committed };
++
++  struct OperationRecord {
++    mutation::MutationRequest request;
++    core::WriteAuthority authority;
++    std::vector<std::uint64_t> required_domains;
++    Metadata dirty_metadata{Metadata::none};
++    OpenMode mode{OpenMode::ordinary};
++    PreparedPublication prepared;
++    std::map<std::uint64_t, GenerationReceipt> receipts;
++    State state{State::pending};
++    Boundary boundary{Boundary::fsync};
++    BoundaryResult result;
++  };
++
++  Impl(mutation::MutationCoordinator value, mutation::MutationConfig initial)
++      : coordinator(std::move(value)), config(initial) {
++    image.base_cluster_epoch = config.publication.cluster_epoch;
++    image.current_cluster_epoch = config.publication.cluster_epoch;
++  }
++
++  mutation::MutationCoordinator coordinator;
++  mutation::MutationConfig config;
++  mutable std::mutex mutex;
++  std::map<mutation::OperationId, OperationRecord> operations;
++  std::map<std::uint64_t, mutation::OperationId> pending_inodes;
++  std::map<std::uint64_t, Metadata> deferred_metadata;
++  RecoveryImage image;
++};
++
++DurabilityCoordinator::DurabilityCoordinator() noexcept = default;
++DurabilityCoordinator::~DurabilityCoordinator() = default;
++DurabilityCoordinator::DurabilityCoordinator(DurabilityCoordinator&&) noexcept =
++    default;
++DurabilityCoordinator& DurabilityCoordinator::operator=(
++    DurabilityCoordinator&&) noexcept = default;
++
++DurabilityCoordinator::DurabilityCoordinator(
++    std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<DurabilityCoordinator> DurabilityCoordinator::create(
++    mutation::IntegrityProvider& integrity, mutation::MutationConfig config) {
++  auto coordinator = mutation::MutationCoordinator::create(integrity, config);
++  if (!coordinator) {
++    return Result<DurabilityCoordinator>::failure(
++        DurabilityErrc::invalid_config, coordinator.error().subject,
++        coordinator.error().expected, coordinator.error().actual,
++        coordinator.error());
++  }
++  return Result<DurabilityCoordinator>::success(DurabilityCoordinator(
++      std::make_unique<Impl>(std::move(coordinator).value(), config)));
++}
++
++core::Result<core::WriteAuthority> DurabilityCoordinator::acquire_write(
++    std::uint64_t inode) {
++  if (!impl_) {
++    return core::Result<core::WriteAuthority>::failure(
++        core::PublicationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->coordinator.acquire_write(inode);
++}
++
++Result<PreparedPublication> DurabilityCoordinator::stage(
++    mutation::OperationId operation, mutation::MutationRequest request,
++    core::WriteAuthority authority,
++    std::span<const std::uint64_t> required_domains,
++    Metadata dirty_metadata, OpenMode mode) {
++  if (!impl_) {
++    return Result<PreparedPublication>::failure(
++        DurabilityErrc::invalid_config);
++  }
++  if (!valid_metadata(dirty_metadata)) {
++    return Result<PreparedPublication>::failure(
++        DurabilityErrc::invalid_metadata, request.inode, 0,
++        static_cast<std::uint8_t>(dirty_metadata));
++  }
++  const auto domains = domain_set(required_domains);
++  std::lock_guard lock(impl_->mutex);
++  const auto repeated = impl_->operations.find(operation);
++  if (repeated != impl_->operations.end()) {
++    const auto& record = repeated->second;
++    if (record.request != request ||
++        record.required_domains != domains ||
++        record.dirty_metadata != dirty_metadata || record.mode != mode) {
++      return Result<PreparedPublication>::failure(
++          DurabilityErrc::operation_conflict, request.inode);
++    }
++    if (record.state == Impl::State::pending &&
++        record.authority != authority) {
++      return Result<PreparedPublication>::failure(
++          DurabilityErrc::operation_conflict, request.inode);
++    }
++    auto prepared = record.prepared;
++    prepared.replayed = true;
++    prepared.committed = record.state == Impl::State::committed;
++    return Result<PreparedPublication>::success(std::move(prepared));
++  }
++  if (impl_->pending_inodes.contains(request.inode)) {
++    return Result<PreparedPublication>::failure(
++        DurabilityErrc::dirty_generation_exists, request.inode);
++  }
++  auto staged = impl_->coordinator.prepare(operation, request, authority,
++                                            required_domains);
++  if (!staged) {
++    return mutation_failure<PreparedPublication>(staged.error());
++  }
++  if (staged.value().expected_generation ==
++      std::numeric_limits<std::uint64_t>::max()) {
++    (void)impl_->coordinator.abort(operation);
++    return Result<PreparedPublication>::failure(
++        DurabilityErrc::mixed_generation, request.inode);
++  }
++  PreparedPublication prepared{
++      operation,
++      staged.value().stage,
++      request.inode,
++      staged.value().expected_generation,
++      staged.value().expected_generation + 1,
++      staged.value().candidate.data.root,
++      extent_set(staged.value().candidate),
++      domains,
++      dirty_metadata,
++      mode,
++      false,
++      false};
++  impl_->operations.emplace(
++      operation,
++      Impl::OperationRecord{request, authority, domains, dirty_metadata, mode,
++                            prepared, {}, Impl::State::pending,
++                            Boundary::fsync, {}});
++  impl_->pending_inodes.emplace(request.inode, operation);
++  return Result<PreparedPublication>::success(std::move(prepared));
++}
++
++Result<bool> DurabilityCoordinator::submit_receipt(
++    GenerationReceipt receipt) {
++  if (!impl_) {
++    return Result<bool>::failure(DurabilityErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->operations.find(receipt.operation);
++  if (found == impl_->operations.end()) {
++    return Result<bool>::failure(DurabilityErrc::unknown_operation);
++  }
++  auto& record = found->second;
++  const auto& expected = record.prepared;
++  auto canonical_extents = receipt.sealed_extents;
++  std::sort(canonical_extents.begin(), canonical_extents.end());
++  canonical_extents.erase(
++      std::unique(canonical_extents.begin(), canonical_extents.end()),
++      canonical_extents.end());
++  const bool canonical = canonical_extents == receipt.sealed_extents;
++  const bool expected_domain = std::binary_search(
++      record.required_domains.begin(), record.required_domains.end(),
++      receipt.domain);
++  if (receipt.stage != expected.stage || receipt.inode != expected.inode ||
++      receipt.data_generation != expected.data_generation ||
++      receipt.manifest_root != expected.manifest_root ||
++      receipt.sealed_extents != expected.expected_extents || !canonical ||
++      !receipt.manifest_root_durable || !expected_domain) {
++    return Result<bool>::failure(
++        DurabilityErrc::receipt_mismatch, expected.inode,
++        expected.data_generation, receipt.data_generation);
++  }
++  const auto duplicate = record.receipts.find(receipt.domain);
++  if (duplicate != record.receipts.end()) {
++    if (duplicate->second == receipt) {
++      return Result<bool>::success(false);
++    }
++    return Result<bool>::failure(DurabilityErrc::receipt_mismatch,
++                                 expected.inode);
++  }
++  if (record.state == Impl::State::committed) {
++    return Result<bool>::success(false);
++  }
++  auto recorded = impl_->coordinator.record_receipt(receipt.operation,
++                                                    receipt.domain);
++  if (!recorded) {
++    return mutation_failure<bool>(recorded.error());
++  }
++  record.receipts.emplace(receipt.domain, std::move(receipt));
++  return Result<bool>::success(recorded.value());
++}
++
++Result<BoundaryResult> DurabilityCoordinator::complete(
++    mutation::OperationId operation, Boundary boundary,
++    ReplyDisposition reply) {
++  if (!impl_) {
++    return Result<BoundaryResult>::failure(DurabilityErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->operations.find(operation);
++  if (found == impl_->operations.end()) {
++    return Result<BoundaryResult>::failure(
++        DurabilityErrc::unknown_operation);
++  }
++  auto& record = found->second;
++  if (record.state == Impl::State::committed) {
++    if (record.boundary != boundary) {
++      return Result<BoundaryResult>::failure(
++          DurabilityErrc::boundary_conflict, record.prepared.inode,
++          static_cast<std::uint8_t>(record.boundary),
++          static_cast<std::uint8_t>(boundary));
++    }
++    if (reply == ReplyDisposition::lost) {
++      return Result<BoundaryResult>::failure(
++          DurabilityErrc::reply_lost, record.prepared.inode,
++          record.result.data_generation, record.result.data_generation);
++    }
++    auto replay = record.result;
++    replay.replayed = true;
++    return Result<BoundaryResult>::success(std::move(replay));
++  }
++  if (!boundary_matches(record.mode, boundary)) {
++    return Result<BoundaryResult>::failure(
++        DurabilityErrc::boundary_conflict, record.prepared.inode,
++        static_cast<std::uint8_t>(record.mode),
++        static_cast<std::uint8_t>(boundary));
++  }
++  std::vector<std::uint64_t> missing;
++  for (const auto domain : record.required_domains) {
++    if (!record.receipts.contains(domain)) {
++      missing.push_back(domain);
++    }
++  }
++  if (!missing.empty()) {
++    return Result<BoundaryResult>::failure(
++        DurabilityErrc::incomplete_receipts, record.prepared.inode,
++        record.required_domains.size(), record.receipts.size(), {},
++        std::move(missing));
++  }
++  auto committed = impl_->coordinator.commit(operation);
++  if (!committed) {
++    return mutation_failure<BoundaryResult>(committed.error());
++  }
++  const auto& generation = committed.value().visible.generation;
++  if (generation.inode != record.prepared.inode ||
++      generation.data_generation != record.prepared.data_generation ||
++      generation.manifest.root != record.prepared.manifest_root) {
++    return Result<BoundaryResult>::failure(
++        DurabilityErrc::mixed_generation, record.prepared.inode,
++        record.prepared.data_generation, generation.data_generation);
++  }
++  const auto prior_deferred = impl_->deferred_metadata.contains(
++                                  record.prepared.inode)
++                                  ? impl_->deferred_metadata.at(
++                                        record.prepared.inode)
++                                  : Metadata::none;
++  const auto committed_metadata = data_only(boundary)
++                                      ? Metadata::data_dependent
++                                      : (record.dirty_metadata |
++                                         prior_deferred);
++  const auto deferred = data_only(boundary)
++                            ? (prior_deferred |
++                               (record.dirty_metadata & kDeferredMetadata))
++                            : Metadata::none;
++  BoundaryResult result{operation,
++                        boundary,
++                        record.prepared.inode,
++                        generation.data_generation,
++                        generation.manifest.root,
++                        record.required_domains,
++                        committed_metadata,
++                        deferred,
++                        true,
++                        true,
++                        true,
++                        application_confirmed(boundary),
++                        false};
++  record.state = Impl::State::committed;
++  record.boundary = boundary;
++  record.result = result;
++  impl_->pending_inodes.erase(record.prepared.inode);
++  if (deferred == Metadata::none) {
++    impl_->deferred_metadata.erase(record.prepared.inode);
++  } else {
++    impl_->deferred_metadata[record.prepared.inode] = deferred;
++  }
++  impl_->image.committed.push_back(
++      {operation, record.request, record.required_domains,
++       record.dirty_metadata, record.mode, boundary, result});
++  if (reply == ReplyDisposition::lost) {
++    return Result<BoundaryResult>::failure(
++        DurabilityErrc::reply_lost, record.prepared.inode,
++        result.data_generation, result.data_generation);
++  }
++  return Result<BoundaryResult>::success(std::move(result));
++}
++
++Result<mutation::MutationView> DurabilityCoordinator::visible(
++    std::uint64_t inode) const {
++  if (!impl_) {
++    return Result<mutation::MutationView>::failure(
++        DurabilityErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  auto visible = impl_->coordinator.visible(inode);
++  if (!visible) {
++    return mutation_failure<mutation::MutationView>(visible.error());
++  }
++  return Result<mutation::MutationView>::success(std::move(visible).value());
++}
++
++core::Result<core::Bytes> DurabilityCoordinator::read(
++    std::uint64_t inode, std::uint64_t logical_offset,
++    std::size_t length) const {
++  if (!impl_) {
++    return core::Result<core::Bytes>::failure(
++        core::PublicationErrc::invalid_config);
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->coordinator.read(inode, logical_offset, length);
++}
++
++RecoveryImage DurabilityCoordinator::recovery_image() const {
++  if (!impl_) {
++    return {};
++  }
++  std::lock_guard lock(impl_->mutex);
++  return impl_->image;
++}
++
++std::uint64_t DurabilityCoordinator::cluster_epoch() const {
++  if (!impl_) return 0;
++  std::lock_guard lock(impl_->mutex);
++  return impl_->image.current_cluster_epoch;
++}
++
++Result<DurabilityCoordinator> DurabilityCoordinator::restart(
++    mutation::IntegrityProvider& integrity, mutation::MutationConfig config,
++    const RecoveryImage& image, std::uint64_t new_cluster_epoch) {
++  if (image.format_version != 1 ||
++      image.base_cluster_epoch != config.publication.cluster_epoch ||
++      image.current_cluster_epoch < image.base_cluster_epoch) {
++    return Result<DurabilityCoordinator>::failure(
++        DurabilityErrc::invalid_recovery_image);
++  }
++  if (new_cluster_epoch <= image.current_cluster_epoch) {
++    return Result<DurabilityCoordinator>::failure(
++        DurabilityErrc::stale_recovery_epoch, 0,
++        image.current_cluster_epoch + 1, new_cluster_epoch);
++  }
++  auto created = create(integrity, config);
++  if (!created) {
++    return created;
++  }
++  auto coordinator = std::move(created).value();
++  std::set<mutation::OperationId> operations;
++  for (const auto& durable : image.committed) {
++    if (!operations.insert(durable.operation).second ||
++        durable.committed.operation != durable.operation ||
++        durable.committed.boundary != durable.boundary) {
++      return Result<DurabilityCoordinator>::failure(
++          DurabilityErrc::invalid_recovery_image);
++    }
++    auto authority = coordinator.acquire_write(durable.request.inode);
++    if (!authority) {
++      return Result<DurabilityCoordinator>::failure(
++          DurabilityErrc::invalid_recovery_image);
++    }
++    auto prepared = coordinator.stage(
++        durable.operation, durable.request, authority.value(),
++        durable.required_domains, durable.dirty_metadata, durable.mode);
++    if (!prepared) {
++      return Result<DurabilityCoordinator>::failure(
++          DurabilityErrc::invalid_recovery_image, durable.request.inode);
++    }
++    for (const auto domain : prepared.value().required_domains) {
++      GenerationReceipt receipt{prepared.value().operation,
++                                prepared.value().stage,
++                                prepared.value().inode,
++                                prepared.value().data_generation,
++                                domain,
++                                prepared.value().manifest_root,
++                                prepared.value().expected_extents,
++                                true};
++      if (!coordinator.submit_receipt(std::move(receipt))) {
++        return Result<DurabilityCoordinator>::failure(
++            DurabilityErrc::invalid_recovery_image,
++            prepared.value().inode);
++      }
++    }
++    auto committed = coordinator.complete(durable.operation,
++                                          durable.boundary);
++    if (!committed || committed.value() != durable.committed) {
++      return Result<DurabilityCoordinator>::failure(
++          DurabilityErrc::mixed_generation, durable.request.inode,
++          durable.committed.data_generation,
++          committed ? committed.value().data_generation : 0);
++    }
++  }
++  if (coordinator.recovery_image().committed != image.committed) {
++    return Result<DurabilityCoordinator>::failure(
++        DurabilityErrc::invalid_recovery_image);
++  }
++  {
++    std::lock_guard lock(coordinator.impl_->mutex);
++    const auto recovered =
++        coordinator.impl_->coordinator.recover(new_cluster_epoch);
++    if (!recovered) {
++      return Result<DurabilityCoordinator>::failure(
++          DurabilityErrc::stale_recovery_epoch, 0,
++          coordinator.impl_->image.current_cluster_epoch + 1,
++          new_cluster_epoch);
++    }
++    coordinator.impl_->image.current_cluster_epoch = new_cluster_epoch;
++  }
++  return Result<DurabilityCoordinator>::success(std::move(coordinator));
++}
++
++}  // namespace harnessfs::file::durability
+diff --git a/src/file/durability/hfs-module.cmake b/src/file/durability/hfs-module.cmake
+new file mode 100644
+index 0000000..4570829
+--- /dev/null
++++ b/src/file/durability/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME file_durability
++    TYPE STATIC_LIBRARY
++    SOURCES durability.cc
++    MODULE_DEPENDENCIES file_mutation
++  )
++  target_include_directories(
++    hfs_file_durability
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/publication/durability/durability_contract_test.cc b/tests/cpp/publication/durability/durability_contract_test.cc
+new file mode 100644
+index 0000000..9617b66
+--- /dev/null
++++ b/tests/cpp/publication/durability/durability_contract_test.cc
+@@ -0,0 +1,361 @@
++#include "test_support.hpp"
++
++#include <array>
++#include <iostream>
++#include <string>
++
++namespace {
++
++namespace core = harnessfs::file::core;
++namespace durability = harnessfs::file::durability;
++namespace mutation = harnessfs::file::mutation;
++namespace support = harnessfs::file::durability::testing;
++
++int failures = 0;
++
++void expect(bool condition, const std::string& description) {
++  if (!condition) {
++    std::cerr << "FAIL: " << description << '\n';
++    ++failures;
++  }
++}
++
++struct Fixture {
++  support::TestIntegrity integrity;
++  durability::DurabilityCoordinator coordinator;
++  core::WriteAuthority writer;
++  std::array<std::uint64_t, 2> domains{11, 12};
++  std::uint64_t inode{17};
++  std::uint64_t next{1};
++
++  Fixture() {
++    auto created = durability::DurabilityCoordinator::create(integrity);
++    expect(static_cast<bool>(created), "durability coordinator creates");
++    if (!created) return;
++    coordinator = std::move(created).value();
++    auto acquired = coordinator.acquire_write(inode);
++    expect(static_cast<bool>(acquired), "writer authority acquires");
++    if (acquired) writer = acquired.value();
++  }
++
++  durability::Result<durability::PreparedPublication> stage(
++      mutation::MutationRequest request,
++      durability::OpenMode mode = durability::OpenMode::ordinary,
++      durability::Metadata metadata = support::all_metadata()) {
++    return coordinator.stage(support::operation(next++), std::move(request),
++                             writer, domains, metadata, mode);
++  }
++
++  void protect(const durability::PreparedPublication& prepared) {
++    for (const auto domain : domains) {
++      expect(static_cast<bool>(coordinator.submit_receipt(
++                 support::receipt(prepared, domain))),
++             "complete receipt package records");
++    }
++  }
++
++  durability::BoundaryResult initialize() {
++    auto prepared = stage(mutation::MutationRequest::open_truncate(inode));
++    expect(static_cast<bool>(prepared), "empty generation stages");
++    if (!prepared) return {};
++    protect(prepared.value());
++    auto committed = coordinator.complete(prepared.value().operation,
++                                          durability::Boundary::fsync);
++    expect(static_cast<bool>(committed), "empty generation fsyncs");
++    return committed ? committed.value() : durability::BoundaryResult{};
++  }
++};
++
++void receipts_bind_the_complete_generation() {
++  Fixture fixture;
++  auto prepared = fixture.stage(
++      mutation::MutationRequest::open_truncate(fixture.inode));
++  expect(prepared && prepared.value().data_generation == 1 &&
++             prepared.value().expected_extents.empty(),
++         "staging identifies the exact next empty manifest generation");
++  if (!prepared) return;
++
++  const auto no_visible = fixture.coordinator.visible(fixture.inode);
++  auto premature = fixture.coordinator.complete(
++      prepared.value().operation, durability::Boundary::fsync);
++  expect(!no_visible && !premature &&
++             premature.error().code ==
++                 durability::DurabilityErrc::incomplete_receipts &&
++             premature.error().details ==
++                 std::vector<std::uint64_t>({11, 12}),
++         "a staged root and a premature fsync expose no generation");
++
++  auto wrong_root = support::receipt(prepared.value(), 11);
++  ++wrong_root.manifest_root[0];
++  auto rejected_root = fixture.coordinator.submit_receipt(wrong_root);
++  expect(!rejected_root && rejected_root.error().code ==
++                               durability::DurabilityErrc::receipt_mismatch,
++         "receipt for another manifest root is rejected");
++
++  auto first = support::receipt(prepared.value(), 11);
++  auto accepted = fixture.coordinator.submit_receipt(first);
++  auto duplicate = fixture.coordinator.submit_receipt(first);
++  auto incomplete = fixture.coordinator.complete(
++      prepared.value().operation, durability::Boundary::fsync);
++  expect(accepted && accepted.value() && duplicate && !duplicate.value() &&
++             !incomplete && incomplete.error().details ==
++                                std::vector<std::uint64_t>({12}) &&
++             !fixture.coordinator.visible(fixture.inode),
++         "one domain and duplicate receipts cannot publish");
++
++  expect(static_cast<bool>(fixture.coordinator.submit_receipt(
++             support::receipt(prepared.value(), 12))),
++         "last required receipt records");
++  auto committed = fixture.coordinator.complete(
++      prepared.value().operation, durability::Boundary::fsync);
++  expect(committed && committed.value().data_durable &&
++             committed.value().manifest_root_durable &&
++             committed.value().manifest_root_quorum_committed &&
++             committed.value().application_durability_confirmed &&
++             committed.value().data_generation == 1 &&
++             committed.value().manifest_root == prepared.value().manifest_root,
++         "fsync success crosses data, receipt, manifest, and quorum boundaries");
++
++  auto next = fixture.stage(mutation::MutationRequest::sparse_write(
++      fixture.inode, 0, support::bytes("new")));
++  auto overlapping = fixture.stage(mutation::MutationRequest::append(
++      fixture.inode, support::bytes("mixed")));
++  expect(next && !overlapping &&
++             overlapping.error().code ==
++                 durability::DurabilityErrc::dirty_generation_exists,
++         "a second candidate cannot mix with one dirty inode generation");
++  if (!next) return;
++  auto missing_extent = support::receipt(next.value(), 11);
++  missing_extent.sealed_extents.clear();
++  expect(!fixture.coordinator.submit_receipt(missing_extent),
++         "receipt omitting a candidate extent is rejected");
++}
++
++void every_posix_boundary_has_its_documented_scope() {
++  Fixture fixture;
++  fixture.initialize();
++
++  auto fdatasync = fixture.stage(mutation::MutationRequest::sparse_write(
++      fixture.inode, 0, support::bytes("data")));
++  expect(static_cast<bool>(fdatasync), "fdatasync generation stages");
++  if (!fdatasync) return;
++  fixture.protect(fdatasync.value());
++  auto data_result = fixture.coordinator.complete(
++      fdatasync.value().operation, durability::Boundary::fdatasync);
++  const auto deferred = durability::Metadata::timestamps |
++                        durability::Metadata::independent_attributes;
++  expect(data_result && data_result.value().committed_metadata ==
++                            durability::Metadata::data_dependent &&
++             data_result.value().deferred_metadata == deferred &&
++             data_result.value().application_durability_confirmed,
++         "fdatasync commits data-required metadata and may defer unrelated metadata");
++
++  auto dsync = fixture.stage(
++      mutation::MutationRequest::append(fixture.inode,
++                                        support::bytes("-dsync")),
++      durability::OpenMode::dsync);
++  expect(static_cast<bool>(dsync), "O_DSYNC write stages");
++  if (!dsync) return;
++  fixture.protect(dsync.value());
++  auto wrong_boundary = fixture.coordinator.complete(
++      dsync.value().operation, durability::Boundary::fdatasync);
++  auto dsync_result = fixture.coordinator.complete(
++      dsync.value().operation, durability::Boundary::dsync_write);
++  expect(!wrong_boundary && dsync_result &&
++             dsync_result.value().committed_metadata ==
++                 durability::Metadata::data_dependent &&
++             dsync_result.value().deferred_metadata == deferred,
++         "O_DSYNC write cannot return through a weaker or different boundary");
++
++  auto sync = fixture.stage(
++      mutation::MutationRequest::append(fixture.inode,
++                                        support::bytes("-sync")),
++      durability::OpenMode::sync,
++      durability::Metadata::data_dependent);
++  expect(static_cast<bool>(sync), "O_SYNC write stages");
++  if (!sync) return;
++  expect(static_cast<bool>(fixture.coordinator.submit_receipt(
++             support::receipt(sync.value(), 11))),
++         "one O_SYNC receipt records");
++  auto early_sync = fixture.coordinator.complete(
++      sync.value().operation, durability::Boundary::sync_write);
++  expect(!early_sync && early_sync.error().code ==
++                            durability::DurabilityErrc::incomplete_receipts,
++         "O_SYNC write cannot return after only one layout receipt");
++  expect(static_cast<bool>(fixture.coordinator.submit_receipt(
++             support::receipt(sync.value(), 12))),
++         "second O_SYNC receipt records");
++  auto sync_result = fixture.coordinator.complete(
++      sync.value().operation, durability::Boundary::sync_write);
++  expect(sync_result && sync_result.value().committed_metadata ==
++                            support::all_metadata() &&
++             sync_result.value().deferred_metadata ==
++                 durability::Metadata::none,
++         "O_SYNC write includes previously deferred and newly dirty metadata");
++
++  auto closing = fixture.stage(mutation::MutationRequest::append(
++      fixture.inode, support::bytes("-close")));
++  expect(static_cast<bool>(closing), "close generation stages");
++  if (!closing) return;
++  expect(static_cast<bool>(fixture.coordinator.submit_receipt(
++             support::receipt(closing.value(), 11))),
++         "first close receipt records");
++  auto close_error = fixture.coordinator.complete(
++      closing.value().operation, durability::Boundary::close);
++  expect(!close_error && close_error.error().code ==
++                             durability::DurabilityErrc::incomplete_receipts,
++         "close surfaces an incomplete-protection error");
++  expect(static_cast<bool>(fixture.coordinator.submit_receipt(
++             support::receipt(closing.value(), 12))),
++         "second close receipt records");
++  auto close_result = fixture.coordinator.complete(
++      closing.value().operation, durability::Boundary::close);
++  expect(close_result && close_result.value().data_durable &&
++             close_result.value().manifest_root_quorum_committed &&
++             close_result.value().committed_metadata ==
++                 support::all_metadata() &&
++             !close_result.value().application_durability_confirmed,
++         "close publishes and surfaces errors without claiming fsync acknowledgement");
++}
++
++void every_boundary_survives_lost_reply_and_restart() {
++  struct Case {
++    durability::Boundary boundary;
++    durability::OpenMode mode;
++    bool application_confirmed;
++  };
++  constexpr std::array cases{
++      Case{durability::Boundary::fsync, durability::OpenMode::ordinary, true},
++      Case{durability::Boundary::fdatasync, durability::OpenMode::ordinary,
++           true},
++      Case{durability::Boundary::sync_write, durability::OpenMode::sync, true},
++      Case{durability::Boundary::dsync_write, durability::OpenMode::dsync,
++           true},
++      Case{durability::Boundary::close, durability::OpenMode::ordinary,
++           false},
++  };
++  for (std::size_t index = 0; index != cases.size(); ++index) {
++    Fixture fixture;
++    fixture.initialize();
++    auto prepared = fixture.stage(
++        mutation::MutationRequest::append(
++            fixture.inode,
++            support::bytes("boundary-" + std::to_string(index))),
++        cases[index].mode);
++    expect(static_cast<bool>(prepared),
++           "fault-matrix boundary generation stages");
++    if (!prepared) continue;
++    fixture.protect(prepared.value());
++    auto lost = fixture.coordinator.complete(
++        prepared.value().operation, cases[index].boundary,
++        durability::ReplyDisposition::lost);
++    auto retry = fixture.coordinator.complete(prepared.value().operation,
++                                              cases[index].boundary);
++    expect(!lost &&
++               lost.error().code == durability::DurabilityErrc::reply_lost &&
++               retry && retry.value().replayed &&
++               retry.value().application_durability_confirmed ==
++                   cases[index].application_confirmed,
++           "boundary lost reply retries to its exact committed result");
++    const auto image = fixture.coordinator.recovery_image();
++    auto restarted = durability::DurabilityCoordinator::restart(
++        fixture.integrity, {}, image, 2);
++    expect(static_cast<bool>(restarted),
++           "boundary committed before a crash restarts");
++    if (!restarted || !retry) continue;
++    auto visible = restarted.value().visible(fixture.inode);
++    expect(visible && visible.value().generation.data_generation ==
++                          retry.value().data_generation &&
++               visible.value().generation.manifest.root ==
++                   retry.value().manifest_root,
++           "boundary restart exposes the same whole generation and root");
++  }
++}
++
++void lost_replies_crashes_and_restarts_are_whole() {
++  Fixture fixture;
++  const auto initial = fixture.initialize();
++  auto pending = fixture.stage(mutation::MutationRequest::append(
++      fixture.inode, support::bytes("orphan")));
++  expect(static_cast<bool>(pending), "pre-crash orphan stages");
++  if (!pending) return;
++  fixture.protect(pending.value());
++  const auto crash_image = fixture.coordinator.recovery_image();
++  expect(crash_image.committed.size() == 1,
++         "uncommitted protected stage is absent from recovery root");
++
++  auto restarted = durability::DurabilityCoordinator::restart(
++      fixture.integrity, {}, crash_image, 2);
++  expect(static_cast<bool>(restarted), "old committed root restarts");
++  if (!restarted) return;
++  fixture.coordinator = std::move(restarted).value();
++  auto after_crash = fixture.coordinator.visible(fixture.inode);
++  expect(after_crash && after_crash.value().generation.data_generation ==
++                            initial.data_generation &&
++             after_crash.value().generation.manifest.root ==
++                 initial.manifest_root,
++         "crash before root commit recovers exactly the old generation");
++
++  auto authority = fixture.coordinator.acquire_write(fixture.inode);
++  expect(static_cast<bool>(authority), "post-restart writer acquires");
++  if (!authority) return;
++  fixture.writer = authority.value();
++  auto next = fixture.stage(mutation::MutationRequest::sparse_write(
++      fixture.inode, 0, support::bytes("committed")));
++  expect(static_cast<bool>(next), "post-restart generation stages");
++  if (!next) return;
++  fixture.protect(next.value());
++  auto lost = fixture.coordinator.complete(
++      next.value().operation, durability::Boundary::fsync,
++      durability::ReplyDisposition::lost);
++  auto visible_after_lost = fixture.coordinator.visible(fixture.inode);
++  auto retry = fixture.coordinator.complete(
++      next.value().operation, durability::Boundary::fsync);
++  expect(!lost && lost.error().code == durability::DurabilityErrc::reply_lost &&
++             visible_after_lost && retry && retry.value().replayed &&
++             visible_after_lost.value().generation.data_generation ==
++                 next.value().data_generation,
++         "lost fsync reply has unknown outcome and retry returns one commit");
++
++  const auto committed_image = fixture.coordinator.recovery_image();
++  auto second_restart = durability::DurabilityCoordinator::restart(
++      fixture.integrity, {}, committed_image, 3);
++  expect(static_cast<bool>(second_restart),
++         "committed lost-reply generation restarts");
++  if (!second_restart) return;
++  auto bytes = second_restart.value().read(fixture.inode, 0, 9);
++  auto recovered_retry = second_restart.value().complete(
++      next.value().operation, durability::Boundary::fsync);
++  expect(bytes && bytes.value() == support::bytes("committed") &&
++             second_restart.value().cluster_epoch() == 3 && recovered_retry &&
++             recovered_retry.value().replayed,
++         "restart recovers the complete new bytes, retry result, and fencing epoch");
++
++  auto mixed = committed_image;
++  ++mixed.committed.back().committed.manifest_root[0];
++  auto rejected = durability::DurabilityCoordinator::restart(
++      fixture.integrity, {}, mixed, 3);
++  expect(!rejected && rejected.error().code ==
++                          durability::DurabilityErrc::mixed_generation,
++         "restart rejects a generation paired with another manifest root");
++  auto stale = durability::DurabilityCoordinator::restart(
++      fixture.integrity, {}, committed_image, 2);
++  expect(!stale && stale.error().code ==
++                       durability::DurabilityErrc::stale_recovery_epoch,
++         "restart requires a strictly newer fencing epoch");
++}
++
++}  // namespace
++
++int main() {
++  receipts_bind_the_complete_generation();
++  every_posix_boundary_has_its_documented_scope();
++  every_boundary_survives_lost_reply_and_restart();
++  lost_replies_crashes_and_restarts_are_whole();
++  if (failures != 0) {
++    std::cerr << failures << " durability contract checks failed\n";
++    return 1;
++  }
++  std::cout << "durability contract checks passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/publication/durability/hfs-module.cmake b/tests/cpp/publication/durability/hfs-module.cmake
+new file mode 100644
+index 0000000..7648ee4
+--- /dev/null
++++ b/tests/cpp/publication/durability/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME publication_durability_contract
++  TYPE TEST
++  SOURCES durability_contract_test.cc
++  MODULE_DEPENDENCIES file_durability
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.publication_durability_contract
++    PROPERTIES LABELS "cpp;unit;publication;durability;publication-model"
++               TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/publication/durability/test_support.hpp b/tests/cpp/publication/durability/test_support.hpp
+new file mode 100644
+index 0000000..66fa802
+--- /dev/null
++++ b/tests/cpp/publication/durability/test_support.hpp
+@@ -0,0 +1,127 @@
++#pragma once
++
++#include <harnessfs/file/durability/durability.hpp>
++
++#include <array>
++#include <cstdint>
++#include <map>
++#include <span>
++#include <string>
++#include <utility>
++
++namespace harnessfs::file::durability::testing {
++
++inline core::Bytes bytes(std::string value) {
++  return core::Bytes(value.begin(), value.end());
++}
++
++inline mutation::OperationId operation(std::uint64_t value) {
++  mutation::OperationId result{};
++  for (std::size_t index = 0; index != 8; ++index) {
++    result[index] = static_cast<core::Byte>(value >> (index * 8U));
++  }
++  return result;
++}
++
++class Hasher {
++ public:
++  explicit Hasher(std::uint64_t tag)
++      : lanes_{0xcbf29ce484222325ULL ^ tag,
++               0x9e3779b97f4a7c15ULL + tag,
++               0x94d049bb133111ebULL ^ (tag << 1U),
++               0x2545f4914f6cdd1dULL + (tag << 2U)} {}
++
++  void byte(core::Byte value) {
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      lanes_[lane] ^= static_cast<std::uint64_t>(value + lane * 37U);
++      lanes_[lane] *= 0x100000001b3ULL + lane * 2U;
++      lanes_[lane] ^= lanes_[lane] >> 29U;
++    }
++  }
++
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      byte(static_cast<core::Byte>(value >> shift));
++    }
++  }
++
++  void object(const core::ObjectId& value) {
++    for (const auto element : value) byte(element);
++  }
++
++  void data(std::span<const core::Byte> value) {
++    u64(value.size());
++    for (const auto element : value) byte(element);
++  }
++
++  [[nodiscard]] core::ObjectId finish() const {
++    core::ObjectId result{};
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      for (std::size_t index = 0; index != 8; ++index) {
++        result[lane * 8 + index] =
++            static_cast<core::Byte>(lanes_[lane] >> (index * 8U));
++      }
++    }
++    return result;
++  }
++
++ private:
++  std::array<std::uint64_t, 4> lanes_;
++};
++
++class TestIntegrity final : public mutation::IntegrityProvider {
++ public:
++  core::Result<core::ExtentObject> seal_extent(
++      core::Bytes payload) override {
++    Hasher content(1);
++    content.data(payload);
++    Hasher root(2);
++    root.data(payload);
++    core::ExtentObject object{{content.finish(), 1}, root.finish(),
++                              std::move(payload)};
++    objects_[object.key] = object;
++    return core::Result<core::ExtentObject>::success(std::move(object));
++  }
++
++  core::Result<core::ObjectId> identify_manifest(
++      const mutation::MutationManifest& manifest) override {
++    Hasher hash(3);
++    hash.u64(manifest.data.logical_size);
++    hash.u64(manifest.data.leaves.size());
++    for (const auto& leaf : manifest.data.leaves) {
++      hash.object(leaf.extent.content_id);
++      hash.u64(leaf.extent.object_generation);
++      hash.u64(leaf.logical_offset);
++      hash.u64(leaf.logical_length);
++      hash.object(leaf.content_root);
++    }
++    hash.u64(manifest.allocations.size());
++    for (const auto& range : manifest.allocations) {
++      hash.u64(range.offset);
++      hash.u64(range.length);
++    }
++    return core::Result<core::ObjectId>::success(hash.finish());
++  }
++
++ private:
++  std::map<core::ObjectKey, core::ExtentObject> objects_;
++};
++
++inline GenerationReceipt receipt(const PreparedPublication& prepared,
++                                 std::uint64_t domain) {
++  return {prepared.operation,
++          prepared.stage,
++          prepared.inode,
++          prepared.data_generation,
++          domain,
++          prepared.manifest_root,
++          prepared.expected_extents,
++          true};
++}
++
++inline Metadata all_metadata() {
++  return Metadata::data_dependent | Metadata::timestamps |
++         Metadata::independent_attributes;
++}
++
++}  // namespace harnessfs::file::durability::testing
+diff --git a/tests/model/publication/integration/hfs-module.cmake b/tests/model/publication/integration/hfs-module.cmake
+new file mode 100644
+index 0000000..cb36de7
+--- /dev/null
++++ b/tests/model/publication/integration/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME publication_model_conformance
++  TYPE TEST
++  SOURCES publication_model_conformance.cc
++  MODULE_DEPENDENCIES file_durability
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.publication_model_conformance
++    PROPERTIES LABELS "cpp;unit;publication;durability;publication-model;conformance"
++               TIMEOUT 60
++  )
++endif()
+diff --git a/tests/model/publication/integration/publication_model_conformance.cc b/tests/model/publication/integration/publication_model_conformance.cc
+new file mode 100644
+index 0000000..5f362e4
+--- /dev/null
++++ b/tests/model/publication/integration/publication_model_conformance.cc
+@@ -0,0 +1,210 @@
++#include "../../../cpp/publication/durability/test_support.hpp"
++
++#include <algorithm>
++#include <array>
++#include <iostream>
++#include <map>
++#include <optional>
++#include <set>
++#include <string>
++
++namespace {
++
++namespace core = harnessfs::file::core;
++namespace durability = harnessfs::file::durability;
++namespace mutation = harnessfs::file::mutation;
++namespace support = harnessfs::file::durability::testing;
++
++struct Generation {
++  std::uint64_t number{};
++  core::ObjectId root{};
++
++  friend bool operator==(const Generation&, const Generation&) = default;
++};
++
++// This deliberately small oracle has no product calls. It models the release
++// invariant consumed by this executable: a candidate remains invisible until
++// every exact domain proof exists and one boundary commits its root.
++class PublicationOracle {
++ public:
++  bool stage(const durability::PreparedPublication& candidate) {
++    if (pending_.has_value() ||
++        candidate.data_generation !=
++            (visible_ ? visible_->number + 1 : 1)) {
++      return false;
++    }
++    pending_ = Pending{candidate.data_generation,
++                       candidate.manifest_root,
++                       candidate.expected_extents,
++                       {candidate.required_domains.begin(),
++                        candidate.required_domains.end()},
++                       {}};
++    return true;
++  }
++
++  bool receipt(const durability::GenerationReceipt& proof) {
++    if (!pending_ || proof.data_generation != pending_->number ||
++        proof.manifest_root != pending_->root ||
++        proof.sealed_extents != pending_->extents ||
++        !proof.manifest_root_durable ||
++        !pending_->required.contains(proof.domain)) {
++      return false;
++    }
++    pending_->received.insert(proof.domain);
++    return true;
++  }
++
++  bool commit() {
++    if (!pending_ || pending_->required != pending_->received) return false;
++    visible_ = Generation{pending_->number, pending_->root};
++    pending_.reset();
++    return true;
++  }
++
++  bool observe(const Generation& observed) const {
++    return visible_.has_value() && *visible_ == observed;
++  }
++
++  bool observe_none() const { return !visible_.has_value(); }
++
++ private:
++  struct Pending {
++    std::uint64_t number{};
++    core::ObjectId root{};
++    std::vector<core::ObjectKey> extents;
++    std::set<std::uint64_t> required;
++    std::set<std::uint64_t> received;
++  };
++
++  std::optional<Generation> visible_;
++  std::optional<Pending> pending_;
++};
++
++int failures = 0;
++
++void check(bool condition, const std::string& description) {
++  if (!condition) {
++    std::cerr << "CONFORMANCE REJECT: " << description << '\n';
++    ++failures;
++  }
++}
++
++std::optional<Generation> observed(
++    const durability::DurabilityCoordinator& product, std::uint64_t inode) {
++  auto visible = product.visible(inode);
++  if (!visible) return std::nullopt;
++  return Generation{visible.value().generation.data_generation,
++                    visible.value().generation.manifest.root};
++}
++
++void bootstrap_publication_conformance() {
++  support::TestIntegrity integrity;
++  auto created = durability::DurabilityCoordinator::create(integrity);
++  check(static_cast<bool>(created), "product coordinator failed to create");
++  if (!created) return;
++  auto product = std::move(created).value();
++  PublicationOracle oracle;
++  constexpr std::uint64_t inode = 71;
++  const std::array<std::uint64_t, 2> domains{31, 32};
++  auto authority = product.acquire_write(inode);
++  check(static_cast<bool>(authority), "writer authority failed");
++  if (!authority) return;
++
++  auto initial = product.stage(
++      support::operation(1), mutation::MutationRequest::open_truncate(inode),
++      authority.value(), domains, support::all_metadata());
++  check(initial && oracle.stage(initial.value()),
++        "initial candidate disagrees with model");
++  check(!observed(product, inode) && oracle.observe_none(),
++        "candidate was visible before any receipt");
++  if (!initial) return;
++  for (const auto domain : domains) {
++    auto proof = support::receipt(initial.value(), domain);
++    check(oracle.receipt(proof) && product.submit_receipt(std::move(proof)),
++          "initial exact receipt disagrees with model");
++  }
++  auto initialized =
++      product.complete(initial.value().operation, durability::Boundary::fsync);
++  check(initialized && oracle.commit(), "initial fsync failed model commit");
++  auto first_observed = observed(product, inode);
++  check(first_observed && oracle.observe(*first_observed),
++        "initial visible root disagrees with model");
++  if (!initialized || !first_observed) return;
++
++  auto candidate = product.stage(
++      support::operation(2),
++      mutation::MutationRequest::sparse_write(inode, 0,
++                                              support::bytes("model-data")),
++      authority.value(), domains, support::all_metadata());
++  check(candidate && oracle.stage(candidate.value()),
++        "data candidate disagrees with model");
++  if (!candidate) return;
++
++  auto wrong_generation = support::receipt(candidate.value(), domains[0]);
++  ++wrong_generation.data_generation;
++  check(!oracle.receipt(wrong_generation) &&
++            !product.submit_receipt(wrong_generation),
++        "mixed-generation receipt was not rejected");
++
++  auto first_proof = support::receipt(candidate.value(), domains[0]);
++  check(oracle.receipt(first_proof) &&
++            product.submit_receipt(std::move(first_proof)),
++        "first data receipt disagrees with model");
++  auto early = product.complete(candidate.value().operation,
++                                durability::Boundary::fdatasync);
++  auto still_old = observed(product, inode);
++  check(!early && !oracle.commit() && still_old &&
++            oracle.observe(*still_old),
++        "partial receipts prematurely changed the visible generation");
++
++  Generation premature{candidate.value().data_generation,
++                       candidate.value().manifest_root};
++  check(!oracle.observe(premature),
++        "runner accepted a candidate before its boundary");
++  Generation mixed{candidate.value().data_generation,
++                   first_observed->root};
++  check(!oracle.observe(mixed),
++        "runner accepted generation and root from different commits");
++
++  auto last_proof = support::receipt(candidate.value(), domains[1]);
++  check(oracle.receipt(last_proof) &&
++            product.submit_receipt(std::move(last_proof)),
++        "last data receipt disagrees with model");
++  auto lost = product.complete(candidate.value().operation,
++                               durability::Boundary::fdatasync,
++                               durability::ReplyDisposition::lost);
++  check(!lost &&
++            lost.error().code == durability::DurabilityErrc::reply_lost &&
++            oracle.commit(),
++        "lost reply did not leave one model commit");
++  auto after_lost = observed(product, inode);
++  check(after_lost && oracle.observe(*after_lost),
++        "lost reply exposed neither exact old nor exact new root");
++  auto retry = product.complete(candidate.value().operation,
++                                durability::Boundary::fdatasync);
++  check(retry && retry.value().replayed,
++        "lost reply retry did not deduplicate");
++
++  const auto image = product.recovery_image();
++  auto restarted = durability::DurabilityCoordinator::restart(
++      integrity, {}, image, 2);
++  check(static_cast<bool>(restarted), "committed model history failed restart");
++  if (!restarted || !after_lost) return;
++  auto after_restart = observed(restarted.value(), inode);
++  check(after_restart && *after_restart == *after_lost &&
++            oracle.observe(*after_restart),
++        "restart produced a mixed or prematurely durable generation");
++}
++
++}  // namespace
++
++int main() {
++  bootstrap_publication_conformance();
++  if (failures != 0) {
++    std::cerr << failures << " publication-model checks rejected\n";
++    return 1;
++  }
++  std::cout << "publication-model conformance passed; mixed and premature "
++               "generations rejected\n";
++  return 0;
++}

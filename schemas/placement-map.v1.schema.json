@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/placement-map.v1.schema.json",
+  "title": "HarnessFS signed placement map",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "placement_epoch", "committed_raft_index",
+    "required_format_features", "signer_uuid", "entries", "signature"
+  ],
+  "properties": {
+    "version": {"const": "1.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "placement_epoch": {"type": "integer", "minimum": 1},
+    "committed_raft_index": {"type": "integer", "minimum": 1},
+    "required_format_features": {"type": "integer", "minimum": 0},
+    "signer_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "entries": {
+      "type": "array", "minItems": 1, "maxItems": 1024,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": [
+          "node_uuid", "device_uuid", "failure_domain_uuid", "capacity_bytes",
+          "available_bytes", "weight", "state"
+        ],
+        "properties": {
+          "node_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+          "device_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+          "failure_domain_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+          "capacity_bytes": {"type": "integer", "minimum": 1},
+          "available_bytes": {"type": "integer", "minimum": 0},
+          "weight": {"type": "integer", "minimum": 1},
+          "state": {"enum": ["eligible", "draining", "unavailable"]}
+        }
+      }
+    },
+    "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSM",
+    "version": {"current": [1, 0], "accepted": [[1, 0]]},
+    "maximumEntries": 1024,
+    "fixedPayloadBytes": 122,
+    "entryBytes": 69,
+    "fieldOrder": [
+      ["cluster_uuid", "bytes", 16], ["placement_epoch", "u64"],
+      ["committed_raft_index", "u64"], ["required_format_features", "u64"],
+      ["signer_uuid", "bytes", 16], ["entry_count", "u16"],
+      ["entries", "placement_entry", "entry_count"], ["signature", "bytes", 64]
+    ],
+    "entryFieldOrder": [
+      ["node_uuid", "bytes", 16], ["device_uuid", "bytes", 16],
+      ["failure_domain_uuid", "bytes", 16], ["capacity_bytes", "u64"],
+      ["available_bytes", "u64"], ["weight", "u32"], ["state", "u8"]
+    ],
+    "rules": [
+      "entries_strictly_sorted_by_node_then_device", "device_uuid_globally_unique",
+      "available_bytes_lte_capacity_bytes", "identities_and_signature_nonzero"
+    ]
+  }
+}

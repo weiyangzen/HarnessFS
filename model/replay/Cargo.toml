@@ -1,0 +1,16 @@
+[package]
+name = "harnessfs-model-replay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Aggregate deterministic full-history replay model for HarnessFS"
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+harnessfs-model-core = { path = "../core" }
+harnessfs-model-namespace = { path = "../namespace" }
+harnessfs-model-publication = { path = "../publication" }
+harnessfs-model-session = { path = "../session" }

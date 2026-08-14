@@ -1,0 +1,153 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0047/publication-crash-power-cut.v1.json",
+    "tests/release/HFS-C-0047/Cargo.lock",
+    "tests/release/HFS-C-0047/Cargo.toml",
+    "tests/release/HFS-C-0047/hfs-module.cmake",
+    "tests/release/HFS-C-0047/src/lib.rs"
+  ],
+  "claim_id": "hfs-c-0047-1786460525-2daadc1a88",
+  "commands": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c-0047-1786460525-fresh",
+      "result": "Exactly rust.publication_crash_matrix passed (1/1) in 37.95 seconds from the fresh rust-unit tree, re-executing all 396 isolated publication/checkpoint/cleaner crash cells with no failed recovery oracle."
+    }
+  ],
+  "completed_at_epoch": 1786461036,
+  "item_id": "HFS-C-0047",
+  "loc_report": {
+    "additions": 396,
+    "current_patch": {
+      "additions": 396,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 119,
+          "deletions": 0,
+          "path": "Artifacts/evidence/HFS-C-0047/publication-crash-power-cut.v1.json"
+        },
+        {
+          "additions": 7,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0047/Cargo.lock"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0047/Cargo.toml"
+        },
+        {
+          "additions": 13,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0047/hfs-module.cmake"
+        },
+        {
+          "additions": 245,
+          "deletions": 0,
+          "path": "tests/release/HFS-C-0047/src/lib.rs"
+        }
+      ],
+      "patch_sha256": "e020a02af098b8a84b928150d1bb333359be1a9725a7b3ae0a6bf5f031a16891"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 396,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 119,
+            "deletions": 0,
+            "path": "Artifacts/evidence/HFS-C-0047/publication-crash-power-cut.v1.json"
+          },
+          {
+            "additions": 7,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0047/Cargo.lock"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0047/Cargo.toml"
+          },
+          {
+            "additions": 13,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0047/hfs-module.cmake"
+          },
+          {
+            "additions": 245,
+            "deletions": 0,
+            "path": "tests/release/HFS-C-0047/src/lib.rs"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "e020a02af098b8a84b928150d1bb333359be1a9725a7b3ae0a6bf5f031a16891",
+        "total": 396
+      }
+    ],
+    "files": [
+      {
+        "additions": 119,
+        "deletions": 0,
+        "path": "Artifacts/evidence/HFS-C-0047/publication-crash-power-cut.v1.json"
+      },
+      {
+        "additions": 7,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0047/Cargo.lock"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0047/Cargo.toml"
+      },
+      {
+        "additions": 13,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0047/hfs-module.cmake"
+      },
+      {
+        "additions": 245,
+        "deletions": 0,
+        "path": "tests/release/HFS-C-0047/src/lib.rs"
+      }
+    ],
+    "generated_output_loc_policy": null,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2450,
+    "total": 396
+  },
+  "patch_sha256": "e020a02af098b8a84b928150d1bb333359be1a9725a7b3ae0a6bf5f031a16891",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786460525-2daadc1a88",
+  "schema_version": 2,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "status": "self_tested",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5"
+}

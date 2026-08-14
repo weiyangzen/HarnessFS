@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "document_namespace": "https://harnessfs.invalid/spdx/community/source-v1",
+  "project": {
+    "id": "harnessfs-community",
+    "name": "HarnessFS Community",
+    "version": "0.1.0",
+    "supplier": "Organization: HarnessFS Community",
+    "license": "Apache-2.0",
+    "source": "https://harnessfs.invalid/community/source"
+  },
+  "shipped_components": [
+    {
+      "id": "hfs-cli",
+      "name": "hfs",
+      "version": "0.1.0",
+      "install_path": "/usr/bin/hfs",
+      "license": "Apache-2.0",
+      "source_path": "src/cli/main.cc",
+      "source_sha256": "ed644cc3e5eb4b0df80f043bb267cd88acf05bdf771512b299bcbaec1d99497e",
+      "dependencies": [
+        "glibc-runtime",
+        "libstdcxx-runtime",
+        "openssl-library-runtime",
+        "openssl-tool-runtime"
+      ]
+    },
+    {
+      "id": "hfs-daemon",
+      "name": "hfsd",
+      "version": "0.1.0",
+      "install_path": "/usr/bin/hfsd",
+      "license": "Apache-2.0",
+      "source_path": "src/daemon/core/main.cc",
+      "source_sha256": "fee74353de0aae1a421fbf9094f232f0d96625dd46464d071f0ffade53ca4ff0",
+      "dependencies": [
+        "glibc-runtime",
+        "libstdcxx-runtime",
+        "openssl-library-runtime",
+        "openssl-tool-runtime"
+      ]
+    },
+    {
+      "id": "harnessfs-service",
+      "name": "harnessfs.service",
+      "version": "0.1.0",
+      "install_path": "/lib/systemd/system/harnessfs.service",
+      "license": "Apache-2.0",
+      "source_path": "packaging/debian/harnessfs.service",
+      "source_sha256": "84d51c7daa0014838c28b5bcb0610d4c459af2c2786b28c923c2beec4f3cc004",
+      "dependencies": []
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "glibc-runtime",
+      "name": "glibc",
+      "package_name": "libc6",
+      "version": "2.39",
+      "license": "LGPL-2.1-or-later",
+      "download_location": "https://ftp.gnu.org/gnu/glibc/glibc-2.39.tar.xz",
+      "sha256": "f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926",
+      "distribution": "system-dynamic",
+      "source_obligation": "Preserve LGPL notices and provide or offer the corresponding library source when redistributing the library; HarnessFS does not bundle or modify it."
+    },
+    {
+      "id": "libstdcxx-runtime",
+      "name": "GNU libstdc++",
+      "package_name": "libstdc++6",
+      "version": "13.2.0",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "download_location": "https://ftp.gnu.org/gnu/gcc/gcc-13.2.0/gcc-13.2.0.tar.xz",
+      "sha256": "e0e48554cc6e4f261d55ddee9ab69075c1021c2963b3e59e99f3a0e11e14c3a2",
+      "distribution": "system-dynamic",
+      "source_obligation": "Preserve GCC Runtime Library Exception and GPL notices and provide or offer corresponding library source when redistributing the library; HarnessFS does not bundle or modify it."
+    },
+    {
+      "id": "openssl-library-runtime",
+      "name": "OpenSSL 3 libraries",
+      "package_name": "libssl3t64 | libssl3",
+      "version": "3.0.13",
+      "license": "Apache-2.0",
+      "download_location": "https://www.openssl.org/source/old/3.0/openssl-3.0.13.tar.gz",
+      "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+      "distribution": "system-dynamic",
+      "source_obligation": "Preserve the Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS dynamically links the system library and does not bundle or modify it."
+    },
+    {
+      "id": "openssl-tool-runtime",
+      "name": "OpenSSL command-line tool",
+      "package_name": "openssl",
+      "version": "3.0.13",
+      "license": "Apache-2.0",
+      "download_location": "https://www.openssl.org/source/old/3.0/openssl-3.0.13.tar.gz",
+      "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+      "distribution": "system-dynamic",
+      "source_obligation": "Preserve the Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS invokes the system tool for offline package and provenance signatures and does not bundle or modify it."
+    }
+  ]
+}

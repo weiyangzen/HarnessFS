@@ -1,0 +1,326 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0097",
+  "claim_id": "hfs-c-0097-1786304297-75f8d6d3bb",
+  "integration_id": "master-hfs-c-0097-1786304786-386e6584",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 6,
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f",
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "integration_card_sha256": "2472674d3a1abb55269fcf574bb6e1bc1e11c32de42ef134e5f2ab2a78d0b94c",
+  "handoff_digest": "1e3987ddaa8c16abe1a4b797409046a322a0014036fea4ecfadf74d03c77dea9",
+  "worker_claim_sha256": "fae36877c26ea2bb7666f2a8ac71ebf5c1b37f97b2f62dad645574f684a7fe4b",
+  "worker_result_sha256": "763f1ba0257686f7edcf8eb5d4db75f009938657a1549ccb068a5cca7a77b62a",
+  "worker_patch_sha256": "ba781a4a066c72b7d23ac54a816915da288c54e4b0b805d7c4bc47af39475754",
+  "worker_loc_auditor_sha256": "872e2f072be40306dca78aa037e781f4b570e2bde1eba5274cd7bc8f64af9d32",
+  "deliverable": "deterministic Rust reference validator and registered profile that consumes the frozen Python planner only as read-only differential input and emits canonical calculation/support labels",
+  "acceptance": "exhaustive and adversarial two-through-four-node cases preserve Community runtime-certifiable geometry, while every `N >= 5` case deterministically emits `calculation_only=true` and `runtime_validated=false`; no output authorizes membership, device formatting, placement, repair, service, HA, or runtime support, malformed or ambiguous Python differential output fails closed, and the frozen Python blobs remain byte-identical",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json",
+    "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json",
+    "tools/placement_reference/HFS-C-0097/Cargo.lock",
+    "tools/placement_reference/HFS-C-0097/Cargo.toml",
+    "tools/placement_reference/HFS-C-0097/README.md",
+    "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+    "tools/placement_reference/HFS-C-0097/src/lib.rs",
+    "tools/placement_reference/HFS-C-0097/src/main.rs",
+    "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+  ],
+  "changed_canonical_product_paths": [
+    "tests/fixtures/placement_reference/HFS-C-0097/ambiguous-trailing.json",
+    "tests/fixtures/placement_reference/HFS-C-0097/duplicate-key.json",
+    "tools/placement_reference/HFS-C-0097/Cargo.lock",
+    "tools/placement_reference/HFS-C-0097/Cargo.toml",
+    "tools/placement_reference/HFS-C-0097/README.md",
+    "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+    "tools/placement_reference/HFS-C-0097/src/lib.rs",
+    "tools/placement_reference/HFS-C-0097/src/main.rs",
+    "tools/placement_reference/HFS-C-0097/tests/cli.rs"
+  ],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, dependency, preimage, source-snapshot, exact-patch, and frozen-blob verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable integration card matched sha256 2472674d3a1abb55269fcf574bb6e1bc1e11c32de42ef134e5f2ab2a78d0b94c. Handoff, claim, worker result, patch, and worker auditor digests matched every binding; validation_only ownership, nine absent-path preimages, exact changed-path order, accepted dependency evidence, authority pins, and clean patch applicability all matched. All 64 frozen source-snapshot entries and git head cf74c55552df5fdec8fd51a3b9b6eba870f72030 matched snapshot 6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6 before integration."
+    },
+    {
+      "profile": "rust-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "The unique build root /home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/fresh-build-rust-build was absent before execution.",
+      "exit_code": 0,
+      "result": "The registered planner_reference and build_smoke Rust tools configured and built release targets under locked offline resolution; validation profile rust-build passed."
+    },
+    {
+      "profile": "rust-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "The separate unique build root /home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/fresh-build-rust-unit was absent before execution.",
+      "exit_code": 0,
+      "result": "3/3 CTest tests passed: rust.build_smoke, rust.planner_reference, and build.rust_tool_self_registration; the exhaustive Rust unit and CLI suite passed and validation profile rust-unit passed."
+    },
+    {
+      "profile": "planner-unit",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "result": "All 23 frozen Python planner tests passed in 0.032 seconds."
+    },
+    {
+      "profile": "planner-smoke",
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "result": "The frozen planner emitted the expected Enterprise raid6 COLD 4+2 six-node calculation with 18.00 TB raw and a 9.60 TB COLD-only planned ceiling, retaining every non-certification caveat."
+    },
+    {
+      "profile": "planner-clean",
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "result": "The final exact cleanliness command returned empty stdout. Pre-existing ignored bytecode caches were moved intact to task-local quarantine before the accepted validation run; no Python source byte changed."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0097/hfs-c-0097-1786304297-75f8d6d3bb/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0097/hfs-c-0097-1786304297-75f8d6d3bb/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0097/hfs-c-0097-1786304297-75f8d6d3bb/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 872e2f072be40306dca78aa037e781f4b570e2bde1eba5274cd7bc8f64af9d32 with valid=true and errors=[]. The exact patch has 463 additions and 0 deletions; cumulative total=2109, total<=4200, and total<5000."
+    },
+    {
+      "profile": "planner-reference",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.planner_reference$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The exact proposed registry profile selected exactly rust.planner_reference; 1/1 test passed and exercised the exhaustive unit and CLI suite against the frozen differential inputs."
+    },
+    {
+      "profile": "semantic-acceptance-matrix",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline independent canonical-JSON boundary, determinism, malformed-input, authorization, and frozen-blob audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "All 288 independent CLI invocations produced parseable canonical JSON with exactly seven fixed-false authorizations. Eight valid and ten rejected Community boundary combinations matched exact runtime labels and geometry. Both policies were byte-deterministic for 134 successful N>=5 cases spanning every N=5..64 plus 127,128,255,256,511,512,1000. Both malformed fixtures failed closed. The universal n-in-2..4 runtime branch and fixed-false authorization emitter were source-verified, and the two Python blobs retained their pinned hashes."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority validation returned valid=true and errors=[] with 99 Community nodes/280 edges, the Enterprise successor sealed at 67 nodes/242 edges, and every selector pin matching the immutable card."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller validation returned valid=true and errors=[] with 99 items, 280 edges, complete topological closure, the expected root, route, caps, cadence, transport, and embedded authority validation."
+    },
+    {
+      "profile": "exact-patch-and-registry-preflight",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch and registry_candidate preflight>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller.verify_integrated_worker_patch accepted the exact nine-path result. The SSOT mark remained [_]. The complete planner-reference entry produced a conflict-free generation-10 registry candidate with digest 98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb while the canonical registry retained sha256 594ab773958d42dea3eef993deda7fff6058a1b45e6907cc964afe4ce5829673."
+    },
+    {
+      "profile": "protected-surface-final-audit",
+      "argv": [
+        "sha256sum",
+        "Docs/HarnessFS_Community_Blueprint.md",
+        "Artifacts/execution/validation_registry.yaml",
+        "tools/hfs_plan.py",
+        "tests/test_hfs_plan.py"
+      ],
+      "environment": {
+        "LC_ALL": "C"
+      },
+      "exit_code": 0,
+      "result": "The blueprint and registry retained their card-pinned preimage hashes; the frozen planner and planner-test blobs retained d18b3d9da5d149d2e2e28a7b5322190d275c4fcff87aecae3a4b2cb331510d3e and 481a09d9832bf1ba170815b8420daf1fe91bef08f6ef856ea4562941f055ead9. The worker patch still reverse-checked exactly, HFS-C-0097 remained [_], and final evidence remained absent."
+    }
+  ],
+  "profile_entries": {
+    "planner-reference": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.planner_reference$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered rust-unit profile output at <fresh-build-root>/rust-unit/tree",
+        "tools/placement_reference/HFS-C-0097/Cargo.toml",
+        "tools/placement_reference/HFS-C-0097/Cargo.lock",
+        "tools/placement_reference/HFS-C-0097/hfs-module.cmake",
+        "tools/placement_reference/HFS-C-0097/src/**",
+        "tools/placement_reference/HFS-C-0097/tests/**",
+        "tests/fixtures/placement_reference/HFS-C-0097/**",
+        "tools/hfs_plan.py",
+        "tests/test_hfs_plan.py"
+      ],
+      "oracle": "exit 0; exactly the rust.planner_reference test passes exhaustive and adversarial Community geometry differentials, deterministic calculation-only post-Community labeling, fail-closed malformed/ambiguous differential cases, fixed-false authorization labels, and byte-exact frozen Python blob checks",
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit and the frozen Python sources; writes only Cargo and CTest artifacts beneath that fresh build root; source-tree bytes remain unchanged",
+      "producer": "HFS-C-0097"
+    }
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0097/1786304786-386e6584/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T19:53:01Z"
+}

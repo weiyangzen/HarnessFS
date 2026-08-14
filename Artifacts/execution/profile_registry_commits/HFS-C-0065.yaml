@@ -1,0 +1,55 @@
+{
+  "acceptance_transaction_path": "m/0065/1786308565-44c23ae1/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0065/acceptance.yaml",
+  "accepted_evidence_sha256": "db0668203e89a80aab47a30f6cfc763b0e1bc0f78c37d0da429aa80710ad36be",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "claim_id": "hfs-c-0065-1786307881-42c8507e8d",
+  "committed_at": "2026-08-09T21:02:44+00:00",
+  "integration_card_sha256": "b89250eb2f2dd4bb21c8a91d3ecbdba5f51d46eda0c701dc4c597f35b9d72708",
+  "integration_id": "master-hfs-c-0065-1786308565-44c23ae1",
+  "item_id": "HFS-C-0065",
+  "new_registry_digest": "b2661e19edf335929e5abb0dad0b7d365ee5238f0dd302668515592b9183284e",
+  "old_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb",
+  "profile_entries": {
+    "model-replay": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "artifact_policy": "reads the registered rust-unit build beneath <fresh-build-root>/rust-unit and immutable model fixtures; writes only Cargo and CTest artifacts beneath that fresh build root; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered rust-unit profile output at <fresh-build-root>/rust-unit/tree",
+        "model/core/**",
+        "model/namespace/**",
+        "model/session/**",
+        "model/publication/**",
+        "model/replay/**",
+        "tests/fixtures/model/namespace/operation_coverage_v1.txt",
+        "tests/model/replay/hfs-module.cmake"
+      ],
+      "oracle": "exit 0; exactly the rust.model_replay test passes byte-identical arbitrary combined-history replay, whole receipted-generation visibility, snapshot/open-pin retention, proof-gated cleanup, stale-authority rejection without mutation, atomic failed-event indexing, and the complete frozen namespace operation/result inventory",
+      "producer": "HFS-C-0065"
+    }
+  },
+  "profile_names": [
+    "model-replay"
+  ],
+  "record_digest": "06534703b62fcb97405ba7b0c85048747b2c70933ec18fe039233f6f83b7512c",
+  "registry_after_sha256": "cca6443cebcb7cdd8d212e7baddbd2c76257e92137fdcd2217f6f317846a37fa",
+  "registry_before_sha256": "45ea785d8711df08cd3eaa22b3ec86222442b9ec103fd4f5d31b507df2cc3ba4",
+  "schema_version": 1,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "committed"
+}

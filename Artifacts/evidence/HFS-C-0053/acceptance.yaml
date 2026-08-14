@@ -1,0 +1,299 @@
+{
+  "acceptance": "every supported prior minor upgrades and rolls back without format or availability violation",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+  "changed_canonical_product_paths": [
+    "Artifacts/evidence/HFS-C-0053/acceptance.yaml",
+    "Artifacts/evidence/HFS-C-0053/supported-version-compatibility-v1.json",
+    "tests/release/HFS-C-0053/Cargo.lock",
+    "tests/release/HFS-C-0053/Cargo.toml",
+    "tests/release/HFS-C-0053/hfs-module.cmake",
+    "tests/release/HFS-C-0053/src/lib.rs",
+    "tests/release/HFS-C-0053/src/main.rs"
+  ],
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0053/acceptance.yaml",
+    "Artifacts/evidence/HFS-C-0053/supported-version-compatibility-v1.json",
+    "tests/release/HFS-C-0053/Cargo.lock",
+    "tests/release/HFS-C-0053/Cargo.toml",
+    "tests/release/HFS-C-0053/hfs-module.cmake",
+    "tests/release/HFS-C-0053/src/lib.rs",
+    "tests/release/HFS-C-0053/src/main.rs"
+  ],
+  "claim_id": "hfs-c-0053-1786460523-3d841241fc",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<immutable card, handoff, live-authority compatibility, ownership, preimage, dependency-evidence, and patch-applicability audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The immutable mode-0444 integration card matched sha256 07d7381ba5155cc7daa9c813ae9fb671017749c9e39f9d79bb750114363b033a. Handoff, claim, worker result, exact patch, and LOC auditor matched every recursive digest, identity, and card authority pin. The patch declared exactly seven unique paths inside the two owned HFS-C-0053 globs; all seven canonical path preimages were absent, all three dependency manifests matched their pinned digests, the 992-line patch stayed within both LOC limits, and git apply --check passed. The live controller retained this exact integration as live and retained the card's generation-10 blueprint, registry, and specification pins in its authenticated compatibility histories while controller-owned authority repairs advanced current protected metadata."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "rust-unit-prerequisite",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "A fresh offline Rust configuration built every registered locked target and passed 11/11 tests in 27.85 seconds, including rust.community_compatibility_manifest, the publication crash matrix, model tests, and Rust self-registration."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit-prerequisite",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "A fresh offline C++20 configuration built the complete product and test graph and passed all 99/99 C++ tests in 67.74 seconds, including package, rolling-upgrade, rollback, version-skew, and injected-upgrade-fault contracts."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^package$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "package",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "The exact selector passed cpp.community_bootstrap_contract, cli.community_join_contract, and package.community_deb_contract (3/3); the package contract exercised reproducible signed packages plus real install, upgrade, and forced downgrade."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^upgrade$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "upgrade",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "The exact selector passed package.community_deb_contract, cpp.community_upgrade_contract, cpp.community_upgrade_fault_matrix, and cpp.community_upgrade_cli_contract (4/4), covering wire and persistent codecs, 2-4-node quorum/readability, every rollback phase, and every upgrade crash cut."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "The exact selector passed rust.publication_crash_matrix (1/1), proving old-or-new committed-generation recovery and proof-gated reclamation across the publication crash matrix."
+    },
+    {
+      "argv": [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "tests/release/HFS-C-0053/Cargo.toml",
+        "--locked",
+        "--offline"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "/tmp/hfs-c0053-master-validation.kHxWs0/semantic-target",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "hfs-c-0053-semantic-unit",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "The focused compatibility crate passed 7/7 tests. Its positive oracle covered every supported prior minor and 2-, 3-, and 4-storage-node topology; fail-closed tests rejected missing or duplicate cells, automatic format activation, availability violations, omitted rollback phases, malformed JSON, and duplicate JSON keys."
+    },
+    {
+      "argv": [
+        "cargo",
+        "run",
+        "--manifest-path",
+        "tests/release/HFS-C-0053/Cargo.toml",
+        "--locked",
+        "--offline",
+        "--",
+        "/home/sansha/Github/HarnessFS"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TARGET_DIR": "/tmp/hfs-c0053-master-validation.kHxWs0/semantic-target",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "hfs-c-0053-semantic-acceptance",
+      "resolved_build_root": "/tmp/hfs-c0053-master-validation.kHxWs0",
+      "result": "The validator executable independently returned 'HFS-C-0053 accepted 3 supported-version/topology upgrade and rollback cells'. It bound the declaration to the compatibility manifest and proved the complete supported-prior-minor cross-product, stable skew wire/persistent formats, no automatic feature activation, open rollback windows, all phases/cuts, quorum, and committed-data readability."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0053/hfs-c-0053-1786460523-3d841241fc/attempt-002/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0053/hfs-c-0053-1786460523-3d841241fc/attempt-002/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0053/hfs-c-0053-1786460523-3d841241fc/attempt-002/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/master-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The fresh independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 4279d5847182ce7b74c58dcbdad62ede7154fe9fe957908a1855ff3c8b47d510: additions=992, deletions=0, total=992, total<=2600, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority validation returned valid=true with errors=[] for 103 Community nodes and 295 edges; Enterprise remained sealed at 67 nodes and 242 edges. The current generation-10 selector is authenticated, and the card's earlier generation-10 authority pins remain recorded as compatible history for this live integration."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller validation returned valid=true with errors=[] for all 103 items, 295 edges, the complete topological closure, the single HFS-C-0001 root, route, caps, cadence, live integrations, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "<controller exact-postimage reconstruction, reverse-patch, pending-item, candidate-absence, and protected-surface audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-and-protected-surface-audit",
+      "result": "Controller authenticated_integration_supersessions returned exactly the seven declared HFS-C-0053 paths with errors=[], all canonical postimages matched a clean application of the immutable patch byte-for-byte and mode-for-mode, and git apply --reverse --check passed. HFS-C-0053 remained [_] with the exact self_tested handoff reference, the controller-generated acceptance candidate remained absent, Git HEAD stayed cf74c55552df5fdec8fd51a3b9b6eba870f72030, blueprint sha256 221516ac2cb49b3adaed5329a1cbe25240b738af64ec71cd856b42d048fc2d6d and registry sha256 72fa5cca7ec1ebd35610639327bb9825a98089ff7c16cfab018a3136287d8f26 retained their pre-application bytes, and Master never wrote the controller-derived Gantt (whose concurrently regenerated final observed sha256 was 16713717e225e13935f577d4848ab940f33a1ed030e6a4c7f184186dca7fde54)."
+    }
+  ],
+  "deliverable": "supported-version upgrade/rollback compatibility manifest",
+  "handoff_digest": "2a5b79818fdf147ff101bb6d11cbebc7e2855a94ed979d807df7233a135c329f",
+  "integration_card_sha256": "07d7381ba5155cc7daa9c813ae9fb671017749c9e39f9d79bb750114363b033a",
+  "integration_id": "master-hfs-c-0053-1786467842-afc54c9c",
+  "item_id": "HFS-C-0053",
+  "loc_report": {
+    "additions": 992,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "e9e50b6cc1aba2329c3af4ed56cc25b1b1921124f6be80efd32dc5d40e5042af",
+    "planned_max": 2600,
+    "total": 992,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0053/1786467842-afc54c9c/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "8919fd1859fdd3f5fe60e3a536f21abd4affba2f08129c16137e478578135c98",
+  "validated_at": "2026-08-11T19:20:05Z",
+  "validation_registry_digest": "b76828b623a8d5e93355334a243dbb8933bc5622d2310f74fde4098f9403f6d5",
+  "worker_claim_sha256": "7c068406ad36da0b7a9205612d051a96df99ebd3d1e907bf78b141bd4c76e313",
+  "worker_loc_auditor_sha256": "4279d5847182ce7b74c58dcbdad62ede7154fe9fe957908a1855ff3c8b47d510",
+  "worker_patch_sha256": "a31ba8a15124391d485311fcf6c894c92ffd03be58a9de079e552637a26dc5da",
+  "worker_result_sha256": "63979017b17beae207c31286c0e9e5635a17003af56de535081c314eed302527"
+}

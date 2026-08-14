@@ -1,0 +1,21 @@
+HFS_NAMESPACE_HISTORY_V1
+meta id=create-complete-matrix operation=create
+initial path=/seed inode=1
+initial path=/existing inode=2
+op call=create-success request=create-1 kind=create path=/created target=- inode=10 invoke=1 respond=2 result=ok phase=steady retry=false
+op call=create-failed request=create-2 kind=create path=/existing target=- inode=11 invoke=3 respond=4 result=exists phase=steady retry=false
+op call=create-concurrent-a request=create-3 kind=create path=/race target=- inode=12 invoke=5 respond=9 result=ok phase=steady retry=false
+op call=create-concurrent-b request=create-4 kind=create path=/race target=- inode=13 invoke=6 respond=8 result=exists phase=steady retry=false
+op call=create-lost request=create-5 kind=create path=/lost target=- inode=14 invoke=10 respond=12 result=lost phase=steady retry=false
+op call=create-retry request=create-5 kind=create path=/lost target=- inode=14 invoke=13 respond=14 result=ok phase=steady retry=true
+event kind=election-start at=15
+op call=create-election request=create-6 kind=create path=/during-election target=- inode=15 invoke=16 respond=17 result=unavailable phase=election retry=false
+event kind=election-commit at=18
+event kind=partition-start at=19
+op call=create-minority request=create-7 kind=create path=/minority target=- inode=16 invoke=20 respond=21 result=unavailable phase=minority retry=false
+event kind=partition-heal at=22
+final path=/seed inode=1
+final path=/existing inode=2
+final path=/created inode=10
+final path=/race inode=12
+final path=/lost inode=14

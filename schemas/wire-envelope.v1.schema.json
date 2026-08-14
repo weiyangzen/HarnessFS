@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/wire-envelope.v1.schema.json",
+  "title": "HarnessFS wire envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "peer_uuid", "request_uuid", "sequence",
+    "message_type", "flags", "required_features", "optional_features", "body"
+  ],
+  "properties": {
+    "version": {"enum": ["1.0", "1.1"]},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "peer_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "request_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "sequence": {"type": "integer", "minimum": 1},
+    "message_type": {
+      "enum": ["hello", "request", "response", "storage_write", "storage_read", "control"]
+    },
+    "flags": {"type": "integer", "minimum": 0, "maximum": 3},
+    "required_features": {"type": "integer", "minimum": 0},
+    "optional_features": {"type": "integer", "minimum": 0},
+    "body": {"type": "string", "contentEncoding": "base64", "maxLength": 1398104}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSW",
+    "version": {"current": [1, 1], "accepted": [[1, 0], [1, 1]]},
+    "maximumBodyBytes": 1048576,
+    "fieldOrderV1_0": [
+      ["cluster_uuid", "bytes", 16], ["peer_uuid", "bytes", 16],
+      ["request_uuid", "bytes", 16], ["sequence", "u64"],
+      ["message_type", "u16"], ["flags", "u16"], ["body_length", "u32"],
+      ["body", "bytes", "body_length"]
+    ],
+    "fieldOrderV1_1": [
+      ["cluster_uuid", "bytes", 16], ["peer_uuid", "bytes", 16],
+      ["request_uuid", "bytes", 16], ["sequence", "u64"],
+      ["message_type", "u16"], ["flags", "u16"],
+      ["required_features", "u64"], ["optional_features", "u64"],
+      ["body_length", "u32"], ["body", "bytes", "body_length"]
+    ],
+    "rules": ["version_1_0_feature_words_are_implicitly_zero", "identities_nonzero"]
+  }
+}

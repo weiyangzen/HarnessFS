@@ -1,0 +1,119 @@
+diff --git a/Artifacts/evidence/HFS-C-0005/acceptance.json b/Artifacts/evidence/HFS-C-0005/acceptance.json
+new file mode 100644
+index 0000000..6492a04
+--- /dev/null
++++ b/Artifacts/evidence/HFS-C-0005/acceptance.json
+@@ -0,0 +1,113 @@
++{
++  "schema_version": 1,
++  "item_id": "HFS-C-0005",
++  "claim_id": "hfs-c-0005-1786282493-ffde95ddb3",
++  "claim_sha256": "51d473d7efe72f9a91888cff2525db1832c6d7b9db5fbd2763bf0d76acc5330e",
++  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
++  "decision": "accepted_as_read_only_bootstrap_reference",
++  "warning": "PLAN ONLY - RUNTIME UNVALIDATED: every planner result for N >= 5 is a mathematical sizing calculation only.",
++  "fixture_boundary": {
++    "product_implementation": false,
++    "differential_oracle_only": true,
++    "fixtures": [
++      {
++        "path": "tools/hfs_plan.py",
++        "git_blob_sha1": "a7f3137fb2553676483cfb639e615766c0a71d91",
++        "sha256": "d18b3d9da5d149d2e2e28a7b5322190d275c4fcff87aecae3a4b2cb331510d3e",
++        "read_only": true,
++        "justification": "Frozen bootstrap capacity-calculation reference and differential oracle; it is not a shipped product or runtime admission path."
++      },
++      {
++        "path": "tests/test_hfs_plan.py",
++        "git_blob_sha1": "44827376aed12fa52b0b2b97d208dde0f30f5551",
++        "sha256": "481a09d9832bf1ba170815b8420daf1fe91bef08f6ef856ea4562941f055ead9",
++        "read_only": true,
++        "justification": "Frozen unit-oracle coverage for the bootstrap planner; it does not certify product runtime behavior."
++      },
++      {
++        "path": "tools/__init__.py",
++        "git_blob_sha1": "53fa5e30c97d5c3fbf14d401ddd7ea49347024ab",
++        "sha256": "8ff0d1794b96acf6a3d7efa4efa7f28a3b4dec8141c158d063180ea74cac33c4",
++        "read_only": true,
++        "justification": "Frozen package marker needed only to import the bootstrap reference in its unit oracle."
++      }
++    ]
++  },
++  "validation": {
++    "planner_unit": {
++      "argv": [
++        "python3",
++        "-m",
++        "unittest",
++        "-v",
++        "tests.test_hfs_plan"
++      ],
++      "environment": {
++        "PYTHONDONTWRITEBYTECODE": "1"
++      },
++      "exit_code": 0,
++      "tests_run": 23
++    },
++    "planner_smoke": {
++      "argv": [
++        "python3",
++        "tools/hfs_plan.py",
++        "--nodes",
++        "6",
++        "--raw-tb",
++        "18",
++        "--policy",
++        "raid6"
++      ],
++      "environment": {
++        "PYTHONDONTWRITEBYTECODE": "1"
++      },
++      "exit_code": 0,
++      "observed": {
++        "edition": "Enterprise",
++        "calculation_only": true,
++        "runtime_validated": false,
++        "nodes": 6,
++        "policy": "raid6",
++        "cold_layout": "4+2",
++        "raw_tb": 18.0,
++        "cold_nominal_logical_tb": 12.0,
++        "cold_planned_logical_tb": 9.6,
++        "hot_format": "REP3",
++        "metadata_placement_certified": false,
++        "device_repair_flow_certified": false
++      }
++    },
++    "planner_clean": {
++      "argv": [
++        "python3",
++        "-c",
++        "import pathlib,sys; p=[x for x in pathlib.Path('.').rglob('*') if x.name=='__pycache__' or x.suffix=='.pyc']; print(p); sys.exit(bool(p))"
++      ],
++      "environment": {
++        "PYTHONDONTWRITEBYTECODE": "1"
++      },
++      "exit_code": 0,
++      "observed_cache_paths": []
++    }
++  },
++  "interpretation": {
++    "large_cluster_range": "N >= 5",
++    "mandatory_label": "PLAN ONLY - RUNTIME UNVALIDATED",
++    "runtime_validation_source": "A signed Enterprise release manifest supplies N_validated; this frozen planner does not.",
++    "grants_authority_for": {
++      "cluster_membership_or_storage_join": false,
++      "device_formatting": false,
++      "repair_certification": false,
++      "runtime_support": false
++    }
++  },
++  "change_route": {
++    "python_fixture_changes_allowed": false,
++    "allowed_future_work": [
++      "a new bounded Rust validator or reference-tool checklist item",
++      "an existing C++20 product-planning checklist item"
++    ],
++    "python_role_after_future_work": "read-only differential oracle"
++  }
++}

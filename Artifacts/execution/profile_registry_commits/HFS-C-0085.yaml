@@ -1,0 +1,54 @@
+{
+  "acceptance_transaction_path": "m/0085/1786429867-0381054b/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0085/acceptance.yaml",
+  "accepted_evidence_sha256": "93459834d243f19875a8cce87647d5577c24a14bf75967a5f392a07f3b115bf3",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "claim_id": "hfs-c-0085-1786428242-0d1889664f",
+  "committed_at": "2026-08-11T06:46:51+00:00",
+  "integration_card_sha256": "36828cbad9dd08972c458bd1928feea22296f564aad3d8c6fb681c320544aadb",
+  "integration_id": "master-hfs-c-0085-1786429867-0381054b",
+  "item_id": "HFS-C-0085",
+  "new_registry_digest": "de771006a4e69766832baab9a892a9990e6daa0cf164b2db6952b9e5e1ab6fe2",
+  "old_registry_digest": "9e191b026e0fdded5d73339179c3561ad9ac26b3bee34e3d4c0fec904c0a3e7a",
+  "profile_entries": {
+    "rebalance-GC-fault": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^rebalance-GC-fault$"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/gc/proof/proof.hpp",
+        "include/harnessfs/locator/journal.hpp",
+        "include/harnessfs/rebalance/rebalance.hpp",
+        "src/gc/proof/**",
+        "tests/cpp/gc/proof/**",
+        "tests/fault/rebalance_gc/**"
+      ],
+      "oracle": "exit 0; exactly cpp.rebalance_gc_fault passes, proving every durable GC cut resumes to one terminal receipt without double physical deletion, terminal retries reuse the receipt, a real post-proof rebalance locator CAS invalidates stale deletion authorization, and re-proof observes the new reachable locator without deleting it",
+      "producer": "HFS-C-0085"
+    }
+  },
+  "profile_names": [
+    "rebalance-GC-fault"
+  ],
+  "record_digest": "5d49c63d8271c257f19cb404284be212bb9c4f4b448194192c5e8487b408cc99",
+  "registry_after_sha256": "e51889720edf42e8d6d96fd9357c12c7a2e6680189c0695a12ce723ee4402775",
+  "registry_before_sha256": "8608d6f61cabf5ab954bd96156d5ec874b5082d96e5febe5052dfa97edeb5c33",
+  "schema_version": 1,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "committed"
+}

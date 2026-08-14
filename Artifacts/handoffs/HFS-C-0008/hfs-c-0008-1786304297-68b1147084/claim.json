@@ -1,0 +1,199 @@
+{
+  "acceptance": "identical core commands, seeds, and clocks yield byte-identical values and stable response identities, while malformed or version-incompatible commands fail explicitly",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "blueprint_generation": 6,
+  "blueprint_structural_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "canonical_head": "cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "canonical_repo_forbidden_write": "/home/sansha/Github/HarnessFS",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "claim_id": "hfs-c-0008-1786304297-68b1147084",
+  "codex_home": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/codex-home",
+  "created_at": "2026-08-09T19:38:17+00:00",
+  "deadline_epoch": 1786325897,
+  "deliverable": "deterministic command/value encoding, replay clock, identity allocation, and byte-stable core state container",
+  "dependencies": [
+    "HFS-C-0001",
+    "HFS-C-0002",
+    "HFS-C-0099"
+  ],
+  "dependency_evidence": {
+    "HFS-C-0001": "sha256:f79bd9b04996b8a9fdb0419189660862611441244a7cccf28cf38b027d5773aa@Artifacts/evidence/HFS-C-0001/acceptance.yaml",
+    "HFS-C-0002": "sha256:4f7193b6f15f0143eb19020ef1114e1032dcc9536570dd14b44a1e1c70871b4d@Artifacts/evidence/HFS-C-0002/acceptance.yaml",
+    "HFS-C-0099": "sha256:afe1a12a0676a2c69dc36d18b00558e47ca0c81a2790bc5033af5c3c5fd670fc@Artifacts/evidence/HFS-C-0099/acceptance.yaml"
+  },
+  "design_input": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/inputs/design.md",
+  "design_ref": null,
+  "goal_submissions": 0,
+  "goal_submissions_allowed": 1,
+  "item_id": "HFS-C-0008",
+  "loc_auditor_report_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/loc_auditor.json",
+  "loc_budget": {
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 3250
+  },
+  "loc_lineage_origin": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+  "materialized_read_only_files": [
+    "Docs/decisions/build_system.md",
+    "include/harnessfs/codec/codec.hpp",
+    "include/harnessfs/format/codec.hpp",
+    "include/harnessfs/format/formats.hpp",
+    "include/harnessfs/format/schemas.hpp",
+    "schemas/README.md",
+    "schemas/durable-receipt.v1.schema.json",
+    "schemas/persistent-header.v1.schema.json",
+    "schemas/placement-map.v1.schema.json",
+    "schemas/raft-command.v1.schema.json",
+    "schemas/wire-envelope.v1.schema.json",
+    "src/build_smoke.cc",
+    "src/codec/codec.cc",
+    "src/codec/hfs-module.cmake",
+    "src/codec/internal.hpp",
+    "src/codec/isa_l.cc",
+    "src/codec/portable.cc",
+    "tests/cpp/build_smoke.cc",
+    "tests/cpp/codec/HFS-C-0098/codec_profile_isolation_test.cmake",
+    "tests/cpp/codec/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/codec/codec_contract_test.cc",
+    "tests/cpp/codec/hfs-module.cmake",
+    "tests/cpp/codec/mock_isa_l.cc",
+    "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake",
+    "tests/cpp/format/format_contract_test.cc",
+    "tests/cpp/format/hfs-module.cmake",
+    "tests/fixtures/formats/persistent_v1.inc",
+    "tests/fixtures/formats/placement_map_v1.inc",
+    "tests/fixtures/formats/raft_command_v1.inc",
+    "tests/fixtures/formats/receipt_v1.inc",
+    "tests/fixtures/formats/wire_v1_0.inc",
+    "tests/fixtures/formats/wire_v1_1.inc",
+    "tests/test_harnessfs_execution_controller.py",
+    "tools/build/CMakeLists.txt",
+    "tools/build/cmake/HfsDependencies.cmake",
+    "tools/build/cmake/HfsModule.cmake",
+    "tools/build/dependencies.v1.json",
+    "tools/build/modules/bootstrap/hfs-module.cmake",
+    "tools/build/run-profile",
+    "tools/build/run_profile.cmake",
+    "tools/build/rust_smoke/Cargo.lock",
+    "tools/build/rust_smoke/Cargo.toml",
+    "tools/build/rust_smoke/hfs-module.cmake",
+    "tools/build/rust_smoke/src/main.rs",
+    "tools/build/tests/registry_contract_test.cmake",
+    "tools/build/tests/rust_self_registration_test.cmake",
+    "tools/build/tests/self_registration_test.cmake",
+    "tools/build/validation_registry.v1.json",
+    "tools/harnessfs_execution_authority.py",
+    "tools/harnessfs_execution_controller.py",
+    "tools/harnessfs_loc_auditor.py"
+  ],
+  "materialized_writable_files": [],
+  "migration_seed": {
+    "lineage_origin": "ef07823308115fe313e5dda815e6c7f2366ed8c4c3896efbd1487a0edc961ad9",
+    "lineage_total": 2139,
+    "prior_claim_id": "hfs-c-0008-1786290208-8f827ce688",
+    "repair_attempt": 1,
+    "seed_patch_sha256": "8bada66450c6d708eb775cf0db09570c22bb5d0bb2282cc5daef89be44b186c8",
+    "seed_result_sha256": "f68092d1952d92114c3035741233ea06c95e817a51adbccc62c13a24961ec815",
+    "seed_root": "/home/sansha/.local/state/hfc/74099410a6/migration-seeds/generation-3/HFS-C-0008"
+  },
+  "mode": "worker",
+  "owned_paths": [
+    "model/core/**",
+    "tests/model/core/**",
+    "tests/fixtures/model/core/**"
+  ],
+  "patch_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/changes.patch",
+  "pre_origin_loc_events": [
+    {
+      "additions": 1,
+      "attempt": -1,
+      "deletions": 1,
+      "files": [
+        {
+          "additions": 1,
+          "deletions": 1,
+          "path": "Docs/HarnessFS_Community_Blueprint.md"
+        }
+      ],
+      "kind": "structural_pre_origin",
+      "patch_sha256": "46ed5d7b6cea93fdddd9e3139f13b918ee48353842e4b5d95d92c5b6fd67cd49",
+      "structural_generation": 3,
+      "total": 2
+    }
+  ],
+  "pre_origin_loc_paths": [
+    "Docs/HarnessFS_Community_Blueprint.md"
+  ],
+  "registers_profiles": [],
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "repair_turns": 1,
+  "result_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/result.json",
+  "retry_budget": 3,
+  "route": {
+    "model": "gpt-5.6-sol",
+    "provider": "sub2api",
+    "provider_base_url": "http://192.168.50.206:18080",
+    "reasoning_effort": "xhigh",
+    "service_tier": "fast",
+    "supports_websockets": true,
+    "wire_api": "responses"
+  },
+  "run_id": "1786304297-68b1147084",
+  "schema_version": 2,
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "status": "materialized",
+  "task_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084",
+  "technology": {
+    "allowed": [
+      "rust"
+    ],
+    "artifact_role": "independent_model",
+    "ffi": "file_fixture",
+    "primary": "rust"
+  },
+  "title": "Build the deterministic model replay kernel.",
+  "validation_commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "rust-build"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "profile": "rust-unit"
+    }
+  ],
+  "validation_profiles": [
+    "rust-build",
+    "rust-unit",
+    "item-loc-budget"
+  ],
+  "validation_registry_digest": "878ee3315994edfb148f3ad7e75804df1a3964317bbb507c74f9ae0affd1699f",
+  "work_root": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/work",
+  "worker_commands_path": "/home/sansha/.local/state/hfc/74099410a6/tasks/HFS-C-0008/1786304297-68b1147084/worker_commands.json"
+}

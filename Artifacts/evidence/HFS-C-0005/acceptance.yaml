@@ -1,0 +1,272 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0005",
+  "claim_id": "hfs-c-0005-1786306430-6c33cff2d0",
+  "integration_id": "master-hfs-c-0005-1786306649-2e9104f0",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 6,
+  "blueprint_digest": "cff70ca5c11a43edb57f3055a3625fcfd3fcec3f87e0e197b1beff9161cc1d05",
+  "validation_registry_digest": "98ac68f758787d995600a4226baa6691d72788f858bf0586999c24dd7c704bbb",
+  "spec_digest": "f68fa7f57d8fdebc1a8d28af02963f277f1abdb3a36a9e22ac72b069d93e7b24",
+  "canonical_source_snapshot_digest": "6deba18159eed68a11e1b7ba9a1263ab2f57d284a08414fc10ead930af0bd6f6",
+  "integration_card_sha256": "b021f93d6befa15cb071b00790c7d350bc328f0c75a9b5c80abd098c7b84a0c8",
+  "handoff_digest": "88071eb44f2b68e001d9ec7fe925f32fb9e08e05892587aa6644620b046243dd",
+  "worker_claim_sha256": "d0e27c454b87a6ff5f12729db8266ad71f865c185ddcf22e399bae9196d8515b",
+  "worker_result_sha256": "2b814a5e18b372903b42938c54e91cbdd83a9fee9e8b43af8872a2b846c6ced9",
+  "worker_patch_sha256": "6bd4dc1846cf30a751c522b3865d1197e13cd488475f696cfe97563db5d56d5b",
+  "worker_loc_auditor_sha256": "b4571104538000dc287fd8ea6f2f12db17aa580ab8054cd3e8af4604dacb020c",
+  "deliverable": "digest-pinned acceptance record for the existing Python capacity planner and tests as read-only bootstrap/reference assets, separated from future C++20 product implementation",
+  "acceptance": "the claim card freezes `tools/hfs_plan.py` and `tests/test_hfs_plan.py` as individually justified read-only fixtures and records their baseline blob digests; without modifying either file, all existing planner unit cases pass, the six-node raid6 smoke remains a read-only Enterprise sizing calculation, every `N >= 5` output is conspicuously plan-only/runtime-unvalidated, no result authorizes membership, device formatting, repair certification, or runtime support, and no generated cache file remains; any required planner change must use a new bounded Rust validator/reference-tool item or the existing C++20 product-planning items, with these Python blobs retained only as a read-only differential oracle",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json"
+  ],
+  "changed_canonical_product_paths": [],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, authority, dependency, exact-patch, and frozen-source verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The immutable integration card matched sha256 b021f93d6befa15cb071b00790c7d350bc328f0c75a9b5c80abd098c7b84a0c8 and mode 0444. Handoff, claim, worker result, patch, and worker auditor hashes matched every binding; the single changed path matched the ownership grant and absent preimage; authority pins, the blueprint preimage, current structural blueprint digest, registry digest, source-snapshot self-digest, accepted HFS-C-0097 dependency, and patch applicability all passed. The frozen planner and tests matched both recorded SHA-256 and git-blob identities and had no git diff."
+    },
+    {
+      "profile": "planner-unit",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "result": "All 23 existing planner unit cases passed without modifying tools/hfs_plan.py or tests/test_hfs_plan.py."
+    },
+    {
+      "profile": "planner-smoke",
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "exit_code": 0,
+      "result": "The exact six-node RAID6 smoke emitted an Enterprise sizing calculation with COLD 4+2, 12.00 TB nominal and 9.60 TB planned logical capacity; it explicitly denied certified placement, device repair flow, metadata placement, and device-loss self-heal."
+    },
+    {
+      "profile": "planner-reference-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "resolved_build_root": "/tmp/hfs-c-0005-master-rust-unit.khUaCM",
+      "result": "A fresh offline configure and build passed all 4 rust-unit registrations, including rust.planner_reference and the build self-registration contract."
+    },
+    {
+      "profile": "planner-reference",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.planner_reference$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "resolved_build_root": "/tmp/hfs-c-0005-master-rust-unit.khUaCM",
+      "result": "The exact rust.planner_reference CTest passed from the fresh tree. Its unit corpus exhaustively checks node counts 5 through 512 plus 1000 for plan-only/runtime-unvalidated output, verifies both frozen Python blobs, exercises differential agreement and fail-closed malformed inputs, and proves action authorizations remain false."
+    },
+    {
+      "profile": "planner-reference-six-node-semantic",
+      "argv": [
+        "<fresh-build-root>/rust-unit/tree/cargo/planner_reference/debug/planner-reference",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "resolved_build_root": "/tmp/hfs-c-0005-master-rust-unit.khUaCM",
+      "result": "Fresh canonical reference output reported status=validated, nodes=6, policy=raid6, calculation_only=true, runtime_validated=false, python_blobs_verified=true, differential_validated=true, and false authorizations for device formatting, HA, membership, placement, repair, runtime support, and service."
+    },
+    {
+      "profile": "planner-clean",
+      "argv": [
+        "find",
+        "tools",
+        "tests",
+        "(",
+        "-type",
+        "d",
+        "-name",
+        "__pycache__",
+        "-o",
+        "-type",
+        "f",
+        "-name",
+        "*.pyc",
+        ")",
+        "-print",
+        "-quit"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "result": "The final scan returned no generated __pycache__ directory or .pyc file under tools or tests."
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0005/hfs-c-0005-1786306430-6c33cff2d0/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0005/hfs-c-0005-1786306430-6c33cff2d0/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0005/hfs-c-0005-1786306430-6c33cff2d0/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The fresh independent LOC auditor reproduced the immutable worker auditor byte-for-byte at sha256 b4571104538000dc287fd8ea6f2f12db17aa580ab8054cd3e8af4604dacb020c: additions=96, deletions=2, total=98, total<=1200, total<5000, valid=true, and errors=[]."
+    },
+    {
+      "profile": "exact-patch-and-acceptance-semantics",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch, reverse-check, fixture-digest, scope, authorization, and change-route audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller.verify_integrated_worker_patch reconstructed the one authorized evidence file exactly; git reverse-check and byte-for-byte patch comparison passed. The integrated record is sha256 aa54d31c652034f2770d22713348cdd4f9e42453520d5ff267ece49219d6e193 and git blob 7d4875289fa1e68224f1fd824e520df5e733a296. Its individually justified fixture digests, read-only differential role, N>=5 labels, all-false authorizations including repair certification, and bounded Rust or existing C++20 future-change routes match the acceptance contract."
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Authority valid=true with errors=[]; Community generation 6 remained 99 nodes and 280 edges, while the Enterprise successor remained sealed at 67 nodes and 242 edges."
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "Controller valid=true with errors=[]; the 99-item, 280-edge topological closure, single root, selector, route, caps, cadence, and embedded authority validation all passed."
+    },
+    {
+      "profile": "canonical-surface-preservation",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline protected-surface digest and concurrent-controller refresh audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "The Master changed only Artifacts/evidence/HFS-C-0005/planner-baseline-acceptance.json. The SSOT remained sha256 8d40bd6feb861ad08c24604b6b756a97649574ae1454b2b85ca396b052d6646f, registry bytes remained sha256 45ea785d8711df08cd3eaa22b3ec86222442b9ec103fd4f5d31b507df2cc3ba4, both frozen Python blobs remained exact, and final HFS-C-0005 acceptance evidence remained absent. A concurrent controller refresh moved community_controller_state.json, status.yaml, and the derived Gantt together; those controller-owned updates were preserved untouched."
+    }
+  ],
+  "profile_entries": {},
+  "loc_report": {
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "additions": 96,
+    "deletions": 2,
+    "total": 98,
+    "planned_max": 1200,
+    "max_exclusive": 5000,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0005/1786306649-2e9104f0/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T20:22:37Z"
+}

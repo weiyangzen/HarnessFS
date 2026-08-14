@@ -1,0 +1,1880 @@
+diff --git a/include/harnessfs/gc/proof/proof.hpp b/include/harnessfs/gc/proof/proof.hpp
+new file mode 100644
+index 0000000..74bf394
+--- /dev/null
++++ b/include/harnessfs/gc/proof/proof.hpp
+@@ -0,0 +1,317 @@
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <filesystem>
++#include <functional>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <utility>
++
++namespace harnessfs::gc::proof {
++
++using Digest256 = std::array<std::uint8_t, 32>;
++using Uuid = std::array<std::uint8_t, 16>;
++using IntentId = Digest256;
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  busy,
++  no_intent,
++  intent_conflict,
++  incomplete_proof,
++  stale_proof,
++  quorum_rejected,
++  stale_authorization,
++  receipt_mismatch,
++  corrupt_state,
++  unsupported_version,
++  io_error,
++  injected_crash,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_argument: return "invalid_argument";
++    case Errc::busy: return "busy";
++    case Errc::no_intent: return "no_intent";
++    case Errc::intent_conflict: return "intent_conflict";
++    case Errc::incomplete_proof: return "incomplete_proof";
++    case Errc::stale_proof: return "stale_proof";
++    case Errc::quorum_rejected: return "quorum_rejected";
++    case Errc::stale_authorization: return "stale_authorization";
++    case Errc::receipt_mismatch: return "receipt_mismatch";
++    case Errc::corrupt_state: return "corrupt_state";
++    case Errc::unsupported_version: return "unsupported_version";
++    case Errc::io_error: return "io_error";
++    case Errc::injected_crash: return "injected_crash";
++  }
++  return "unknown";
++}
++
++struct Error {
++  Errc code{Errc::none};
++  int system_error{};
++  std::uint64_t detail{};
++
++  friend constexpr bool operator==(const Error&, const Error&) = default;
++};
++
++struct Status {
++  Error error{};
++
++  [[nodiscard]] constexpr explicit operator bool() const noexcept {
++    return error.code == Errc::none;
++  }
++  [[nodiscard]] static constexpr Status success() noexcept { return {}; }
++  [[nodiscard]] static constexpr Status failure(
++      Errc code, int system_error = 0, std::uint64_t detail = 0) noexcept {
++    return {{code, system_error, detail}};
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  [[nodiscard]] static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  [[nodiscard]] static Result failure(
++      Errc code, int system_error = 0, std::uint64_t detail = 0) {
++    Result result;
++    result.error_ = {code, system_error, detail};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const Error& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Error error_{};
++};
++
++struct ObjectGeneration {
++  Digest256 content_id{};
++  std::uint64_t generation{};
++
++  friend constexpr bool operator==(const ObjectGeneration&,
++                                   const ObjectGeneration&) = default;
++};
++
++// This record is valid only after the metadata transaction that removed the
++// last known namespace reference committed. It is immutable thereafter.
++struct Tombstone {
++  ObjectGeneration target;
++  std::uint64_t tombstone_sequence{};
++  std::uint64_t not_before_sequence{};
++  std::uint64_t cluster_epoch{};
++
++  friend constexpr bool operator==(const Tombstone&,
++                                   const Tombstone&) = default;
++};
++
++struct ReferenceFence {
++  std::uint64_t checked_at_sequence{};
++  std::uint64_t references{};
++
++  friend constexpr bool operator==(const ReferenceFence&,
++                                   const ReferenceFence&) = default;
++};
++
++// All five catalogs are frozen at exactly frozen_sequence. A proof assembled
++// from scans at different namespace versions is rejected even when every scan
++// separately reports zero. reader_epoch is captured with the freeze and the
++// grace service must have drained through it.
++struct ReachabilityProof {
++  ObjectGeneration target;
++  std::uint64_t tombstone_sequence{};
++  std::uint64_t cluster_epoch{};
++  std::uint64_t membership_epoch{};
++  std::uint64_t metadata_term{};
++  std::uint64_t frozen_sequence{};
++  std::uint64_t reader_epoch{};
++  std::uint64_t grace_drained_epoch{};
++  ReferenceFence snapshots;
++  ReferenceFence open_pins;
++  ReferenceFence directory_versions;
++  ReferenceFence manifests;
++  ReferenceFence locators;
++  Digest256 frozen_state_digest{};
++
++  friend constexpr bool operator==(const ReachabilityProof&,
++                                   const ReachabilityProof&) = default;
++};
++
++struct QuorumAuthorization {
++  IntentId intent_id{};
++  Digest256 proof_digest{};
++  std::uint64_t cluster_epoch{};
++  std::uint64_t membership_epoch{};
++  std::uint64_t metadata_term{};
++  std::uint64_t commit_sequence{};
++  std::uint64_t voter_bitmap{};
++  std::uint8_t voter_count{};
++  std::uint8_t configuration_voters{};
++  std::uint8_t quorum_size{};
++  Digest256 configuration_digest{};
++
++  friend constexpr bool operator==(const QuorumAuthorization&,
++                                   const QuorumAuthorization&) = default;
++};
++
++enum class ReceiptOutcome : std::uint8_t {
++  deleted = 1,
++  already_deleted = 2,
++};
++
++struct DeletionReceipt {
++  IntentId intent_id{};
++  ObjectGeneration target;
++  Digest256 authorization_digest{};
++  Uuid storage_node{};
++  std::uint64_t receipt_sequence{};
++  ReceiptOutcome outcome{ReceiptOutcome::deleted};
++
++  friend constexpr bool operator==(const DeletionReceipt&,
++                                   const DeletionReceipt&) = default;
++};
++
++enum class IntentPhase : std::uint8_t {
++  prepared = 1,
++  authorized = 2,
++  complete = 3,
++};
++
++struct IntentRecord {
++  IntentPhase phase{IntentPhase::prepared};
++  IntentId intent_id{};
++  Tombstone tombstone;
++  ReachabilityProof proof;
++  QuorumAuthorization authorization;
++  DeletionReceipt receipt;
++
++  friend constexpr bool operator==(const IntentRecord&,
++                                   const IntentRecord&) = default;
++};
++
++[[nodiscard]] Digest256 fingerprint(const ReachabilityProof& proof) noexcept;
++[[nodiscard]] Digest256 fingerprint(
++    const QuorumAuthorization& authorization) noexcept;
++[[nodiscard]] Errc validate(const Tombstone& tombstone,
++                            const ReachabilityProof& proof) noexcept;
++[[nodiscard]] Errc validate(
++    const IntentId& intent_id, const ReachabilityProof& proof,
++    const QuorumAuthorization& authorization) noexcept;
++
++class MetadataQuorum {
++ public:
++  virtual ~MetadataQuorum() = default;
++
++  // The implementation must take one consistent metadata snapshot covering
++  // every ReferenceFence and the reader epoch.
++  [[nodiscard]] virtual Result<ReachabilityProof> freeze(
++      const Tombstone& tombstone) = 0;
++
++  // Success means the delete intent is committed by the named configuration,
++  // not merely accepted by the current leader.
++  [[nodiscard]] virtual Result<QuorumAuthorization> commit(
++      const IntentId& intent_id, const ReachabilityProof& proof) = 0;
++
++  // Storage targets perform the equivalent current-quorum query immediately
++  // before erasure. Term changes may retain a committed intent; an epoch or
++  // membership change must revalidate reachability in the current state.
++  [[nodiscard]] virtual Result<bool> confirm_current(
++      const Tombstone& tombstone, const ReachabilityProof& proof,
++      const QuorumAuthorization& authorization) = 0;
++};
++
++struct DeleteCommand {
++  Tombstone tombstone;
++  Digest256 proof_digest{};
++  QuorumAuthorization authorization;
++};
++
++class DeletionTarget {
++ public:
++  virtual ~DeletionTarget() = default;
++
++  // The target durably binds intent_id to target. Repeating an applied command
++  // returns already_deleted with the original receipt sequence and never
++  // performs a second physical deletion.
++  [[nodiscard]] virtual Result<DeletionReceipt> erase_once(
++      const DeleteCommand& command) = 0;
++};
++
++class FileIntentJournal {
++ public:
++  FileIntentJournal() noexcept;
++  ~FileIntentJournal();
++  FileIntentJournal(FileIntentJournal&&) noexcept;
++  FileIntentJournal& operator=(FileIntentJournal&&) noexcept;
++  FileIntentJournal(const FileIntentJournal&) = delete;
++  FileIntentJournal& operator=(const FileIntentJournal&) = delete;
++
++  [[nodiscard]] static Result<FileIntentJournal> open(
++      const std::filesystem::path& state_directory);
++  [[nodiscard]] Result<std::optional<IntentRecord>> load(
++      const IntentId& intent_id) const;
++  [[nodiscard]] Status store(const IntentRecord& record);
++  [[nodiscard]] std::filesystem::path state_path(
++      const IntentId& intent_id) const;
++
++ private:
++  struct Impl;
++  explicit FileIntentJournal(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++enum class CutPoint : std::uint8_t {
++  intent_durable = 1,
++  proof_frozen,
++  authorization_durable,
++  before_delete,
++  target_deleted,
++  receipt_durable,
++};
++
++using FaultHook = std::function<bool(CutPoint)>;
++
++struct GcReport {
++  IntentId intent_id{};
++  IntentPhase phase{IntentPhase::prepared};
++  bool resumed{};
++  bool reclaimed{};
++  DeletionReceipt receipt;
++};
++
++class Coordinator {
++ public:
++  Coordinator(FileIntentJournal& journal, MetadataQuorum& metadata,
++              DeletionTarget& target) noexcept;
++
++  [[nodiscard]] Result<GcReport> start(
++      const IntentId& intent_id, const Tombstone& tombstone,
++      FaultHook fault_hook = {});
++  [[nodiscard]] Result<GcReport> resume(
++      const IntentId& intent_id, FaultHook fault_hook = {});
++
++ private:
++  [[nodiscard]] Result<GcReport> drive(
++      IntentRecord record, bool resumed, FaultHook& fault_hook);
++
++  FileIntentJournal* journal_;
++  MetadataQuorum* metadata_;
++  DeletionTarget* target_;
++};
++
++}  // namespace harnessfs::gc::proof
+diff --git a/src/gc/proof/hfs-module.cmake b/src/gc/proof/hfs-module.cmake
+new file mode 100644
+index 0000000..2b0f3a9
+--- /dev/null
++++ b/src/gc/proof/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME gc_proof
++    TYPE STATIC_LIBRARY
++    SOURCES proof.cc
++  )
++  target_include_directories(
++    hfs_gc_proof
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/gc/proof/proof.cc b/src/gc/proof/proof.cc
+new file mode 100644
+index 0000000..2bcc494
+--- /dev/null
++++ b/src/gc/proof/proof.cc
+@@ -0,0 +1,765 @@
++#include <harnessfs/gc/proof/proof.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cerrno>
++#include <cstddef>
++#include <fcntl.h>
++#include <limits>
++#include <span>
++#include <string>
++#include <system_error>
++#include <vector>
++
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace harnessfs::gc::proof {
++namespace {
++
++using Bytes = std::vector<std::uint8_t>;
++constexpr std::array<std::uint8_t, 8> kMagic{
++    'H', 'F', 'S', 'G', 'C', 'P', 1, 0};
++constexpr std::size_t kRecordSize = 604;
++
++template <class Value>
++bool all_zero(const Value& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](auto byte) { return byte == 0; });
++}
++
++bool valid_id(const IntentId& value) noexcept { return !all_zero(value); }
++
++bool valid_target(const ObjectGeneration& target) noexcept {
++  return !all_zero(target.content_id) && target.generation != 0;
++}
++
++bool valid_tombstone(const Tombstone& tombstone) noexcept {
++  return valid_target(tombstone.target) && tombstone.tombstone_sequence != 0 &&
++         tombstone.not_before_sequence >= tombstone.tombstone_sequence &&
++         tombstone.cluster_epoch != 0;
++}
++
++std::uint8_t population(std::uint64_t value) noexcept {
++  std::uint8_t result = 0;
++  while (value != 0) {
++    result = static_cast<std::uint8_t>(result + (value & 1U));
++    value >>= 1U;
++  }
++  return result;
++}
++
++class DigestBuilder {
++ public:
++  DigestBuilder() noexcept
++      : lanes_{0xcbf29ce484222325ULL, 0x9e3779b97f4a7c15ULL,
++               0x6a09e667f3bcc909ULL, 0xbb67ae8584caa73bULL} {}
++
++  void u8(std::uint8_t value) noexcept {
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      lanes_[lane] ^= static_cast<std::uint64_t>(value) + lane * 0x51U;
++      lanes_[lane] *= 1099511628211ULL + lane * 2U;
++      lanes_[lane] ^= lanes_[(lane + 1U) % lanes_.size()] >> 23U;
++    }
++  }
++  void u64(std::uint64_t value) noexcept {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<std::uint8_t, Size>& value) noexcept {
++    for (auto byte : value) u8(byte);
++  }
++  [[nodiscard]] Digest256 finish() const noexcept {
++    Digest256 result{};
++    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
++      for (unsigned byte = 0; byte != 8; ++byte) {
++        result[lane * 8 + byte] =
++            static_cast<std::uint8_t>(lanes_[lane] >> (byte * 8));
++      }
++    }
++    return result;
++  }
++
++ private:
++  std::array<std::uint64_t, 4> lanes_;
++};
++
++void digest_target(DigestBuilder& digest,
++                   const ObjectGeneration& target) noexcept {
++  digest.fixed(target.content_id);
++  digest.u64(target.generation);
++}
++
++void digest_fence(DigestBuilder& digest,
++                  const ReferenceFence& fence) noexcept {
++  digest.u64(fence.checked_at_sequence);
++  digest.u64(fence.references);
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<std::uint8_t, Size>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {}
++
++  bool u8(std::uint8_t& value) noexcept {
++    if (offset_ == bytes_.size()) return false;
++    value = bytes_[offset_++];
++    return true;
++  }
++  bool u64(std::uint64_t& value) noexcept {
++    value = 0;
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value |= static_cast<std::uint64_t>(byte) << shift;
++    }
++    return true;
++  }
++  template <std::size_t Size>
++  bool fixed(std::array<std::uint8_t, Size>& value) noexcept {
++    if (bytes_.size() - offset_ < value.size()) return false;
++    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
++                value.size(), value.begin());
++    offset_ += value.size();
++    return true;
++  }
++  [[nodiscard]] bool done() const noexcept { return offset_ == bytes_.size(); }
++
++ private:
++  std::span<const std::uint8_t> bytes_;
++  std::size_t offset_{};
++};
++
++std::uint32_t crc32c(std::span<const std::uint8_t> bytes) noexcept {
++  std::uint32_t crc = 0xffff'ffffU;
++  for (auto byte : bytes) {
++    crc ^= byte;
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const auto mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
++    }
++  }
++  return ~crc;
++}
++
++void append_target(Writer& output, const ObjectGeneration& target) {
++  output.fixed(target.content_id);
++  output.u64(target.generation);
++}
++
++bool read_target(Reader& input, ObjectGeneration& target) noexcept {
++  return input.fixed(target.content_id) && input.u64(target.generation);
++}
++
++void append_fence(Writer& output, const ReferenceFence& fence) {
++  output.u64(fence.checked_at_sequence);
++  output.u64(fence.references);
++}
++
++bool read_fence(Reader& input, ReferenceFence& fence) noexcept {
++  return input.u64(fence.checked_at_sequence) && input.u64(fence.references);
++}
++
++void append_tombstone(Writer& output, const Tombstone& tombstone) {
++  append_target(output, tombstone.target);
++  output.u64(tombstone.tombstone_sequence);
++  output.u64(tombstone.not_before_sequence);
++  output.u64(tombstone.cluster_epoch);
++}
++
++bool read_tombstone(Reader& input, Tombstone& tombstone) noexcept {
++  return read_target(input, tombstone.target) &&
++         input.u64(tombstone.tombstone_sequence) &&
++         input.u64(tombstone.not_before_sequence) &&
++         input.u64(tombstone.cluster_epoch);
++}
++
++void append_proof(Writer& output, const ReachabilityProof& proof) {
++  append_target(output, proof.target);
++  output.u64(proof.tombstone_sequence);
++  output.u64(proof.cluster_epoch);
++  output.u64(proof.membership_epoch);
++  output.u64(proof.metadata_term);
++  output.u64(proof.frozen_sequence);
++  output.u64(proof.reader_epoch);
++  output.u64(proof.grace_drained_epoch);
++  append_fence(output, proof.snapshots);
++  append_fence(output, proof.open_pins);
++  append_fence(output, proof.directory_versions);
++  append_fence(output, proof.manifests);
++  append_fence(output, proof.locators);
++  output.fixed(proof.frozen_state_digest);
++}
++
++bool read_proof(Reader& input, ReachabilityProof& proof) noexcept {
++  return read_target(input, proof.target) &&
++         input.u64(proof.tombstone_sequence) &&
++         input.u64(proof.cluster_epoch) &&
++         input.u64(proof.membership_epoch) &&
++         input.u64(proof.metadata_term) &&
++         input.u64(proof.frozen_sequence) && input.u64(proof.reader_epoch) &&
++         input.u64(proof.grace_drained_epoch) &&
++         read_fence(input, proof.snapshots) &&
++         read_fence(input, proof.open_pins) &&
++         read_fence(input, proof.directory_versions) &&
++         read_fence(input, proof.manifests) &&
++         read_fence(input, proof.locators) &&
++         input.fixed(proof.frozen_state_digest);
++}
++
++void append_authorization(Writer& output,
++                          const QuorumAuthorization& authorization) {
++  output.fixed(authorization.intent_id);
++  output.fixed(authorization.proof_digest);
++  output.u64(authorization.cluster_epoch);
++  output.u64(authorization.membership_epoch);
++  output.u64(authorization.metadata_term);
++  output.u64(authorization.commit_sequence);
++  output.u64(authorization.voter_bitmap);
++  output.u8(authorization.voter_count);
++  output.u8(authorization.configuration_voters);
++  output.u8(authorization.quorum_size);
++  for (unsigned index = 0; index != 5; ++index) output.u8(0);
++  output.fixed(authorization.configuration_digest);
++}
++
++bool read_authorization(Reader& input,
++                        QuorumAuthorization& authorization) noexcept {
++  std::array<std::uint8_t, 5> reserved{};
++  return input.fixed(authorization.intent_id) &&
++         input.fixed(authorization.proof_digest) &&
++         input.u64(authorization.cluster_epoch) &&
++         input.u64(authorization.membership_epoch) &&
++         input.u64(authorization.metadata_term) &&
++         input.u64(authorization.commit_sequence) &&
++         input.u64(authorization.voter_bitmap) &&
++         input.u8(authorization.voter_count) &&
++         input.u8(authorization.configuration_voters) &&
++         input.u8(authorization.quorum_size) && input.fixed(reserved) &&
++         all_zero(reserved) &&
++         input.fixed(authorization.configuration_digest);
++}
++
++void append_receipt(Writer& output, const DeletionReceipt& receipt) {
++  output.fixed(receipt.intent_id);
++  append_target(output, receipt.target);
++  output.fixed(receipt.authorization_digest);
++  output.fixed(receipt.storage_node);
++  output.u64(receipt.receipt_sequence);
++  output.u8(static_cast<std::uint8_t>(receipt.outcome));
++  for (unsigned index = 0; index != 7; ++index) output.u8(0);
++}
++
++bool read_receipt(Reader& input, DeletionReceipt& receipt) noexcept {
++  std::uint8_t outcome{};
++  std::array<std::uint8_t, 7> reserved{};
++  if (!input.fixed(receipt.intent_id) || !read_target(input, receipt.target) ||
++      !input.fixed(receipt.authorization_digest) ||
++      !input.fixed(receipt.storage_node) ||
++      !input.u64(receipt.receipt_sequence) || !input.u8(outcome) ||
++      !input.fixed(reserved) || !all_zero(reserved)) {
++    return false;
++  }
++  receipt.outcome = static_cast<ReceiptOutcome>(outcome);
++  return true;
++}
++
++Bytes encode(const IntentRecord& record) {
++  Writer output;
++  output.fixed(kMagic);
++  output.u8(static_cast<std::uint8_t>(record.phase));
++  for (unsigned index = 0; index != 7; ++index) output.u8(0);
++  output.fixed(record.intent_id);
++  append_tombstone(output, record.tombstone);
++  append_proof(output, record.proof);
++  append_authorization(output, record.authorization);
++  append_receipt(output, record.receipt);
++  const auto checksum = crc32c(output.bytes());
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    output.u8(static_cast<std::uint8_t>(checksum >> shift));
++  }
++  return output.bytes();
++}
++
++bool valid_receipt(const IntentRecord& record) noexcept {
++  return record.receipt.intent_id == record.intent_id &&
++         record.receipt.target == record.tombstone.target &&
++         record.receipt.authorization_digest ==
++             fingerprint(record.authorization) &&
++         !all_zero(record.receipt.storage_node) &&
++         record.receipt.receipt_sequence != 0 &&
++         (record.receipt.outcome == ReceiptOutcome::deleted ||
++          record.receipt.outcome == ReceiptOutcome::already_deleted);
++}
++
++Errc validate_record(const IntentRecord& record) noexcept {
++  if (!valid_id(record.intent_id) || !valid_tombstone(record.tombstone)) {
++    return Errc::invalid_argument;
++  }
++  const ReachabilityProof empty_proof{};
++  const QuorumAuthorization empty_authorization{};
++  const DeletionReceipt empty_receipt{};
++  if (record.phase == IntentPhase::prepared) {
++    return record.proof == empty_proof &&
++                   record.authorization == empty_authorization &&
++                   record.receipt == empty_receipt
++               ? Errc::none
++               : Errc::corrupt_state;
++  }
++  if (record.phase != IntentPhase::authorized &&
++      record.phase != IntentPhase::complete) {
++    return Errc::corrupt_state;
++  }
++  const auto proof_error = validate(record.tombstone, record.proof);
++  if (proof_error != Errc::none) return Errc::corrupt_state;
++  const auto authorization_error =
++      validate(record.intent_id, record.proof, record.authorization);
++  if (authorization_error != Errc::none) return Errc::corrupt_state;
++  if (record.phase == IntentPhase::authorized) {
++    return record.receipt == empty_receipt ? Errc::none : Errc::corrupt_state;
++  }
++  return valid_receipt(record) ? Errc::none : Errc::corrupt_state;
++}
++
++Result<IntentRecord> decode(std::span<const std::uint8_t> bytes) {
++  if (bytes.size() != kRecordSize ||
++      !std::equal(kMagic.begin(), kMagic.begin() + 6, bytes.begin()) ||
++      bytes[7] != 0) {
++    return Result<IntentRecord>::failure(Errc::corrupt_state);
++  }
++  if (bytes[6] != 1) {
++    return Result<IntentRecord>::failure(Errc::unsupported_version);
++  }
++  const auto stored_checksum =
++      static_cast<std::uint32_t>(bytes[kRecordSize - 4]) |
++      static_cast<std::uint32_t>(bytes[kRecordSize - 3]) << 8U |
++      static_cast<std::uint32_t>(bytes[kRecordSize - 2]) << 16U |
++      static_cast<std::uint32_t>(bytes[kRecordSize - 1]) << 24U;
++  if (crc32c(bytes.first(kRecordSize - 4)) != stored_checksum) {
++    return Result<IntentRecord>::failure(Errc::corrupt_state);
++  }
++  Reader input(bytes.subspan(kMagic.size(),
++                             kRecordSize - kMagic.size() - 4));
++  IntentRecord record;
++  std::uint8_t phase{};
++  std::array<std::uint8_t, 7> reserved{};
++  if (!input.u8(phase) || !input.fixed(reserved) || !all_zero(reserved) ||
++      !input.fixed(record.intent_id) ||
++      !read_tombstone(input, record.tombstone) ||
++      !read_proof(input, record.proof) ||
++      !read_authorization(input, record.authorization) ||
++      !read_receipt(input, record.receipt) || !input.done()) {
++    return Result<IntentRecord>::failure(Errc::corrupt_state);
++  }
++  record.phase = static_cast<IntentPhase>(phase);
++  const auto error = validate_record(record);
++  return error == Errc::none
++             ? Result<IntentRecord>::success(record)
++             : Result<IntentRecord>::failure(error);
++}
++
++std::string hex(const IntentId& id) {
++  constexpr char digits[] = "0123456789abcdef";
++  std::string output;
++  output.reserve(id.size() * 2);
++  for (auto byte : id) {
++    output.push_back(digits[byte >> 4U]);
++    output.push_back(digits[byte & 0x0fU]);
++  }
++  return output;
++}
++
++std::string state_name(const IntentId& id) {
++  return "gc-intent-" + hex(id) + ".state";
++}
++
++bool read_exact(int descriptor, std::span<std::uint8_t> output) noexcept {
++  std::size_t offset = 0;
++  while (offset != output.size()) {
++    const auto count = ::pread(descriptor, output.data() + offset,
++                               output.size() - offset,
++                               static_cast<off_t>(offset));
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) return false;
++    offset += static_cast<std::size_t>(count);
++  }
++  return true;
++}
++
++bool write_exact(int descriptor,
++                 std::span<const std::uint8_t> input) noexcept {
++  std::size_t offset = 0;
++  while (offset != input.size()) {
++    const auto count = ::write(descriptor, input.data() + offset,
++                               input.size() - offset);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) return false;
++    offset += static_cast<std::size_t>(count);
++  }
++  return true;
++}
++
++template <class T>
++Result<T> failure(const Error& error) {
++  return Result<T>::failure(error.code, error.system_error, error.detail);
++}
++
++bool trips(FaultHook& hook, CutPoint point) {
++  return hook && hook(point);
++}
++
++}  // namespace
++
++Digest256 fingerprint(const ReachabilityProof& proof) noexcept {
++  DigestBuilder digest;
++  digest_target(digest, proof.target);
++  digest.u64(proof.tombstone_sequence);
++  digest.u64(proof.cluster_epoch);
++  digest.u64(proof.membership_epoch);
++  digest.u64(proof.metadata_term);
++  digest.u64(proof.frozen_sequence);
++  digest.u64(proof.reader_epoch);
++  digest.u64(proof.grace_drained_epoch);
++  digest_fence(digest, proof.snapshots);
++  digest_fence(digest, proof.open_pins);
++  digest_fence(digest, proof.directory_versions);
++  digest_fence(digest, proof.manifests);
++  digest_fence(digest, proof.locators);
++  digest.fixed(proof.frozen_state_digest);
++  return digest.finish();
++}
++
++Digest256 fingerprint(
++    const QuorumAuthorization& authorization) noexcept {
++  DigestBuilder digest;
++  digest.fixed(authorization.intent_id);
++  digest.fixed(authorization.proof_digest);
++  digest.u64(authorization.cluster_epoch);
++  digest.u64(authorization.membership_epoch);
++  digest.u64(authorization.metadata_term);
++  digest.u64(authorization.commit_sequence);
++  digest.u64(authorization.voter_bitmap);
++  digest.u8(authorization.voter_count);
++  digest.u8(authorization.configuration_voters);
++  digest.u8(authorization.quorum_size);
++  digest.fixed(authorization.configuration_digest);
++  return digest.finish();
++}
++
++Errc validate(const Tombstone& tombstone,
++              const ReachabilityProof& proof) noexcept {
++  if (!valid_tombstone(tombstone)) return Errc::invalid_argument;
++  if (proof.target != tombstone.target ||
++      proof.tombstone_sequence != tombstone.tombstone_sequence ||
++      proof.cluster_epoch != tombstone.cluster_epoch ||
++      proof.membership_epoch == 0 || proof.metadata_term == 0 ||
++      proof.frozen_sequence == 0 || proof.reader_epoch == 0 ||
++      all_zero(proof.frozen_state_digest)) {
++    return Errc::stale_proof;
++  }
++  const std::array<ReferenceFence, 5> fences{
++      proof.snapshots, proof.open_pins, proof.directory_versions,
++      proof.manifests, proof.locators};
++  if (std::any_of(fences.begin(), fences.end(), [&](const auto& fence) {
++        return fence.checked_at_sequence != proof.frozen_sequence;
++      })) {
++    return Errc::stale_proof;
++  }
++  if (proof.frozen_sequence < tombstone.not_before_sequence ||
++      proof.grace_drained_epoch < proof.reader_epoch ||
++      std::any_of(fences.begin(), fences.end(),
++                  [](const auto& fence) { return fence.references != 0; })) {
++    return Errc::incomplete_proof;
++  }
++  return Errc::none;
++}
++
++Errc validate(const IntentId& intent_id, const ReachabilityProof& proof,
++              const QuorumAuthorization& authorization) noexcept {
++  if (!valid_id(intent_id)) return Errc::invalid_argument;
++  if (authorization.intent_id != intent_id ||
++      authorization.proof_digest != fingerprint(proof) ||
++      authorization.cluster_epoch != proof.cluster_epoch ||
++      authorization.membership_epoch != proof.membership_epoch ||
++      authorization.metadata_term < proof.metadata_term ||
++      authorization.commit_sequence < proof.frozen_sequence ||
++      authorization.configuration_voters < 2 ||
++      authorization.configuration_voters > 64 ||
++      authorization.quorum_size !=
++          authorization.configuration_voters / 2U + 1U ||
++      authorization.voter_count != population(authorization.voter_bitmap) ||
++      authorization.voter_count < authorization.quorum_size ||
++      (authorization.configuration_voters < 64 &&
++       (authorization.voter_bitmap >>
++        authorization.configuration_voters) != 0) ||
++      all_zero(authorization.configuration_digest)) {
++    return Errc::quorum_rejected;
++  }
++  return Errc::none;
++}
++
++struct FileIntentJournal::Impl {
++  std::filesystem::path path;
++  int directory{-1};
++  int lock{-1};
++  std::atomic<std::uint64_t> serial{1};
++
++  ~Impl() {
++    if (lock >= 0) ::close(lock);
++    if (directory >= 0) ::close(directory);
++  }
++};
++
++FileIntentJournal::FileIntentJournal() noexcept = default;
++FileIntentJournal::~FileIntentJournal() = default;
++FileIntentJournal::FileIntentJournal(FileIntentJournal&&) noexcept = default;
++FileIntentJournal& FileIntentJournal::operator=(
++    FileIntentJournal&&) noexcept = default;
++
++FileIntentJournal::FileIntentJournal(
++    std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<FileIntentJournal> FileIntentJournal::open(
++    const std::filesystem::path& state_directory) {
++  if (state_directory.empty()) {
++    return Result<FileIntentJournal>::failure(Errc::invalid_argument);
++  }
++  std::error_code error;
++  std::filesystem::create_directories(state_directory, error);
++  if (error || !std::filesystem::is_directory(state_directory, error) || error) {
++    return Result<FileIntentJournal>::failure(Errc::io_error, error.value());
++  }
++  auto implementation = std::make_unique<Impl>();
++  implementation->path = state_directory;
++  implementation->directory = ::open(
++      state_directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
++  if (implementation->directory < 0) {
++    return Result<FileIntentJournal>::failure(Errc::io_error, errno);
++  }
++  implementation->lock = ::openat(
++      implementation->directory, ".gc-proof.lock",
++      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
++  if (implementation->lock < 0) {
++    return Result<FileIntentJournal>::failure(Errc::io_error, errno);
++  }
++  if (::flock(implementation->lock, LOCK_EX | LOCK_NB) != 0) {
++    return Result<FileIntentJournal>::failure(
++        errno == EWOULDBLOCK ? Errc::busy : Errc::io_error, errno);
++  }
++  return Result<FileIntentJournal>::success(
++      FileIntentJournal(std::move(implementation)));
++}
++
++Result<std::optional<IntentRecord>> FileIntentJournal::load(
++    const IntentId& intent_id) const {
++  if (!impl_ || !valid_id(intent_id)) {
++    return Result<std::optional<IntentRecord>>::failure(
++        Errc::invalid_argument);
++  }
++  const auto name = state_name(intent_id);
++  const int descriptor = ::openat(impl_->directory, name.c_str(),
++                                  O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (descriptor < 0) {
++    if (errno == ENOENT) {
++      return Result<std::optional<IntentRecord>>::success(std::nullopt);
++    }
++    return Result<std::optional<IntentRecord>>::failure(Errc::io_error, errno);
++  }
++  struct stat metadata {};
++  std::array<std::uint8_t, kRecordSize> bytes{};
++  const bool valid_file = ::fstat(descriptor, &metadata) == 0 &&
++                          S_ISREG(metadata.st_mode) &&
++                          metadata.st_size ==
++                              static_cast<off_t>(bytes.size()) &&
++                          read_exact(descriptor, bytes);
++  const int read_error = valid_file ? 0 : errno;
++  const bool closed = ::close(descriptor) == 0;
++  if (!valid_file || !closed) {
++    return Result<std::optional<IntentRecord>>::failure(
++        valid_file ? Errc::io_error : Errc::corrupt_state,
++        valid_file ? errno : read_error);
++  }
++  auto record = decode(bytes);
++  if (!record) return failure<std::optional<IntentRecord>>(record.error());
++  if (record.value().intent_id != intent_id) {
++    return Result<std::optional<IntentRecord>>::failure(Errc::corrupt_state);
++  }
++  return Result<std::optional<IntentRecord>>::success(
++      std::optional<IntentRecord>{std::move(record).value()});
++}
++
++Status FileIntentJournal::store(const IntentRecord& record) {
++  if (!impl_) return Status::failure(Errc::invalid_argument);
++  const auto record_error = validate_record(record);
++  if (record_error != Errc::none) return Status::failure(record_error);
++  auto existing = load(record.intent_id);
++  if (!existing) {
++    return Status::failure(existing.error().code,
++                           existing.error().system_error,
++                           existing.error().detail);
++  }
++  if (existing.value()) {
++    if (existing.value()->tombstone != record.tombstone ||
++        static_cast<std::uint8_t>(record.phase) <
++            static_cast<std::uint8_t>(existing.value()->phase)) {
++      return Status::failure(Errc::intent_conflict);
++    }
++    if (existing.value()->phase == IntentPhase::complete) {
++      return *existing.value() == record
++                 ? Status::success()
++                 : Status::failure(Errc::intent_conflict);
++    }
++  }
++  const auto bytes = encode(record);
++  if (bytes.size() != kRecordSize) return Status::failure(Errc::corrupt_state);
++  const auto name = state_name(record.intent_id);
++  const auto temporary = ".gc-intent.tmp-" + std::to_string(::getpid()) +
++                         "-" + std::to_string(impl_->serial.fetch_add(1));
++  const int descriptor = ::openat(
++      impl_->directory, temporary.c_str(),
++      O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
++  if (descriptor < 0) return Status::failure(Errc::io_error, errno);
++  bool written = write_exact(descriptor, bytes) && ::fdatasync(descriptor) == 0;
++  int saved_error = written ? 0 : errno;
++  if (::close(descriptor) != 0 && written) {
++    written = false;
++    saved_error = errno;
++  }
++  if (!written || ::renameat(impl_->directory, temporary.c_str(),
++                             impl_->directory, name.c_str()) != 0 ||
++      ::fsync(impl_->directory) != 0) {
++    if (saved_error == 0) saved_error = errno;
++    static_cast<void>(::unlinkat(impl_->directory, temporary.c_str(), 0));
++    return Status::failure(Errc::io_error, saved_error);
++  }
++  return Status::success();
++}
++
++std::filesystem::path FileIntentJournal::state_path(
++    const IntentId& intent_id) const {
++  return impl_ ? impl_->path / state_name(intent_id)
++               : std::filesystem::path{};
++}
++
++Coordinator::Coordinator(FileIntentJournal& journal, MetadataQuorum& metadata,
++                         DeletionTarget& target) noexcept
++    : journal_(&journal), metadata_(&metadata), target_(&target) {}
++
++Result<GcReport> Coordinator::start(const IntentId& intent_id,
++                                    const Tombstone& tombstone,
++                                    FaultHook fault_hook) {
++  if (!valid_id(intent_id) || !valid_tombstone(tombstone)) {
++    return Result<GcReport>::failure(Errc::invalid_argument);
++  }
++  auto loaded = journal_->load(intent_id);
++  if (!loaded) return failure<GcReport>(loaded.error());
++  if (loaded.value()) {
++    if (loaded.value()->tombstone != tombstone) {
++      return Result<GcReport>::failure(Errc::intent_conflict);
++    }
++    return drive(*loaded.value(), true, fault_hook);
++  }
++  IntentRecord record;
++  record.intent_id = intent_id;
++  record.tombstone = tombstone;
++  const auto stored = journal_->store(record);
++  if (!stored) return failure<GcReport>(stored.error);
++  if (trips(fault_hook, CutPoint::intent_durable)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  return drive(record, false, fault_hook);
++}
++
++Result<GcReport> Coordinator::resume(const IntentId& intent_id,
++                                     FaultHook fault_hook) {
++  auto loaded = journal_->load(intent_id);
++  if (!loaded) return failure<GcReport>(loaded.error());
++  if (!loaded.value()) return Result<GcReport>::failure(Errc::no_intent);
++  return drive(*loaded.value(), true, fault_hook);
++}
++
++Result<GcReport> Coordinator::drive(IntentRecord record, bool resumed,
++                                    FaultHook& fault_hook) {
++  if (record.phase == IntentPhase::complete) {
++    return Result<GcReport>::success(
++        {record.intent_id, record.phase, resumed, true, record.receipt});
++  }
++  auto proof = metadata_->freeze(record.tombstone);
++  if (!proof) return failure<GcReport>(proof.error());
++  const auto proof_error = validate(record.tombstone, proof.value());
++  if (proof_error != Errc::none) {
++    return Result<GcReport>::failure(proof_error);
++  }
++  if (trips(fault_hook, CutPoint::proof_frozen)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  auto authorization = metadata_->commit(record.intent_id, proof.value());
++  if (!authorization) return failure<GcReport>(authorization.error());
++  const auto authorization_error =
++      validate(record.intent_id, proof.value(), authorization.value());
++  if (authorization_error != Errc::none) {
++    return Result<GcReport>::failure(authorization_error);
++  }
++  record.phase = IntentPhase::authorized;
++  record.proof = proof.value();
++  record.authorization = authorization.value();
++  record.receipt = {};
++  const auto authorized = journal_->store(record);
++  if (!authorized) return failure<GcReport>(authorized.error);
++  if (trips(fault_hook, CutPoint::authorization_durable)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  if (trips(fault_hook, CutPoint::before_delete)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  auto current = metadata_->confirm_current(
++      record.tombstone, record.proof, record.authorization);
++  if (!current) return failure<GcReport>(current.error());
++  if (!current.value()) {
++    return Result<GcReport>::failure(Errc::stale_authorization);
++  }
++  DeleteCommand command{record.tombstone, fingerprint(record.proof),
++                        record.authorization};
++  auto receipt = target_->erase_once(command);
++  if (!receipt) return failure<GcReport>(receipt.error());
++  record.receipt = receipt.value();
++  if (!valid_receipt(record)) {
++    return Result<GcReport>::failure(Errc::receipt_mismatch);
++  }
++  if (trips(fault_hook, CutPoint::target_deleted)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  record.phase = IntentPhase::complete;
++  const auto completed = journal_->store(record);
++  if (!completed) return failure<GcReport>(completed.error);
++  if (trips(fault_hook, CutPoint::receipt_durable)) {
++    return Result<GcReport>::failure(Errc::injected_crash);
++  }
++  return Result<GcReport>::success(
++      {record.intent_id, record.phase, resumed, true, record.receipt});
++}
++
++}  // namespace harnessfs::gc::proof
+diff --git a/tests/cpp/gc/proof/hfs-module.cmake b/tests/cpp/gc/proof/hfs-module.cmake
+new file mode 100644
+index 0000000..7903e98
+--- /dev/null
++++ b/tests/cpp/gc/proof/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME gc_proof_contract
++  TYPE TEST
++  SOURCES proof_contract_test.cc
++  MODULE_DEPENDENCIES gc_proof
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.gc_proof_contract
++    PROPERTIES LABELS "cpp;unit;gc;proof;reachability;quorum;receipt"
++               TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/gc/proof/proof_contract_test.cc b/tests/cpp/gc/proof/proof_contract_test.cc
+new file mode 100644
+index 0000000..3852514
+--- /dev/null
++++ b/tests/cpp/gc/proof/proof_contract_test.cc
+@@ -0,0 +1,372 @@
++#include <harnessfs/gc/proof/proof.hpp>
++
++#include <array>
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <fstream>
++#include <functional>
++#include <iostream>
++#include <optional>
++#include <string>
++#include <unistd.h>
++#include <vector>
++
++namespace {
++
++namespace proof = harnessfs::gc::proof;
++
++[[noreturn]] void fail(const std::string& message) {
++  std::cerr << "gc proof contract failure: " << message << '\n';
++  std::exit(1);
++}
++
++void expect(bool condition, const std::string& message) {
++  if (!condition) fail(message);
++}
++
++template <std::size_t Size>
++std::array<std::uint8_t, Size> bytes(std::uint8_t seed) {
++  std::array<std::uint8_t, Size> result{};
++  for (std::size_t index = 0; index != result.size(); ++index) {
++    result[index] = static_cast<std::uint8_t>(seed + index * 13U);
++  }
++  return result;
++}
++
++struct TemporaryDirectory {
++  std::filesystem::path path;
++
++  explicit TemporaryDirectory(std::string_view label) {
++    static std::atomic<std::uint64_t> serial{1};
++    path = std::filesystem::temp_directory_path() /
++           ("hfs-gc-proof-" + std::string(label) + "-" +
++            std::to_string(::getpid()) + "-" +
++            std::to_string(serial.fetch_add(1)));
++    std::filesystem::create_directories(path);
++  }
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path, ignored);
++  }
++};
++
++proof::Tombstone tombstone(std::uint8_t seed = 3) {
++  return {{bytes<32>(seed), 9}, 30, 35, 4};
++}
++
++proof::ReachabilityProof complete_proof(
++    const proof::Tombstone& tombstone, std::uint64_t membership = 7,
++    std::uint64_t term = 11) {
++  proof::ReachabilityProof result;
++  result.target = tombstone.target;
++  result.tombstone_sequence = tombstone.tombstone_sequence;
++  result.cluster_epoch = tombstone.cluster_epoch;
++  result.membership_epoch = membership;
++  result.metadata_term = term;
++  result.frozen_sequence = 40;
++  result.reader_epoch = 17;
++  result.grace_drained_epoch = 17;
++  result.snapshots.checked_at_sequence = result.frozen_sequence;
++  result.open_pins.checked_at_sequence = result.frozen_sequence;
++  result.directory_versions.checked_at_sequence = result.frozen_sequence;
++  result.manifests.checked_at_sequence = result.frozen_sequence;
++  result.locators.checked_at_sequence = result.frozen_sequence;
++  result.frozen_state_digest = bytes<32>(91);
++  return result;
++}
++
++class Metadata final : public proof::MetadataQuorum {
++ public:
++  explicit Metadata(proof::ReachabilityProof frozen)
++      : frozen(std::move(frozen)) {}
++
++  proof::Result<proof::ReachabilityProof> freeze(
++      const proof::Tombstone&) override {
++    ++freeze_calls;
++    if (freeze_error != proof::Errc::none) {
++      return proof::Result<proof::ReachabilityProof>::failure(freeze_error);
++    }
++    return proof::Result<proof::ReachabilityProof>::success(frozen);
++  }
++
++  proof::Result<proof::QuorumAuthorization> commit(
++      const proof::IntentId& intent_id,
++      const proof::ReachabilityProof& candidate) override {
++    ++commit_calls;
++    if (commit_error != proof::Errc::none) {
++      return proof::Result<proof::QuorumAuthorization>::failure(commit_error);
++    }
++    proof::QuorumAuthorization authorization;
++    authorization.intent_id = intent_id;
++    authorization.proof_digest = proof::fingerprint(candidate);
++    authorization.cluster_epoch = candidate.cluster_epoch;
++    authorization.membership_epoch = candidate.membership_epoch;
++    authorization.metadata_term = candidate.metadata_term;
++    authorization.commit_sequence = candidate.frozen_sequence + 1;
++    authorization.voter_bitmap = voter_bitmap;
++    authorization.voter_count = voter_count;
++    authorization.configuration_voters = configuration_voters;
++    authorization.quorum_size =
++        static_cast<std::uint8_t>(configuration_voters / 2U + 1U);
++    authorization.configuration_digest = bytes<32>(67);
++    return proof::Result<proof::QuorumAuthorization>::success(authorization);
++  }
++
++  proof::Result<bool> confirm_current(
++      const proof::Tombstone&, const proof::ReachabilityProof&,
++      const proof::QuorumAuthorization&) override {
++    ++confirm_calls;
++    return proof::Result<bool>::success(current);
++  }
++
++  proof::ReachabilityProof frozen;
++  proof::Errc freeze_error{proof::Errc::none};
++  proof::Errc commit_error{proof::Errc::none};
++  bool current{true};
++  std::uint64_t voter_bitmap{0b111};
++  std::uint8_t voter_count{3};
++  std::uint8_t configuration_voters{3};
++  unsigned freeze_calls{};
++  unsigned commit_calls{};
++  unsigned confirm_calls{};
++};
++
++class Target final : public proof::DeletionTarget {
++ public:
++  proof::Result<proof::DeletionReceipt> erase_once(
++      const proof::DeleteCommand& command) override {
++    ++calls;
++    if (error != proof::Errc::none) {
++      return proof::Result<proof::DeletionReceipt>::failure(error);
++    }
++    if (!receipt) {
++      ++physical_deletions;
++      receipt = proof::DeletionReceipt{
++          command.authorization.intent_id, command.tombstone.target,
++          proof::fingerprint(command.authorization), bytes<16>(44), 81,
++          proof::ReceiptOutcome::deleted};
++    } else {
++      receipt->outcome = proof::ReceiptOutcome::already_deleted;
++    }
++    auto result = *receipt;
++    if (mismatch) ++result.target.generation;
++    return proof::Result<proof::DeletionReceipt>::success(result);
++  }
++
++  proof::Errc error{proof::Errc::none};
++  bool mismatch{};
++  unsigned calls{};
++  unsigned physical_deletions{};
++  std::optional<proof::DeletionReceipt> receipt;
++};
++
++proof::FileIntentJournal journal(const std::filesystem::path& path) {
++  auto opened = proof::FileIntentJournal::open(path);
++  expect(static_cast<bool>(opened), "journal opens");
++  return std::move(opened).value();
++}
++
++void positive_case_is_reclaimed_and_receipted_once() {
++  TemporaryDirectory directory("positive");
++  const auto id = bytes<32>(7);
++  const auto dead = tombstone();
++  Metadata metadata(complete_proof(dead));
++  Target target;
++  {
++    auto state = journal(directory.path);
++    auto second = proof::FileIntentJournal::open(directory.path);
++    expect(!second && second.error().code == proof::Errc::busy,
++           "one process owns the durable intent journal at a time");
++    proof::Coordinator coordinator(state, metadata, target);
++    auto completed = coordinator.start(id, dead);
++    expect(completed && completed.value().reclaimed &&
++               completed.value().phase == proof::IntentPhase::complete,
++           "complete unreachable generation is reclaimed");
++    auto stored = state.load(id);
++    expect(stored && stored.value() &&
++               stored.value()->phase == proof::IntentPhase::complete &&
++               stored.value()->receipt.receipt_sequence == 81,
++           "authorization and deletion receipt are durable");
++    auto rollback = *stored.value();
++    rollback.phase = proof::IntentPhase::authorized;
++    rollback.receipt = {};
++    auto rejected = state.store(rollback);
++    expect(!rejected &&
++               rejected.error.code == proof::Errc::intent_conflict,
++           "the journal rejects phase rollback after a receipt");
++  }
++  {
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto replay = coordinator.resume(id);
++    expect(replay && replay.value().resumed && replay.value().reclaimed,
++           "completed intent survives restart");
++  }
++  expect(target.calls == 1 && target.physical_deletions == 1,
++         "completion retry never reaches or repeats physical deletion");
++
++  auto different = dead;
++  ++different.tombstone_sequence;
++  different.not_before_sequence = different.tombstone_sequence;
++  auto state = journal(directory.path);
++  proof::Coordinator coordinator(state, metadata, target);
++  auto conflict = coordinator.start(id, different);
++  expect(!conflict && conflict.error().code == proof::Errc::intent_conflict,
++         "an old operation id cannot be rebound by a stale retry");
++}
++
++void every_reachability_and_grace_source_fails_closed() {
++  using Mutation = std::function<void(proof::ReachabilityProof&)>;
++  const std::vector<Mutation> blockers{
++      [](auto& value) { value.snapshots.references = 1; },
++      [](auto& value) { value.open_pins.references = 1; },
++      [](auto& value) { value.directory_versions.references = 1; },
++      [](auto& value) { value.manifests.references = 1; },
++      [](auto& value) { value.locators.references = 1; },
++      [](auto& value) { value.grace_drained_epoch = value.reader_epoch - 1; },
++      [](auto& value) { value.frozen_sequence = 34; },
++  };
++  for (std::size_t index = 0; index != blockers.size(); ++index) {
++    TemporaryDirectory directory("block-" + std::to_string(index));
++    const auto dead = tombstone(static_cast<std::uint8_t>(10 + index));
++    auto candidate = complete_proof(dead);
++    blockers[index](candidate);
++    if (index == blockers.size() - 1) {
++      candidate.snapshots.checked_at_sequence = candidate.frozen_sequence;
++      candidate.open_pins.checked_at_sequence = candidate.frozen_sequence;
++      candidate.directory_versions.checked_at_sequence =
++          candidate.frozen_sequence;
++      candidate.manifests.checked_at_sequence = candidate.frozen_sequence;
++      candidate.locators.checked_at_sequence = candidate.frozen_sequence;
++    }
++    Metadata metadata(candidate);
++    Target target;
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto denied = coordinator.start(bytes<32>(static_cast<std::uint8_t>(31 + index)),
++                                    dead);
++    expect(!denied && denied.error().code == proof::Errc::incomplete_proof,
++           "reachable or ungraced candidate is denied");
++    expect(metadata.commit_calls == 0 && target.calls == 0,
++           "incomplete proof cannot become an intent authorization");
++  }
++
++  TemporaryDirectory directory("mixed-freeze");
++  const auto dead = tombstone(25);
++  auto mixed = complete_proof(dead);
++  --mixed.locators.checked_at_sequence;
++  Metadata metadata(mixed);
++  Target target;
++  auto state = journal(directory.path);
++  proof::Coordinator coordinator(state, metadata, target);
++  auto stale = coordinator.start(bytes<32>(52), dead);
++  expect(!stale && stale.error().code == proof::Errc::stale_proof &&
++             target.calls == 0,
++         "catalog scans from mixed namespace versions are rejected");
++}
++
++void quorum_membership_and_receipts_fail_closed() {
++  const auto dead = tombstone(41);
++  {
++    TemporaryDirectory directory("uncommitted");
++    Metadata metadata(complete_proof(dead));
++    metadata.commit_error = proof::Errc::quorum_rejected;
++    Target target;
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto denied = coordinator.start(bytes<32>(60), dead);
++    expect(!denied && denied.error().code == proof::Errc::quorum_rejected &&
++               target.calls == 0,
++           "an uncommitted leader request has no deletion authority");
++    auto stored = state.load(bytes<32>(60));
++    expect(stored && stored.value() &&
++               stored.value()->phase == proof::IntentPhase::prepared,
++           "failed quorum commit leaves only a non-authoritative intent");
++  }
++  {
++    TemporaryDirectory directory("minority");
++    Metadata metadata(complete_proof(dead));
++    metadata.voter_bitmap = 0b001;
++    metadata.voter_count = 1;
++    Target target;
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto denied = coordinator.start(bytes<32>(61), dead);
++    expect(!denied && denied.error().code == proof::Errc::quorum_rejected &&
++               target.calls == 0,
++           "a leader or minority cannot authorize deletion");
++  }
++  {
++    TemporaryDirectory directory("membership");
++    Metadata metadata(complete_proof(dead, 8));
++    metadata.current = false;
++    Target target;
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto stale = coordinator.start(bytes<32>(62), dead);
++    expect(!stale &&
++               stale.error().code == proof::Errc::stale_authorization &&
++               target.calls == 0,
++           "membership movement after commit stops the target");
++    metadata.frozen = complete_proof(dead, 9, 12);
++    metadata.current = true;
++    auto renewed = coordinator.resume(bytes<32>(62));
++    expect(renewed && target.physical_deletions == 1,
++           "current membership re-proves and authorizes the same intent");
++  }
++  {
++    TemporaryDirectory directory("receipt");
++    Metadata metadata(complete_proof(dead));
++    Target target;
++    target.mismatch = true;
++    auto state = journal(directory.path);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto rejected = coordinator.start(bytes<32>(63), dead);
++    expect(!rejected &&
++               rejected.error().code == proof::Errc::receipt_mismatch,
++           "a receipt for another generation is never persisted");
++  }
++}
++
++void corrupt_durable_state_is_not_interpreted_as_authority() {
++  TemporaryDirectory directory("corrupt");
++  const auto id = bytes<32>(71);
++  const auto dead = tombstone(72);
++  Metadata metadata(complete_proof(dead));
++  Target target;
++  std::filesystem::path path;
++  {
++    auto state = journal(directory.path);
++    path = state.state_path(id);
++    proof::Coordinator coordinator(state, metadata, target);
++    auto interrupted = coordinator.start(
++        id, dead, [](proof::CutPoint point) {
++          return point == proof::CutPoint::intent_durable;
++        });
++    expect(!interrupted &&
++               interrupted.error().code == proof::Errc::injected_crash,
++           "prepared intent is durable before further work");
++  }
++  std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
++  expect(static_cast<bool>(file), "durable intent file can be faulted");
++  file.seekp(120);
++  file.put(static_cast<char>(0xa5));
++  file.close();
++  auto state = journal(directory.path);
++  auto loaded = state.load(id);
++  expect(!loaded && loaded.error().code == proof::Errc::corrupt_state,
++         "checksum damage fails closed");
++  expect(target.calls == 0, "corruption cannot reach storage deletion");
++}
++
++}  // namespace
++
++int main() {
++  positive_case_is_reclaimed_and_receipted_once();
++  every_reachability_and_grace_source_fails_closed();
++  quorum_membership_and_receipts_fail_closed();
++  corrupt_durable_state_is_not_interpreted_as_authority();
++  return 0;
++}
+diff --git a/tests/fault/rebalance_gc/hfs-module.cmake b/tests/fault/rebalance_gc/hfs-module.cmake
+new file mode 100644
+index 0000000..9395cd7
+--- /dev/null
++++ b/tests/fault/rebalance_gc/hfs-module.cmake
+@@ -0,0 +1,14 @@
++hfs_add_cpp_module(
++  NAME rebalance_gc_fault
++  TYPE TEST
++  SOURCES rebalance_gc_fault_test.cc
++  MODULE_DEPENDENCIES gc_proof rebalance locator_journal
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.rebalance_gc_fault
++    PROPERTIES LABELS "cpp;fault;gc;rebalance;rebalance-GC-fault"
++               TIMEOUT 60
++  )
++endif()
+diff --git a/tests/fault/rebalance_gc/rebalance_gc_fault_test.cc b/tests/fault/rebalance_gc/rebalance_gc_fault_test.cc
+new file mode 100644
+index 0000000..4eee7b1
+--- /dev/null
++++ b/tests/fault/rebalance_gc/rebalance_gc_fault_test.cc
+@@ -0,0 +1,345 @@
++#include <harnessfs/gc/proof/proof.hpp>
++#include <harnessfs/locator/journal.hpp>
++#include <harnessfs/rebalance/rebalance.hpp>
++
++#include <array>
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <map>
++#include <optional>
++#include <string>
++#include <unistd.h>
++
++namespace {
++
++namespace gc = harnessfs::gc::proof;
++namespace locator = harnessfs::locator;
++namespace rebalance = harnessfs::rebalance;
++
++[[noreturn]] void fail(const std::string& message) {
++  std::cerr << "rebalance/GC fault failure: " << message << '\n';
++  std::exit(1);
++}
++
++void expect(bool condition, const std::string& message) {
++  if (!condition) fail(message);
++}
++
++template <std::size_t Size>
++std::array<std::uint8_t, Size> bytes(std::uint8_t seed) {
++  std::array<std::uint8_t, Size> result{};
++  for (std::size_t index = 0; index != Size; ++index) {
++    result[index] = static_cast<std::uint8_t>(seed + index * 13U);
++  }
++  return result;
++}
++
++class TemporaryDirectory {
++ public:
++  explicit TemporaryDirectory(std::string_view label) {
++    static std::atomic<std::uint64_t> serial{1};
++    path_ = std::filesystem::temp_directory_path() /
++            ("hfs-rebalance-gc-" + std::string(label) + "-" +
++             std::to_string(::getpid()) + "-" +
++             std::to_string(serial.fetch_add(1)));
++    std::filesystem::create_directories(path_);
++  }
++  ~TemporaryDirectory() {
++    std::error_code ignored;
++    std::filesystem::remove_all(path_, ignored);
++  }
++  const std::filesystem::path& path() const noexcept { return path_; }
++
++ private:
++  std::filesystem::path path_;
++};
++
++gc::Tombstone dead_object(std::uint8_t seed = 4) {
++  return {{bytes<32>(seed), 3}, 20, 24, 2};
++}
++
++gc::ReachabilityProof unreachable(const gc::Tombstone& tombstone,
++                                  std::uint64_t sequence = 30,
++                                  std::uint64_t membership = 5) {
++  gc::ReachabilityProof result;
++  result.target = tombstone.target;
++  result.tombstone_sequence = tombstone.tombstone_sequence;
++  result.cluster_epoch = tombstone.cluster_epoch;
++  result.membership_epoch = membership;
++  result.metadata_term = 9;
++  result.frozen_sequence = sequence;
++  result.reader_epoch = 11;
++  result.grace_drained_epoch = 11;
++  result.snapshots.checked_at_sequence = sequence;
++  result.open_pins.checked_at_sequence = sequence;
++  result.directory_versions.checked_at_sequence = sequence;
++  result.manifests.checked_at_sequence = sequence;
++  result.locators.checked_at_sequence = sequence;
++  result.frozen_state_digest = bytes<32>(90);
++  return result;
++}
++
++class Metadata final : public gc::MetadataQuorum {
++ public:
++  explicit Metadata(gc::ReachabilityProof proof) : proof(std::move(proof)) {}
++
++  gc::Result<gc::ReachabilityProof> freeze(const gc::Tombstone&) override {
++    return gc::Result<gc::ReachabilityProof>::success(proof);
++  }
++  gc::Result<gc::QuorumAuthorization> commit(
++      const gc::IntentId& intent_id,
++      const gc::ReachabilityProof& candidate) override {
++    gc::QuorumAuthorization result;
++    result.intent_id = intent_id;
++    result.proof_digest = gc::fingerprint(candidate);
++    result.cluster_epoch = candidate.cluster_epoch;
++    result.membership_epoch = candidate.membership_epoch;
++    result.metadata_term = candidate.metadata_term;
++    result.commit_sequence = candidate.frozen_sequence + 1;
++    result.voter_bitmap = 0b111;
++    result.voter_count = 3;
++    result.configuration_voters = 3;
++    result.quorum_size = 2;
++    result.configuration_digest = bytes<32>(66);
++    return gc::Result<gc::QuorumAuthorization>::success(result);
++  }
++  gc::Result<bool> confirm_current(
++      const gc::Tombstone&, const gc::ReachabilityProof&,
++      const gc::QuorumAuthorization&) override {
++    if (on_confirm) on_confirm();
++    return gc::Result<bool>::success(current);
++  }
++
++  gc::ReachabilityProof proof;
++  bool current{true};
++  std::function<void()> on_confirm;
++};
++
++class IdempotentTarget final : public gc::DeletionTarget {
++ public:
++  gc::Result<gc::DeletionReceipt> erase_once(
++      const gc::DeleteCommand& command) override {
++    ++calls;
++    if (!receipt_) {
++      ++physical_deletions;
++      receipt_ = gc::DeletionReceipt{
++          command.authorization.intent_id, command.tombstone.target,
++          gc::fingerprint(command.authorization), bytes<16>(42), 77,
++          gc::ReceiptOutcome::deleted};
++    } else {
++      receipt_->outcome = gc::ReceiptOutcome::already_deleted;
++    }
++    return gc::Result<gc::DeletionReceipt>::success(*receipt_);
++  }
++
++  unsigned calls{};
++  unsigned physical_deletions{};
++
++ private:
++  std::optional<gc::DeletionReceipt> receipt_;
++};
++
++gc::FileIntentJournal open_journal(const std::filesystem::path& path) {
++  auto opened = gc::FileIntentJournal::open(path);
++  expect(static_cast<bool>(opened), "GC journal reopens after simulated crash");
++  return std::move(opened).value();
++}
++
++void every_durable_cut_converges_without_double_deletion() {
++  constexpr std::array cuts{
++      gc::CutPoint::intent_durable, gc::CutPoint::proof_frozen,
++      gc::CutPoint::authorization_durable, gc::CutPoint::before_delete,
++      gc::CutPoint::target_deleted, gc::CutPoint::receipt_durable};
++  for (std::size_t index = 0; index != cuts.size(); ++index) {
++    TemporaryDirectory directory("cut-" + std::to_string(index));
++    const auto tombstone = dead_object(static_cast<std::uint8_t>(10 + index));
++    const auto id = bytes<32>(static_cast<std::uint8_t>(30 + index));
++    Metadata metadata(unreachable(tombstone));
++    IdempotentTarget target;
++    {
++      auto journal = open_journal(directory.path() / "gc");
++      gc::Coordinator coordinator(journal, metadata, target);
++      auto interrupted = coordinator.start(
++          id, tombstone, [cut = cuts[index]](gc::CutPoint point) {
++            return point == cut;
++          });
++      expect(!interrupted &&
++                 interrupted.error().code == gc::Errc::injected_crash,
++             "fault hook interrupts the selected durable boundary");
++    }
++    {
++      auto journal = open_journal(directory.path() / "gc");
++      gc::Coordinator coordinator(journal, metadata, target);
++      auto resumed = coordinator.resume(id);
++      expect(resumed && resumed.value().reclaimed && resumed.value().resumed,
++             "interrupted intent converges after restart");
++      auto replay = coordinator.resume(id);
++      expect(replay && replay.value().reclaimed,
++             "terminal retry returns the durable receipt");
++    }
++    expect(target.physical_deletions == 1,
++           "no cut point can cause two physical deletions");
++    const unsigned expected_calls =
++        cuts[index] == gc::CutPoint::target_deleted ? 2U : 1U;
++    expect(target.calls == expected_calls,
++           "only a lost target receipt repeats the idempotent target RPC");
++  }
++}
++
++locator::EncodingCandidate encoding(const locator::ObjectKey& object) {
++  locator::EncodingCandidate result;
++  result.object = object;
++  result.cluster_uuid = bytes<16>(170);
++  result.layout_epoch = 7;
++  result.extent_index = 2;
++  result.encoding_generation = 10;
++  result.data_shards = 2;
++  result.parity_shards = 1;
++  for (std::uint32_t index = 0; index != 3; ++index) {
++    locator::PhysicalShard location;
++    location.storage_node = bytes<16>(static_cast<std::uint8_t>(20 + index));
++    location.device = bytes<16>(static_cast<std::uint8_t>(40 + index));
++    location.segment_id = 100 + index;
++    location.byte_offset = 4096 + index * 512;
++    location.byte_length = 100;
++    location.shard_index = index;
++    location.payload_digest = bytes<32>(static_cast<std::uint8_t>(50 + index));
++    location.seal_sequence = 60 + index;
++    locator::DurableReceipt receipt;
++    receipt.cluster_uuid = result.cluster_uuid;
++    receipt.object_id = object.content_id;
++    receipt.data_generation = object.object_generation;
++    receipt.extent_index = result.extent_index;
++    receipt.layout_epoch = result.layout_epoch;
++    receipt.storage_node_uuid = location.storage_node;
++    receipt.device_uuid = location.device;
++    receipt.shard_index = static_cast<std::uint8_t>(index);
++    receipt.k = 2;
++    receipt.m = 1;
++    receipt.payload_length = location.byte_length;
++    receipt.payload_blake3 = location.payload_digest;
++    receipt.seal_sequence = location.seal_sequence;
++    result.shards.push_back({location, receipt});
++  }
++  return result;
++}
++
++rebalance::Plan plan_for(const locator::EncodingCandidate& source) {
++  rebalance::Plan plan;
++  plan.plan_id = bytes<32>(100);
++  plan.object = source.object;
++  plan.cluster_uuid = source.cluster_uuid;
++  plan.minimum_membership_epoch = 5;
++  plan.expected_locator_epoch = 1;
++  plan.source_encoding_generation = source.encoding_generation;
++  plan.replacement_encoding_generation = source.encoding_generation + 1;
++  plan.replacement_layout_epoch = source.layout_epoch + 1;
++  plan.extent_index = source.extent_index;
++  plan.data_shards = source.data_shards;
++  plan.parity_shards = source.parity_shards;
++  for (std::size_t index = 0; index != source.shards.size(); ++index) {
++    plan.moves.push_back(
++        {source.shards[index].location,
++         {bytes<16>(static_cast<std::uint8_t>(110 + index)),
++          bytes<16>(static_cast<std::uint8_t>(120 + index))}});
++  }
++  return plan;
++}
++
++rebalance::TopologySnapshot topology_for(const rebalance::Plan& plan) {
++  rebalance::TopologySnapshot topology;
++  topology.cluster_uuid = plan.cluster_uuid;
++  topology.membership_epoch = plan.minimum_membership_epoch;
++  for (const auto& move : plan.moves) {
++    topology.devices.push_back(
++        {move.target, 10'000, 1'000, 2'000, true, true, true, true});
++  }
++  return topology;
++}
++
++class Mover final : public rebalance::ImmutableShardMover {
++ public:
++  rebalance::Result<rebalance::VerifiedCopy> copy_and_verify(
++      const rebalance::CopyRequest& request) override {
++    rebalance::VerifiedCopy copy;
++    copy.seal.location = request.source;
++    copy.seal.location.storage_node = request.target.storage_node;
++    copy.seal.location.device = request.target.device;
++    copy.seal.location.segment_id += 1000;
++    copy.seal.location.seal_sequence += 1000;
++    copy.seal.receipt.cluster_uuid = request.cluster_uuid;
++    copy.seal.receipt.object_id = request.object.content_id;
++    copy.seal.receipt.data_generation = request.object.object_generation;
++    copy.seal.receipt.extent_index = request.extent_index;
++    copy.seal.receipt.layout_epoch = request.layout_epoch;
++    copy.seal.receipt.storage_node_uuid = request.target.storage_node;
++    copy.seal.receipt.device_uuid = request.target.device;
++    copy.seal.receipt.shard_index =
++        static_cast<std::uint8_t>(request.source.shard_index);
++    copy.seal.receipt.k = static_cast<std::uint8_t>(request.data_shards);
++    copy.seal.receipt.m = static_cast<std::uint8_t>(request.parity_shards);
++    copy.seal.receipt.payload_length = request.source.byte_length;
++    copy.seal.receipt.payload_blake3 = request.source.payload_digest;
++    copy.seal.receipt.seal_sequence = copy.seal.location.seal_sequence;
++    copy.source_digest = request.source.payload_digest;
++    copy.destination_digest = request.source.payload_digest;
++    copy.source_length = request.source.byte_length;
++    copy.destination_length = request.source.byte_length;
++    return rebalance::Result<rebalance::VerifiedCopy>::success(copy);
++  }
++};
++
++void rebalance_locator_cas_invalidates_gc_authorization() {
++  TemporaryDirectory directory("locator-race");
++  const auto tombstone = dead_object(80);
++  const locator::ObjectKey object{tombstone.target.content_id,
++                                  tombstone.target.generation};
++  const auto source = encoding(object);
++  auto locators = locator::PgLocatorJournal::open(
++      directory.path() / "locators", 0, 1);
++  expect(static_cast<bool>(locators), "locator journal opens");
++  expect(static_cast<bool>(locators.value().relocate(object, 0, source)),
++         "source locator is durable");
++  const auto plan = plan_for(source);
++  const auto topology = topology_for(plan);
++  rebalance::MemoryProgressJournal progress;
++  Mover mover;
++  rebalance::Executor executor(progress, mover, locators.value());
++
++  Metadata metadata(unreachable(tombstone));
++  metadata.current = false;
++  metadata.on_confirm = [&] {
++    const auto moved = executor.execute(plan, topology);
++    expect(moved && moved.locator_epoch == 2,
++           "real rebalance commits a new locator during GC");
++    metadata.on_confirm = {};
++  };
++  IdempotentTarget target;
++  auto journal = open_journal(directory.path() / "gc");
++  gc::Coordinator coordinator(journal, metadata, target);
++  const auto id = bytes<32>(81);
++  auto raced = coordinator.start(id, tombstone);
++  expect(!raced && raced.error().code == gc::Errc::stale_authorization &&
++             target.calls == 0,
++         "post-proof locator CAS prevents deletion");
++
++  metadata.proof = unreachable(tombstone, 31, 6);
++  metadata.proof.locators.references = 1;
++  metadata.current = true;
++  auto reachable = coordinator.resume(id);
++  expect(!reachable &&
++             reachable.error().code == gc::Errc::incomplete_proof &&
++             target.calls == 0,
++         "retry observes the rebalance locator and remains non-destructive");
++}
++
++}  // namespace
++
++int main() {
++  every_durable_cut_converges_without_double_deletion();
++  rebalance_locator_cas_invalidates_gc_authorization();
++  return 0;
++}

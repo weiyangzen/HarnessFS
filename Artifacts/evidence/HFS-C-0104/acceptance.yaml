@@ -1,0 +1,276 @@
+{
+  "acceptance": "from a new task-owned sparse 1 TiB device and fresh build, a live fuse.harnessfs mount admits the registered effective-UID-0 isolated runner, native mkdir and readdir succeed, all 8 fixed fsx seeds complete 20,000 operations each (160,000 total) with all 7 required operation classes, all 22 reviewed runnable xfstests cases, including generic/105 ACL permission semantics and generic/539 punched-hole SEEK_HOLE semantics, pass twice in exact order (44 executions) with zero skips, not-runs, failures, interruptions, missing logs, or incomplete summaries, the exact mount-smoke selector satisfies its registered oracle, restart preserves committed namespace and data, and task-created mounts and processes are fully cleaned",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "9df7e84844cfde21f3cbf6c320fa6c5f04a38d76b5a170e18ad573a7e6d72868",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "bdde114cde318015fc18cf64e351305fa57e4c16f98ef064a4a146efaeccb805",
+  "changed_canonical_product_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/client/core/mount.hpp",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/one_host/assembly.cc",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/client/core/client_core_contract_test.cc"
+  ],
+  "changed_paths": [
+    "include/harnessfs/client/core/core.hpp",
+    "include/harnessfs/client/core/mount.hpp",
+    "src/client/core/core.cc",
+    "src/client/mount/mount.cc",
+    "src/one_host/assembly.cc",
+    "tests/acceptance/m1/deployment/one_host_deployment_test.cc",
+    "tests/cpp/client/core/client_core_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0104-1786362241-f4a5924ddb",
+  "commands": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, recursive-handoff, ownership, preimage, dependency, source-snapshot, authority-compatibility, and patch-applicability verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "immutable-handoff-verification",
+      "result": "The mode-0444 immutable card matched sha256 bf61156087f2d16456c743be05f5abe5074e6ec65e3832ac05a3878ad6c2bd6a. The handoff, claim, worker result, exact patch, and worker LOC auditor matched every recursive identity and digest binding. All seven patch paths matched their canonical and stored preimages, exactly matched changed_paths, were covered by owned_paths, excluded every protected surface, and passed binary applicability. The pinned generation-10 Blueprint/spec/registry authority is explicitly compatible with the current valid authority; all dependencies remain accepted; HFS-C-0104 was [_], and final evidence plus the acceptance candidate were absent."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0104/hfs-c-0104-1786362241-f4a5924ddb/attempt-002/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0104/hfs-c-0104-1786362241-f4a5924ddb/attempt-002/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0104/hfs-c-0104-1786362241-f4a5924ddb/attempt-002/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "item-loc-budget",
+      "result": "The independent auditor reproduced the immutable worker auditor byte-for-byte at sha256 d799f77fbe7eef034cce2a346f1d53cce2b0303ba66044f3d5a7e1d472746ee0: valid=true, errors=[], additions=4557, deletions=243, total=4800, total<=planned_max 4800, and total<max_exclusive 5000."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline Controller.verify_integrated_worker_patch plus binary reverse-check>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "exact-patch-reconstruction",
+      "result": "Every one of the seven canonical paths exactly matches the immutable worker patch reconstructed from the integration preimages, including executable modes; git apply --reverse --check --binary also passed."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/master-validation/fresh-build",
+      "result": "A fresh offline C++20 configure and aggregate build completed every registered product target successfully."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/master-validation/fresh-build",
+      "result": "All 44/44 freshly configured and built C++ unit, contract, integration, property, model, POSIX self-test, storage, client-core, one-host, deployment, and build-contract tests passed with zero failures."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^mount-smoke$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "mount-smoke",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/master-validation/fresh-build",
+      "result": "The exact selector ran exactly 1/1 test, cpp.client_supervisor_contract, and satisfied the registered mount-smoke oracle."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^one-host-deployment$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "one-host-deployment",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/master-validation/fresh-build",
+      "result": "Exactly 1/1 real-FUSE deployment test passed on a process-scoped sparse 1 TiB device, proving PENDING-to-SERVING durability, namespace/data operations, clean and forced restart persistence, fail-closed missing/corrupt state, process cleanup, and zero leaked mounts."
+    },
+    {
+      "argv": [
+        "<fresh-build-root>/cpp-unit/tree/hfs_posix_profile",
+        "run",
+        "--target",
+        "<harnessfs-test-mount>",
+        "--xfstests-root",
+        "<pinned-xfstests-root>",
+        "--xfstests-config",
+        "<harnessfs-xfstests-config>",
+        "--artifacts",
+        "<fresh-artifact-root>"
+      ],
+      "artifact_summary_sha256": "b60c12b2a64005fa606ce47d70f2b72c137096bd964daef4d4c7452352a00fba",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "native_probes_sha256": "d81a9aa533797c0c38ddc869cf988dae0d4d629c914e9ae99982168f1a7ab83b",
+      "profile": "posix",
+      "resolved_artifact_root": "/work/.repair-posix-runtime2/artifacts",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/master-validation/fresh-build",
+      "resolved_target": "/work/.repair-posix-runtime2/test-mnt",
+      "resolved_xfstests_config": "/work/.validation-xfstests/hfs.config",
+      "resolved_xfstests_root": "/work/.validation-xfstests",
+      "result": "The isolated effective-UID-0 runner used new Master-owned test and scratch sparse 1 TiB devices on a live fuse.harnessfs mount. Native mkdir/readdir and all namespace, file, metadata, locking, and synchronization probes passed. Every fixed fsx seed (11, 29, 47, 71, 101, 131, 173, 211) completed all 20,000 operations A-OK, for 160,000 total, and each recorded fallocate, mapread, mapwrite, punch_hole, read, truncate, and write. The clean pinned acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509 checkout ran all 22 reviewed cases twice in exact order (44 executions), including generic/105 and generic/539, with two complete 22-test summaries and zero skips, not-runs, failures, interruptions, missing logs, or incomplete summary; summary.tsv reports status=pass.",
+      "runner_effective_uid": 0,
+      "xfstests_log_sha256": "e14839f4e40e5e796a511949651bc935e47572802184ef3636b14e2f109bbfc3"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "authority-validation",
+      "result": "Authority valid=true with errors=[] for 103 Community nodes and 295 edges; the 67-node/242-edge Enterprise successor remains sealed."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "controller-validate-only",
+      "result": "Controller valid=true with errors=[] for all 103 items, all 295 edges, topological closure, the single HFS-C-0001 root, route, caps, cadence, and embedded authority validation."
+    },
+    {
+      "argv": [
+        "/usr/bin/findmnt",
+        "<exact patch, protected surface, pending item, result absence, mount, process, container, and fixture cleanup audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "protected-surface-and-cleanup-audit",
+      "result": "The exact patch reconstruction remained valid; Blueprint and registry bytes matched their captured preimages; HFS-C-0104 remained [_]; no final evidence or acceptance candidate existed; the Master did not write the derived Gantt; all validation mounts were absent, no hfsd process remained, the unique validation container was removed, tracked pinned-xfstests inputs remained unchanged, and only task-root build, device, state, and result artifacts remained."
+    }
+  ],
+  "deliverable": "a root-compatible real fuse.harnessfs deployment whose low-level callback bridge and durable one-host namespace implement the complete registered M1 directory, metadata, file, mapping, allocation, locking, synchronization, and cleanup operation surface without host-filesystem substitution",
+  "handoff_digest": "1b95f5854f88d60e2df395ca53624b086b94e911abb93b9b427c873582519ecd",
+  "integration_card_sha256": "bf61156087f2d16456c743be05f5abe5074e6ec65e3832ac05a3878ad6c2bd6a",
+  "integration_id": "master-hfs-c-0104-1786376521-f8dd744a",
+  "item_id": "HFS-C-0104",
+  "loc_report": {
+    "additions": 4557,
+    "deletions": 243,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "planned_max": 4800,
+    "total": 4800,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0104/1786376521-f8dd744a/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "81e7746557d79b52d11062624149f0640ecfc43cb4f7a305e35e88db3f1c67fe",
+  "validated_at": "2026-08-10T16:01:53Z",
+  "validation_registry_digest": "4468179cb89510b7c337b4aa15688dd5706a74d7173fc53e81cf13169409ecf0",
+  "worker_claim_sha256": "a0d9f38d0022a4aa63340ceac7d87ae3faf5d57a2ef6399ec551bfca61b8d65e",
+  "worker_loc_auditor_sha256": "d799f77fbe7eef034cce2a346f1d53cce2b0303ba66044f3d5a7e1d472746ee0",
+  "worker_patch_sha256": "46b495541bb5b0ca21ea47a8ba794f725f42ec29d5a470bc32f68d802abd8d91",
+  "worker_result_sha256": "97a8121fed5a9399cee238565d555c9ae11336719610afe47a89808a65f3a5f7"
+}

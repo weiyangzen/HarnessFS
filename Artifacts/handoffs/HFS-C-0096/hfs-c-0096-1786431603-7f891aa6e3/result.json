@@ -1,0 +1,284 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "changed_paths": [
+    "include/harnessfs/extensions/repair/dispatcher.hpp",
+    "include/harnessfs/extensions/repair/extension.h",
+    "include/harnessfs/extensions/repair/extension.hpp",
+    "src/extensions/repair/HFS-C-0096/extension.cc",
+    "src/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc",
+    "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c",
+    "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake",
+    "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+  ],
+  "claim_id": "hfs-c-0096-1786431603-7f891aa6e3",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": ".hfs-build/card-validation-final"
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": ".hfs-build/card-validation-final"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-repair$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-repair",
+      "resolved_build_root": ".hfs-build/card-validation-final"
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^metrics-integration$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "metrics-integration",
+      "resolved_build_root": ".hfs-build/card-validation-final"
+    }
+  ],
+  "completed_at_epoch": 1786433151,
+  "item_id": "HFS-C-0096",
+  "loc_report": {
+    "additions": 1642,
+    "current_patch": {
+      "additions": 1642,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 141,
+          "deletions": 0,
+          "path": "include/harnessfs/extensions/repair/dispatcher.hpp"
+        },
+        {
+          "additions": 199,
+          "deletions": 0,
+          "path": "include/harnessfs/extensions/repair/extension.h"
+        },
+        {
+          "additions": 59,
+          "deletions": 0,
+          "path": "include/harnessfs/extensions/repair/extension.hpp"
+        },
+        {
+          "additions": 150,
+          "deletions": 0,
+          "path": "src/extensions/repair/HFS-C-0096/extension.cc"
+        },
+        {
+          "additions": 11,
+          "deletions": 0,
+          "path": "src/extensions/repair/HFS-C-0096/hfs-module.cmake"
+        },
+        {
+          "additions": 539,
+          "deletions": 0,
+          "path": "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake"
+        },
+        {
+          "additions": 55,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c"
+        },
+        {
+          "additions": 32,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake"
+        },
+        {
+          "additions": 444,
+          "deletions": 0,
+          "path": "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+        }
+      ],
+      "patch_sha256": "e2265b3c1528514bb28964d082a73486eb2607b2edd3f4eaab3cdbdaa6468a93"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1642,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 141,
+            "deletions": 0,
+            "path": "include/harnessfs/extensions/repair/dispatcher.hpp"
+          },
+          {
+            "additions": 199,
+            "deletions": 0,
+            "path": "include/harnessfs/extensions/repair/extension.h"
+          },
+          {
+            "additions": 59,
+            "deletions": 0,
+            "path": "include/harnessfs/extensions/repair/extension.hpp"
+          },
+          {
+            "additions": 150,
+            "deletions": 0,
+            "path": "src/extensions/repair/HFS-C-0096/extension.cc"
+          },
+          {
+            "additions": 11,
+            "deletions": 0,
+            "path": "src/extensions/repair/HFS-C-0096/hfs-module.cmake"
+          },
+          {
+            "additions": 539,
+            "deletions": 0,
+            "path": "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake"
+          },
+          {
+            "additions": 55,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c"
+          },
+          {
+            "additions": 32,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake"
+          },
+          {
+            "additions": 444,
+            "deletions": 0,
+            "path": "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "e2265b3c1528514bb28964d082a73486eb2607b2edd3f4eaab3cdbdaa6468a93",
+        "total": 1642
+      }
+    ],
+    "files": [
+      {
+        "additions": 141,
+        "deletions": 0,
+        "path": "include/harnessfs/extensions/repair/dispatcher.hpp"
+      },
+      {
+        "additions": 199,
+        "deletions": 0,
+        "path": "include/harnessfs/extensions/repair/extension.h"
+      },
+      {
+        "additions": 59,
+        "deletions": 0,
+        "path": "include/harnessfs/extensions/repair/extension.hpp"
+      },
+      {
+        "additions": 150,
+        "deletions": 0,
+        "path": "src/extensions/repair/HFS-C-0096/extension.cc"
+      },
+      {
+        "additions": 11,
+        "deletions": 0,
+        "path": "src/extensions/repair/HFS-C-0096/hfs-module.cmake"
+      },
+      {
+        "additions": 539,
+        "deletions": 0,
+        "path": "src/repair/scheduler_extensions/HFS-C-0096/dispatcher.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/repair/scheduler_extensions/HFS-C-0096/hfs-module.cmake"
+      },
+      {
+        "additions": 55,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/repair/HFS-C-0096/abi_c11_contract.c"
+      },
+      {
+        "additions": 32,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/repair/HFS-C-0096/hfs-module.cmake"
+      },
+      {
+        "additions": 444,
+        "deletions": 0,
+        "path": "tests/cpp/extensions/repair/HFS-C-0096/repair_extension_contract_test.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "442aa21867fa87ee47652215bc75ceaab8fe6f8450935c5183a5ae6a431331ee",
+    "planned_max": 3700,
+    "total": 1642
+  },
+  "patch_sha256": "e2265b3c1528514bb28964d082a73486eb2607b2edd3f4eaab3cdbdaa6468a93",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786431603-7f891aa6e3",
+  "schema_version": 2,
+  "spec_digest": "01b88eddd2be0c4144ffb8f0e9fbb10e6f24b6d993f90ae0339b23f975e554db",
+  "status": "self_tested",
+  "validation_registry_digest": "2bd77b7fa0dd9737ade843d9238a33bc9e0bcb48f219b04feec277264afed684"
+}

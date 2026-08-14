@@ -1,0 +1,59 @@
+{
+  "generation": 1,
+  "profiles": {
+    "item-loc-budget": {
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_execution_controller.py",
+        "finalize"
+      ],
+      "environment": {},
+      "oracle": "complete handwritten additions+deletions are below planned_max and 5000",
+      "owner": "repository baseline"
+    },
+    "planner-clean": {
+      "argv": [
+        "python3",
+        "-c",
+        "import pathlib,sys; p=[x for x in pathlib.Path('.').rglob('*') if x.name=='__pycache__' or x.suffix=='.pyc']; print(p); sys.exit(bool(p))"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "oracle": "exit 0 and no cache artifacts",
+      "owner": "repository baseline"
+    },
+    "planner-smoke": {
+      "argv": [
+        "python3",
+        "tools/hfs_plan.py",
+        "--nodes",
+        "6",
+        "--raw-tb",
+        "18",
+        "--policy",
+        "raid6"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "oracle": "exit 0 and plan-only Enterprise sizing output",
+      "owner": "repository baseline"
+    },
+    "planner-unit": {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_hfs_plan"
+      ],
+      "environment": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "oracle": "exit 0",
+      "owner": "repository baseline"
+    }
+  },
+  "schema_version": 1
+}

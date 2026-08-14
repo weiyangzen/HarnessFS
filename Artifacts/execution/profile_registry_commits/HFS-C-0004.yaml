@@ -1,0 +1,53 @@
+{
+  "acceptance_transaction_path": "m/0004/1786292761-5015b315/acceptance-transaction/transaction.json",
+  "accepted_evidence_path": "Artifacts/evidence/HFS-C-0004/acceptance.yaml",
+  "accepted_evidence_sha256": "6f327a8866d9569d2cf16d89968be539a1b40ecf44ff9ebdd2b1410b719c5875",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "616a08245b9422b8c20a98623d4fb2dbc499652e52cdef43f550b80cfc409f61",
+  "blueprint_generation": 2,
+  "claim_id": "hfs-c-0004-1786291801-13defcf25b",
+  "committed_at": "2026-08-09T16:32:02+00:00",
+  "integration_card_sha256": "3a15ce4e4dc738a9b84f1855e56be77fed5c6bc0e8425f62a6a89ab5f092ccbe",
+  "integration_id": "master-hfs-c-0004-1786292761-5015b315",
+  "item_id": "HFS-C-0004",
+  "new_registry_digest": "7acc5172bc70a481d810c49d7bc3d22b34d998b3f0c20208ff1861b28a905166",
+  "old_registry_digest": "0ea09a7fdeef8aaf249e9312434f3a46c0091aa0b3236590e3c471f2f995c7fd",
+  "profile_entries": {
+    "codec-property": {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "codec-property"
+      ],
+      "artifact_policy": "reads the registered cpp-unit build beneath <fresh-build-root>/cpp-unit and writes only CTest logs there; source-tree bytes remain unchanged",
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "fixtures": [
+        "registered cpp-unit profile output at <fresh-build-root>/cpp-unit/tree",
+        "include/harnessfs/codec/codec.hpp",
+        "src/codec/**",
+        "tests/cpp/codec/mock_isa_l.cc",
+        "tests/property/codec/codec_property_test.cc",
+        "tests/property/codec/hfs-module.cmake"
+      ],
+      "oracle": "exit 0; exactly the codec-property labeled test passes 256 generated payload cases over REP2, REP3, and all COLD k=2..4/m=1..2 geometries, recovering exact verified bytes for every allowed erasure/corruption assignment and rejecting unverified bytes",
+      "producer": "HFS-C-0004"
+    }
+  },
+  "profile_names": [
+    "codec-property"
+  ],
+  "record_digest": "42c5f972a3a591ca4c5cd6ee07963b3bf9f8c4fae8127a3c57ee358d52e51962",
+  "registry_after_sha256": "7482384ed36f407b6471a28ee870d92e61736b88bb804d611e593fdbe59394ff",
+  "registry_before_sha256": "28ebfaf85f2c16df8af4b2b8da88d6dfe3469a74287ce9ad84f905205f637f62",
+  "schema_version": 1,
+  "spec_digest": "ce497f92c0327f4773890475eff0eaccece911c92884d72989bb5b7df6af58aa",
+  "status": "committed"
+}

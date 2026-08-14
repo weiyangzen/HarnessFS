@@ -1,0 +1,1782 @@
+diff --git a/include/harnessfs/store/index/index.hpp b/include/harnessfs/store/index/index.hpp
+new file mode 100644
+index 0000000..fa24d52
+--- /dev/null
++++ b/include/harnessfs/store/index/index.hpp
+@@ -0,0 +1,145 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <harnessfs/store/segment/segment.hpp>
++
++namespace harnessfs::store::index {
++
++enum class IndexErrc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  already_indexed,
++  not_found,
++  io_error,
++  corrupt_checkpoint,
++  corrupt_wal,
++  unsupported_version,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(IndexErrc error) noexcept {
++  switch (error) {
++    case IndexErrc::none: return "none";
++    case IndexErrc::invalid_argument: return "invalid_argument";
++    case IndexErrc::already_indexed: return "already_indexed";
++    case IndexErrc::not_found: return "not_found";
++    case IndexErrc::io_error: return "io_error";
++    case IndexErrc::corrupt_checkpoint: return "corrupt_checkpoint";
++    case IndexErrc::corrupt_wal: return "corrupt_wal";
++    case IndexErrc::unsupported_version: return "unsupported_version";
++    case IndexErrc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct IndexError {
++  IndexErrc code{IndexErrc::none};
++  int system_error{};
++  std::uint64_t offset{};
++  friend constexpr bool operator==(const IndexError&, const IndexError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(IndexErrc code, int system_error = 0,
++                        std::uint64_t offset = 0) {
++    Result result;
++    result.error_ = {code, system_error, offset};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept { return value_.has_value(); }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const IndexError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  IndexError error_{};
++};
++
++struct Status {
++  IndexError error{};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == IndexErrc::none;
++  }
++};
++
++struct Location {
++  std::uint64_t segment_id{};
++  segment::RecordLocator record{};
++  friend constexpr bool operator==(const Location&, const Location&) = default;
++};
++
++struct IndexLimits {
++  std::size_t maximum_entries{4'000'000};
++  std::size_t maximum_segments{1'000'000};
++  std::size_t maximum_wal_transaction_bytes{128U * 1024U * 1024U};
++};
++
++struct OpenInfo {
++  bool checkpoint_loaded{};
++  bool torn_wal_tail_discarded{};
++  std::uint64_t wal_transactions_replayed{};
++};
++
++// DurableIndex is a single-writer locator table. Each segment commit reaches
++// fdatasync in the WAL before becoming visible in memory. A checkpoint is
++// written to a temporary file, fdatasynced, atomically renamed, and followed
++// by a directory fsync before the covered WAL is discarded.
++class DurableIndex {
++ public:
++  DurableIndex() noexcept;
++  ~DurableIndex();
++  DurableIndex(DurableIndex&&) noexcept;
++  DurableIndex& operator=(DurableIndex&&) noexcept;
++  DurableIndex(const DurableIndex&) = delete;
++  DurableIndex& operator=(const DurableIndex&) = delete;
++
++  [[nodiscard]] static Result<DurableIndex> open(
++      const std::filesystem::path& state_directory,
++      IndexLimits limits = {});
++
++  // A commit describes the complete validated footer index of one immutable
++  // segment. Higher segment ids win duplicate record identities, making a
++  // cleaner copy deterministic during both WAL replay and full rebuild.
++  [[nodiscard]] Status commit_segment(
++      std::uint64_t segment_id,
++      std::span<const segment::RecordLocator> records);
++
++  // Forget is used only after no live locator points at the segment. If live
++  // locators remain, they are removed rather than left dangling.
++  [[nodiscard]] Status forget_segment(std::uint64_t segment_id);
++  [[nodiscard]] Status checkpoint();
++
++  [[nodiscard]] Result<Location> lookup(const segment::RecordId& id) const;
++  [[nodiscard]] std::vector<Location> entries() const;
++  [[nodiscard]] std::vector<std::uint64_t> segments() const;
++  [[nodiscard]] std::size_t size() const noexcept;
++  [[nodiscard]] std::uint64_t generation() const noexcept;
++  [[nodiscard]] const OpenInfo& open_info() const noexcept;
++  [[nodiscard]] const std::filesystem::path& state_directory() const noexcept;
++
++ private:
++  struct Impl;
++  explicit DurableIndex(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::store::index
+diff --git a/include/harnessfs/store/recovery/recovery.hpp b/include/harnessfs/store/recovery/recovery.hpp
+new file mode 100644
+index 0000000..0420c24
+--- /dev/null
++++ b/include/harnessfs/store/recovery/recovery.hpp
+@@ -0,0 +1,141 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include <harnessfs/store/index/index.hpp>
++#include <harnessfs/store/segment/segment.hpp>
++
++namespace harnessfs::store::recovery {
++
++enum class RecoveryErrc : std::uint8_t {
++  none = 0,
++  invalid_argument,
++  not_found,
++  already_indexed,
++  io_error,
++  corrupt_checkpoint,
++  corrupt_wal,
++  corrupt_segment,
++  missing_segment,
++  unsupported_version,
++  resource_limit,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(RecoveryErrc error) noexcept {
++  switch (error) {
++    case RecoveryErrc::none: return "none";
++    case RecoveryErrc::invalid_argument: return "invalid_argument";
++    case RecoveryErrc::not_found: return "not_found";
++    case RecoveryErrc::already_indexed: return "already_indexed";
++    case RecoveryErrc::io_error: return "io_error";
++    case RecoveryErrc::corrupt_checkpoint: return "corrupt_checkpoint";
++    case RecoveryErrc::corrupt_wal: return "corrupt_wal";
++    case RecoveryErrc::corrupt_segment: return "corrupt_segment";
++    case RecoveryErrc::missing_segment: return "missing_segment";
++    case RecoveryErrc::unsupported_version: return "unsupported_version";
++    case RecoveryErrc::resource_limit: return "resource_limit";
++  }
++  return "unknown";
++}
++
++struct RecoveryError {
++  RecoveryErrc code{RecoveryErrc::none};
++  int system_error{};
++  std::uint64_t detail{};
++  friend constexpr bool operator==(const RecoveryError&,
++                                   const RecoveryError&) = default;
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(RecoveryErrc code, int system_error = 0,
++                        std::uint64_t detail = 0) {
++    Result result;
++    result.error_ = {code, system_error, detail};
++    return result;
++  }
++  [[nodiscard]] explicit operator bool() const noexcept { return value_.has_value(); }
++  [[nodiscard]] bool has_value() const noexcept { return value_.has_value(); }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] const RecoveryError& error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  RecoveryError error_{};
++};
++
++struct Status {
++  RecoveryError error{};
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error.code == RecoveryErrc::none;
++  }
++};
++
++struct RecoveryLimits {
++  index::IndexLimits index_limits{};
++  std::size_t maximum_segments_scanned{1'000'000};
++  std::size_t maximum_records_per_segment{1'600'000};
++  std::size_t maximum_records_scanned{4'000'000};
++  bool checkpoint_after_scan{true};
++};
++
++struct RecoveryInfo {
++  bool checkpoint_restored{};
++  bool torn_wal_tail_discarded{};
++  std::uint64_t wal_transactions_replayed{};
++  std::size_t segments_scanned{};
++  std::size_t records_scanned{};
++  std::size_t peak_scan_records{};
++};
++
++// RestartStore restores the durable table, then scans only sealed segments not
++// present in its durable catalog. A scan holds one fixed-size segment footer
++// index at a time and refuses caller-configured segment, record, and aggregate
++// limits before committing any records from that segment.
++class RestartStore {
++ public:
++  RestartStore() noexcept;
++  ~RestartStore();
++  RestartStore(RestartStore&&) noexcept;
++  RestartStore& operator=(RestartStore&&) noexcept;
++  RestartStore(const RestartStore&) = delete;
++  RestartStore& operator=(const RestartStore&) = delete;
++
++  [[nodiscard]] static Result<RestartStore> open(
++      const std::filesystem::path& segment_directory,
++      const std::filesystem::path& state_directory,
++      RecoveryLimits limits = {});
++
++  // Admit validates a newly sealed segment from headers through footer before
++  // the WAL can publish any of its locators.
++  [[nodiscard]] Status admit(const std::filesystem::path& sealed_segment);
++  [[nodiscard]] Status checkpoint();
++  [[nodiscard]] Result<index::Location> lookup(
++      const segment::RecordId& id) const;
++  [[nodiscard]] Result<segment::Bytes> read(const segment::RecordId& id) const;
++  [[nodiscard]] std::vector<index::Location> entries() const;
++  [[nodiscard]] std::size_t size() const noexcept;
++  [[nodiscard]] const RecoveryInfo& recovery_info() const noexcept;
++
++ private:
++  struct Impl;
++  explicit RestartStore(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::store::recovery
+diff --git a/src/store/index/hfs-module.cmake b/src/store/index/hfs-module.cmake
+new file mode 100644
+index 0000000..e04ed34
+--- /dev/null
++++ b/src/store/index/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME store_index
++    TYPE STATIC_LIBRARY
++    SOURCES index.cc
++    MODULE_DEPENDENCIES store_segment
++  )
++  target_include_directories(
++    hfs_store_index
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/store/index/index.cc b/src/store/index/index.cc
+new file mode 100644
+index 0000000..f8ac7dc
+--- /dev/null
++++ b/src/store/index/index.cc
+@@ -0,0 +1,634 @@
++#include <harnessfs/store/index/index.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <filesystem>
++#include <limits>
++#include <memory>
++#include <span>
++#include <string>
++#include <system_error>
++#include <unordered_map>
++#include <unordered_set>
++#include <utility>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace harnessfs::store::index {
++namespace {
++
++using Byte = segment::Byte;
++constexpr std::array<Byte, 4> kCheckpointMagic{'H', 'F', 'I', 'C'};
++constexpr std::array<Byte, 4> kWalMagic{'H', 'F', 'I', 'W'};
++constexpr std::uint16_t kVersion = 1;
++constexpr std::size_t kHeaderSize = 64;
++constexpr std::size_t kWalEntrySize = 56;
++constexpr std::size_t kCheckpointEntrySize = 64;
++constexpr std::size_t kChecksumOffset = 60;
++constexpr std::uint32_t kCommitSegment = 1;
++constexpr std::uint32_t kForgetSegment = 2;
++
++class FileDescriptor {
++ public:
++  FileDescriptor() = default;
++  explicit FileDescriptor(int descriptor) : descriptor_(descriptor) {}
++  ~FileDescriptor() { if (descriptor_ >= 0) ::close(descriptor_); }
++  FileDescriptor(FileDescriptor&& other) noexcept
++      : descriptor_(std::exchange(other.descriptor_, -1)) {}
++  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
++    if (this != &other) {
++      if (descriptor_ >= 0) ::close(descriptor_);
++      descriptor_ = std::exchange(other.descriptor_, -1);
++    }
++    return *this;
++  }
++  FileDescriptor(const FileDescriptor&) = delete;
++  FileDescriptor& operator=(const FileDescriptor&) = delete;
++  [[nodiscard]] int get() const noexcept { return descriptor_; }
++  [[nodiscard]] explicit operator bool() const noexcept { return descriptor_ >= 0; }
++
++ private:
++  int descriptor_{-1};
++};
++
++struct IdHash {
++  std::size_t operator()(const segment::RecordId& id) const noexcept {
++    std::size_t hash = 1469598103934665603ULL;
++    for (Byte value : id) {
++      hash ^= value;
++      hash *= 1099511628211ULL;
++    }
++    return hash;
++  }
++};
++
++void put_u16(std::span<Byte> output, std::size_t offset, std::uint16_t value) {
++  output[offset] = static_cast<Byte>(value);
++  output[offset + 1] = static_cast<Byte>(value >> 8U);
++}
++void put_u32(std::span<Byte> output, std::size_t offset, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++void put_u64(std::span<Byte> output, std::size_t offset, std::uint64_t value) {
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    output[offset++] = static_cast<Byte>(value >> shift);
++  }
++}
++std::uint16_t get_u16(std::span<const Byte> input, std::size_t offset) {
++  return static_cast<std::uint16_t>(input[offset]) |
++         static_cast<std::uint16_t>(input[offset + 1]) << 8U;
++}
++std::uint32_t get_u32(std::span<const Byte> input, std::size_t offset) {
++  std::uint32_t value = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++std::uint64_t get_u64(std::span<const Byte> input, std::size_t offset) {
++  std::uint64_t value = 0;
++  for (unsigned shift = 0; shift != 64; shift += 8) {
++    value |= static_cast<std::uint64_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++std::uint32_t crc32c(std::span<const Byte> input) noexcept {
++  std::uint32_t crc = 0xffff'ffffU;
++  for (Byte value : input) {
++    crc ^= value;
++    for (unsigned bit = 0; bit != 8; ++bit) {
++      const std::uint32_t mask = 0U - (crc & 1U);
++      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
++    }
++  }
++  return ~crc;
++}
++bool read_exact(int descriptor, std::span<Byte> output, std::uint64_t offset) {
++  std::size_t done = 0;
++  while (done != output.size()) {
++    const auto result = ::pread(descriptor, output.data() + done,
++                                output.size() - done,
++                                static_cast<off_t>(offset + done));
++    if (result < 0 && errno == EINTR) continue;
++    if (result <= 0) return false;
++    done += static_cast<std::size_t>(result);
++  }
++  return true;
++}
++bool write_exact(int descriptor, std::span<const Byte> input,
++                 std::uint64_t offset) {
++  std::size_t done = 0;
++  while (done != input.size()) {
++    const auto result = ::pwrite(descriptor, input.data() + done,
++                                 input.size() - done,
++                                 static_cast<off_t>(offset + done));
++    if (result < 0 && errno == EINTR) continue;
++    if (result <= 0) return false;
++    done += static_cast<std::size_t>(result);
++  }
++  return true;
++}
++bool zero_id(const segment::RecordId& id) {
++  return std::all_of(id.begin(), id.end(), [](Byte value) { return value == 0; });
++}
++bool valid_record(const segment::RecordLocator& record) {
++  if (zero_id(record.id) || record.payload_length == 0 ||
++      record.payload_length > segment::kMaximumRecordSize ||
++      record.header_offset < segment::kSegmentHeaderSize ||
++      record.header_offset >
++          segment::kMaximumSegmentSize - segment::kRecordHeaderSize ||
++      record.payload_offset != record.header_offset + segment::kRecordHeaderSize) {
++    return false;
++  }
++  return record.payload_offset <= segment::kMaximumSegmentSize -
++                                      segment::kRecordFooterSize -
++                                      record.payload_length;
++}
++std::array<Byte, kWalEntrySize> encode_wal_entry(
++    const segment::RecordLocator& record) {
++  std::array<Byte, kWalEntrySize> output{};
++  std::copy(record.id.begin(), record.id.end(), output.begin());
++  put_u64(output, 32, record.header_offset);
++  put_u64(output, 40, record.payload_offset);
++  put_u32(output, 48, record.payload_length);
++  put_u32(output, 52, record.sequence);
++  return output;
++}
++segment::RecordLocator decode_wal_entry(std::span<const Byte> input) {
++  segment::RecordLocator record;
++  std::copy_n(input.begin(), record.id.size(), record.id.begin());
++  record.header_offset = get_u64(input, 32);
++  record.payload_offset = get_u64(input, 40);
++  record.payload_length = get_u32(input, 48);
++  record.sequence = get_u32(input, 52);
++  return record;
++}
++
++}  // namespace
++
++struct DurableIndex::Impl {
++  std::filesystem::path directory;
++  IndexLimits limits;
++  FileDescriptor wal;
++  std::unordered_map<segment::RecordId, Location, IdHash> entries;
++  std::unordered_set<std::uint64_t> segments;
++  std::uint64_t generation{};
++  OpenInfo info;
++  bool wal_healthy{true};
++
++  [[nodiscard]] Status fail(IndexErrc code, int system_error = 0,
++                            std::uint64_t offset = 0) const {
++    return {{code, system_error, offset}};
++  }
++
++  void apply_commit(std::uint64_t segment_id,
++                    std::span<const segment::RecordLocator> records) {
++    segments.insert(segment_id);
++    for (const auto& record : records) {
++      auto found = entries.find(record.id);
++      if (found == entries.end() || found->second.segment_id < segment_id) {
++        entries[record.id] = {segment_id, record};
++      }
++    }
++  }
++
++  void apply_forget(std::uint64_t segment_id) {
++    segments.erase(segment_id);
++    for (auto iterator = entries.begin(); iterator != entries.end();) {
++      if (iterator->second.segment_id == segment_id) {
++        iterator = entries.erase(iterator);
++      } else {
++        ++iterator;
++      }
++    }
++  }
++
++  [[nodiscard]] Status append_transaction(
++      std::uint32_t operation, std::uint64_t segment_id,
++      std::span<const segment::RecordLocator> records) {
++    if (!wal_healthy) return fail(IndexErrc::io_error, EIO);
++    if (generation == std::numeric_limits<std::uint64_t>::max()) {
++      return fail(IndexErrc::resource_limit);
++    }
++    std::vector<Byte> payload(records.size() * kWalEntrySize);
++    for (std::size_t index = 0; index != records.size(); ++index) {
++      const auto encoded = encode_wal_entry(records[index]);
++      std::copy(encoded.begin(), encoded.end(),
++                payload.begin() + static_cast<std::ptrdiff_t>(index * kWalEntrySize));
++    }
++    std::array<Byte, kHeaderSize> header{};
++    std::copy(kWalMagic.begin(), kWalMagic.end(), header.begin());
++    put_u16(header, 4, kVersion);
++    put_u16(header, 6, kHeaderSize);
++    put_u64(header, 8, generation + 1);
++    put_u32(header, 16, operation);
++    put_u32(header, 20, static_cast<std::uint32_t>(records.size()));
++    put_u64(header, 24, segment_id);
++    put_u64(header, 32, payload.size());
++    put_u32(header, 40, crc32c(payload));
++    put_u32(header, kChecksumOffset,
++            crc32c(std::span<const Byte>(header).first(kChecksumOffset)));
++
++    struct stat metadata {};
++    if (::fstat(wal.get(), &metadata) != 0) return fail(IndexErrc::io_error, errno);
++    const auto offset = static_cast<std::uint64_t>(metadata.st_size);
++    if (!write_exact(wal.get(), header, offset) ||
++        !write_exact(wal.get(), payload, offset + header.size()) ||
++        ::fdatasync(wal.get()) != 0) {
++      wal_healthy = false;
++      return fail(IndexErrc::io_error, errno, offset);
++    }
++    ++generation;
++    return {};
++  }
++
++  [[nodiscard]] Status validate_commit(
++      std::uint64_t segment_id,
++      std::span<const segment::RecordLocator> records) const {
++    if (segment_id == 0 || records.empty()) return fail(IndexErrc::invalid_argument);
++    if (segments.contains(segment_id)) return fail(IndexErrc::already_indexed);
++    if (records.size() > limits.maximum_entries ||
++        records.size() > std::numeric_limits<std::uint32_t>::max() ||
++        records.size() > limits.maximum_wal_transaction_bytes / kWalEntrySize ||
++        segments.size() >= limits.maximum_segments) {
++      return fail(IndexErrc::resource_limit);
++    }
++    std::unordered_set<segment::RecordId, IdHash> ids;
++    std::unordered_set<std::uint32_t> sequences;
++    ids.reserve(records.size());
++    sequences.reserve(records.size());
++    for (const auto& record : records) {
++      if (!valid_record(record) || !ids.insert(record.id).second ||
++          !sequences.insert(record.sequence).second) {
++        return fail(IndexErrc::invalid_argument);
++      }
++    }
++    std::size_t new_entries = 0;
++    for (const auto& id : ids) {
++      if (!entries.contains(id)) ++new_entries;
++    }
++    if (new_entries > limits.maximum_entries - entries.size()) {
++      return fail(IndexErrc::resource_limit);
++    }
++    return {};
++  }
++};
++
++namespace {
++
++IndexError checkpoint_error(IndexErrc code, int system_error = 0,
++                            std::uint64_t offset = 0) {
++  return {code, system_error, offset};
++}
++
++template <class Implementation>
++IndexError load_checkpoint(Implementation& implementation) {
++  const auto path = implementation.directory / "segment-index.checkpoint";
++  const int raw = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (raw < 0) {
++    return errno == ENOENT ? IndexError{} : checkpoint_error(IndexErrc::io_error, errno);
++  }
++  FileDescriptor descriptor(raw);
++  struct stat metadata {};
++  if (::fstat(raw, &metadata) != 0) return checkpoint_error(IndexErrc::io_error, errno);
++  if (!S_ISREG(metadata.st_mode) || metadata.st_size < static_cast<off_t>(kHeaderSize)) {
++    return checkpoint_error(IndexErrc::corrupt_checkpoint);
++  }
++  std::array<Byte, kHeaderSize> header{};
++  if (!read_exact(raw, header, 0)) return checkpoint_error(IndexErrc::io_error, errno);
++  if (!std::equal(kCheckpointMagic.begin(), kCheckpointMagic.end(), header.begin()) ||
++      get_u32(header, kChecksumOffset) !=
++          crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
++    return checkpoint_error(IndexErrc::corrupt_checkpoint);
++  }
++  if (get_u16(header, 4) != kVersion) {
++    return checkpoint_error(IndexErrc::unsupported_version, 0, 4);
++  }
++  if (get_u16(header, 6) != kHeaderSize) {
++    return checkpoint_error(IndexErrc::corrupt_checkpoint, 0, 6);
++  }
++  const auto generation = get_u64(header, 8);
++  const auto segment_count = get_u64(header, 16);
++  const auto entry_count = get_u64(header, 24);
++  const auto segment_bytes = get_u64(header, 32);
++  const auto entry_bytes = get_u64(header, 40);
++  if (segment_count > implementation.limits.maximum_segments ||
++      entry_count > implementation.limits.maximum_entries) {
++    return checkpoint_error(IndexErrc::resource_limit);
++  }
++  if (segment_count > std::numeric_limits<std::uint64_t>::max() / 8 ||
++      entry_count > std::numeric_limits<std::uint64_t>::max() /
++                        kCheckpointEntrySize ||
++      segment_bytes != segment_count * 8 ||
++      entry_bytes != entry_count * kCheckpointEntrySize ||
++      segment_bytes > std::numeric_limits<std::uint64_t>::max() - entry_bytes ||
++      segment_bytes + entry_bytes !=
++          static_cast<std::uint64_t>(metadata.st_size) - kHeaderSize) {
++    return checkpoint_error(IndexErrc::corrupt_checkpoint);
++  }
++  std::vector<Byte> payload(static_cast<std::size_t>(segment_bytes + entry_bytes));
++  if (!read_exact(raw, payload, kHeaderSize)) return checkpoint_error(IndexErrc::io_error, errno);
++  if (get_u32(header, 48) != crc32c(payload)) {
++    return checkpoint_error(IndexErrc::corrupt_checkpoint, 0, kHeaderSize);
++  }
++  for (std::size_t index = 0; index != segment_count; ++index) {
++    const auto id = get_u64(payload, index * 8);
++    if (id == 0 || !implementation.segments.insert(id).second) {
++      return checkpoint_error(IndexErrc::corrupt_checkpoint,
++                              0, kHeaderSize + index * 8);
++    }
++  }
++  for (std::size_t index = 0; index != entry_count; ++index) {
++    const auto offset = static_cast<std::size_t>(segment_bytes) +
++                        index * kCheckpointEntrySize;
++    auto bytes = std::span<const Byte>(payload).subspan(offset, kCheckpointEntrySize);
++    segment::RecordLocator record = decode_wal_entry(bytes.first(kWalEntrySize));
++    const auto segment_id = get_u64(bytes, 56);
++    if (!valid_record(record) || !implementation.segments.contains(segment_id) ||
++        !implementation.entries.emplace(record.id, Location{segment_id, record}).second) {
++      return checkpoint_error(IndexErrc::corrupt_checkpoint, 0,
++                              kHeaderSize + offset);
++    }
++  }
++  implementation.generation = generation;
++  implementation.info.checkpoint_loaded = true;
++  return {};
++}
++
++template <class Implementation>
++IndexError replay_wal(Implementation& implementation) {
++  struct stat metadata {};
++  if (::fstat(implementation.wal.get(), &metadata) != 0) {
++    return {IndexErrc::io_error, errno, 0};
++  }
++  const auto size = static_cast<std::uint64_t>(metadata.st_size);
++  std::uint64_t offset = 0;
++  std::uint64_t previous_wal_generation = 0;
++  while (offset != size) {
++    if (size - offset < kHeaderSize) {
++      if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
++          ::fdatasync(implementation.wal.get()) != 0) {
++        return {IndexErrc::io_error, errno, offset};
++      }
++      implementation.info.torn_wal_tail_discarded = true;
++      break;
++    }
++    std::array<Byte, kHeaderSize> header{};
++    if (!read_exact(implementation.wal.get(), header, offset)) {
++      return {IndexErrc::io_error, errno, offset};
++    }
++    if (!std::equal(kWalMagic.begin(), kWalMagic.end(), header.begin()) ||
++        get_u32(header, kChecksumOffset) !=
++            crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
++      return {IndexErrc::corrupt_wal, 0, offset};
++    }
++    if (get_u16(header, 4) != kVersion) {
++      return {IndexErrc::unsupported_version, 0, offset + 4};
++    }
++    const auto wal_generation = get_u64(header, 8);
++    const auto operation = get_u32(header, 16);
++    const auto record_count = get_u32(header, 20);
++    const auto segment_id = get_u64(header, 24);
++    const auto payload_size = get_u64(header, 32);
++    if (get_u16(header, 6) != kHeaderSize || segment_id == 0 ||
++        (operation != kCommitSegment && operation != kForgetSegment) ||
++        payload_size != static_cast<std::uint64_t>(record_count) * kWalEntrySize ||
++        payload_size > implementation.limits.maximum_wal_transaction_bytes ||
++        record_count > implementation.limits.maximum_entries ||
++        (operation == kCommitSegment && record_count == 0) ||
++        (operation == kForgetSegment && record_count != 0)) {
++      return {IndexErrc::corrupt_wal, 0, offset};
++    }
++    if (previous_wal_generation != 0 && wal_generation != previous_wal_generation + 1) {
++      return {IndexErrc::corrupt_wal, 0, offset + 8};
++    }
++    previous_wal_generation = wal_generation;
++    if (payload_size > size - offset - kHeaderSize) {
++      if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
++          ::fdatasync(implementation.wal.get()) != 0) {
++        return {IndexErrc::io_error, errno, offset};
++      }
++      implementation.info.torn_wal_tail_discarded = true;
++      break;
++    }
++    std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
++    if (!read_exact(implementation.wal.get(), payload, offset + kHeaderSize)) {
++      return {IndexErrc::io_error, errno, offset + kHeaderSize};
++    }
++    if (get_u32(header, 40) != crc32c(payload)) {
++      return {IndexErrc::corrupt_wal, 0, offset + kHeaderSize};
++    }
++    std::vector<segment::RecordLocator> records(record_count);
++    std::unordered_set<segment::RecordId, IdHash> ids;
++    std::unordered_set<std::uint32_t> sequences;
++    for (std::size_t index = 0; index != records.size(); ++index) {
++      records[index] = decode_wal_entry(
++          std::span<const Byte>(payload).subspan(index * kWalEntrySize, kWalEntrySize));
++      if (!valid_record(records[index]) || !ids.insert(records[index].id).second ||
++          !sequences.insert(records[index].sequence).second) {
++        return {IndexErrc::corrupt_wal, 0,
++                offset + kHeaderSize + index * kWalEntrySize};
++      }
++    }
++    if (wal_generation > implementation.generation) {
++      if (wal_generation != implementation.generation + 1) {
++        return {IndexErrc::corrupt_wal, 0, offset + 8};
++      }
++      if (operation == kCommitSegment) {
++        std::size_t new_entries = 0;
++        for (const auto& record : records) {
++          if (!implementation.entries.contains(record.id)) ++new_entries;
++        }
++        if (implementation.segments.contains(segment_id) ||
++            implementation.segments.size() >= implementation.limits.maximum_segments ||
++            new_entries > implementation.limits.maximum_entries -
++                              implementation.entries.size()) {
++          return {IndexErrc::corrupt_wal, 0, offset};
++        }
++        implementation.apply_commit(segment_id, records);
++      } else {
++        implementation.apply_forget(segment_id);
++      }
++      implementation.generation = wal_generation;
++      ++implementation.info.wal_transactions_replayed;
++    }
++    offset += kHeaderSize + payload_size;
++  }
++  return {};
++}
++
++}  // namespace
++
++DurableIndex::DurableIndex() noexcept = default;
++DurableIndex::~DurableIndex() = default;
++DurableIndex::DurableIndex(DurableIndex&&) noexcept = default;
++DurableIndex& DurableIndex::operator=(DurableIndex&&) noexcept = default;
++DurableIndex::DurableIndex(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<DurableIndex> DurableIndex::open(const std::filesystem::path& directory,
++                                        IndexLimits limits) {
++  if (directory.empty() || limits.maximum_entries == 0 ||
++      limits.maximum_segments == 0 ||
++      limits.maximum_wal_transaction_bytes < kWalEntrySize) {
++    return Result<DurableIndex>::failure(IndexErrc::invalid_argument);
++  }
++  std::error_code filesystem_error;
++  std::filesystem::create_directories(directory, filesystem_error);
++  if (filesystem_error) {
++    return Result<DurableIndex>::failure(IndexErrc::io_error,
++                                         filesystem_error.value());
++  }
++  auto implementation = std::make_unique<Impl>();
++  implementation->directory = directory;
++  implementation->limits = limits;
++  if (auto error = load_checkpoint(*implementation); error.code != IndexErrc::none) {
++    return Result<DurableIndex>::failure(error.code, error.system_error, error.offset);
++  }
++  const auto wal_path = directory / "segment-index.wal";
++  implementation->wal = FileDescriptor(
++      ::open(wal_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
++  if (!implementation->wal) {
++    return Result<DurableIndex>::failure(IndexErrc::io_error, errno);
++  }
++  if (auto error = replay_wal(*implementation); error.code != IndexErrc::none) {
++    return Result<DurableIndex>::failure(error.code, error.system_error, error.offset);
++  }
++  return Result<DurableIndex>::success(
++      DurableIndex(std::move(implementation)));
++}
++
++Status DurableIndex::commit_segment(
++    std::uint64_t segment_id,
++    std::span<const segment::RecordLocator> records) {
++  if (!impl_) return {{IndexErrc::invalid_argument, 0, 0}};
++  if (auto status = impl_->validate_commit(segment_id, records); !status) return status;
++  if (auto status = impl_->append_transaction(kCommitSegment, segment_id, records);
++      !status) return status;
++  impl_->apply_commit(segment_id, records);
++  return {};
++}
++
++Status DurableIndex::forget_segment(std::uint64_t segment_id) {
++  if (!impl_ || segment_id == 0) return {{IndexErrc::invalid_argument, 0, 0}};
++  if (!impl_->segments.contains(segment_id)) return {{IndexErrc::not_found, 0, 0}};
++  if (auto status = impl_->append_transaction(kForgetSegment, segment_id, {});
++      !status) return status;
++  impl_->apply_forget(segment_id);
++  return {};
++}
++
++Status DurableIndex::checkpoint() {
++  if (!impl_) return {{IndexErrc::invalid_argument, 0, 0}};
++  std::vector<std::uint64_t> segment_ids(impl_->segments.begin(), impl_->segments.end());
++  std::sort(segment_ids.begin(), segment_ids.end());
++  auto locations = entries();
++  std::vector<Byte> payload(segment_ids.size() * 8 +
++                            locations.size() * kCheckpointEntrySize);
++  for (std::size_t index = 0; index != segment_ids.size(); ++index) {
++    put_u64(payload, index * 8, segment_ids[index]);
++  }
++  const auto entries_offset = segment_ids.size() * 8;
++  for (std::size_t index = 0; index != locations.size(); ++index) {
++    auto output = std::span<Byte>(payload).subspan(
++        entries_offset + index * kCheckpointEntrySize, kCheckpointEntrySize);
++    const auto encoded = encode_wal_entry(locations[index].record);
++    std::copy(encoded.begin(), encoded.end(), output.begin());
++    put_u64(output, 56, locations[index].segment_id);
++  }
++  std::array<Byte, kHeaderSize> header{};
++  std::copy(kCheckpointMagic.begin(), kCheckpointMagic.end(), header.begin());
++  put_u16(header, 4, kVersion);
++  put_u16(header, 6, kHeaderSize);
++  put_u64(header, 8, impl_->generation);
++  put_u64(header, 16, segment_ids.size());
++  put_u64(header, 24, locations.size());
++  put_u64(header, 32, segment_ids.size() * 8);
++  put_u64(header, 40, locations.size() * kCheckpointEntrySize);
++  put_u32(header, 48, crc32c(payload));
++  put_u32(header, kChecksumOffset,
++          crc32c(std::span<const Byte>(header).first(kChecksumOffset)));
++
++  const auto temporary = impl_->directory /
++      (".segment-index.checkpoint.tmp-" + std::to_string(::getpid()));
++  FileDescriptor output(::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL |
++                               O_CLOEXEC | O_NOFOLLOW, 0600));
++  if (!output) return {{IndexErrc::io_error, errno, 0}};
++  if (!write_exact(output.get(), header, 0) ||
++      !write_exact(output.get(), payload, header.size()) ||
++      ::fdatasync(output.get()) != 0) {
++    const int error = errno;
++    ::unlink(temporary.c_str());
++    return {{IndexErrc::io_error, error, 0}};
++  }
++  const auto checkpoint_path = impl_->directory / "segment-index.checkpoint";
++  if (::rename(temporary.c_str(), checkpoint_path.c_str()) != 0) {
++    const int error = errno;
++    ::unlink(temporary.c_str());
++    return {{IndexErrc::io_error, error, 0}};
++  }
++  FileDescriptor directory_fd(
++      ::open(impl_->directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
++  if (!directory_fd || ::fsync(directory_fd.get()) != 0) {
++    return {{IndexErrc::io_error, errno, 0}};
++  }
++  if (::ftruncate(impl_->wal.get(), 0) != 0 || ::fdatasync(impl_->wal.get()) != 0) {
++    return {{IndexErrc::io_error, errno, 0}};
++  }
++  impl_->wal_healthy = true;
++  return {};
++}
++
++Result<Location> DurableIndex::lookup(const segment::RecordId& id) const {
++  if (!impl_ || zero_id(id)) return Result<Location>::failure(IndexErrc::invalid_argument);
++  const auto found = impl_->entries.find(id);
++  if (found == impl_->entries.end()) return Result<Location>::failure(IndexErrc::not_found);
++  return Result<Location>::success(found->second);
++}
++
++std::vector<Location> DurableIndex::entries() const {
++  std::vector<Location> output;
++  if (!impl_) return output;
++  output.reserve(impl_->entries.size());
++  for (const auto& [identity, location] : impl_->entries) {
++    static_cast<void>(identity);
++    output.push_back(location);
++  }
++  std::sort(output.begin(), output.end(), [](const Location& left, const Location& right) {
++    return left.record.id < right.record.id;
++  });
++  return output;
++}
++
++std::vector<std::uint64_t> DurableIndex::segments() const {
++  std::vector<std::uint64_t> output;
++  if (!impl_) return output;
++  output.assign(impl_->segments.begin(), impl_->segments.end());
++  std::sort(output.begin(), output.end());
++  return output;
++}
++
++std::size_t DurableIndex::size() const noexcept { return impl_ ? impl_->entries.size() : 0; }
++std::uint64_t DurableIndex::generation() const noexcept {
++  return impl_ ? impl_->generation : 0;
++}
++const OpenInfo& DurableIndex::open_info() const noexcept {
++  static const OpenInfo empty;
++  return impl_ ? impl_->info : empty;
++}
++const std::filesystem::path& DurableIndex::state_directory() const noexcept {
++  static const std::filesystem::path empty;
++  return impl_ ? impl_->directory : empty;
++}
++
++}  // namespace harnessfs::store::index
+diff --git a/src/store/recovery/hfs-module.cmake b/src/store/recovery/hfs-module.cmake
+new file mode 100644
+index 0000000..f3c73b7
+--- /dev/null
++++ b/src/store/recovery/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME store_recovery
++    TYPE STATIC_LIBRARY
++    SOURCES recovery.cc
++    MODULE_DEPENDENCIES store_index store_segment
++  )
++  target_include_directories(
++    hfs_store_recovery
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/store/recovery/recovery.cc b/src/store/recovery/recovery.cc
+new file mode 100644
+index 0000000..757f891
+--- /dev/null
++++ b/src/store/recovery/recovery.cc
+@@ -0,0 +1,339 @@
++#include <harnessfs/store/recovery/recovery.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <iomanip>
++#include <memory>
++#include <optional>
++#include <sstream>
++#include <string>
++#include <system_error>
++#include <unordered_map>
++#include <unordered_set>
++#include <utility>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace harnessfs::store::recovery {
++namespace {
++
++std::optional<std::uint64_t> parse_segment_name(std::string_view name) {
++  constexpr std::string_view prefix = "segment-";
++  constexpr std::string_view suffix = ".hfsseg";
++  if (name.size() != prefix.size() + 16 + suffix.size() ||
++      name.substr(0, prefix.size()) != prefix ||
++      name.substr(name.size() - suffix.size()) != suffix) {
++    return std::nullopt;
++  }
++  std::uint64_t value = 0;
++  for (char character : name.substr(prefix.size(), 16)) {
++    std::uint8_t digit;
++    if (character >= '0' && character <= '9') {
++      digit = static_cast<std::uint8_t>(character - '0');
++    } else if (character >= 'a' && character <= 'f') {
++      digit = static_cast<std::uint8_t>(character - 'a' + 10);
++    } else {
++      return std::nullopt;
++    }
++    value = (value << 4U) | digit;
++  }
++  return value == 0 ? std::nullopt : std::optional<std::uint64_t>(value);
++}
++
++std::string segment_name(std::uint64_t id) {
++  std::ostringstream output;
++  output << "segment-" << std::hex << std::nouppercase << std::setw(16)
++         << std::setfill('0') << id << ".hfsseg";
++  return output.str();
++}
++
++RecoveryError from_index(const index::IndexError& error) {
++  using I = index::IndexErrc;
++  RecoveryErrc code = RecoveryErrc::io_error;
++  switch (error.code) {
++    case I::none: code = RecoveryErrc::none; break;
++    case I::invalid_argument: code = RecoveryErrc::invalid_argument; break;
++    case I::already_indexed: code = RecoveryErrc::already_indexed; break;
++    case I::not_found: code = RecoveryErrc::not_found; break;
++    case I::io_error: code = RecoveryErrc::io_error; break;
++    case I::corrupt_checkpoint: code = RecoveryErrc::corrupt_checkpoint; break;
++    case I::corrupt_wal: code = RecoveryErrc::corrupt_wal; break;
++    case I::unsupported_version: code = RecoveryErrc::unsupported_version; break;
++    case I::resource_limit: code = RecoveryErrc::resource_limit; break;
++  }
++  return {code, error.system_error, error.offset};
++}
++
++RecoveryError from_segment(const segment::SegmentError& error) {
++  if (error.code == segment::SegmentErrc::io_error) {
++    return {RecoveryErrc::io_error, error.system_error, error.offset};
++  }
++  if (error.code == segment::SegmentErrc::unsupported_version) {
++    return {RecoveryErrc::unsupported_version, error.system_error, error.offset};
++  }
++  if (error.code == segment::SegmentErrc::not_found) {
++    return {RecoveryErrc::not_found, error.system_error, error.offset};
++  }
++  return {RecoveryErrc::corrupt_segment, error.system_error, error.offset};
++}
++
++template <class T>
++Result<T> failure(RecoveryError error) {
++  return Result<T>::failure(error.code, error.system_error, error.detail);
++}
++
++Result<std::size_t> footer_record_count(const std::filesystem::path& path) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
++  if (descriptor < 0) {
++    return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
++  }
++  struct stat metadata {};
++  if (::fstat(descriptor, &metadata) != 0) {
++    const int error = errno;
++    ::close(descriptor);
++    return Result<std::size_t>::failure(RecoveryErrc::io_error, error);
++  }
++  if (!S_ISREG(metadata.st_mode) ||
++      metadata.st_size < static_cast<off_t>(segment::kSegmentFooterSize) ||
++      metadata.st_size > static_cast<off_t>(segment::kMaximumSegmentSize)) {
++    ::close(descriptor);
++    return Result<std::size_t>::failure(RecoveryErrc::corrupt_segment);
++  }
++  std::array<segment::Byte, segment::kSegmentFooterSize> footer{};
++  std::size_t done = 0;
++  const auto offset = static_cast<std::uint64_t>(metadata.st_size) - footer.size();
++  while (done != footer.size()) {
++    const auto read = ::pread(descriptor, footer.data() + done,
++                              footer.size() - done,
++                              static_cast<off_t>(offset + done));
++    if (read < 0 && errno == EINTR) continue;
++    if (read <= 0) {
++      const int error = errno;
++      ::close(descriptor);
++      return Result<std::size_t>::failure(RecoveryErrc::io_error, error);
++    }
++    done += static_cast<std::size_t>(read);
++  }
++  ::close(descriptor);
++  std::uint32_t count = 0;
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    count |= static_cast<std::uint32_t>(footer[24 + shift / 8]) << shift;
++  }
++  return Result<std::size_t>::success(count);
++}
++
++}  // namespace
++
++struct RestartStore::Impl {
++  std::filesystem::path segment_directory;
++  RecoveryLimits limits;
++  index::DurableIndex index;
++  RecoveryInfo info;
++
++  [[nodiscard]] Status validate_catalog(
++      const std::unordered_map<std::uint64_t,
++                               std::filesystem::path>& paths) const {
++    std::size_t records_checked = 0;
++    std::size_t visible_entries = 0;
++    for (std::uint64_t id : index.segments()) {
++      auto bounded_count = footer_record_count(paths.at(id));
++      if (!bounded_count) return {bounded_count.error()};
++      const auto count = bounded_count.value();
++      if (count > limits.maximum_records_per_segment ||
++          count > limits.maximum_records_scanned - records_checked) {
++        return {{RecoveryErrc::resource_limit, 0, count}};
++      }
++      auto reader = segment::SegmentReader::open(paths.at(id));
++      if (!reader) return {from_segment(reader.error())};
++      if (reader.value().segment_id() != id ||
++          reader.value().records().size() != count) {
++        return {{RecoveryErrc::corrupt_segment, 0, id}};
++      }
++      for (const auto& record : reader.value().records()) {
++        auto location = index.lookup(record.id);
++        if (!location || location.value().segment_id < id ||
++            (location.value().segment_id == id &&
++             location.value().record != record)) {
++          return {{RecoveryErrc::corrupt_checkpoint, 0, id}};
++        }
++        if (location.value().segment_id == id) ++visible_entries;
++      }
++      records_checked += count;
++    }
++    if (visible_entries != index.size()) {
++      return {{RecoveryErrc::corrupt_checkpoint, 0, visible_entries}};
++    }
++    return {};
++  }
++
++  [[nodiscard]] Status scan_and_commit(const std::filesystem::path& path,
++                                       std::uint64_t expected_id) {
++    auto bounded_count = footer_record_count(path);
++    if (!bounded_count) return {bounded_count.error()};
++    const auto count = bounded_count.value();
++    if (info.segments_scanned >= limits.maximum_segments_scanned ||
++        count > limits.maximum_records_per_segment ||
++        count > limits.maximum_records_scanned - info.records_scanned) {
++      return {{RecoveryErrc::resource_limit, 0, count}};
++    }
++    auto reader = segment::SegmentReader::open(path);
++    if (!reader) return {from_segment(reader.error())};
++    if (reader.value().segment_id() != expected_id) {
++      return {{RecoveryErrc::corrupt_segment, 0, expected_id}};
++    }
++    if (reader.value().records().size() != count) {
++      return {{RecoveryErrc::corrupt_segment, 0, expected_id}};
++    }
++    const auto status = index.commit_segment(expected_id, reader.value().records());
++    if (!status) return {from_index(status.error)};
++    ++info.segments_scanned;
++    info.records_scanned += count;
++    info.peak_scan_records = std::max(info.peak_scan_records, count);
++    return {};
++  }
++};
++
++RestartStore::RestartStore() noexcept = default;
++RestartStore::~RestartStore() = default;
++RestartStore::RestartStore(RestartStore&&) noexcept = default;
++RestartStore& RestartStore::operator=(RestartStore&&) noexcept = default;
++RestartStore::RestartStore(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++
++Result<RestartStore> RestartStore::open(
++    const std::filesystem::path& segment_directory,
++    const std::filesystem::path& state_directory, RecoveryLimits limits) {
++  if (segment_directory.empty() || state_directory.empty() ||
++      limits.maximum_segments_scanned == 0 ||
++      limits.maximum_records_per_segment == 0 ||
++      limits.maximum_records_scanned == 0) {
++    return Result<RestartStore>::failure(RecoveryErrc::invalid_argument);
++  }
++  std::error_code discovery_error;
++  std::filesystem::directory_iterator iterator(segment_directory, discovery_error);
++  if (discovery_error) {
++    return Result<RestartStore>::failure(RecoveryErrc::io_error,
++                                         discovery_error.value());
++  }
++  std::unordered_map<std::uint64_t, std::filesystem::path> paths;
++  const std::filesystem::directory_iterator end;
++  while (iterator != end) {
++    const auto path = iterator->path();
++    const auto id = parse_segment_name(path.filename().string());
++    if (id) {
++      if (paths.size() >= limits.maximum_segments_scanned ||
++          paths.size() >= limits.index_limits.maximum_segments) {
++        return Result<RestartStore>::failure(RecoveryErrc::resource_limit);
++      }
++      paths.emplace(*id, path);
++    }
++    iterator.increment(discovery_error);
++    if (discovery_error) {
++      return Result<RestartStore>::failure(RecoveryErrc::io_error,
++                                           discovery_error.value());
++    }
++  }
++  auto restored = index::DurableIndex::open(state_directory, limits.index_limits);
++  if (!restored) return failure<RestartStore>(from_index(restored.error()));
++
++  auto implementation = std::make_unique<Impl>();
++  implementation->segment_directory = segment_directory;
++  implementation->limits = limits;
++  implementation->index = std::move(restored).value();
++  implementation->info.checkpoint_restored =
++      implementation->index.open_info().checkpoint_loaded;
++  implementation->info.torn_wal_tail_discarded =
++      implementation->index.open_info().torn_wal_tail_discarded;
++  implementation->info.wal_transactions_replayed =
++      implementation->index.open_info().wal_transactions_replayed;
++
++  const auto known = implementation->index.segments();
++  std::unordered_set<std::uint64_t> known_set(known.begin(), known.end());
++  for (std::uint64_t id : known) {
++    if (!paths.contains(id)) {
++      return Result<RestartStore>::failure(RecoveryErrc::missing_segment, 0, id);
++    }
++  }
++  if (!known.empty()) {
++    const auto status = implementation->validate_catalog(paths);
++    if (!status) return failure<RestartStore>(status.error);
++  }
++  std::vector<std::uint64_t> unindexed;
++  for (const auto& [id, path] : paths) {
++    static_cast<void>(path);
++    if (!known_set.contains(id)) unindexed.push_back(id);
++  }
++  std::sort(unindexed.begin(), unindexed.end());
++  for (std::uint64_t id : unindexed) {
++    const auto status = implementation->scan_and_commit(paths.at(id), id);
++    if (!status) return failure<RestartStore>(status.error);
++  }
++  if (!unindexed.empty() && limits.checkpoint_after_scan) {
++    const auto status = implementation->index.checkpoint();
++    if (!status) return failure<RestartStore>(from_index(status.error));
++  }
++  return Result<RestartStore>::success(RestartStore(std::move(implementation)));
++}
++
++Status RestartStore::admit(const std::filesystem::path& sealed_segment) {
++  if (!impl_ || sealed_segment.empty()) {
++    return {{RecoveryErrc::invalid_argument, 0, 0}};
++  }
++  std::error_code error;
++  const auto expected_directory = std::filesystem::weakly_canonical(
++      impl_->segment_directory, error);
++  if (error) return {{RecoveryErrc::io_error, error.value(), 0}};
++  const auto actual = std::filesystem::weakly_canonical(sealed_segment, error);
++  if (error) return {{RecoveryErrc::io_error, error.value(), 0}};
++  if (actual.parent_path() != expected_directory) {
++    return {{RecoveryErrc::invalid_argument, 0, 0}};
++  }
++  const auto id = parse_segment_name(actual.filename().string());
++  if (!id) return {{RecoveryErrc::invalid_argument, 0, 0}};
++  return impl_->scan_and_commit(actual, *id);
++}
++
++Status RestartStore::checkpoint() {
++  if (!impl_) return {{RecoveryErrc::invalid_argument, 0, 0}};
++  const auto status = impl_->index.checkpoint();
++  return status ? Status{} : Status{from_index(status.error)};
++}
++
++Result<index::Location> RestartStore::lookup(const segment::RecordId& id) const {
++  if (!impl_) return Result<index::Location>::failure(RecoveryErrc::invalid_argument);
++  auto result = impl_->index.lookup(id);
++  if (!result) return failure<index::Location>(from_index(result.error()));
++  return Result<index::Location>::success(std::move(result).value());
++}
++
++Result<segment::Bytes> RestartStore::read(const segment::RecordId& id) const {
++  auto location = lookup(id);
++  if (!location) return failure<segment::Bytes>(location.error());
++  const auto path = impl_->segment_directory / segment_name(location.value().segment_id);
++  auto reader = segment::SegmentReader::open(path);
++  if (!reader) return failure<segment::Bytes>(from_segment(reader.error()));
++  auto bytes = reader.value().read(location.value().record);
++  if (!bytes) return failure<segment::Bytes>(from_segment(bytes.error()));
++  return Result<segment::Bytes>::success(std::move(bytes).value());
++}
++
++std::vector<index::Location> RestartStore::entries() const {
++  return impl_ ? impl_->index.entries() : std::vector<index::Location>{};
++}
++std::size_t RestartStore::size() const noexcept {
++  return impl_ ? impl_->index.size() : 0;
++}
++const RecoveryInfo& RestartStore::recovery_info() const noexcept {
++  static const RecoveryInfo empty;
++  return impl_ ? impl_->info : empty;
++}
++
++}  // namespace harnessfs::store::recovery
+diff --git a/tests/cpp/store/index/hfs-module.cmake b/tests/cpp/store/index/hfs-module.cmake
+new file mode 100644
+index 0000000..2f73c36
+--- /dev/null
++++ b/tests/cpp/store/index/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME store_index_contract
++  TYPE TEST
++  SOURCES index_contract_test.cc
++  MODULE_DEPENDENCIES store_index
++)
+diff --git a/tests/cpp/store/index/index_contract_test.cc b/tests/cpp/store/index/index_contract_test.cc
+new file mode 100644
+index 0000000..dc5d4d7
+--- /dev/null
++++ b/tests/cpp/store/index/index_contract_test.cc
+@@ -0,0 +1,188 @@
++#include <harnessfs/store/index/index.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <span>
++#include <string_view>
++#include <system_error>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace index = harnessfs::store::index;
++namespace segment = harnessfs::store::segment;
++
++namespace {
++
++int failures = 0;
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    std::array<char, 64> pattern{};
++    constexpr std::string_view value = "/tmp/hfs-index-contract-XXXXXX";
++    std::copy(value.begin(), value.end(), pattern.begin());
++    const char* path = ::mkdtemp(pattern.data());
++    if (path == nullptr) std::exit(2);
++    path_ = path;
++  }
++  ~TemporaryDirectory() {
++    std::error_code error;
++    std::filesystem::remove_all(path_, error);
++  }
++  [[nodiscard]] const std::filesystem::path& path() const { return path_; }
++
++ private:
++  std::filesystem::path path_;
++};
++
++segment::RecordId id(std::uint8_t seed) {
++  segment::RecordId output{};
++  for (std::size_t index = 0; index != output.size(); ++index) {
++    output[index] = static_cast<segment::Byte>(seed + index * 13U);
++  }
++  return output;
++}
++
++segment::RecordLocator record(std::uint8_t seed, std::uint32_t sequence) {
++  const std::uint64_t header = segment::kSegmentHeaderSize + sequence * 512ULL;
++  return {id(seed), header, header + segment::kRecordHeaderSize,
++          static_cast<std::uint32_t>(31 + seed), sequence};
++}
++
++bool append_bytes(const std::filesystem::path& path, std::span<const std::uint8_t> bytes) {
++  const int descriptor = ::open(path.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  const bool result = ::write(descriptor, bytes.data(), bytes.size()) ==
++                          static_cast<ssize_t>(bytes.size()) &&
++                      ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result;
++}
++
++bool flip(const std::filesystem::path& path, std::uint64_t offset) {
++  const int descriptor = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  std::uint8_t byte{};
++  const bool result = ::pread(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++                      (byte ^= 0x40U, true) &&
++                      ::pwrite(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++                      ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result;
++}
++
++void wal_checkpoint_and_crash_tail() {
++  TemporaryDirectory temporary;
++  const auto state = temporary.path() / "state";
++  const auto first = record(1, 0);
++  const auto replacement = record(1, 0);
++  const auto second = record(2, 1);
++  {
++    auto opened = index::DurableIndex::open(state);
++    expect(static_cast<bool>(opened), "fresh durable index opens");
++    if (!opened) return;
++    expect(static_cast<bool>(opened.value().commit_segment(7, std::span(&first, 1))),
++           "first WAL transaction is durable");
++    const std::array records{replacement, second};
++    expect(static_cast<bool>(opened.value().commit_segment(8, records)),
++           "cleaner replacement WAL transaction is durable");
++    auto found = opened.value().lookup(first.id);
++    expect(found && found.value().segment_id == 8,
++           "higher immutable segment wins duplicate identity");
++  }
++  {
++    auto replayed = index::DurableIndex::open(state);
++    expect(replayed && replayed.value().size() == 2 &&
++               replayed.value().open_info().wal_transactions_replayed == 2,
++           "WAL replay recreates the exact visible index");
++    if (!replayed) return;
++    expect(static_cast<bool>(replayed.value().checkpoint()),
++           "checkpoint publishes durably");
++  }
++  const auto third = record(3, 0);
++  {
++    auto restored = index::DurableIndex::open(state);
++    expect(restored && restored.value().open_info().checkpoint_loaded &&
++               restored.value().open_info().wal_transactions_replayed == 0,
++           "clean restart restores the checkpoint without WAL work");
++    if (!restored) return;
++    expect(static_cast<bool>(restored.value().commit_segment(9, std::span(&third, 1))),
++           "post-checkpoint WAL transaction commits");
++  }
++  const std::array<std::uint8_t, 11> torn{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
++  expect(append_bytes(state / "segment-index.wal", torn),
++         "crash leaves a partial WAL header");
++  auto crash_restart = index::DurableIndex::open(state);
++  expect(crash_restart && crash_restart.value().size() == 3 &&
++             crash_restart.value().open_info().checkpoint_loaded &&
++             crash_restart.value().open_info().wal_transactions_replayed == 1 &&
++             crash_restart.value().open_info().torn_wal_tail_discarded,
++         "restart replays complete WAL records and discards only torn tail");
++}
++
++void corruption_and_limits_fail_closed() {
++  TemporaryDirectory temporary;
++  const auto checkpoint_state = temporary.path() / "checkpoint";
++  const auto one = record(10, 0);
++  {
++    auto opened = index::DurableIndex::open(checkpoint_state);
++    expect(opened && opened.value().commit_segment(10, std::span(&one, 1)) &&
++               opened.value().checkpoint(),
++           "checkpoint corruption fixture is written");
++  }
++  expect(flip(checkpoint_state / "segment-index.checkpoint", 64),
++         "checkpoint payload is fault-injected");
++  auto corrupt_checkpoint = index::DurableIndex::open(checkpoint_state);
++  expect(!corrupt_checkpoint &&
++             corrupt_checkpoint.error().code == index::IndexErrc::corrupt_checkpoint,
++         "corrupt checkpoint is rejected rather than silently rebuilt");
++
++  const auto wal_state = temporary.path() / "wal";
++  {
++    auto opened = index::DurableIndex::open(wal_state);
++    expect(opened && opened.value().commit_segment(11, std::span(&one, 1)),
++           "WAL corruption fixture is written");
++  }
++  expect(flip(wal_state / "segment-index.wal", 64), "WAL payload is fault-injected");
++  auto corrupt_wal = index::DurableIndex::open(wal_state);
++  expect(!corrupt_wal && corrupt_wal.error().code == index::IndexErrc::corrupt_wal,
++         "fully present corrupt WAL transaction is rejected");
++
++  index::IndexLimits limits;
++  limits.maximum_entries = 1;
++  auto bounded = index::DurableIndex::open(temporary.path() / "bounded", limits);
++  const std::array records{record(20, 0), record(21, 1)};
++  expect(static_cast<bool>(bounded), "bounded index opens");
++  auto status = bounded ? bounded.value().commit_segment(20, records)
++                        : index::Status{{index::IndexErrc::io_error, 0, 0}};
++  expect(!status && status.error.code == index::IndexErrc::resource_limit,
++         "entry allocation is bounded before WAL encoding");
++}
++
++}  // namespace
++
++int main() {
++  wal_checkpoint_and_crash_tail();
++  corruption_and_limits_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " index contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "durable segment index contract passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/store/recovery/hfs-module.cmake b/tests/cpp/store/recovery/hfs-module.cmake
+new file mode 100644
+index 0000000..4fa064d
+--- /dev/null
++++ b/tests/cpp/store/recovery/hfs-module.cmake
+@@ -0,0 +1,6 @@
++hfs_add_cpp_module(
++  NAME store_recovery_contract
++  TYPE TEST
++  SOURCES recovery_contract_test.cc
++  MODULE_DEPENDENCIES store_recovery store_segment
++)
+diff --git a/tests/cpp/store/recovery/recovery_contract_test.cc b/tests/cpp/store/recovery/recovery_contract_test.cc
+new file mode 100644
+index 0000000..ced3403
+--- /dev/null
++++ b/tests/cpp/store/recovery/recovery_contract_test.cc
+@@ -0,0 +1,239 @@
++#include <harnessfs/store/recovery/recovery.hpp>
++#include <harnessfs/store/segment/segment.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <cstddef>
++#include <cstdint>
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++#include <span>
++#include <string_view>
++#include <system_error>
++#include <vector>
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++namespace recovery = harnessfs::store::recovery;
++namespace segment = harnessfs::store::segment;
++
++namespace {
++
++int failures = 0;
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++class TemporaryDirectory {
++ public:
++  TemporaryDirectory() {
++    std::array<char, 64> pattern{};
++    constexpr std::string_view value = "/tmp/hfs-recovery-contract-XXXXXX";
++    std::copy(value.begin(), value.end(), pattern.begin());
++    const char* path = ::mkdtemp(pattern.data());
++    if (path == nullptr) std::exit(2);
++    path_ = path;
++  }
++  ~TemporaryDirectory() {
++    std::error_code error;
++    std::filesystem::remove_all(path_, error);
++  }
++  [[nodiscard]] const std::filesystem::path& path() const { return path_; }
++
++ private:
++  std::filesystem::path path_;
++};
++
++segment::RecordId id(std::uint8_t seed) {
++  segment::RecordId output{};
++  for (std::size_t index = 0; index != output.size(); ++index) {
++    output[index] = static_cast<segment::Byte>(seed + index * 19U);
++  }
++  return output;
++}
++segment::Bytes bytes(std::size_t size, std::uint8_t seed) {
++  segment::Bytes output(size);
++  for (std::size_t index = 0; index != output.size(); ++index) {
++    output[index] = static_cast<segment::Byte>(seed + index * 23U);
++  }
++  return output;
++}
++
++segment::SealInfo seal(const std::filesystem::path& directory,
++                       std::uint64_t segment_id,
++                       std::span<const std::pair<segment::RecordId, segment::Bytes>> records) {
++  auto writer = segment::SegmentWriter::create(directory, segment_id);
++  expect(static_cast<bool>(writer), "segment writer creates");
++  if (!writer) return {};
++  for (const auto& [identity, payload] : records) {
++    expect(writer.value().append(identity, payload).has_value(),
++           "recovery fixture record appends");
++  }
++  auto result = writer.value().seal();
++  expect(static_cast<bool>(result), "recovery fixture segment seals");
++  return result ? result.value() : segment::SealInfo{};
++}
++
++bool flip(const std::filesystem::path& path, std::uint64_t offset,
++          bool read_only = false) {
++  if (read_only && ::chmod(path.c_str(), 0644) != 0) return false;
++  const int descriptor = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
++  if (descriptor < 0) return false;
++  std::uint8_t byte{};
++  const bool result = ::pread(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++                      (byte ^= 0x80U, true) &&
++                      ::pwrite(descriptor, &byte, 1, static_cast<off_t>(offset)) == 1 &&
++                      ::fsync(descriptor) == 0;
++  ::close(descriptor);
++  return result && (!read_only || ::chmod(path.c_str(), 0444) == 0);
++}
++
++void rebuild_restore_and_crash_gap() {
++  TemporaryDirectory temporary;
++  const auto segments = temporary.path() / "segments";
++  const auto state = temporary.path() / "state";
++  std::filesystem::create_directory(segments);
++  const auto a = id(1);
++  const auto b = id(2);
++  const auto c = id(3);
++  const auto a_old = bytes(101, 1);
++  const auto a_new = bytes(211, 9);
++  const auto b_bytes = bytes(303, 2);
++  const auto c_bytes = bytes(17, 3);
++  const std::array first_records{std::pair{a, a_old}, std::pair{b, b_bytes}};
++  seal(segments, 1, first_records);
++
++  std::vector<harnessfs::store::index::Location> original;
++  {
++    auto rebuilt = recovery::RestartStore::open(segments, state);
++    expect(rebuilt && rebuilt.value().size() == 2 &&
++               rebuilt.value().recovery_info().segments_scanned == 1 &&
++               rebuilt.value().recovery_info().records_scanned == 2 &&
++               rebuilt.value().recovery_info().peak_scan_records == 2,
++           "fresh restart rebuilds from one bounded sealed footer index");
++    if (!rebuilt) return;
++    auto read = rebuilt.value().read(a);
++    expect(read && read.value() == a_old,
++           "rebuilt index preserves the healthy read path");
++    original = rebuilt.value().entries();
++  }
++  {
++    auto restored = recovery::RestartStore::open(segments, state);
++    expect(restored && restored.value().entries() == original &&
++               restored.value().recovery_info().checkpoint_restored &&
++               restored.value().recovery_info().segments_scanned == 0,
++           "clean restart restores exactly the checkpointed index");
++  }
++
++  const std::array second_records{std::pair{a, a_new}, std::pair{c, c_bytes}};
++  seal(segments, 2, second_records);
++  {
++    auto crash_gap = recovery::RestartStore::open(segments, state);
++    expect(crash_gap && crash_gap.value().size() == 3 &&
++               crash_gap.value().recovery_info().segments_scanned == 1,
++           "sealed segment missing from WAL is found after a crash");
++    if (!crash_gap) return;
++    auto read = crash_gap.value().read(a);
++    expect(read && read.value() == a_new,
++           "newer sealed locator deterministically replaces old locator");
++  }
++
++  std::error_code error;
++  std::filesystem::remove_all(state, error);
++  auto rebuilt_again = recovery::RestartStore::open(segments, state);
++  auto rebuilt_read = rebuilt_again
++                          ? rebuilt_again.value().read(a)
++                          : recovery::Result<segment::Bytes>::failure(
++                                recovery::RecoveryErrc::io_error);
++  expect(rebuilt_again && rebuilt_again.value().size() == 3 &&
++             rebuilt_again.value().recovery_info().segments_scanned == 2 &&
++             rebuilt_read && rebuilt_read.value() == a_new,
++         "state loss rebuilds the same index by ascending sealed segment id");
++}
++
++void online_admission_bounds_and_corruption() {
++  TemporaryDirectory temporary;
++  const auto segments = temporary.path() / "segments";
++  std::filesystem::create_directory(segments);
++  auto store = recovery::RestartStore::open(segments, temporary.path() / "live-state");
++  expect(static_cast<bool>(store), "empty restart store opens");
++  if (!store) return;
++  const auto identity = id(31);
++  const auto payload = bytes(4099, 7);
++  const std::array records{std::pair{identity, payload}};
++  const auto sealed = seal(segments, 31, records);
++  const auto admitted = store.value().admit(sealed.path);
++  auto healthy_read = store.value().read(identity);
++  expect(admitted && healthy_read && healthy_read.value() == payload &&
++             store.value().checkpoint(),
++         "validated sealed write is WAL-published, readable, and checkpointed");
++
++  const auto many_segments = temporary.path() / "bounded-segments";
++  std::filesystem::create_directory(many_segments);
++  const std::array two_records{std::pair{id(40), bytes(8, 1)},
++                               std::pair{id(41), bytes(9, 2)}};
++  seal(many_segments, 40, two_records);
++  recovery::RecoveryLimits limits;
++  limits.maximum_records_per_segment = 1;
++  auto bounded = recovery::RestartStore::open(
++      many_segments, temporary.path() / "bounded-state", limits);
++  expect(!bounded && bounded.error().code == recovery::RecoveryErrc::resource_limit,
++         "footer count limit rejects before allocating the complete segment index");
++
++  const auto corrupt_segments = temporary.path() / "corrupt-segments";
++  std::filesystem::create_directory(corrupt_segments);
++  const auto corrupt = seal(corrupt_segments, 50, records);
++  expect(flip(corrupt.path, segment::kSegmentHeaderSize + 10, true),
++         "sealed record header is fault-injected");
++  auto rejected = recovery::RestartStore::open(
++      corrupt_segments, temporary.path() / "corrupt-state");
++  expect(!rejected && rejected.error().code == recovery::RecoveryErrc::corrupt_segment,
++         "corrupt sealed headers expose no recovered index");
++
++  const auto hidden_segment = sealed.path.string() + ".missing";
++  std::filesystem::rename(sealed.path, hidden_segment);
++  auto missing = recovery::RestartStore::open(
++      segments, temporary.path() / "live-state");
++  expect(!missing && missing.error().code == recovery::RecoveryErrc::missing_segment,
++         "checkpoint locators are not exposed when their sealed segment is missing");
++  std::filesystem::rename(hidden_segment, sealed.path);
++
++  expect(flip(sealed.path, segment::kSegmentHeaderSize + 10, true),
++         "checkpointed segment header is fault-injected");
++  auto stale_segment = recovery::RestartStore::open(
++      segments, temporary.path() / "live-state");
++  expect(!stale_segment &&
++             stale_segment.error().code == recovery::RecoveryErrc::corrupt_segment,
++         "checkpoint cannot expose locators from a corrupt sealed segment");
++  expect(flip(sealed.path, segment::kSegmentHeaderSize + 10, true),
++         "checkpointed segment header is restored");
++
++  expect(flip(temporary.path() / "live-state" / "segment-index.checkpoint", 64),
++         "durable recovery checkpoint is fault-injected");
++  auto checkpoint_rejected = recovery::RestartStore::open(
++      segments, temporary.path() / "live-state");
++  expect(!checkpoint_rejected &&
++             checkpoint_rejected.error().code == recovery::RecoveryErrc::corrupt_checkpoint,
++         "restart rejects corrupt checkpoint instead of scanning around it");
++}
++
++}  // namespace
++
++int main() {
++  rebuild_restore_and_crash_gap();
++  online_admission_bounds_and_corruption();
++  if (failures != 0) {
++    std::cerr << failures << " recovery contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "bounded restart recovery contract passed\n";
++  return 0;
++}

@@ -1,0 +1,2383 @@
+diff --git a/include/harnessfs/repair/reconstruction/reconstruction.hpp b/include/harnessfs/repair/reconstruction/reconstruction.hpp
+new file mode 100644
+index 0000000..791c4c4
+--- /dev/null
++++ b/include/harnessfs/repair/reconstruction/reconstruction.hpp
+@@ -0,0 +1,315 @@
++#pragma once
++
++#include <harnessfs/repair/verify/verify.hpp>
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::repair::reconstruction {
++
++using OperationId = std::uint64_t;
++using Digest256 = verify::Digest256;
++using DurableReceipt = verify::DurableReceipt;
++using Uuid = verify::Uuid;
++
++struct RepairTarget {
++  Uuid storage_node_uuid{};
++  Uuid device_uuid{};
++  std::uint64_t layout_epoch{};
++  bool eligible{};
++
++  friend constexpr bool operator==(const RepairTarget&, const RepairTarget&) =
++      default;
++};
++
++// The operation identifier is stable across daemon and leader lifetimes. The
++// frozen expectation and target form its immutable identity; candidates may be
++// refreshed after a retry but are never trusted without checksum verification.
++struct RepairTask {
++  OperationId operation_id{};
++  verify::RecordExpectation expected;
++  std::vector<std::optional<verify::Candidate>> candidates;
++  std::uint8_t repair_shard{};
++  RepairTarget target;
++};
++
++enum class StopCause : std::uint8_t {
++  none = 0,
++  invalid_task_contract,
++  invalid_record_contract,
++  candidate_count_mismatch,
++  invalid_repair_shard,
++  insufficient_verified_sources,
++  reconstruction_failed,
++  content_root_mismatch,
++  reconstructed_shard_checksum_mismatch,
++  ineligible_failure_domain,
++  sealed_receipt_mismatch,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(StopCause cause) noexcept {
++  switch (cause) {
++    case StopCause::none: return "none";
++    case StopCause::invalid_task_contract: return "invalid_task_contract";
++    case StopCause::invalid_record_contract: return "invalid_record_contract";
++    case StopCause::candidate_count_mismatch:
++      return "candidate_count_mismatch";
++    case StopCause::invalid_repair_shard: return "invalid_repair_shard";
++    case StopCause::insufficient_verified_sources:
++      return "insufficient_verified_sources";
++    case StopCause::reconstruction_failed: return "reconstruction_failed";
++    case StopCause::content_root_mismatch: return "content_root_mismatch";
++    case StopCause::reconstructed_shard_checksum_mismatch:
++      return "reconstructed_shard_checksum_mismatch";
++    case StopCause::ineligible_failure_domain:
++      return "ineligible_failure_domain";
++    case StopCause::sealed_receipt_mismatch:
++      return "sealed_receipt_mismatch";
++  }
++  return "unknown";
++}
++
++enum class Phase : std::uint8_t {
++  pending = 1,
++  reconstructed,
++  sealed,
++  committed,
++  stopped,
++};
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_task,
++  insufficient_grant,
++  journal_failure,
++  storage_unavailable,
++  locator_unavailable,
++  operation_conflict,
++  corrupt_progress,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_task: return "invalid_task";
++    case Errc::insufficient_grant: return "insufficient_grant";
++    case Errc::journal_failure: return "journal_failure";
++    case Errc::storage_unavailable: return "storage_unavailable";
++    case Errc::locator_unavailable: return "locator_unavailable";
++    case Errc::operation_conflict: return "operation_conflict";
++    case Errc::corrupt_progress: return "corrupt_progress";
++  }
++  return "unknown";
++}
++
++struct Status {
++  Errc code{Errc::none};
++
++  [[nodiscard]] constexpr explicit operator bool() const noexcept {
++    return code == Errc::none;
++  }
++  [[nodiscard]] static constexpr Status success() noexcept { return {}; }
++  [[nodiscard]] static constexpr Status failure(Errc code) noexcept {
++    return {code};
++  }
++};
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code) {
++    Result result;
++    result.error_ = code;
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] Errc error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Errc error_{Errc::none};
++};
++
++struct ResourceCost {
++  std::uint64_t bytes{};
++  std::uint64_t read_bytes{};
++  std::uint64_t write_bytes{};
++  std::uint32_t read_ios{};
++  std::uint32_t write_ios{};
++  std::uint32_t concurrency{};
++  std::uint64_t inflight_bytes{};
++
++  friend constexpr bool operator==(const ResourceCost&,
++                                   const ResourceCost&) = default;
++};
++
++struct ResourceGrant {
++  std::uint64_t bytes{};
++  std::uint32_t read_ios{};
++  std::uint32_t write_ios{};
++  std::uint32_t concurrency{};
++  std::uint64_t inflight_bytes{};
++  std::uint64_t urgent_reserve_bytes{};
++};
++
++struct Progress {
++  OperationId operation_id{};
++  Digest256 task_fingerprint{};
++  Phase phase{Phase::pending};
++  StopCause stop_cause{StopCause::none};
++  std::vector<verify::VerifiedSource> sources;
++  verify::Bytes repaired_payload;
++  DurableReceipt sealed_receipt{};
++
++  friend bool operator==(const Progress&, const Progress&) = default;
++};
++
++// This checkpoint is charged before a mutating executor step. A crash can
++// therefore under-use a window but can never reset rate or reserve accounting.
++struct BudgetCheckpoint {
++  Digest256 limits_fingerprint{};
++  std::uint64_t window_id{};
++  std::uint64_t bytes_used{};
++  std::uint64_t read_ios_used{};
++  std::uint64_t write_ios_used{};
++  std::uint64_t reserve_bytes_used{};
++  OperationId last_operation_id{};
++  std::uint64_t sequence{};
++
++  friend constexpr bool operator==(const BudgetCheckpoint&,
++                                   const BudgetCheckpoint&) = default;
++};
++
++// Implementations must make each store durable before returning success.
++// FileJournal uses write-fdatasync-rename-directory-fsync transactions.
++class Journal {
++ public:
++  virtual ~Journal() = default;
++  [[nodiscard]] virtual Result<std::optional<Progress>> load_progress(
++      OperationId operation_id) = 0;
++  [[nodiscard]] virtual Status store_progress(const Progress& progress) = 0;
++  [[nodiscard]] virtual Result<std::optional<BudgetCheckpoint>> load_budget() =
++      0;
++  [[nodiscard]] virtual Status store_budget(
++      const BudgetCheckpoint& checkpoint) = 0;
++};
++
++class MemoryJournal final : public Journal {
++ public:
++  MemoryJournal();
++  ~MemoryJournal() override;
++  MemoryJournal(MemoryJournal&&) noexcept;
++  MemoryJournal& operator=(MemoryJournal&&) noexcept;
++  MemoryJournal(const MemoryJournal&) = delete;
++  MemoryJournal& operator=(const MemoryJournal&) = delete;
++
++  [[nodiscard]] Result<std::optional<Progress>> load_progress(
++      OperationId operation_id) override;
++  [[nodiscard]] Status store_progress(const Progress& progress) override;
++  [[nodiscard]] Result<std::optional<BudgetCheckpoint>> load_budget() override;
++  [[nodiscard]] Status store_budget(
++      const BudgetCheckpoint& checkpoint) override;
++
++ private:
++  struct Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++class FileJournal final : public Journal {
++ public:
++  ~FileJournal() override;
++  FileJournal(FileJournal&&) noexcept;
++  FileJournal& operator=(FileJournal&&) noexcept;
++  FileJournal(const FileJournal&) = delete;
++  FileJournal& operator=(const FileJournal&) = delete;
++
++  [[nodiscard]] static Result<std::unique_ptr<FileJournal>> open(
++      std::filesystem::path directory);
++  [[nodiscard]] Result<std::optional<Progress>> load_progress(
++      OperationId operation_id) override;
++  [[nodiscard]] Status store_progress(const Progress& progress) override;
++  [[nodiscard]] Result<std::optional<BudgetCheckpoint>> load_budget() override;
++  [[nodiscard]] Status store_budget(
++      const BudgetCheckpoint& checkpoint) override;
++
++ private:
++  struct Impl;
++  explicit FileJournal(std::unique_ptr<Impl> implementation) noexcept;
++  std::unique_ptr<Impl> impl_;
++};
++
++// seal_repair is idempotent for operation_id: retrying after an unknown result
++// returns the same receipt and must not append a second physical record.
++class ShardStore {
++ public:
++  virtual ~ShardStore() = default;
++  [[nodiscard]] virtual Result<DurableReceipt> seal_repair(
++      OperationId operation_id, const verify::RecordExpectation& expected,
++      std::uint8_t repair_shard, const RepairTarget& target,
++      std::span<const verify::Byte> payload) = 0;
++};
++
++// commit_repair is likewise idempotent and rejects an operation identifier
++// previously bound to different receipt bytes.
++class LocatorCommitter {
++ public:
++  virtual ~LocatorCommitter() = default;
++  [[nodiscard]] virtual Status commit_repair(
++      OperationId operation_id, const verify::RecordId& record,
++      std::uint64_t replaced_layout_epoch,
++      const DurableReceipt& receipt) = 0;
++};
++
++enum class Outcome : std::uint8_t {
++  progressed = 1,
++  completed,
++  already_complete,
++  stopped,
++  already_stopped,
++};
++
++struct AdvanceResult {
++  Outcome outcome{Outcome::progressed};
++  Phase phase{Phase::pending};
++  StopCause stop_cause{StopCause::none};
++  ResourceCost charged{};
++};
++
++class Executor {
++ public:
++  Executor(Journal& journal, ShardStore& shard_store,
++           LocatorCommitter& locator) noexcept;
++
++  [[nodiscard]] Result<ResourceCost> next_cost(const RepairTask& task);
++  // Performs at most one durable phase transition. Semantic impossibility is
++  // checkpointed as stopped; transient service errors remain retryable.
++  [[nodiscard]] Result<AdvanceResult> advance(const RepairTask& task,
++                                              const ResourceGrant& grant);
++
++ private:
++  Journal* journal_;
++  ShardStore* shard_store_;
++  LocatorCommitter* locator_;
++};
++
++[[nodiscard]] Digest256 fingerprint(const RepairTask& task);
++
++}  // namespace harnessfs::repair::reconstruction
+diff --git a/include/harnessfs/repair/scheduler/scheduler.hpp b/include/harnessfs/repair/scheduler/scheduler.hpp
+new file mode 100644
+index 0000000..d53ac0b
+--- /dev/null
++++ b/include/harnessfs/repair/scheduler/scheduler.hpp
+@@ -0,0 +1,166 @@
++#pragma once
++
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++
++#include <cstdint>
++#include <optional>
++#include <span>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace harnessfs::repair::scheduler {
++
++inline constexpr std::uint64_t kMaximumRecordBytes =
++    codec::kMaximumLogicalExtent;
++inline constexpr std::uint64_t kMinimumProgressBytesPerWindow =
++    3U * kMaximumRecordBytes;
++inline constexpr std::uint32_t kMinimumProgressReadIos =
++    static_cast<std::uint32_t>(codec::kMaximumShards);
++
++// These limits are fingerprinted into the durable budget journal. They cannot
++// change until all work from the old configuration is drained in a new journal.
++struct FrozenLimits {
++  std::uint64_t window_duration_ticks{};
++  std::uint64_t maximum_bytes_per_window{};
++  std::uint64_t maximum_read_ios_per_window{};
++  std::uint64_t maximum_write_ios_per_window{};
++  std::uint32_t maximum_concurrent_jobs{};
++  std::uint64_t maximum_inflight_bytes{};
++  std::uint64_t urgent_reserve_ceiling_bytes{};
++
++  friend constexpr bool operator==(const FrozenLimits&,
++                                   const FrozenLimits&) = default;
++};
++
++// A leader supplies a monotonic clock tick and currently available resources.
++// The scheduler derives the window from the frozen duration, then intersects
++// availability with its frozen and durable ceilings.
++struct ResourceSnapshot {
++  std::uint64_t now_tick{};
++  std::uint64_t available_bytes{};
++  std::uint64_t available_read_ios{};
++  std::uint64_t available_write_ios{};
++  std::uint32_t available_concurrency{};
++  std::uint32_t active_jobs{};
++  std::uint64_t available_inflight_bytes{};
++  std::uint64_t urgent_reserve_available_bytes{};
++};
++
++enum class WaitReason : std::uint8_t {
++  none = 0,
++  frozen_rate_ceiling,
++  urgent_reserve_ceiling,
++  resources_unavailable,
++  concurrency_ceiling,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(WaitReason reason) noexcept {
++  switch (reason) {
++    case WaitReason::none: return "none";
++    case WaitReason::frozen_rate_ceiling: return "frozen_rate_ceiling";
++    case WaitReason::urgent_reserve_ceiling:
++      return "urgent_reserve_ceiling";
++    case WaitReason::resources_unavailable: return "resources_unavailable";
++    case WaitReason::concurrency_ceiling: return "concurrency_ceiling";
++  }
++  return "unknown";
++}
++
++enum class Errc : std::uint8_t {
++  none = 0,
++  invalid_limits,
++  invalid_resources,
++  invalid_task_set,
++  stale_window,
++  frozen_limits_changed,
++  journal_failure,
++  counter_exhausted,
++};
++
++[[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
++  switch (error) {
++    case Errc::none: return "none";
++    case Errc::invalid_limits: return "invalid_limits";
++    case Errc::invalid_resources: return "invalid_resources";
++    case Errc::invalid_task_set: return "invalid_task_set";
++    case Errc::stale_window: return "stale_window";
++    case Errc::frozen_limits_changed: return "frozen_limits_changed";
++    case Errc::journal_failure: return "journal_failure";
++    case Errc::counter_exhausted: return "counter_exhausted";
++  }
++  return "unknown";
++}
++
++template <class T>
++class Result {
++ public:
++  static Result success(T value) {
++    Result result;
++    result.value_.emplace(std::move(value));
++    return result;
++  }
++  static Result failure(Errc code) {
++    Result result;
++    result.error_ = code;
++    return result;
++  }
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return value_.has_value();
++  }
++  [[nodiscard]] T& value() & { return *value_; }
++  [[nodiscard]] const T& value() const& { return *value_; }
++  [[nodiscard]] T&& value() && { return std::move(*value_); }
++  [[nodiscard]] Errc error() const noexcept { return error_; }
++
++ private:
++  std::optional<T> value_;
++  Errc error_{Errc::none};
++};
++
++struct Dispatch {
++  reconstruction::OperationId operation_id{};
++  WaitReason wait_reason{WaitReason::none};
++  reconstruction::Errc executor_error{reconstruction::Errc::none};
++  reconstruction::ResourceCost cost{};
++  std::optional<reconstruction::AdvanceResult> result;
++};
++
++struct RunReport {
++  std::uint64_t window_id{};
++  reconstruction::BudgetCheckpoint durable_budget;
++  std::vector<Dispatch> dispatches;
++  std::size_t advanced_jobs{};
++  std::size_t waiting_jobs{};
++};
++
++class Scheduler {
++ public:
++  [[nodiscard]] static Result<Scheduler> create(
++      FrozenLimits limits, reconstruction::Executor& executor,
++      reconstruction::Journal& journal);
++
++  // Tasks are ordered by stable operation id, then walked round-robin from the
++  // durable last id. A job that cannot currently fit never blocks a later job.
++  [[nodiscard]] Result<RunReport> run(
++      std::span<const reconstruction::RepairTask> tasks,
++      const ResourceSnapshot& resources);
++
++  [[nodiscard]] const FrozenLimits& limits() const noexcept { return limits_; }
++
++ private:
++  Scheduler(FrozenLimits limits, reconstruction::Executor& executor,
++            reconstruction::Journal& journal,
++            reconstruction::Digest256 limits_fingerprint) noexcept;
++
++  FrozenLimits limits_;
++  reconstruction::Executor* executor_;
++  reconstruction::Journal* journal_;
++  reconstruction::Digest256 limits_fingerprint_;
++};
++
++[[nodiscard]] reconstruction::Digest256 fingerprint(
++    const FrozenLimits& limits);
++
++}  // namespace harnessfs::repair::scheduler
+diff --git a/src/repair/reconstruction/hfs-module.cmake b/src/repair/reconstruction/hfs-module.cmake
+new file mode 100644
+index 0000000..3229f11
+--- /dev/null
++++ b/src/repair/reconstruction/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_reconstruction
++    TYPE STATIC_LIBRARY
++    SOURCES reconstruction.cc
++    MODULE_DEPENDENCIES repair_verify manifest format codec
++  )
++  target_include_directories(
++    hfs_repair_reconstruction
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/reconstruction/reconstruction.cc b/src/repair/reconstruction/reconstruction.cc
+new file mode 100644
+index 0000000..eb07cc1
+--- /dev/null
++++ b/src/repair/reconstruction/reconstruction.cc
+@@ -0,0 +1,764 @@
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++
++#include <harnessfs/codec/codec.hpp>
++#include <harnessfs/format/formats.hpp>
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cerrno>
++#include <fcntl.h>
++#include <iomanip>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <sstream>
++#include <string>
++#include <system_error>
++#include <sys/stat.h>
++#include <unistd.h>
++
++namespace harnessfs::repair::reconstruction {
++namespace {
++
++using Bytes = verify::Bytes;
++
++template <std::size_t Size>
++bool all_zero(const std::array<verify::Byte, Size>& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](verify::Byte byte) { return byte == 0; });
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(value); }
++  void u32(std::uint32_t value) {
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  template <std::size_t Size>
++  void fixed(const std::array<verify::Byte, Size>& value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void span(std::span<const verify::Byte> value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void text(std::string_view value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
++  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
++
++ private:
++  Bytes bytes_;
++};
++
++class Reader {
++ public:
++  explicit Reader(std::span<const verify::Byte> bytes) : bytes_(bytes) {}
++  bool u8(std::uint8_t& value) {
++    if (remaining() < 1) return false;
++    value = bytes_[offset_++];
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    if (remaining() < 4) return false;
++    value = 0;
++    for (unsigned shift = 0; shift != 32; shift += 8) {
++      value |= static_cast<std::uint32_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++  bool u64(std::uint64_t& value) {
++    if (remaining() < 8) return false;
++    value = 0;
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      value |= static_cast<std::uint64_t>(bytes_[offset_++]) << shift;
++    }
++    return true;
++  }
++  template <std::size_t Size>
++  bool fixed(std::array<verify::Byte, Size>& value) {
++    if (remaining() < Size) return false;
++    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_), Size,
++                value.begin());
++    offset_ += Size;
++    return true;
++  }
++  bool take(std::size_t size, Bytes& value) {
++    if (remaining() < size) return false;
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(offset_),
++                 bytes_.begin() + static_cast<std::ptrdiff_t>(offset_ + size));
++    offset_ += size;
++    return true;
++  }
++  bool text(std::string_view expected) {
++    if (remaining() < expected.size()) return false;
++    const auto begin = bytes_.begin() + static_cast<std::ptrdiff_t>(offset_);
++    if (!std::equal(expected.begin(), expected.end(), begin)) return false;
++    offset_ += expected.size();
++    return true;
++  }
++  [[nodiscard]] std::size_t remaining() const noexcept {
++    return bytes_.size() - offset_;
++  }
++
++ private:
++  std::span<const verify::Byte> bytes_;
++  std::size_t offset_{};
++};
++
++void append_expectation_identity(Writer& output,
++                                 const verify::RecordExpectation& expected) {
++  output.fixed(expected.cluster_uuid);
++  output.fixed(expected.record.object_id);
++  output.u64(expected.record.data_generation);
++  output.u64(expected.record.extent_index);
++  output.u64(expected.layout_epoch);
++  output.u32(static_cast<std::uint32_t>(expected.matrix_id));
++  output.u32(expected.logical_length);
++  output.fixed(expected.content_root);
++  output.u32(static_cast<std::uint32_t>(expected.shards.size()));
++  for (const auto& shard : expected.shards) {
++    output.u8(shard.shard_index);
++    output.fixed(shard.storage_node_uuid);
++    output.fixed(shard.device_uuid);
++    output.u32(shard.payload_length);
++    output.fixed(shard.payload_blake3);
++  }
++}
++
++StopCause map_verification_error(verify::VerificationErrc error) noexcept {
++  switch (error) {
++    case verify::VerificationErrc::none: return StopCause::none;
++    case verify::VerificationErrc::invalid_expectation:
++      return StopCause::invalid_record_contract;
++    case verify::VerificationErrc::candidate_count_mismatch:
++      return StopCause::candidate_count_mismatch;
++    case verify::VerificationErrc::invalid_repair_shard:
++      return StopCause::invalid_repair_shard;
++    case verify::VerificationErrc::insufficient_verified_sources:
++      return StopCause::insufficient_verified_sources;
++    case verify::VerificationErrc::reconstruction_failed:
++      return StopCause::reconstruction_failed;
++    case verify::VerificationErrc::content_root_mismatch:
++      return StopCause::content_root_mismatch;
++    case verify::VerificationErrc::repaired_shard_checksum_mismatch:
++      return StopCause::reconstructed_shard_checksum_mismatch;
++  }
++  return StopCause::invalid_record_contract;
++}
++
++bool grant_covers(const ResourceGrant& grant,
++                  const ResourceCost& cost) noexcept {
++  return grant.bytes >= cost.bytes && grant.read_ios >= cost.read_ios &&
++         grant.write_ios >= cost.write_ios &&
++         grant.concurrency >= cost.concurrency &&
++         grant.inflight_bytes >= cost.inflight_bytes &&
++         grant.urgent_reserve_bytes >= cost.write_bytes;
++}
++
++Result<ResourceCost> pending_cost(const RepairTask& task) {
++  ResourceCost cost;
++  cost.concurrency = 1;
++  for (const auto& candidate : task.candidates) {
++    if (!candidate) continue;
++    const auto size = static_cast<std::uint64_t>(candidate->payload.size());
++    if (cost.bytes > std::numeric_limits<std::uint64_t>::max() - size ||
++        cost.read_ios == std::numeric_limits<std::uint32_t>::max()) {
++      return Result<ResourceCost>::failure(Errc::invalid_task);
++    }
++    cost.bytes += size;
++    cost.read_bytes += size;
++    ++cost.read_ios;
++    cost.inflight_bytes = std::max(cost.inflight_bytes, size);
++  }
++  return Result<ResourceCost>::success(cost);
++}
++
++Result<Progress> load_or_begin(Journal& journal, const RepairTask& task) {
++  if (task.operation_id == 0) {
++    return Result<Progress>::failure(Errc::invalid_task);
++  }
++  auto loaded = journal.load_progress(task.operation_id);
++  if (!loaded) return Result<Progress>::failure(loaded.error());
++  const auto identity = fingerprint(task);
++  if (loaded.value()) {
++    if (loaded.value()->task_fingerprint != identity) {
++      return Result<Progress>::failure(Errc::operation_conflict);
++    }
++    return Result<Progress>::success(std::move(*loaded.value()));
++  }
++  Progress progress;
++  progress.operation_id = task.operation_id;
++  progress.task_fingerprint = identity;
++  return Result<Progress>::success(std::move(progress));
++}
++
++Result<AdvanceResult> stop(Journal& journal, Progress progress, StopCause cause,
++                           ResourceCost charged) {
++  progress.phase = Phase::stopped;
++  progress.stop_cause = cause;
++  if (const auto status = journal.store_progress(progress); !status) {
++    return Result<AdvanceResult>::failure(Errc::journal_failure);
++  }
++  return Result<AdvanceResult>::success(
++      {Outcome::stopped, Phase::stopped, cause, charged});
++}
++
++bool receipt_matches(const RepairTask& task, std::span<const verify::Byte> data,
++                     const DurableReceipt& receipt) {
++  const auto geometry = codec::geometry(task.expected.matrix_id);
++  if (!geometry) return false;
++  return receipt.cluster_uuid == task.expected.cluster_uuid &&
++         receipt.object_id == task.expected.record.object_id &&
++         receipt.data_generation == task.expected.record.data_generation &&
++         receipt.extent_index == task.expected.record.extent_index &&
++         receipt.layout_epoch == task.target.layout_epoch &&
++         receipt.storage_node_uuid == task.target.storage_node_uuid &&
++         receipt.device_uuid == task.target.device_uuid &&
++         receipt.shard_index == task.repair_shard &&
++         receipt.k == geometry->data_shards &&
++         receipt.m == geometry->parity_shards &&
++         receipt.payload_length == data.size() &&
++         receipt.payload_blake3 == manifest::blake3_256(data) &&
++         receipt.seal_sequence != 0;
++}
++
++bool valid_phase(Phase phase) noexcept {
++  return phase == Phase::pending || phase == Phase::reconstructed ||
++         phase == Phase::sealed || phase == Phase::committed ||
++         phase == Phase::stopped;
++}
++
++bool valid_stop(StopCause cause) noexcept {
++  return cause <= StopCause::sealed_receipt_mismatch;
++}
++
++Bytes encode_progress(const Progress& progress) {
++  const bool has_receipt = progress.phase == Phase::sealed ||
++                           progress.phase == Phase::committed;
++  if (progress.operation_id == 0 || all_zero(progress.task_fingerprint) ||
++      !valid_phase(progress.phase) || !valid_stop(progress.stop_cause) ||
++      progress.sources.size() > codec::kMaximumShards ||
++      progress.repaired_payload.size() > codec::kMaximumLogicalExtent ||
++      (progress.phase == Phase::reconstructed &&
++       (progress.sources.empty() || progress.repaired_payload.empty())) ||
++      (progress.phase == Phase::stopped) !=
++          (progress.stop_cause != StopCause::none)) {
++    return {};
++  }
++  Writer output;
++  output.text("HFSRPR01");
++  output.u32(1);
++  output.u64(progress.operation_id);
++  output.fixed(progress.task_fingerprint);
++  output.u8(static_cast<std::uint8_t>(progress.phase));
++  output.u8(static_cast<std::uint8_t>(progress.stop_cause));
++  output.u8(static_cast<std::uint8_t>(progress.sources.size()));
++  output.u8(0);
++  for (const auto& source : progress.sources) {
++    output.u8(source.shard_index);
++    output.fixed(source.storage_node_uuid);
++    output.fixed(source.device_uuid);
++    output.fixed(source.payload_blake3);
++  }
++  output.u32(static_cast<std::uint32_t>(progress.repaired_payload.size()));
++  output.span(progress.repaired_payload);
++  output.u8(has_receipt ? 1 : 0);
++  if (has_receipt) {
++    auto encoded = format::encode_receipt(progress.sealed_receipt);
++    if (!encoded) return {};
++    output.u32(static_cast<std::uint32_t>(encoded.value().size()));
++    output.span(encoded.value());
++  }
++  const auto checksum = manifest::blake3_256(output.bytes());
++  output.fixed(checksum);
++  return std::move(output).take();
++}
++
++Result<Progress> decode_progress(std::span<const verify::Byte> bytes,
++                                 OperationId expected_operation) {
++  if (bytes.size() < 8 + 4 + 8 + 32 + 4 + 4 + 1 + 32 ||
++      bytes.size() > 32U * 1024U * 1024U) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  const auto body = bytes.first(bytes.size() - 32);
++  Digest256 stored_checksum{};
++  std::copy(bytes.end() - 32, bytes.end(), stored_checksum.begin());
++  if (manifest::blake3_256(body) != stored_checksum) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  Reader input(body);
++  std::uint32_t version{};
++  Progress progress;
++  std::uint8_t phase{};
++  std::uint8_t cause{};
++  std::uint8_t source_count{};
++  std::uint8_t reserved{};
++  if (!input.text("HFSRPR01") || !input.u32(version) || version != 1 ||
++      !input.u64(progress.operation_id) || progress.operation_id == 0 ||
++      progress.operation_id != expected_operation ||
++      !input.fixed(progress.task_fingerprint) ||
++      all_zero(progress.task_fingerprint) || !input.u8(phase) ||
++      !input.u8(cause) || !input.u8(source_count) || !input.u8(reserved) ||
++      reserved != 0 || source_count > codec::kMaximumShards) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  progress.phase = static_cast<Phase>(phase);
++  progress.stop_cause = static_cast<StopCause>(cause);
++  if (!valid_phase(progress.phase) || !valid_stop(progress.stop_cause)) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  for (std::uint8_t index = 0; index != source_count; ++index) {
++    verify::VerifiedSource source;
++    if (!input.u8(source.shard_index) ||
++        !input.fixed(source.storage_node_uuid) ||
++        !input.fixed(source.device_uuid) ||
++        !input.fixed(source.payload_blake3)) {
++      return Result<Progress>::failure(Errc::corrupt_progress);
++    }
++    progress.sources.push_back(source);
++  }
++  std::uint32_t payload_size{};
++  if (!input.u32(payload_size) || payload_size > codec::kMaximumLogicalExtent ||
++      !input.take(payload_size, progress.repaired_payload)) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  std::uint8_t has_receipt{};
++  if (!input.u8(has_receipt) || has_receipt > 1) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  if (has_receipt != 0) {
++    std::uint32_t receipt_size{};
++    Bytes encoded;
++    if (!input.u32(receipt_size) || receipt_size > 4096 ||
++        !input.take(receipt_size, encoded)) {
++      return Result<Progress>::failure(Errc::corrupt_progress);
++    }
++    auto receipt = format::decode_receipt(encoded);
++    if (!receipt) return Result<Progress>::failure(Errc::corrupt_progress);
++    progress.sealed_receipt = std::move(receipt).value();
++  }
++  if (input.remaining() != 0 ||
++      ((progress.phase == Phase::sealed || progress.phase == Phase::committed) !=
++       (has_receipt != 0)) ||
++      (progress.phase == Phase::reconstructed &&
++       (progress.repaired_payload.empty() || progress.sources.empty())) ||
++      (progress.phase == Phase::stopped) !=
++          (progress.stop_cause != StopCause::none)) {
++    return Result<Progress>::failure(Errc::corrupt_progress);
++  }
++  return Result<Progress>::success(std::move(progress));
++}
++
++Bytes encode_budget(const BudgetCheckpoint& checkpoint) {
++  if (all_zero(checkpoint.limits_fingerprint) || checkpoint.sequence == 0) {
++    return {};
++  }
++  Writer output;
++  output.text("HFSBUD01");
++  output.u32(1);
++  output.fixed(checkpoint.limits_fingerprint);
++  output.u64(checkpoint.window_id);
++  output.u64(checkpoint.bytes_used);
++  output.u64(checkpoint.read_ios_used);
++  output.u64(checkpoint.write_ios_used);
++  output.u64(checkpoint.reserve_bytes_used);
++  output.u64(checkpoint.last_operation_id);
++  output.u64(checkpoint.sequence);
++  output.fixed(manifest::blake3_256(output.bytes()));
++  return std::move(output).take();
++}
++
++Result<BudgetCheckpoint> decode_budget(std::span<const verify::Byte> bytes) {
++  constexpr std::size_t kSize = 8 + 4 + 32 + (7 * 8) + 32;
++  if (bytes.size() != kSize) {
++    return Result<BudgetCheckpoint>::failure(Errc::corrupt_progress);
++  }
++  const auto body = bytes.first(bytes.size() - 32);
++  Digest256 checksum{};
++  std::copy(bytes.end() - 32, bytes.end(), checksum.begin());
++  if (manifest::blake3_256(body) != checksum) {
++    return Result<BudgetCheckpoint>::failure(Errc::corrupt_progress);
++  }
++  Reader input(body);
++  std::uint32_t version{};
++  BudgetCheckpoint value;
++  if (!input.text("HFSBUD01") || !input.u32(version) || version != 1 ||
++      !input.fixed(value.limits_fingerprint) ||
++      all_zero(value.limits_fingerprint) || !input.u64(value.window_id) ||
++      !input.u64(value.bytes_used) || !input.u64(value.read_ios_used) ||
++      !input.u64(value.write_ios_used) ||
++      !input.u64(value.reserve_bytes_used) ||
++      !input.u64(value.last_operation_id) || !input.u64(value.sequence) ||
++      input.remaining() != 0) {
++    return Result<BudgetCheckpoint>::failure(Errc::corrupt_progress);
++  }
++  return Result<BudgetCheckpoint>::success(value);
++}
++
++std::string progress_name(OperationId operation_id) {
++  std::ostringstream output;
++  output << "repair-" << std::hex << std::setw(16) << std::setfill('0')
++         << operation_id << ".state";
++  return output.str();
++}
++
++Status read_file(const std::filesystem::path& path, Bytes& output) {
++  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
++  if (descriptor < 0) {
++    return errno == ENOENT ? Status::success()
++                           : Status::failure(Errc::journal_failure);
++  }
++  struct stat metadata {};
++  if (::fstat(descriptor, &metadata) != 0 || metadata.st_size <= 0 ||
++      metadata.st_size > 32 * 1024 * 1024) {
++    ::close(descriptor);
++    return Status::failure(Errc::corrupt_progress);
++  }
++  output.resize(static_cast<std::size_t>(metadata.st_size));
++  std::size_t offset = 0;
++  while (offset != output.size()) {
++    const auto count = ::read(descriptor, output.data() + offset,
++                              output.size() - offset);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      ::close(descriptor);
++      return Status::failure(Errc::journal_failure);
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  if (::close(descriptor) != 0) {
++    return Status::failure(Errc::journal_failure);
++  }
++  return Status::success();
++}
++
++Status write_atomic(const std::filesystem::path& directory,
++                    std::string_view name,
++                    std::span<const verify::Byte> bytes) {
++  static std::atomic<std::uint64_t> nonce{};
++  const auto suffix = std::to_string(static_cast<unsigned long>(::getpid())) +
++                      "-" + std::to_string(++nonce);
++  const auto temporary = directory / (std::string(name) + ".tmp-" + suffix);
++  const auto destination = directory / name;
++  const int descriptor = ::open(temporary.c_str(),
++                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
++  if (descriptor < 0) return Status::failure(Errc::journal_failure);
++  std::size_t offset = 0;
++  while (offset != bytes.size()) {
++    const auto count = ::write(descriptor, bytes.data() + offset,
++                               bytes.size() - offset);
++    if (count < 0 && errno == EINTR) continue;
++    if (count <= 0) {
++      ::close(descriptor);
++      ::unlink(temporary.c_str());
++      return Status::failure(Errc::journal_failure);
++    }
++    offset += static_cast<std::size_t>(count);
++  }
++  const bool data_synced = ::fdatasync(descriptor) == 0;
++  const bool file_closed = ::close(descriptor) == 0;
++  if (!data_synced || !file_closed ||
++      ::rename(temporary.c_str(), destination.c_str()) != 0) {
++    ::unlink(temporary.c_str());
++    return Status::failure(Errc::journal_failure);
++  }
++  const int directory_fd =
++      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (directory_fd < 0) {
++    return Status::failure(Errc::journal_failure);
++  }
++  const bool directory_synced = ::fsync(directory_fd) == 0;
++  const bool directory_closed = ::close(directory_fd) == 0;
++  if (!directory_synced || !directory_closed) {
++    return Status::failure(Errc::journal_failure);
++  }
++  return Status::success();
++}
++
++}  // namespace
++
++Digest256 fingerprint(const RepairTask& task) {
++  Writer output;
++  output.text("hfs-repair-task-v1");
++  output.u64(task.operation_id);
++  append_expectation_identity(output, task.expected);
++  output.u8(task.repair_shard);
++  output.fixed(task.target.storage_node_uuid);
++  output.fixed(task.target.device_uuid);
++  output.u64(task.target.layout_epoch);
++  output.u8(task.target.eligible ? 1 : 0);
++  return manifest::blake3_256(output.bytes());
++}
++
++struct MemoryJournal::Impl {
++  std::mutex mutex;
++  std::map<OperationId, Progress> progress;
++  std::optional<BudgetCheckpoint> budget;
++};
++
++MemoryJournal::MemoryJournal() : impl_(std::make_unique<Impl>()) {}
++MemoryJournal::~MemoryJournal() = default;
++MemoryJournal::MemoryJournal(MemoryJournal&&) noexcept = default;
++MemoryJournal& MemoryJournal::operator=(MemoryJournal&&) noexcept = default;
++
++Result<std::optional<Progress>> MemoryJournal::load_progress(
++    OperationId operation_id) {
++  std::lock_guard lock(impl_->mutex);
++  const auto found = impl_->progress.find(operation_id);
++  if (found == impl_->progress.end()) {
++    return Result<std::optional<Progress>>::success(std::nullopt);
++  }
++  return Result<std::optional<Progress>>::success(found->second);
++}
++
++Status MemoryJournal::store_progress(const Progress& progress) {
++  std::lock_guard lock(impl_->mutex);
++  impl_->progress[progress.operation_id] = progress;
++  return Status::success();
++}
++
++Result<std::optional<BudgetCheckpoint>> MemoryJournal::load_budget() {
++  std::lock_guard lock(impl_->mutex);
++  return Result<std::optional<BudgetCheckpoint>>::success(impl_->budget);
++}
++
++Status MemoryJournal::store_budget(const BudgetCheckpoint& checkpoint) {
++  std::lock_guard lock(impl_->mutex);
++  impl_->budget = checkpoint;
++  return Status::success();
++}
++
++struct FileJournal::Impl {
++  explicit Impl(std::filesystem::path value) : directory(std::move(value)) {}
++  std::filesystem::path directory;
++  std::mutex mutex;
++};
++
++FileJournal::FileJournal(std::unique_ptr<Impl> implementation) noexcept
++    : impl_(std::move(implementation)) {}
++FileJournal::~FileJournal() = default;
++FileJournal::FileJournal(FileJournal&&) noexcept = default;
++FileJournal& FileJournal::operator=(FileJournal&&) noexcept = default;
++
++Result<std::unique_ptr<FileJournal>> FileJournal::open(
++    std::filesystem::path directory) {
++  if (directory.empty()) {
++    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
++  }
++  std::error_code error;
++  const bool existed = std::filesystem::exists(directory, error);
++  if (error) {
++    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
++  }
++  std::filesystem::create_directories(directory, error);
++  if (error || !std::filesystem::is_directory(directory, error) || error) {
++    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
++  }
++  if (!existed) {
++    auto parent = directory.parent_path();
++    if (parent.empty()) parent = ".";
++    const int parent_fd =
++        ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++    if (parent_fd < 0) {
++      return Result<std::unique_ptr<FileJournal>>::failure(
++          Errc::journal_failure);
++    }
++    const bool parent_synced = ::fsync(parent_fd) == 0;
++    const bool parent_closed = ::close(parent_fd) == 0;
++    if (!parent_synced || !parent_closed) {
++      return Result<std::unique_ptr<FileJournal>>::failure(
++          Errc::journal_failure);
++    }
++  }
++  return Result<std::unique_ptr<FileJournal>>::success(
++      std::unique_ptr<FileJournal>(
++          new FileJournal(std::make_unique<Impl>(std::move(directory)))));
++}
++
++Result<std::optional<Progress>> FileJournal::load_progress(
++    OperationId operation_id) {
++  std::lock_guard lock(impl_->mutex);
++  Bytes bytes;
++  const auto status =
++      read_file(impl_->directory / progress_name(operation_id), bytes);
++  if (!status) return Result<std::optional<Progress>>::failure(status.code);
++  if (bytes.empty()) {
++    return Result<std::optional<Progress>>::success(std::nullopt);
++  }
++  auto decoded = decode_progress(bytes, operation_id);
++  if (!decoded) {
++    return Result<std::optional<Progress>>::failure(decoded.error());
++  }
++  return Result<std::optional<Progress>>::success(
++      std::move(decoded).value());
++}
++
++Status FileJournal::store_progress(const Progress& progress) {
++  std::lock_guard lock(impl_->mutex);
++  auto bytes = encode_progress(progress);
++  if (bytes.empty()) return Status::failure(Errc::corrupt_progress);
++  return write_atomic(impl_->directory, progress_name(progress.operation_id),
++                      bytes);
++}
++
++Result<std::optional<BudgetCheckpoint>> FileJournal::load_budget() {
++  std::lock_guard lock(impl_->mutex);
++  Bytes bytes;
++  const auto status = read_file(impl_->directory / "repair-budget.state", bytes);
++  if (!status) {
++    return Result<std::optional<BudgetCheckpoint>>::failure(status.code);
++  }
++  if (bytes.empty()) {
++    return Result<std::optional<BudgetCheckpoint>>::success(std::nullopt);
++  }
++  auto decoded = decode_budget(bytes);
++  if (!decoded) {
++    return Result<std::optional<BudgetCheckpoint>>::failure(decoded.error());
++  }
++  return Result<std::optional<BudgetCheckpoint>>::success(
++      std::move(decoded).value());
++}
++
++Status FileJournal::store_budget(const BudgetCheckpoint& checkpoint) {
++  std::lock_guard lock(impl_->mutex);
++  const auto bytes = encode_budget(checkpoint);
++  if (bytes.empty()) return Status::failure(Errc::corrupt_progress);
++  return write_atomic(impl_->directory, "repair-budget.state", bytes);
++}
++
++Executor::Executor(Journal& journal, ShardStore& shard_store,
++                   LocatorCommitter& locator) noexcept
++    : journal_(&journal), shard_store_(&shard_store), locator_(&locator) {}
++
++Result<ResourceCost> Executor::next_cost(const RepairTask& task) {
++  auto loaded = load_or_begin(*journal_, task);
++  if (!loaded) return Result<ResourceCost>::failure(loaded.error());
++  const auto& progress = loaded.value();
++  switch (progress.phase) {
++    case Phase::pending: return pending_cost(task);
++    case Phase::reconstructed: {
++      const auto size =
++          static_cast<std::uint64_t>(progress.repaired_payload.size());
++      return Result<ResourceCost>::success(
++          {size, 0, size, 0, 1, 1, size});
++    }
++    case Phase::sealed:
++      return Result<ResourceCost>::success({0, 0, 0, 0, 1, 1, 0});
++    case Phase::committed:
++    case Phase::stopped: return Result<ResourceCost>::success({});
++  }
++  return Result<ResourceCost>::failure(Errc::corrupt_progress);
++}
++
++Result<AdvanceResult> Executor::advance(const RepairTask& task,
++                                        const ResourceGrant& grant) {
++  auto loaded = load_or_begin(*journal_, task);
++  if (!loaded) return Result<AdvanceResult>::failure(loaded.error());
++  auto progress = std::move(loaded).value();
++  if (progress.phase == Phase::committed) {
++    return Result<AdvanceResult>::success(
++        {Outcome::already_complete, Phase::committed, StopCause::none, {}});
++  }
++  if (progress.phase == Phase::stopped) {
++    return Result<AdvanceResult>::success(
++        {Outcome::already_stopped, Phase::stopped, progress.stop_cause, {}});
++  }
++
++  auto cost_result = next_cost(task);
++  if (!cost_result) return Result<AdvanceResult>::failure(cost_result.error());
++  const auto cost = cost_result.value();
++
++  if (progress.phase == Phase::pending) {
++    if (all_zero(task.target.storage_node_uuid) ||
++        all_zero(task.target.device_uuid) ||
++        task.target.layout_epoch <= task.expected.layout_epoch) {
++      return stop(*journal_, std::move(progress),
++                  StopCause::invalid_task_contract, {});
++    }
++    if (!task.target.eligible) {
++      return stop(*journal_, std::move(progress),
++                  StopCause::ineligible_failure_domain, {});
++    }
++    if (verify::validate_expectation(task.expected) !=
++        verify::VerificationErrc::none) {
++      return stop(*journal_, std::move(progress),
++                  StopCause::invalid_record_contract, {});
++    }
++    if (!grant_covers(grant, cost)) {
++      return Result<AdvanceResult>::failure(Errc::insufficient_grant);
++    }
++    auto selected = verify::select_repair_sources(
++        task.expected, task.candidates, task.repair_shard);
++    if (!selected) {
++      return stop(*journal_, std::move(progress),
++                  map_verification_error(selected.error), cost);
++    }
++    const bool domain_conflict = std::any_of(
++        selected.sources.begin(), selected.sources.end(),
++        [&](const verify::VerifiedSource& source) {
++          return source.storage_node_uuid == task.target.storage_node_uuid;
++        });
++    if (domain_conflict) {
++      return stop(*journal_, std::move(progress),
++                  StopCause::ineligible_failure_domain, cost);
++    }
++    progress.sources = std::move(selected.sources);
++    progress.repaired_payload = std::move(selected.repaired_payload);
++    progress.phase = Phase::reconstructed;
++    if (const auto status = journal_->store_progress(progress); !status) {
++      return Result<AdvanceResult>::failure(Errc::journal_failure);
++    }
++    return Result<AdvanceResult>::success(
++        {Outcome::progressed, Phase::reconstructed, StopCause::none, cost});
++  }
++
++  if (!grant_covers(grant, cost)) {
++    return Result<AdvanceResult>::failure(Errc::insufficient_grant);
++  }
++  if (progress.phase == Phase::reconstructed) {
++    auto receipt = shard_store_->seal_repair(
++        task.operation_id, task.expected, task.repair_shard, task.target,
++        progress.repaired_payload);
++    if (!receipt) {
++      return Result<AdvanceResult>::failure(Errc::storage_unavailable);
++    }
++    if (!receipt_matches(task, progress.repaired_payload, receipt.value())) {
++      return stop(*journal_, std::move(progress),
++                  StopCause::sealed_receipt_mismatch, cost);
++    }
++    progress.sealed_receipt = std::move(receipt).value();
++    progress.phase = Phase::sealed;
++    if (const auto status = journal_->store_progress(progress); !status) {
++      return Result<AdvanceResult>::failure(Errc::journal_failure);
++    }
++    return Result<AdvanceResult>::success(
++        {Outcome::progressed, Phase::sealed, StopCause::none, cost});
++  }
++  if (progress.phase == Phase::sealed) {
++    if (const auto status = locator_->commit_repair(
++            task.operation_id, task.expected.record,
++            task.expected.layout_epoch, progress.sealed_receipt);
++        !status) {
++      return Result<AdvanceResult>::failure(Errc::locator_unavailable);
++    }
++    progress.phase = Phase::committed;
++    if (const auto status = journal_->store_progress(progress); !status) {
++      return Result<AdvanceResult>::failure(Errc::journal_failure);
++    }
++    return Result<AdvanceResult>::success(
++        {Outcome::completed, Phase::committed, StopCause::none, cost});
++  }
++  return Result<AdvanceResult>::failure(Errc::corrupt_progress);
++}
++
++}  // namespace harnessfs::repair::reconstruction
+diff --git a/src/repair/scheduler/hfs-module.cmake b/src/repair/scheduler/hfs-module.cmake
+new file mode 100644
+index 0000000..6d67ba3
+--- /dev/null
++++ b/src/repair/scheduler/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME repair_scheduler
++    TYPE STATIC_LIBRARY
++    SOURCES scheduler.cc
++    MODULE_DEPENDENCIES repair_reconstruction manifest codec
++  )
++  target_include_directories(
++    hfs_repair_scheduler
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/repair/scheduler/scheduler.cc b/src/repair/scheduler/scheduler.cc
+new file mode 100644
+index 0000000..05a5169
+--- /dev/null
++++ b/src/repair/scheduler/scheduler.cc
+@@ -0,0 +1,296 @@
++#include <harnessfs/repair/scheduler/scheduler.hpp>
++
++#include <harnessfs/manifest/manifest.hpp>
++
++#include <algorithm>
++#include <array>
++#include <limits>
++
++namespace harnessfs::repair::scheduler {
++namespace {
++
++class FingerprintWriter {
++ public:
++  void u64(std::uint64_t value) {
++    for (unsigned shift = 0; shift != 64; shift += 8) {
++      bytes_.push_back(static_cast<verify::Byte>(value >> shift));
++    }
++  }
++  void text(std::string_view value) {
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  [[nodiscard]] std::span<const verify::Byte> bytes() const noexcept {
++    return bytes_;
++  }
++
++ private:
++  verify::Bytes bytes_;
++};
++
++bool valid_limits(const FrozenLimits& limits) noexcept {
++  return limits.window_duration_ticks != 0 &&
++         limits.maximum_bytes_per_window >= kMinimumProgressBytesPerWindow &&
++         limits.maximum_read_ios_per_window >= kMinimumProgressReadIos &&
++         limits.maximum_write_ios_per_window >= 1 &&
++         limits.maximum_concurrent_jobs != 0 &&
++         limits.maximum_concurrent_jobs <= 1024 &&
++         limits.maximum_inflight_bytes >= kMaximumRecordBytes &&
++         limits.urgent_reserve_ceiling_bytes >= kMaximumRecordBytes;
++}
++
++bool add_overflows(std::uint64_t left, std::uint64_t right) noexcept {
++  return left > std::numeric_limits<std::uint64_t>::max() - right;
++}
++
++bool budget_valid(const reconstruction::BudgetCheckpoint& budget,
++                  const FrozenLimits& limits) noexcept {
++  return budget.bytes_used <= limits.maximum_bytes_per_window &&
++         budget.read_ios_used <= limits.maximum_read_ios_per_window &&
++         budget.write_ios_used <= limits.maximum_write_ios_per_window &&
++         budget.reserve_bytes_used <=
++             limits.urgent_reserve_ceiling_bytes;
++}
++
++struct Available {
++  std::uint64_t bytes{};
++  std::uint64_t read_ios{};
++  std::uint64_t write_ios{};
++  std::uint64_t inflight_bytes{};
++  std::uint64_t reserve_bytes{};
++  std::uint32_t slots{};
++};
++
++WaitReason cannot_dispatch(const reconstruction::ResourceCost& cost,
++                           const FrozenLimits& limits,
++                           const reconstruction::BudgetCheckpoint& budget,
++                           const Available& available) noexcept {
++  const auto remaining_bytes =
++      limits.maximum_bytes_per_window - budget.bytes_used;
++  const auto remaining_reads =
++      limits.maximum_read_ios_per_window - budget.read_ios_used;
++  const auto remaining_writes =
++      limits.maximum_write_ios_per_window - budget.write_ios_used;
++  const auto remaining_reserve =
++      limits.urgent_reserve_ceiling_bytes - budget.reserve_bytes_used;
++  if (cost.bytes > remaining_bytes || cost.read_ios > remaining_reads ||
++      cost.write_ios > remaining_writes) {
++    return WaitReason::frozen_rate_ceiling;
++  }
++  if (cost.write_bytes > remaining_reserve) {
++    return WaitReason::urgent_reserve_ceiling;
++  }
++  if (available.slots == 0) return WaitReason::concurrency_ceiling;
++  if (cost.bytes > available.bytes || cost.read_ios > available.read_ios ||
++      cost.write_ios > available.write_ios ||
++      cost.inflight_bytes > available.inflight_bytes ||
++      cost.write_bytes > available.reserve_bytes) {
++    return WaitReason::resources_unavailable;
++  }
++  return WaitReason::none;
++}
++
++bool has_cost(const reconstruction::ResourceCost& cost) noexcept {
++  return cost.bytes != 0 || cost.read_ios != 0 || cost.write_ios != 0 ||
++         cost.concurrency != 0 || cost.inflight_bytes != 0;
++}
++
++}  // namespace
++
++reconstruction::Digest256 fingerprint(const FrozenLimits& limits) {
++  FingerprintWriter output;
++  output.text("hfs-repair-limits-v1");
++  output.u64(limits.window_duration_ticks);
++  output.u64(limits.maximum_bytes_per_window);
++  output.u64(limits.maximum_read_ios_per_window);
++  output.u64(limits.maximum_write_ios_per_window);
++  output.u64(limits.maximum_concurrent_jobs);
++  output.u64(limits.maximum_inflight_bytes);
++  output.u64(limits.urgent_reserve_ceiling_bytes);
++  return manifest::blake3_256(output.bytes());
++}
++
++Scheduler::Scheduler(FrozenLimits limits, reconstruction::Executor& executor,
++                     reconstruction::Journal& journal,
++                     reconstruction::Digest256 limits_fingerprint) noexcept
++    : limits_(limits),
++      executor_(&executor),
++      journal_(&journal),
++      limits_fingerprint_(limits_fingerprint) {}
++
++Result<Scheduler> Scheduler::create(FrozenLimits limits,
++                                    reconstruction::Executor& executor,
++                                    reconstruction::Journal& journal) {
++  if (!valid_limits(limits)) {
++    return Result<Scheduler>::failure(Errc::invalid_limits);
++  }
++  return Result<Scheduler>::success(
++      Scheduler(limits, executor, journal, fingerprint(limits)));
++}
++
++Result<RunReport> Scheduler::run(
++    std::span<const reconstruction::RepairTask> tasks,
++    const ResourceSnapshot& resources) {
++  if (resources.active_jobs > resources.available_concurrency ||
++      resources.active_jobs > limits_.maximum_concurrent_jobs) {
++    return Result<RunReport>::failure(Errc::invalid_resources);
++  }
++  const auto window_id = resources.now_tick / limits_.window_duration_ticks;
++
++  std::vector<const reconstruction::RepairTask*> ordered;
++  ordered.reserve(tasks.size());
++  for (const auto& task : tasks) {
++    if (task.operation_id == 0) {
++      return Result<RunReport>::failure(Errc::invalid_task_set);
++    }
++    ordered.push_back(&task);
++  }
++  std::sort(ordered.begin(), ordered.end(), [](const auto* left,
++                                                const auto* right) {
++    return left->operation_id < right->operation_id;
++  });
++  if (std::adjacent_find(ordered.begin(), ordered.end(),
++                         [](const auto* left, const auto* right) {
++                           return left->operation_id == right->operation_id;
++                         }) != ordered.end()) {
++    return Result<RunReport>::failure(Errc::invalid_task_set);
++  }
++
++  auto loaded = journal_->load_budget();
++  if (!loaded) return Result<RunReport>::failure(Errc::journal_failure);
++  reconstruction::BudgetCheckpoint budget;
++  bool checkpoint_needed = false;
++  if (!loaded.value()) {
++    budget.limits_fingerprint = limits_fingerprint_;
++    budget.window_id = window_id;
++    budget.sequence = 1;
++    checkpoint_needed = true;
++  } else {
++    budget = *loaded.value();
++    if (budget.limits_fingerprint != limits_fingerprint_) {
++      return Result<RunReport>::failure(Errc::frozen_limits_changed);
++    }
++    if (!budget_valid(budget, limits_)) {
++      return Result<RunReport>::failure(Errc::journal_failure);
++    }
++    if (window_id < budget.window_id) {
++      return Result<RunReport>::failure(Errc::stale_window);
++    }
++    if (window_id > budget.window_id) {
++      if (budget.sequence == std::numeric_limits<std::uint64_t>::max()) {
++        return Result<RunReport>::failure(Errc::counter_exhausted);
++      }
++      budget.window_id = window_id;
++      budget.bytes_used = 0;
++      budget.read_ios_used = 0;
++      budget.write_ios_used = 0;
++      budget.reserve_bytes_used = 0;
++      ++budget.sequence;
++      checkpoint_needed = true;
++    }
++  }
++  if (checkpoint_needed) {
++    if (const auto status = journal_->store_budget(budget); !status) {
++      return Result<RunReport>::failure(Errc::journal_failure);
++    }
++  }
++
++  if (!ordered.empty() && budget.last_operation_id != 0) {
++    const auto start = std::upper_bound(
++        ordered.begin(), ordered.end(), budget.last_operation_id,
++        [](reconstruction::OperationId id, const auto* task) {
++          return id < task->operation_id;
++        });
++    std::rotate(ordered.begin(), start, ordered.end());
++  }
++
++  Available available{
++      resources.available_bytes,
++      resources.available_read_ios,
++      resources.available_write_ios,
++      std::min(resources.available_inflight_bytes,
++               limits_.maximum_inflight_bytes),
++      resources.urgent_reserve_available_bytes,
++      std::min(limits_.maximum_concurrent_jobs - resources.active_jobs,
++               resources.available_concurrency - resources.active_jobs)};
++  RunReport report;
++  report.window_id = window_id;
++
++  for (const auto* task : ordered) {
++    Dispatch dispatch;
++    dispatch.operation_id = task->operation_id;
++    auto estimated = executor_->next_cost(*task);
++    if (!estimated) {
++      dispatch.executor_error = estimated.error();
++      ++report.waiting_jobs;
++      report.dispatches.push_back(std::move(dispatch));
++      continue;
++    }
++    dispatch.cost = estimated.value();
++    if (!has_cost(dispatch.cost)) {
++      auto advanced = executor_->advance(*task, {});
++      if (!advanced) {
++        dispatch.executor_error = advanced.error();
++        ++report.waiting_jobs;
++      } else {
++        dispatch.result = std::move(advanced).value();
++      }
++      report.dispatches.push_back(std::move(dispatch));
++      continue;
++    }
++    dispatch.wait_reason =
++        cannot_dispatch(dispatch.cost, limits_, budget, available);
++    if (dispatch.wait_reason != WaitReason::none) {
++      ++report.waiting_jobs;
++      report.dispatches.push_back(std::move(dispatch));
++      continue;
++    }
++    if (add_overflows(budget.bytes_used, dispatch.cost.bytes) ||
++        add_overflows(budget.read_ios_used, dispatch.cost.read_ios) ||
++        add_overflows(budget.write_ios_used, dispatch.cost.write_ios) ||
++        add_overflows(budget.reserve_bytes_used,
++                      dispatch.cost.write_bytes) ||
++        budget.sequence == std::numeric_limits<std::uint64_t>::max()) {
++      return Result<RunReport>::failure(Errc::counter_exhausted);
++    }
++
++    // Reserve durably before the side effect. A crash is conservative rather
++    // than allowing the replacement leader to spend the same capacity twice.
++    budget.bytes_used += dispatch.cost.bytes;
++    budget.read_ios_used += dispatch.cost.read_ios;
++    budget.write_ios_used += dispatch.cost.write_ios;
++    budget.reserve_bytes_used += dispatch.cost.write_bytes;
++    budget.last_operation_id = task->operation_id;
++    ++budget.sequence;
++    if (const auto status = journal_->store_budget(budget); !status) {
++      return Result<RunReport>::failure(Errc::journal_failure);
++    }
++
++    available.bytes -= dispatch.cost.bytes;
++    available.read_ios -= dispatch.cost.read_ios;
++    available.write_ios -= dispatch.cost.write_ios;
++    available.inflight_bytes -= dispatch.cost.inflight_bytes;
++    available.reserve_bytes -= dispatch.cost.write_bytes;
++    --available.slots;
++    reconstruction::ResourceGrant grant{
++        dispatch.cost.bytes,
++        dispatch.cost.read_ios,
++        dispatch.cost.write_ios,
++        dispatch.cost.concurrency,
++        dispatch.cost.inflight_bytes,
++        dispatch.cost.write_bytes};
++    auto advanced = executor_->advance(*task, grant);
++    if (!advanced) {
++      dispatch.executor_error = advanced.error();
++      ++report.waiting_jobs;
++    } else {
++      dispatch.result = std::move(advanced).value();
++      ++report.advanced_jobs;
++    }
++    report.dispatches.push_back(std::move(dispatch));
++  }
++
++  report.durable_budget = budget;
++  return Result<RunReport>::success(std::move(report));
++}
++
++}  // namespace harnessfs::repair::scheduler
+diff --git a/tests/cpp/repair/reconstruction/hfs-module.cmake b/tests/cpp/repair/reconstruction/hfs-module.cmake
+new file mode 100644
+index 0000000..1015acf
+--- /dev/null
++++ b/tests/cpp/repair/reconstruction/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME repair_reconstruction_contract
++  TYPE TEST
++  SOURCES reconstruction_contract_test.cc
++  MODULE_DEPENDENCIES repair_reconstruction repair_verify codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_reconstruction_contract
++    PROPERTIES LABELS "cpp;unit;repair;reconstruction;restart" TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/repair/reconstruction/reconstruction_contract_test.cc b/tests/cpp/repair/reconstruction/reconstruction_contract_test.cc
+new file mode 100644
+index 0000000..7ef3322
+--- /dev/null
++++ b/tests/cpp/repair/reconstruction/reconstruction_contract_test.cc
+@@ -0,0 +1,287 @@
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++
++#include "test_support.hpp"
++
++#include <array>
++#include <bit>
++#include <filesystem>
++#include <iostream>
++#include <string_view>
++#include <unistd.h>
++
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace support = harnessfs::repair::reconstruction::test_support;
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++constexpr std::array kAllLayouts{
++    harnessfs::codec::MatrixId::rep2_v1,
++    harnessfs::codec::MatrixId::rep3_v1,
++    harnessfs::codec::MatrixId::xor_2_1_v1,
++    harnessfs::codec::MatrixId::xor_3_1_v1,
++    harnessfs::codec::MatrixId::xor_4_1_v1,
++    harnessfs::codec::MatrixId::pq_2_2_v1,
++    harnessfs::codec::MatrixId::pq_3_2_v1,
++    harnessfs::codec::MatrixId::pq_4_2_v1,
++};
++
++void advance_to_completion(reconstruction::Executor& executor,
++                           const reconstruction::RepairTask& task) {
++  for (int step = 0; step != 3; ++step) {
++    auto result = executor.advance(task, support::unlimited_grant());
++    CHECK(result);
++  }
++}
++
++void every_hot_cold_loss_reconstructs_the_original_root() {
++  std::uint64_t operation = 1;
++  std::uint8_t seed = 1;
++  for (const auto matrix : kAllLayouts) {
++    const auto geometry = harnessfs::codec::geometry(matrix).value();
++    const auto assignment_count = 1U << geometry.total_shards();
++    for (unsigned missing = 1; missing != assignment_count; ++missing) {
++      if (std::popcount(missing) > geometry.parity_shards) continue;
++      for (std::uint8_t lost = 0; lost != geometry.total_shards(); ++lost) {
++        if ((missing & (1U << lost)) == 0) continue;
++        auto fixture = support::task(matrix, seed++, operation++, lost);
++        for (std::uint8_t shard = 0; shard != geometry.total_shards(); ++shard) {
++          if ((missing & (1U << shard)) != 0) {
++            fixture.task.candidates[shard].reset();
++          }
++        }
++        reconstruction::MemoryJournal journal;
++        support::IdempotentShardStore store;
++        support::IdempotentLocator locator;
++        reconstruction::Executor executor(journal, store, locator);
++        advance_to_completion(executor, fixture.task);
++        CHECK(store.physical_mutations == 1);
++        CHECK(locator.logical_mutations == 1);
++        CHECK(store.payloads.at(fixture.task.operation_id) ==
++              fixture.original_stripe.shards[lost]);
++
++        std::vector<std::optional<harnessfs::codec::Shard>> repaired;
++        for (std::uint8_t shard = 0; shard != geometry.total_shards(); ++shard) {
++          if ((missing & (1U << shard)) == 0) {
++            repaired.emplace_back(fixture.original_stripe.shards[shard]);
++          } else {
++            repaired.emplace_back(std::nullopt);
++          }
++        }
++        repaired[lost] = store.payloads.at(fixture.task.operation_id);
++        auto decoded = harnessfs::codec::decode(
++            matrix, fixture.original_logical.size(), repaired);
++        CHECK(decoded);
++        if (decoded) {
++          CHECK(harnessfs::manifest::blake3_256(decoded.value()) ==
++                fixture.task.expected.content_root);
++          CHECK(decoded.value() == fixture.original_logical);
++        }
++      }
++    }
++  }
++}
++
++void daemon_and_leader_restart_resume_each_durable_phase() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::pq_3_2_v1,
++                               90, 900);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  {
++    reconstruction::Executor first(journal, store, locator);
++    auto reconstructed =
++        first.advance(fixture.task, support::unlimited_grant());
++    CHECK(reconstructed);
++    CHECK(reconstructed.value().phase == reconstruction::Phase::reconstructed);
++    CHECK(store.calls == 0);
++  }
++  {
++    reconstruction::Executor restarted(journal, store, locator);
++    auto sealed = restarted.advance(fixture.task, support::unlimited_grant());
++    CHECK(sealed);
++    CHECK(sealed.value().phase == reconstruction::Phase::sealed);
++    CHECK(store.physical_mutations == 1);
++    CHECK(locator.calls == 0);
++  }
++  {
++    reconstruction::Executor new_leader(journal, store, locator);
++    auto committed =
++        new_leader.advance(fixture.task, support::unlimited_grant());
++    CHECK(committed);
++    CHECK(committed.value().outcome == reconstruction::Outcome::completed);
++    auto replay = new_leader.advance(fixture.task, {});
++    CHECK(replay);
++    CHECK(replay.value().outcome ==
++          reconstruction::Outcome::already_complete);
++    CHECK(store.physical_mutations == 1);
++    CHECK(locator.logical_mutations == 1);
++  }
++}
++
++void unknown_mutation_outcomes_are_idempotent() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::rep3_v1,
++                               91, 901);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  CHECK(executor.advance(fixture.task, support::unlimited_grant()));
++
++  store.fail_once_after_seal = true;
++  auto lost_seal_reply =
++      executor.advance(fixture.task, support::unlimited_grant());
++  CHECK(!lost_seal_reply);
++  CHECK(lost_seal_reply.error() == reconstruction::Errc::storage_unavailable);
++  CHECK(store.physical_mutations == 1);
++  CHECK(executor.advance(fixture.task, support::unlimited_grant()));
++  CHECK(store.calls == 2);
++  CHECK(store.physical_mutations == 1);
++
++  locator.fail_once_after_commit = true;
++  auto lost_commit_reply =
++      executor.advance(fixture.task, support::unlimited_grant());
++  CHECK(!lost_commit_reply);
++  CHECK(lost_commit_reply.error() ==
++        reconstruction::Errc::locator_unavailable);
++  CHECK(locator.logical_mutations == 1);
++  auto retried = executor.advance(fixture.task, support::unlimited_grant());
++  CHECK(retried);
++  CHECK(retried.value().outcome == reconstruction::Outcome::completed);
++  CHECK(locator.calls == 2);
++  CHECK(locator.logical_mutations == 1);
++}
++
++void unrepairable_work_stops_durably_with_exact_cause() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::xor_2_1_v1,
++                               92, 902);
++  fixture.task.candidates[1].reset();
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto stopped = executor.advance(fixture.task, support::unlimited_grant());
++  CHECK(stopped);
++  CHECK(stopped.value().outcome == reconstruction::Outcome::stopped);
++  CHECK(stopped.value().stop_cause ==
++        reconstruction::StopCause::insufficient_verified_sources);
++  auto replay = executor.advance(fixture.task, {});
++  CHECK(replay);
++  CHECK(replay.value().outcome == reconstruction::Outcome::already_stopped);
++  CHECK(replay.value().stop_cause == stopped.value().stop_cause);
++  CHECK(store.calls == 0);
++  CHECK(locator.calls == 0);
++
++  auto same_domain = support::task(
++      harnessfs::codec::MatrixId::rep2_v1, 93, 903);
++  same_domain.task.target.storage_node_uuid =
++      same_domain.task.expected.shards[1].storage_node_uuid;
++  auto rejected = executor.advance(same_domain.task,
++                                   support::unlimited_grant());
++  CHECK(rejected);
++  CHECK(rejected.value().stop_cause ==
++        reconstruction::StopCause::ineligible_failure_domain);
++
++  auto bad_receipt = support::task(
++      harnessfs::codec::MatrixId::rep2_v1, 94, 904);
++  support::IdempotentShardStore faulty_store;
++  faulty_store.return_bad_receipt = true;
++  reconstruction::Executor faulty(journal, faulty_store, locator);
++  CHECK(faulty.advance(bad_receipt.task, support::unlimited_grant()));
++  auto receipt_stop =
++      faulty.advance(bad_receipt.task, support::unlimited_grant());
++  CHECK(receipt_stop);
++  CHECK(receipt_stop.value().stop_cause ==
++        reconstruction::StopCause::sealed_receipt_mismatch);
++  CHECK(locator.committed.count(bad_receipt.task.operation_id) == 0);
++}
++
++void grants_and_operation_identity_fail_closed() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::rep2_v1,
++                               95, 905);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto cost = executor.next_cost(fixture.task);
++  CHECK(cost);
++  auto denied = executor.advance(fixture.task, {});
++  CHECK(!denied);
++  CHECK(denied.error() == reconstruction::Errc::insufficient_grant);
++  CHECK(store.calls == 0);
++  CHECK(executor.advance(fixture.task, support::unlimited_grant()));
++  auto conflicting = fixture.task;
++  ++conflicting.target.layout_epoch;
++  auto conflict = executor.advance(conflicting, support::unlimited_grant());
++  CHECK(!conflict);
++  CHECK(conflict.error() == reconstruction::Errc::operation_conflict);
++}
++
++void file_journal_survives_reopen_and_preserves_budget() {
++  const auto directory = std::filesystem::temp_directory_path() /
++                         ("hfs-repair-journal-" +
++                          std::to_string(static_cast<unsigned long>(::getpid())));
++  std::error_code ignored;
++  std::filesystem::remove_all(directory, ignored);
++  auto fixture = support::task(harnessfs::codec::MatrixId::pq_2_2_v1,
++                               96, 906);
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::BudgetCheckpoint expected_budget;
++  expected_budget.limits_fingerprint = verify_support::digest(11);
++  expected_budget.window_id = 7;
++  expected_budget.bytes_used = 123;
++  expected_budget.read_ios_used = 4;
++  expected_budget.last_operation_id = fixture.task.operation_id;
++  expected_budget.sequence = 2;
++  {
++    auto opened = reconstruction::FileJournal::open(directory);
++    CHECK(opened);
++    if (!opened) return;
++    reconstruction::Executor executor(*opened.value(), store, locator);
++    CHECK(executor.advance(fixture.task, support::unlimited_grant()));
++    CHECK(opened.value()->store_budget(expected_budget));
++  }
++  {
++    auto reopened = reconstruction::FileJournal::open(directory);
++    CHECK(reopened);
++    if (!reopened) return;
++    auto progress = reopened.value()->load_progress(fixture.task.operation_id);
++    CHECK(progress);
++    CHECK(progress.value());
++    if (progress && progress.value()) {
++      CHECK(progress.value()->phase == reconstruction::Phase::reconstructed);
++    }
++    auto budget = reopened.value()->load_budget();
++    CHECK(budget);
++    CHECK(budget.value());
++    if (budget && budget.value()) CHECK(*budget.value() == expected_budget);
++    reconstruction::Executor executor(*reopened.value(), store, locator);
++    CHECK(executor.advance(fixture.task, support::unlimited_grant()));
++  }
++  std::filesystem::remove_all(directory, ignored);
++}
++
++}  // namespace
++
++int main() {
++  every_hot_cold_loss_reconstructs_the_original_root();
++  daemon_and_leader_restart_resume_each_durable_phase();
++  unknown_mutation_outcomes_are_idempotent();
++  unrepairable_work_stops_durably_with_exact_cause();
++  grants_and_operation_identity_fail_closed();
++  file_journal_survives_reopen_and_preserves_budget();
++  return failures == 0 ? 0 : 1;
++}
+diff --git a/tests/cpp/repair/reconstruction/test_support.hpp b/tests/cpp/repair/reconstruction/test_support.hpp
+new file mode 100644
+index 0000000..bf6b2e7
+--- /dev/null
++++ b/tests/cpp/repair/reconstruction/test_support.hpp
+@@ -0,0 +1,126 @@
++#pragma once
++
++#include <harnessfs/manifest/manifest.hpp>
++#include <harnessfs/repair/reconstruction/reconstruction.hpp>
++
++#include "../verify/test_support.hpp"
++
++#include <map>
++#include <utility>
++
++namespace harnessfs::repair::reconstruction::test_support {
++
++namespace verify_support = harnessfs::repair::verify::test_support;
++
++struct TaskFixture {
++  RepairTask task;
++  codec::EncodedStripe original_stripe;
++  verify::Bytes original_logical;
++};
++
++inline TaskFixture task(codec::MatrixId matrix, std::uint8_t seed,
++                        OperationId operation_id,
++                        std::uint8_t lost_shard = 0,
++                        std::string_view payload =
++                            "bounded-reconstruction-payload") {
++  auto source = verify_support::fixture(matrix, seed, payload);
++  TaskFixture result;
++  result.task.operation_id = operation_id;
++  result.task.expected = source.expected;
++  result.task.candidates = source.candidates;
++  result.task.repair_shard = lost_shard;
++  result.task.target.storage_node_uuid = verify_support::uuid(240);
++  result.task.target.device_uuid = verify_support::uuid(241);
++  result.task.target.layout_epoch = source.expected.layout_epoch + 1;
++  result.task.target.eligible = true;
++  result.task.candidates[lost_shard].reset();
++  result.original_stripe = std::move(source.stripe);
++  result.original_logical = std::move(source.logical);
++  return result;
++}
++
++class IdempotentShardStore final : public ShardStore {
++ public:
++  bool fail_once_after_seal{};
++  bool return_bad_receipt{};
++  std::size_t calls{};
++  std::size_t physical_mutations{};
++  std::map<OperationId, DurableReceipt> receipts;
++  std::map<OperationId, verify::Bytes> payloads;
++
++  Result<DurableReceipt> seal_repair(
++      OperationId operation_id, const verify::RecordExpectation& expected,
++      std::uint8_t repair_shard, const RepairTarget& target,
++      std::span<const verify::Byte> payload) override {
++    ++calls;
++    auto found = receipts.find(operation_id);
++    if (found == receipts.end()) {
++      const auto geometry = codec::geometry(expected.matrix_id).value();
++      DurableReceipt receipt;
++      receipt.cluster_uuid = expected.cluster_uuid;
++      receipt.object_id = expected.record.object_id;
++      receipt.data_generation = expected.record.data_generation;
++      receipt.extent_index = expected.record.extent_index;
++      receipt.layout_epoch = target.layout_epoch;
++      receipt.storage_node_uuid = target.storage_node_uuid;
++      receipt.device_uuid = target.device_uuid;
++      receipt.shard_index = repair_shard;
++      receipt.k = geometry.data_shards;
++      receipt.m = geometry.parity_shards;
++      receipt.payload_length = static_cast<std::uint32_t>(payload.size());
++      receipt.payload_blake3 = manifest::blake3_256(payload);
++      receipt.seal_sequence = 10'000 + operation_id;
++      receipts.emplace(operation_id, receipt);
++      payloads.emplace(operation_id,
++                       verify::Bytes(payload.begin(), payload.end()));
++      ++physical_mutations;
++      found = receipts.find(operation_id);
++    } else if (payloads.at(operation_id) !=
++               verify::Bytes(payload.begin(), payload.end())) {
++      return Result<DurableReceipt>::failure(Errc::storage_unavailable);
++    }
++    if (fail_once_after_seal) {
++      fail_once_after_seal = false;
++      return Result<DurableReceipt>::failure(Errc::storage_unavailable);
++    }
++    auto receipt = found->second;
++    if (return_bad_receipt) ++receipt.layout_epoch;
++    return Result<DurableReceipt>::success(receipt);
++  }
++};
++
++class IdempotentLocator final : public LocatorCommitter {
++ public:
++  bool fail_once_after_commit{};
++  std::size_t calls{};
++  std::size_t logical_mutations{};
++  std::map<OperationId, DurableReceipt> committed;
++
++  Status commit_repair(OperationId operation_id,
++                       const verify::RecordId&,
++                       std::uint64_t,
++                       const DurableReceipt& receipt) override {
++    ++calls;
++    const auto [entry, inserted] = committed.emplace(operation_id, receipt);
++    if (!inserted && entry->second != receipt) {
++      return Status::failure(Errc::locator_unavailable);
++    }
++    if (inserted) ++logical_mutations;
++    if (fail_once_after_commit) {
++      fail_once_after_commit = false;
++      return Status::failure(Errc::locator_unavailable);
++    }
++    return Status::success();
++  }
++};
++
++inline ResourceGrant unlimited_grant() {
++  return {std::numeric_limits<std::uint64_t>::max(),
++          std::numeric_limits<std::uint32_t>::max(),
++          std::numeric_limits<std::uint32_t>::max(),
++          std::numeric_limits<std::uint32_t>::max(),
++          std::numeric_limits<std::uint64_t>::max(),
++          std::numeric_limits<std::uint64_t>::max()};
++}
++
++}  // namespace harnessfs::repair::reconstruction::test_support
+diff --git a/tests/cpp/repair/scheduler/hfs-module.cmake b/tests/cpp/repair/scheduler/hfs-module.cmake
+new file mode 100644
+index 0000000..a93ca64
+--- /dev/null
++++ b/tests/cpp/repair/scheduler/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME repair_scheduler_contract
++  TYPE TEST
++  SOURCES scheduler_contract_test.cc
++  MODULE_DEPENDENCIES repair_scheduler repair_reconstruction repair_verify codec manifest format
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.repair_scheduler_contract
++    PROPERTIES LABELS "cpp;unit;repair;scheduler;resource-limit;restart" TIMEOUT 60
++  )
++endif()
+diff --git a/tests/cpp/repair/scheduler/scheduler_contract_test.cc b/tests/cpp/repair/scheduler/scheduler_contract_test.cc
+new file mode 100644
+index 0000000..6886959
+--- /dev/null
++++ b/tests/cpp/repair/scheduler/scheduler_contract_test.cc
+@@ -0,0 +1,313 @@
++#include <harnessfs/repair/scheduler/scheduler.hpp>
++
++#include "../reconstruction/test_support.hpp"
++
++#include <array>
++#include <iostream>
++#include <string>
++#include <string_view>
++
++namespace reconstruction = harnessfs::repair::reconstruction;
++namespace scheduler = harnessfs::repair::scheduler;
++namespace support = harnessfs::repair::reconstruction::test_support;
++
++namespace {
++
++int failures = 0;
++
++void check(bool condition, std::string_view expression, int line) {
++  if (!condition) {
++    std::cerr << "line " << line << ": check failed: " << expression << '\n';
++    ++failures;
++  }
++}
++
++#define CHECK(expression) \
++  check(static_cast<bool>(expression), #expression, __LINE__)
++
++scheduler::FrozenLimits limits(std::uint32_t concurrency = 2) {
++  return {100,
++          64U * 1024U * 1024U,
++          64,
++          16,
++          concurrency,
++          16U * 1024U * 1024U,
++          16U * 1024U * 1024U};
++}
++
++scheduler::ResourceSnapshot resources(std::uint64_t window = 1,
++                                      std::uint32_t concurrency = 8) {
++  return {window * limits().window_duration_ticks,
++          64U * 1024U * 1024U,
++          64,
++          16,
++          concurrency,
++          0,
++          16U * 1024U * 1024U,
++          16U * 1024U * 1024U};
++}
++
++void available_resources_gate_progress_without_losing_work() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::rep3_v1,
++                               1, 1001);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto created = scheduler::Scheduler::create(limits(), executor, journal);
++  CHECK(created);
++  if (!created) return;
++  auto repair_scheduler = std::move(created).value();
++
++  auto none = resources();
++  none.available_bytes = 0;
++  none.available_read_ios = 0;
++  none.available_inflight_bytes = 0;
++  auto waiting = repair_scheduler.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1), none);
++  CHECK(waiting);
++  CHECK(waiting.value().advanced_jobs == 0);
++  CHECK(waiting.value().waiting_jobs == 1);
++  CHECK(waiting.value().dispatches[0].wait_reason ==
++        scheduler::WaitReason::resources_unavailable);
++  CHECK(waiting.value().durable_budget.bytes_used == 0);
++
++  auto advanced = repair_scheduler.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++      resources());
++  CHECK(advanced);
++  CHECK(advanced.value().advanced_jobs == 1);
++  CHECK(advanced.value().dispatches[0].result);
++  CHECK(advanced.value().dispatches[0].result->phase ==
++        reconstruction::Phase::reconstructed);
++  CHECK(advanced.value().durable_budget.bytes_used > 0);
++  CHECK(store.calls == 0);
++}
++
++void frozen_rate_and_concurrency_never_exceed_their_ceilings() {
++  std::array fixtures{
++      support::task(harnessfs::codec::MatrixId::rep3_v1, 2, 1101),
++      support::task(harnessfs::codec::MatrixId::rep3_v1, 3, 1102),
++      support::task(harnessfs::codec::MatrixId::rep3_v1, 4, 1103),
++      support::task(harnessfs::codec::MatrixId::rep3_v1, 5, 1104),
++  };
++  std::array<reconstruction::RepairTask, 4> tasks;
++  for (std::size_t index = 0; index != tasks.size(); ++index) {
++    tasks[index] = fixtures[index].task;
++  }
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto two_at_once = std::move(
++      scheduler::Scheduler::create(limits(2), executor, journal)).value();
++  auto first = two_at_once.run(tasks, resources());
++  CHECK(first);
++  CHECK(first.value().advanced_jobs == 2);
++  CHECK(first.value().waiting_jobs == 2);
++  for (const auto& dispatch : first.value().dispatches) {
++    if (!dispatch.result) {
++      CHECK(dispatch.wait_reason == scheduler::WaitReason::concurrency_ceiling);
++    }
++  }
++
++  reconstruction::MemoryJournal rate_journal;
++  support::IdempotentShardStore rate_store;
++  support::IdempotentLocator rate_locator;
++  reconstruction::Executor rate_executor(rate_journal, rate_store,
++                                         rate_locator);
++  auto rate_limits = limits(4);
++  rate_limits.maximum_read_ios_per_window = 6;
++  auto rate_scheduler = std::move(scheduler::Scheduler::create(
++      rate_limits, rate_executor, rate_journal)).value();
++  auto rate_run = rate_scheduler.run(tasks, resources(10));
++  CHECK(rate_run);
++  CHECK(rate_run.value().advanced_jobs == 3);
++  CHECK(rate_run.value().waiting_jobs == 1);
++  CHECK(rate_run.value().durable_budget.read_ios_used == 6);
++  CHECK(rate_run.value().dispatches.back().wait_reason ==
++        scheduler::WaitReason::frozen_rate_ceiling);
++
++  auto replacement = std::move(scheduler::Scheduler::create(
++      rate_limits, rate_executor, rate_journal)).value();
++  auto same_window = replacement.run(tasks, resources(10));
++  CHECK(same_window);
++  CHECK(same_window.value().durable_budget.read_ios_used == 6);
++  auto new_window = replacement.run(tasks, resources(11));
++  CHECK(new_window);
++  CHECK(new_window.value().advanced_jobs > 0);
++  CHECK(new_window.value().durable_budget.window_id == 11);
++  CHECK(new_window.value().durable_budget.read_ios_used <= 6);
++}
++
++void reserve_is_required_before_any_seal() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::pq_2_2_v1,
++                               6, 1201);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto repair_scheduler = std::move(
++      scheduler::Scheduler::create(limits(1), executor, journal)).value();
++  CHECK(repair_scheduler.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++      resources(20, 1)));
++
++  auto no_reserve = resources(20, 1);
++  no_reserve.urgent_reserve_available_bytes = 0;
++  auto waiting = repair_scheduler.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++      no_reserve);
++  CHECK(waiting);
++  CHECK(waiting.value().advanced_jobs == 0);
++  CHECK(waiting.value().dispatches[0].wait_reason ==
++        scheduler::WaitReason::resources_unavailable);
++  CHECK(store.calls == 0);
++
++  auto sealed = repair_scheduler.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++      resources(20, 1));
++  CHECK(sealed);
++  CHECK(sealed.value().advanced_jobs == 1);
++  CHECK(store.physical_mutations == 1);
++  CHECK(sealed.value().durable_budget.reserve_bytes_used ==
++        fixture.original_stripe.shards[0].size());
++  CHECK(sealed.value().durable_budget.reserve_bytes_used <=
++        limits().urgent_reserve_ceiling_bytes);
++}
++
++void a_large_waiter_does_not_block_fitting_work() {
++  const std::string large_payload(1024, 'x');
++  auto large = support::task(harnessfs::codec::MatrixId::rep3_v1,
++                             7, 1301, 0, large_payload);
++  auto small = support::task(harnessfs::codec::MatrixId::rep2_v1,
++                             8, 1302, 0, "tiny");
++  std::array tasks{large.task, small.task};
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto repair_scheduler = std::move(
++      scheduler::Scheduler::create(limits(2), executor, journal)).value();
++  auto constrained = resources(30, 2);
++  constrained.available_bytes = 16;
++  auto report = repair_scheduler.run(tasks, constrained);
++  CHECK(report);
++  CHECK(report.value().advanced_jobs == 1);
++  CHECK(report.value().waiting_jobs == 1);
++  CHECK(report.value().dispatches[0].operation_id == large.task.operation_id);
++  CHECK(report.value().dispatches[0].wait_reason ==
++        scheduler::WaitReason::resources_unavailable);
++  CHECK(report.value().dispatches[1].operation_id == small.task.operation_id);
++  CHECK(report.value().dispatches[1].result);
++  CHECK(report.value().dispatches[1].result->phase ==
++        reconstruction::Phase::reconstructed);
++}
++
++void frozen_inflight_bytes_bound_each_dispatch_batch() {
++  const std::string maximum_payload(scheduler::kMaximumRecordBytes, 'm');
++  auto first = support::task(harnessfs::codec::MatrixId::rep2_v1,
++                             11, 1351, 0, maximum_payload);
++  auto second = support::task(harnessfs::codec::MatrixId::rep2_v1,
++                              12, 1352, 0, maximum_payload);
++  std::array tasks{first.task, second.task};
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto bounded = limits(2);
++  bounded.maximum_inflight_bytes = scheduler::kMaximumRecordBytes;
++  auto repair_scheduler = std::move(scheduler::Scheduler::create(
++      bounded, executor, journal)).value();
++  auto report = repair_scheduler.run(tasks, resources(35, 2));
++  CHECK(report);
++  CHECK(report.value().advanced_jobs == 1);
++  CHECK(report.value().waiting_jobs == 1);
++  CHECK(report.value().dispatches[1].wait_reason ==
++        scheduler::WaitReason::resources_unavailable);
++}
++
++void restart_is_idempotent_and_configuration_is_frozen() {
++  auto fixture = support::task(harnessfs::codec::MatrixId::xor_3_1_v1,
++                               9, 1401);
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto configured = limits(1);
++  {
++    auto daemon = std::move(scheduler::Scheduler::create(
++        configured, executor, journal)).value();
++    CHECK(daemon.run(
++        std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++        resources(40, 1)));
++  }
++  {
++    auto leader = std::move(scheduler::Scheduler::create(
++        configured, executor, journal)).value();
++    CHECK(leader.run(
++        std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++        resources(40, 1)));
++    CHECK(store.physical_mutations == 1);
++    CHECK(leader.run(
++        std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++        resources(40, 1)));
++    CHECK(locator.logical_mutations == 1);
++    auto replay = leader.run(
++        std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++        resources(40, 1));
++    CHECK(replay);
++    CHECK(store.physical_mutations == 1);
++    CHECK(locator.logical_mutations == 1);
++
++    auto stale = leader.run(
++        std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++        resources(39, 1));
++    CHECK(!stale);
++    CHECK(stale.error() == scheduler::Errc::stale_window);
++  }
++  auto changed = configured;
++  ++changed.maximum_bytes_per_window;
++  auto incompatible = std::move(scheduler::Scheduler::create(
++      changed, executor, journal)).value();
++  auto rejected = incompatible.run(
++      std::span<const reconstruction::RepairTask>(&fixture.task, 1),
++      resources(41, 1));
++  CHECK(!rejected);
++  CHECK(rejected.error() == scheduler::Errc::frozen_limits_changed);
++}
++
++void malformed_ceilings_and_task_sets_fail_closed() {
++  reconstruction::MemoryJournal journal;
++  support::IdempotentShardStore store;
++  support::IdempotentLocator locator;
++  reconstruction::Executor executor(journal, store, locator);
++  auto too_slow = limits();
++  too_slow.maximum_bytes_per_window =
++      scheduler::kMinimumProgressBytesPerWindow - 1;
++  CHECK(!scheduler::Scheduler::create(too_slow, executor, journal));
++  auto too_small = limits();
++  too_small.maximum_inflight_bytes = scheduler::kMaximumRecordBytes - 1;
++  CHECK(!scheduler::Scheduler::create(too_small, executor, journal));
++  auto duplicate = support::task(harnessfs::codec::MatrixId::rep2_v1,
++                                 10, 1501);
++  std::array duplicate_tasks{duplicate.task, duplicate.task};
++  auto valid = std::move(
++      scheduler::Scheduler::create(limits(), executor, journal)).value();
++  auto rejected = valid.run(duplicate_tasks, resources(50));
++  CHECK(!rejected);
++  CHECK(rejected.error() == scheduler::Errc::invalid_task_set);
++}
++
++}  // namespace
++
++int main() {
++  available_resources_gate_progress_without_losing_work();
++  frozen_rate_and_concurrency_never_exceed_their_ceilings();
++  reserve_is_required_before_any_seal();
++  a_large_waiter_does_not_block_fitting_work();
++  frozen_inflight_bytes_bound_each_dispatch_batch();
++  restart_is_idempotent_and_configuration_is_frozen();
++  malformed_ceilings_and_task_sets_fail_closed();
++  return failures == 0 ? 0 : 1;
++}

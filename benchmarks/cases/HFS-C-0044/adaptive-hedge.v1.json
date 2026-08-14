@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "case_id": "HFS-C-0044-adaptive-hedge",
+  "layout_cases": [
+    {
+      "layout": "HOT",
+      "logical_bytes": 4,
+      "amplification_limit_ppm": 2000000,
+      "initial_hedge_delay_us": 100,
+      "primary_service_time_us": 1000,
+      "hedge_service_time_us": 50,
+      "expected_completion_time_us": 100,
+      "expected_physical_bytes": 8,
+      "verification": "primary_rejected_backup_verified"
+    },
+    {
+      "layout": "COLD",
+      "logical_bytes": 6,
+      "required_shards": 2,
+      "amplification_limit_ppm": 2000000,
+      "initial_hedge_delay_us": 50,
+      "service_times_us": [300, 100, 10],
+      "expected_completion_time_us": 150,
+      "expected_physical_bytes": 9,
+      "verification": "shard_0_rejected_shards_1_2_verified"
+    }
+  ]
+}

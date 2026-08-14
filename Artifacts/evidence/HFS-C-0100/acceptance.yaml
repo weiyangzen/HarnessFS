@@ -1,0 +1,178 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0100",
+  "claim_id": "hfs-c-0100-1786300293-55ad5929bd",
+  "integration_id": "master-hfs-c-0100-1786300492-a40ef84d",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 5,
+  "blueprint_digest": "27633f2c4c67119ee8c39c2a006811be4fc7fcb843539c51d5dba7fcbe96afa0",
+  "validation_registry_digest": "c7a97475f5d3daeee51afba73897b83ffedcd0f3231c1c8cbc3190ff1dad830c",
+  "spec_digest": "6c6356e009703750aa72c1f0c3a58659dd0290f65b610a68487d7f9903a60300",
+  "canonical_source_snapshot_digest": "1d94fa5271c2a9de7941eff5ac781e07b0324a72f9337d445d79fabfc91771bf",
+  "integration_card_sha256": "ea938c912dff3de8124c5bc6b52f773a76a40b14b47957341f51e3eca0bf30bf",
+  "handoff_digest": "8907703237ecfd417b73dff0b71e6773aa42a4fa34b38f30be45164ffa77b329",
+  "worker_claim_sha256": "0bfb7ef51d0c4bc5f8941bd2c9e8976c4ee0eedf0acf9ed75c14339fe2399e53",
+  "worker_result_sha256": "2e94e1449a77f3aac3d6ea05356568c5ab75605104ad36376110d07d8ce5b6fb",
+  "worker_patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "worker_loc_auditor_sha256": "9d6a673b6c1d37afb324d384c261444d44cacd8eafed6766aba2d46df47f3472",
+  "deliverable": "append-only generation-5 authority and an independent LOC audit path that treats an exactly zero-byte patch as a valid zero-numstat input without weakening checksum, changed-path, event-replay, cumulative-LOC, or strict budget checks",
+  "acceptance": "the generation-5 WAL is append-only and preserves every predecessor byte; the independent auditor passes an exact empty patch only with empty current-patch stats and rejects inconsistent evidence, the full canonical controller suite plus `validate-authority` and `validate-only` pass, and the validation worker changes no canonical source",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [],
+  "commands": [
+    {
+      "profile": "immutable-handoff-verification",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, handoff, ownership, preimage, and exact-patch verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "integration card sha256 ea938c912dff3de8124c5bc6b52f773a76a40b14b47957341f51e3eca0bf30bf, handoff sha256 8907703237ecfd417b73dff0b71e6773aa42a4fa34b38f30be45164ffa77b329, claim/result/patch/auditor digests, authority pins, ownership, and validation_only mode all matched; the sole existing preimage and canonical blueprint were byte-identical at sha256 22f41d394f39ca4366499948331656cf4dddabb43d4b3a08b4f41fd211dce8cb, the final evidence preimage was absent, and Controller.verify_integrated_worker_patch accepted exactly zero bytes with changed_paths=[]"
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "independent auditor valid=true with errors=[]; the exact empty patch has additions=0, deletions=0, files=[], and sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 in current_patch; cumulative additions=1053, deletions=24, total=1077, total<=3200, and total<5000"
+    },
+    {
+      "profile": "full-controller-suite",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "-v",
+        "tests.test_harnessfs_execution_controller"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "all 37 canonical controller tests passed, including exact-empty-patch numstat, no-change integration, generation-5/control-1 WAL staging and predecessor validation, cumulative LOC attribution, recovery, and frozen-binary validate-only coverage"
+    },
+    {
+      "profile": "empty-patch-inconsistency-audit",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/empty_patch_mutation_audit.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0100/hfs-c-0100-1786300293-55ad5929bd/changes.patch"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "the exact baseline passed, while nine isolated inconsistencies were rejected by their expected oracle: current subtotal, current numstat, current identity, result checksum, event replay, cumulative total, planned maximum, strict maximum, and non-empty changed paths"
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "authority valid=true with errors=[]; Community generation 5 has 98 nodes and 279 edges, Enterprise successor remains sealed at 67 nodes and 242 edges, and selector pins match the immutable card"
+    },
+    {
+      "profile": "controller-validate-only",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-only"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "controller valid=true with errors=[]; 98 items, 279 edges, 98-node topological closure, the single HFS-C-0001 root, frozen route/caps/cadence, and embedded authority validation all passed"
+    },
+    {
+      "profile": "generation-5-wal-lineage-audit",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline generation-5 primary/control-1 WAL lineage and staged-byte audit>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "both generation-5 WAL validators returned no errors; selected 5-control-1.wal preserves primary 4-5.wal at exact sha256 72efd130bf2c2b051bbb9e37ae3953f8bb060fe306f289964dfb19bd3f64ef9d, and primary 4-5.wal preserves 4-control-3.wal at exact sha256 e91541f63ff9801ab4c45a79c856e34d629a411b443529e2419f1b789bf056fa; staged member bytes, modes, self-digests, pointer identities, attribution, and cumulative total 1077 all matched"
+    },
+    {
+      "profile": "canonical-source-inventory-audit",
+      "argv": [
+        "/usr/bin/python3",
+        "<inline frozen/live canonical source inventory comparison>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "all 64 canonical source entries and git head cf74c55552df5fdec8fd51a3b9b6eba870f72030 were identical to frozen source snapshot 1d94fa5271c2a9de7941eff5ac781e07b0324a72f9337d445d79fabfc91771bf before and after validation; the validation-only worker supplied an exact zero-byte patch and changed no canonical source"
+    }
+  ],
+  "profile_entries": {},
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0100/1786300492-a40ef84d/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T18:39:46Z"
+}

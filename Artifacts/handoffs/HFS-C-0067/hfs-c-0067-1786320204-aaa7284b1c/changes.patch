@@ -1,0 +1,1405 @@
+diff --git a/include/harnessfs/rpc/transport/transport.hpp b/include/harnessfs/rpc/transport/transport.hpp
+new file mode 100644
+index 0000000..b8c7ebd
+--- /dev/null
++++ b/include/harnessfs/rpc/transport/transport.hpp
+@@ -0,0 +1,223 @@
++#pragma once
++
++#include "harnessfs/rpc/frame/frame.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <span>
++#include <string_view>
++
++namespace harnessfs::rpc::transport {
++
++enum class Lane {
++  control,
++  data,
++};
++
++struct RequestIdentity {
++  frame::Identifier client{};
++  std::uint64_t sequence{};
++
++  friend constexpr bool operator==(const RequestIdentity&,
++                                   const RequestIdentity&) = default;
++};
++
++enum class TransportErrc {
++  none = 0,
++  invalid_request,
++  duplicate_request,
++  request_too_large,
++  control_overloaded,
++  data_overloaded,
++  deadline_exceeded,
++  retry_exhausted,
++  peer_overloaded,
++  invalid_reply,
++  unavailable,
++  cancelled,
++};
++
++constexpr std::string_view to_string(TransportErrc error) noexcept {
++  switch (error) {
++    case TransportErrc::none:
++      return "none";
++    case TransportErrc::invalid_request:
++      return "invalid_request";
++    case TransportErrc::duplicate_request:
++      return "duplicate_request";
++    case TransportErrc::request_too_large:
++      return "request_too_large";
++    case TransportErrc::control_overloaded:
++      return "control_overloaded";
++    case TransportErrc::data_overloaded:
++      return "data_overloaded";
++    case TransportErrc::deadline_exceeded:
++      return "deadline_exceeded";
++    case TransportErrc::retry_exhausted:
++      return "retry_exhausted";
++    case TransportErrc::peer_overloaded:
++      return "peer_overloaded";
++    case TransportErrc::invalid_reply:
++      return "invalid_reply";
++    case TransportErrc::unavailable:
++      return "unavailable";
++    case TransportErrc::cancelled:
++      return "cancelled";
++  }
++  return "unknown";
++}
++
++struct Completion {
++  RequestIdentity identity{};
++  TransportErrc error{TransportErrc::none};
++  std::span<const frame::Byte> response;
++  std::uint32_t attempts{};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == TransportErrc::none;
++  }
++};
++
++// The sink and request bytes are owned by the caller. Request bytes are copied
++// only after admission succeeds; the sink must outlive the terminal callback.
++class CompletionSink {
++ public:
++  virtual ~CompletionSink() = default;
++  virtual void complete(Completion completion) noexcept = 0;
++};
++
++struct RequestView {
++  RequestIdentity identity{};
++  Lane lane{Lane::control};
++  std::span<const frame::Byte> wire;
++  std::uint64_t deadline_unix_nanos{};
++  CompletionSink* sink{};
++};
++
++struct QueueConfig {
++  std::size_t maximum_requests{};
++  std::size_t maximum_bytes{};
++  std::size_t initial_credits{};
++  std::size_t maximum_credits{};
++
++  [[nodiscard]] constexpr bool valid() const noexcept {
++    return maximum_requests != 0 && maximum_bytes != 0 &&
++           maximum_credits != 0 && initial_credits <= maximum_credits;
++  }
++};
++
++struct RetryPolicy {
++  std::uint32_t maximum_attempts{3};
++  std::uint64_t initial_backoff_nanos{1'000'000};
++  std::uint64_t maximum_backoff_nanos{100'000'000};
++
++  [[nodiscard]] constexpr bool valid() const noexcept {
++    return maximum_attempts != 0 &&
++           initial_backoff_nanos <= maximum_backoff_nanos;
++  }
++};
++
++struct Config {
++  QueueConfig control{128, 2U * 1024U * 1024U, 32, 128};
++  QueueConfig data{32, 32U * 1024U * 1024U, 8, 32};
++  RetryPolicy retry{};
++  std::size_t maximum_payload{frame::kMaximumPayload};
++  std::uint32_t maximum_control_burst{8};
++
++  [[nodiscard]] constexpr bool valid() const noexcept {
++    return control.valid() && data.valid() && retry.valid() &&
++           maximum_payload != 0 && maximum_payload <= frame::kMaximumPayload &&
++           maximum_control_burst != 0;
++  }
++};
++
++enum class AttemptStatus {
++  reply,
++  would_block,
++  unavailable,
++  connection_lost,
++  reply_lost,
++  overloaded,
++  fatal,
++};
++
++struct Reply {
++  RequestIdentity identity{};
++  frame::Bytes wire;
++};
++
++struct AttemptResult {
++  AttemptStatus status{AttemptStatus::unavailable};
++  std::optional<Reply> reply;
++  // Includes the credit used for this completed exchange step. A peer may
++  // return more when its receive window grows; the transport caps the grant.
++  std::size_t returned_credits{1};
++};
++
++// Peer operations are nonblocking reactor steps. `would_block` means no bytes
++// were accepted by the peer and therefore does not consume a retry attempt or
++// send credit, even if returned_credits is zero.
++class Peer {
++ public:
++  virtual ~Peer() = default;
++  [[nodiscard]] virtual bool connect(std::uint64_t now_unix_nanos) noexcept = 0;
++  virtual void disconnect() noexcept = 0;
++  [[nodiscard]] virtual AttemptResult exchange(
++      RequestIdentity identity, Lane lane,
++      std::span<const frame::Byte> request,
++      std::uint64_t deadline_unix_nanos,
++      std::uint64_t now_unix_nanos) noexcept = 0;
++};
++
++struct SubmitResult {
++  TransportErrc error{TransportErrc::none};
++
++  [[nodiscard]] explicit operator bool() const noexcept {
++    return error == TransportErrc::none;
++  }
++};
++
++struct PumpResult {
++  std::size_t work{};
++  std::size_t attempts{};
++  std::size_t completions{};
++  std::size_t retries{};
++  bool connected{};
++};
++
++// PersistentTransport is intentionally reactor-owned rather than internally
++// threaded. Every pump call does bounded work, making memory and scheduling
++// behavior deterministic under a stalled or disconnected peer.
++class PersistentTransport {
++ public:
++  explicit PersistentTransport(Peer& peer, Config config = {});
++  ~PersistentTransport();
++
++  PersistentTransport(const PersistentTransport&) = delete;
++  PersistentTransport& operator=(const PersistentTransport&) = delete;
++  PersistentTransport(PersistentTransport&&) noexcept;
++  PersistentTransport& operator=(PersistentTransport&&) noexcept;
++
++  [[nodiscard]] SubmitResult submit(RequestView request,
++                                    std::uint64_t now_unix_nanos);
++  [[nodiscard]] PumpResult pump(std::uint64_t now_unix_nanos,
++                                std::size_t maximum_work);
++  [[nodiscard]] bool cancel(RequestIdentity identity) noexcept;
++
++  void force_disconnect() noexcept;
++  [[nodiscard]] std::size_t grant_credits(Lane lane,
++                                           std::size_t credits) noexcept;
++
++  [[nodiscard]] bool connected() const noexcept;
++  [[nodiscard]] std::size_t queued_requests(Lane lane) const noexcept;
++  [[nodiscard]] std::size_t allocated_bytes(Lane lane) const noexcept;
++  [[nodiscard]] std::size_t available_credits(Lane lane) const noexcept;
++
++ private:
++  class Impl;
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::rpc::transport
+diff --git a/src/daemon/queues/bounded_budget.cc b/src/daemon/queues/bounded_budget.cc
+new file mode 100644
+index 0000000..d115fe8
+--- /dev/null
++++ b/src/daemon/queues/bounded_budget.cc
+@@ -0,0 +1,37 @@
++#include "bounded_budget.hpp"
++
++#include <cassert>
++
++namespace harnessfs::daemon::queues {
++
++BoundedBudget::BoundedBudget(Limits limits) noexcept : limits_(limits) {}
++
++ReserveErrc BoundedBudget::check(std::size_t bytes) const noexcept {
++  if (items_ >= limits_.maximum_items) {
++    return ReserveErrc::item_limit;
++  }
++  if (bytes > limits_.maximum_bytes - bytes_) {
++    return ReserveErrc::byte_limit;
++  }
++  return ReserveErrc::none;
++}
++
++void BoundedBudget::reserve(std::size_t bytes) noexcept {
++  assert(check(bytes) == ReserveErrc::none);
++  ++items_;
++  bytes_ += bytes;
++}
++
++void BoundedBudget::release(std::size_t bytes) noexcept {
++  assert(items_ != 0 && bytes <= bytes_);
++  --items_;
++  bytes_ -= bytes;
++}
++
++std::size_t BoundedBudget::items() const noexcept { return items_; }
++
++std::size_t BoundedBudget::bytes() const noexcept { return bytes_; }
++
++Limits BoundedBudget::limits() const noexcept { return limits_; }
++
++}  // namespace harnessfs::daemon::queues
+diff --git a/src/daemon/queues/bounded_budget.hpp b/src/daemon/queues/bounded_budget.hpp
+new file mode 100644
+index 0000000..209169e
+--- /dev/null
++++ b/src/daemon/queues/bounded_budget.hpp
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include <cstddef>
++
++namespace harnessfs::daemon::queues {
++
++struct Limits {
++  std::size_t maximum_items{};
++  std::size_t maximum_bytes{};
++};
++
++enum class ReserveErrc {
++  none = 0,
++  item_limit,
++  byte_limit,
++};
++
++// Allocation-free accounting used before a bounded queue takes ownership.
++class BoundedBudget {
++ public:
++  explicit BoundedBudget(Limits limits) noexcept;
++
++  [[nodiscard]] ReserveErrc check(std::size_t bytes) const noexcept;
++  void reserve(std::size_t bytes) noexcept;
++  void release(std::size_t bytes) noexcept;
++
++  [[nodiscard]] std::size_t items() const noexcept;
++  [[nodiscard]] std::size_t bytes() const noexcept;
++  [[nodiscard]] Limits limits() const noexcept;
++
++ private:
++  Limits limits_;
++  std::size_t items_{};
++  std::size_t bytes_{};
++};
++
++}  // namespace harnessfs::daemon::queues
+diff --git a/src/daemon/queues/hfs-module.cmake b/src/daemon/queues/hfs-module.cmake
+new file mode 100644
+index 0000000..2141f2d
+--- /dev/null
++++ b/src/daemon/queues/hfs-module.cmake
+@@ -0,0 +1,11 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME daemon_queues
++    TYPE STATIC_LIBRARY
++    SOURCES bounded_budget.cc
++  )
++  target_include_directories(
++    hfs_daemon_queues
++    PUBLIC "${HFS_ACTIVE_MODULE_DIRECTORY}"
++  )
++endif()
+diff --git a/src/rpc/transport/hfs-module.cmake b/src/rpc/transport/hfs-module.cmake
+new file mode 100644
+index 0000000..f90ea0e
+--- /dev/null
++++ b/src/rpc/transport/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME rpc_transport
++    TYPE STATIC_LIBRARY
++    SOURCES transport.cc
++    MODULE_DEPENDENCIES daemon_queues rpc_frame rpc_version
++  )
++  target_include_directories(
++    hfs_rpc_transport
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/rpc/transport/transport.cc b/src/rpc/transport/transport.cc
+new file mode 100644
+index 0000000..defc4f8
+--- /dev/null
++++ b/src/rpc/transport/transport.cc
+@@ -0,0 +1,533 @@
++#include "harnessfs/rpc/transport/transport.hpp"
++
++#include "bounded_budget.hpp"
++
++#include <algorithm>
++#include <deque>
++#include <limits>
++#include <new>
++#include <stdexcept>
++#include <utility>
++
++namespace harnessfs::rpc::transport {
++namespace {
++
++namespace queues = harnessfs::daemon::queues;
++
++bool all_zero(const frame::Identifier& value) noexcept {
++  return std::all_of(value.begin(), value.end(),
++                     [](frame::Byte byte) { return byte == 0; });
++}
++
++std::uint32_t read_u32(std::span<const frame::Byte> input,
++                       std::size_t offset) noexcept {
++  std::uint32_t value{};
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    value |= static_cast<std::uint32_t>(input[offset++]) << shift;
++  }
++  return value;
++}
++
++struct WireMetadata {
++  std::optional<frame::Header> header;
++  TransportErrc error{TransportErrc::invalid_request};
++};
++
++WireMetadata inspect_wire(std::span<const frame::Byte> wire,
++                          std::size_t maximum_payload,
++                          bool request) noexcept {
++  const std::size_t maximum_encoded =
++      frame::kHeaderSize + maximum_payload + frame::kPayloadChecksumSize;
++  if (wire.size() > maximum_encoded) {
++    return {std::nullopt, request ? TransportErrc::request_too_large
++                                 : TransportErrc::invalid_reply};
++  }
++  const auto decoded =
++      frame::decode_header(wire, version::kSupported, maximum_payload);
++  if (!decoded) {
++    const auto error = decoded.error.code == frame::FrameErrc::payload_too_large
++                           ? TransportErrc::request_too_large
++                           : TransportErrc::invalid_request;
++    return {std::nullopt, request ? error : TransportErrc::invalid_reply};
++  }
++  const std::size_t payload_size = decoded.header->payload_length;
++  const std::size_t expected_size =
++      frame::kHeaderSize + payload_size + frame::kPayloadChecksumSize;
++  if (wire.size() != expected_size) {
++    return {std::nullopt, request ? TransportErrc::invalid_request
++                                 : TransportErrc::invalid_reply};
++  }
++  const auto payload = wire.subspan(frame::kHeaderSize, payload_size);
++  if (read_u32(wire, frame::kHeaderSize + payload_size) !=
++      frame::crc32c(payload)) {
++    return {std::nullopt, request ? TransportErrc::invalid_request
++                                 : TransportErrc::invalid_reply};
++  }
++  return {decoded.header, TransportErrc::none};
++}
++
++std::uint64_t saturating_add(std::uint64_t left,
++                             std::uint64_t right) noexcept {
++  if (right > std::numeric_limits<std::uint64_t>::max() - left) {
++    return std::numeric_limits<std::uint64_t>::max();
++  }
++  return left + right;
++}
++
++}  // namespace
++
++class PersistentTransport::Impl {
++ public:
++  Impl(Peer& peer, Config config)
++      : peer_(peer),
++        config_(config),
++        control_(config.control),
++        data_(config.data) {
++    if (!config_.valid()) {
++      throw std::invalid_argument("invalid persistent transport config");
++    }
++  }
++
++  ~Impl() {
++    if (connected_) {
++      peer_.disconnect();
++    }
++    drain(control_, TransportErrc::cancelled);
++    drain(data_, TransportErrc::cancelled);
++  }
++
++  SubmitResult submit(RequestView request, std::uint64_t now) {
++    if (request.sink == nullptr || request.identity.sequence == 0 ||
++        all_zero(request.identity.client) || request.deadline_unix_nanos == 0) {
++      return {TransportErrc::invalid_request};
++    }
++    if (request.deadline_unix_nanos <= now) {
++      return {TransportErrc::deadline_exceeded};
++    }
++
++    const auto metadata =
++        inspect_wire(request.wire, config_.maximum_payload, true);
++    if (!metadata.header) {
++      return {metadata.error};
++    }
++    const auto& header = *metadata.header;
++    if (header.message_type != frame::MessageType::request ||
++        header.session_id != request.identity.client ||
++        header.deadline_unix_nanos != request.deadline_unix_nanos) {
++      return {TransportErrc::invalid_request};
++    }
++    if (contains(request.identity)) {
++      return {TransportErrc::duplicate_request};
++    }
++
++    LaneState& lane = state(request.lane);
++    if (lane.budget.check(request.wire.size()) != queues::ReserveErrc::none) {
++      return {overload_error(request.lane)};
++    }
++
++    frame::Bytes owned;
++    try {
++      owned.assign(request.wire.begin(), request.wire.end());
++    } catch (const std::bad_alloc&) {
++      return {TransportErrc::unavailable};
++    }
++
++    Pending pending{request.identity,
++                    request.lane,
++                    std::move(owned),
++                    header,
++                    request.deadline_unix_nanos,
++                    now,
++                    request.sink,
++                    0};
++    lane.budget.reserve(pending.wire.size());
++    try {
++      lane.pending.push_back(std::move(pending));
++    } catch (const std::bad_alloc&) {
++      lane.budget.release(request.wire.size());
++      return {TransportErrc::unavailable};
++    }
++    return {};
++  }
++
++  PumpResult pump(std::uint64_t now, std::size_t maximum_work) {
++    PumpResult result;
++    while (result.work < maximum_work) {
++      if (expire_one(control_, now, result) ||
++          expire_one(data_, now, result)) {
++        continue;
++      }
++
++      const auto selected = choose_lane(now);
++      if (!selected) {
++        break;
++      }
++      if (!connected_) {
++        ++result.work;
++        connected_ = peer_.connect(now);
++        if (!connected_) {
++          break;
++        }
++        continue;
++      }
++
++      LaneState& lane = state(*selected);
++      const auto iterator = std::find_if(
++          lane.pending.begin(), lane.pending.end(),
++          [now](const Pending& pending) { return pending.eligible_at <= now; });
++      if (iterator == lane.pending.end() || lane.credits == 0) {
++        break;
++      }
++
++      in_flight_.emplace(std::move(*iterator));
++      lane.pending.erase(iterator);
++      --lane.credits;
++      note_scheduled(*selected);
++
++      AttemptResult attempted = peer_.exchange(
++          in_flight_->identity, in_flight_->lane, in_flight_->wire,
++          in_flight_->deadline, now);
++      ++result.work;
++      const std::size_t returned =
++          attempted.status == AttemptStatus::would_block
++              ? std::max<std::size_t>(1, attempted.returned_credits)
++              : attempted.returned_credits;
++      grant_internal(lane, returned);
++
++      Pending pending = std::move(*in_flight_);
++      in_flight_.reset();
++      handle_attempt(std::move(pending), std::move(attempted), now, result);
++    }
++    result.connected = connected_;
++    return result;
++  }
++
++  bool cancel(RequestIdentity identity) noexcept {
++    return cancel_from(control_, identity) || cancel_from(data_, identity);
++  }
++
++  void force_disconnect() noexcept {
++    if (connected_) {
++      peer_.disconnect();
++      connected_ = false;
++    }
++  }
++
++  std::size_t grant_credits(Lane lane, std::size_t credits) noexcept {
++    return grant_internal(state(lane), credits);
++  }
++
++  bool connected() const noexcept { return connected_; }
++
++  std::size_t queued_requests(Lane lane) const noexcept {
++    const LaneState& selected = state(lane);
++    return selected.pending.size() +
++           (in_flight_ && in_flight_->lane == lane ? 1U : 0U);
++  }
++
++  std::size_t allocated_bytes(Lane lane) const noexcept {
++    return state(lane).budget.bytes();
++  }
++
++  std::size_t available_credits(Lane lane) const noexcept {
++    return state(lane).credits;
++  }
++
++ private:
++  struct Pending {
++    RequestIdentity identity;
++    Lane lane;
++    frame::Bytes wire;
++    frame::Header header;
++    std::uint64_t deadline;
++    std::uint64_t eligible_at;
++    CompletionSink* sink;
++    std::uint32_t attempts;
++  };
++
++  struct LaneState {
++    explicit LaneState(QueueConfig config)
++        : budget({config.maximum_requests, config.maximum_bytes}),
++          credits(config.initial_credits),
++          maximum_credits(config.maximum_credits) {}
++
++    queues::BoundedBudget budget;
++    std::deque<Pending> pending;
++    std::size_t credits;
++    std::size_t maximum_credits;
++  };
++
++  static TransportErrc overload_error(Lane lane) noexcept {
++    return lane == Lane::control ? TransportErrc::control_overloaded
++                                 : TransportErrc::data_overloaded;
++  }
++
++  LaneState& state(Lane lane) noexcept {
++    return lane == Lane::control ? control_ : data_;
++  }
++
++  const LaneState& state(Lane lane) const noexcept {
++    return lane == Lane::control ? control_ : data_;
++  }
++
++  bool contains(RequestIdentity identity) const noexcept {
++    const auto in = [identity](const LaneState& lane) {
++      return std::any_of(lane.pending.begin(), lane.pending.end(),
++                         [identity](const Pending& pending) {
++                           return pending.identity == identity;
++                         });
++    };
++    return in(control_) || in(data_) ||
++           (in_flight_ && in_flight_->identity == identity);
++  }
++
++  static std::size_t grant_internal(LaneState& lane,
++                                    std::size_t credits) noexcept {
++    const std::size_t room = lane.maximum_credits - lane.credits;
++    const std::size_t granted = std::min(room, credits);
++    lane.credits += granted;
++    return granted;
++  }
++
++  bool has_ready(const LaneState& lane, std::uint64_t now) const noexcept {
++    return lane.credits != 0 &&
++           std::any_of(lane.pending.begin(), lane.pending.end(),
++                       [now](const Pending& pending) {
++                         return pending.eligible_at <= now;
++                       });
++  }
++
++  std::optional<Lane> choose_lane(std::uint64_t now) const noexcept {
++    const bool control_ready = has_ready(control_, now);
++    const bool data_ready = has_ready(data_, now);
++    if (control_ready && data_ready) {
++      return consecutive_control_ >= config_.maximum_control_burst
++                 ? Lane::data
++                 : Lane::control;
++    }
++    if (control_ready) {
++      return Lane::control;
++    }
++    if (data_ready) {
++      return Lane::data;
++    }
++    return std::nullopt;
++  }
++
++  void note_scheduled(Lane lane) noexcept {
++    if (lane == Lane::data) {
++      consecutive_control_ = 0;
++    } else if (consecutive_control_ !=
++               std::numeric_limits<std::uint32_t>::max()) {
++      ++consecutive_control_;
++    }
++  }
++
++  bool expire_one(LaneState& lane, std::uint64_t now,
++                  PumpResult& result) noexcept {
++    const auto iterator = std::find_if(
++        lane.pending.begin(), lane.pending.end(),
++        [now](const Pending& pending) { return pending.deadline <= now; });
++    if (iterator == lane.pending.end()) {
++      return false;
++    }
++    Pending pending = std::move(*iterator);
++    lane.pending.erase(iterator);
++    ++result.work;
++    ++result.completions;
++    finish(lane, std::move(pending), TransportErrc::deadline_exceeded, {});
++    return true;
++  }
++
++  bool cancel_from(LaneState& lane, RequestIdentity identity) noexcept {
++    const auto iterator = std::find_if(
++        lane.pending.begin(), lane.pending.end(),
++        [identity](const Pending& pending) {
++          return pending.identity == identity;
++        });
++    if (iterator == lane.pending.end()) {
++      return false;
++    }
++    Pending pending = std::move(*iterator);
++    lane.pending.erase(iterator);
++    finish(lane, std::move(pending), TransportErrc::cancelled, {});
++    return true;
++  }
++
++  void finish(LaneState& lane, Pending pending, TransportErrc error,
++              std::span<const frame::Byte> response) noexcept {
++    lane.budget.release(pending.wire.size());
++    Completion completion{pending.identity, error, response, pending.attempts};
++    pending.sink->complete(completion);
++  }
++
++  void drain(LaneState& lane, TransportErrc error) noexcept {
++    while (!lane.pending.empty()) {
++      Pending pending = std::move(lane.pending.front());
++      lane.pending.pop_front();
++      finish(lane, std::move(pending), error, {});
++    }
++  }
++
++  std::uint64_t backoff(std::uint32_t attempts) const noexcept {
++    std::uint64_t value = config_.retry.initial_backoff_nanos;
++    std::uint32_t shifts = attempts == 0 ? 0 : attempts - 1;
++    shifts = std::min<std::uint32_t>(shifts, 63);
++    while (shifts-- != 0 && value < config_.retry.maximum_backoff_nanos) {
++      const std::uint64_t remaining =
++          config_.retry.maximum_backoff_nanos - value;
++      value += std::min(value, remaining);
++    }
++    return value;
++  }
++
++  bool requeue(Pending pending, std::uint64_t eligible_at,
++               PumpResult& result) noexcept {
++    LaneState& lane = state(pending.lane);
++    pending.eligible_at = eligible_at;
++    try {
++      lane.pending.push_back(std::move(pending));
++      return true;
++    } catch (...) {
++      ++result.completions;
++      finish(lane, std::move(pending), TransportErrc::unavailable, {});
++      return false;
++    }
++  }
++
++  bool valid_reply(const Pending& pending, const Reply& reply) const noexcept {
++    if (reply.identity != pending.identity) {
++      return false;
++    }
++    const auto metadata =
++        inspect_wire(reply.wire, config_.maximum_payload, false);
++    if (!metadata.header) {
++      return false;
++    }
++    const auto& response = *metadata.header;
++    return response.message_type == frame::MessageType::response &&
++           response.operation_id == pending.header.operation_id &&
++           response.session_id == pending.header.session_id &&
++           response.cluster_epoch == pending.header.cluster_epoch &&
++           response.write_epoch == pending.header.write_epoch &&
++           response.object_generation == pending.header.object_generation &&
++           response.deadline_unix_nanos == pending.header.deadline_unix_nanos;
++  }
++
++  void handle_attempt(Pending pending, AttemptResult attempted,
++                      std::uint64_t now, PumpResult& result) noexcept {
++    LaneState& lane = state(pending.lane);
++    if (attempted.status == AttemptStatus::would_block) {
++      requeue(std::move(pending), now, result);
++      return;
++    }
++
++    ++pending.attempts;
++    ++result.attempts;
++    if (attempted.status == AttemptStatus::reply) {
++      ++result.completions;
++      if (!attempted.reply || !valid_reply(pending, *attempted.reply)) {
++        finish(lane, std::move(pending), TransportErrc::invalid_reply, {});
++        return;
++      }
++      const auto response = std::span<const frame::Byte>(attempted.reply->wire);
++      finish(lane, std::move(pending), TransportErrc::none, response);
++      return;
++    }
++    if (attempted.status == AttemptStatus::overloaded) {
++      ++result.completions;
++      finish(lane, std::move(pending), TransportErrc::peer_overloaded, {});
++      return;
++    }
++    if (attempted.status == AttemptStatus::fatal) {
++      ++result.completions;
++      finish(lane, std::move(pending), TransportErrc::invalid_reply, {});
++      return;
++    }
++
++    if (attempted.status == AttemptStatus::unavailable ||
++        attempted.status == AttemptStatus::connection_lost) {
++      if (connected_) {
++        peer_.disconnect();
++        connected_ = false;
++      }
++    }
++    if (pending.attempts >= config_.retry.maximum_attempts) {
++      ++result.completions;
++      finish(lane, std::move(pending), TransportErrc::retry_exhausted, {});
++      return;
++    }
++    ++result.retries;
++    const std::uint64_t eligible_at =
++        saturating_add(now, backoff(pending.attempts));
++    requeue(std::move(pending), eligible_at, result);
++  }
++
++  Peer& peer_;
++  Config config_;
++  LaneState control_;
++  LaneState data_;
++  std::optional<Pending> in_flight_;
++  bool connected_{};
++  std::uint32_t consecutive_control_{};
++};
++
++PersistentTransport::PersistentTransport(Peer& peer, Config config)
++    : impl_(std::make_unique<Impl>(peer, config)) {}
++
++PersistentTransport::~PersistentTransport() = default;
++
++PersistentTransport::PersistentTransport(PersistentTransport&&) noexcept =
++    default;
++
++PersistentTransport& PersistentTransport::operator=(
++    PersistentTransport&&) noexcept = default;
++
++SubmitResult PersistentTransport::submit(RequestView request,
++                                         std::uint64_t now_unix_nanos) {
++  if (!impl_) {
++    return {TransportErrc::unavailable};
++  }
++  return impl_->submit(request, now_unix_nanos);
++}
++
++PumpResult PersistentTransport::pump(std::uint64_t now_unix_nanos,
++                                     std::size_t maximum_work) {
++  if (!impl_) {
++    return {};
++  }
++  return impl_->pump(now_unix_nanos, maximum_work);
++}
++
++bool PersistentTransport::cancel(RequestIdentity identity) noexcept {
++  return impl_ && impl_->cancel(identity);
++}
++
++void PersistentTransport::force_disconnect() noexcept {
++  if (impl_) {
++    impl_->force_disconnect();
++  }
++}
++
++std::size_t PersistentTransport::grant_credits(Lane lane,
++                                                std::size_t credits) noexcept {
++  return impl_ ? impl_->grant_credits(lane, credits) : 0;
++}
++
++bool PersistentTransport::connected() const noexcept {
++  return impl_ && impl_->connected();
++}
++
++std::size_t PersistentTransport::queued_requests(Lane lane) const noexcept {
++  return impl_ ? impl_->queued_requests(lane) : 0;
++}
++
++std::size_t PersistentTransport::allocated_bytes(Lane lane) const noexcept {
++  return impl_ ? impl_->allocated_bytes(lane) : 0;
++}
++
++std::size_t PersistentTransport::available_credits(Lane lane) const noexcept {
++  return impl_ ? impl_->available_credits(lane) : 0;
++}
++
++}  // namespace harnessfs::rpc::transport
+diff --git a/tests/cpp/rpc/transport/hfs-module.cmake b/tests/cpp/rpc/transport/hfs-module.cmake
+new file mode 100644
+index 0000000..747dd0d
+--- /dev/null
++++ b/tests/cpp/rpc/transport/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME rpc_transport_contract
++  TYPE TEST
++  SOURCES transport_contract_test.cc
++  MODULE_DEPENDENCIES rpc_frame rpc_transport rpc_version
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.rpc_transport_contract
++    PROPERTIES LABELS "cpp;unit;rpc-transport" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/rpc/transport/transport_contract_test.cc b/tests/cpp/rpc/transport/transport_contract_test.cc
+new file mode 100644
+index 0000000..2f27db7
+--- /dev/null
++++ b/tests/cpp/rpc/transport/transport_contract_test.cc
+@@ -0,0 +1,491 @@
++#include "harnessfs/rpc/frame/frame.hpp"
++#include "harnessfs/rpc/transport/transport.hpp"
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <deque>
++#include <iostream>
++#include <optional>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace {
++
++namespace frame = harnessfs::rpc::frame;
++namespace transport = harnessfs::rpc::transport;
++
++constexpr frame::Identifier kOperation{
++    'h', 'f', 's', '-', 't', 'r', 'a', 'n', 's', 'p', 'o', 'r', 't', 0, 0, 1};
++
++int failures = 0;
++
++void expect(bool condition, std::string_view message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++void expect(transport::SubmitResult result, std::string_view message) {
++  expect(static_cast<bool>(result), message);
++}
++
++frame::Identifier client_id(frame::Byte seed) {
++  frame::Identifier result{};
++  result.fill(seed);
++  return result;
++}
++
++transport::RequestIdentity identity(frame::Byte client,
++                                    std::uint64_t sequence) {
++  return {client_id(client), sequence};
++}
++
++frame::Bytes request_wire(transport::RequestIdentity request,
++                          std::uint64_t deadline,
++                          frame::Bytes payload = {1, 2, 3, 4}) {
++  frame::Frame value;
++  value.header.protocol = harnessfs::rpc::version::kCurrent;
++  value.header.message_type = frame::MessageType::request;
++  value.header.cluster_epoch = 17;
++  value.header.operation_id = kOperation;
++  value.header.deadline_unix_nanos = deadline;
++  value.header.session_id = request.client;
++  value.header.write_epoch = 23;
++  value.header.object_generation = 29;
++  value.header.payload_length = static_cast<std::uint32_t>(payload.size());
++  value.payload = std::move(payload);
++  const auto encoded = frame::encode(value);
++  if (!encoded) {
++    std::cerr << "FAIL: test request did not encode\n";
++    ++failures;
++    return {};
++  }
++  return *encoded.bytes;
++}
++
++frame::Bytes response_wire(std::span<const frame::Byte> request) {
++  auto decoded = frame::decode(request);
++  if (!decoded) {
++    return {};
++  }
++  decoded.frame->header.message_type = frame::MessageType::response;
++  const auto encoded = frame::encode(*decoded.frame);
++  return encoded ? std::move(*encoded.bytes) : frame::Bytes{};
++}
++
++transport::Config test_config() {
++  transport::Config config;
++  config.control = {3, 4096, 1, 4};
++  config.data = {3, 4096, 1, 4};
++  config.retry = {3, 1, 4};
++  config.maximum_payload = 256;
++  config.maximum_control_burst = 1;
++  return config;
++}
++
++struct CompletionRecord {
++  transport::RequestIdentity identity{};
++  transport::TransportErrc error{};
++  frame::Bytes response;
++  std::uint32_t attempts{};
++};
++
++class Collector final : public transport::CompletionSink {
++ public:
++  void complete(transport::Completion completion) noexcept override {
++    records.push_back({completion.identity, completion.error,
++                       frame::Bytes(completion.response.begin(),
++                                    completion.response.end()),
++                       completion.attempts});
++  }
++
++  std::vector<CompletionRecord> records;
++};
++
++struct PeerStep {
++  transport::AttemptStatus status{transport::AttemptStatus::reply};
++  std::size_t returned_credits{1};
++  std::optional<transport::RequestIdentity> reply_identity;
++};
++
++struct ObservedAttempt {
++  transport::RequestIdentity identity{};
++  transport::Lane lane{};
++  frame::Bytes wire;
++};
++
++class ScriptedPeer final : public transport::Peer {
++ public:
++  bool connect(std::uint64_t) noexcept override {
++    ++connect_calls;
++    if (connect_results.empty()) {
++      return true;
++    }
++    const bool result = connect_results.front();
++    connect_results.pop_front();
++    return result;
++  }
++
++  void disconnect() noexcept override { ++disconnect_calls; }
++
++  transport::AttemptResult exchange(
++      transport::RequestIdentity request_identity, transport::Lane lane,
++      std::span<const frame::Byte> request, std::uint64_t,
++      std::uint64_t) noexcept override {
++    attempts.push_back(
++        {request_identity, lane, frame::Bytes(request.begin(), request.end())});
++    PeerStep step;
++    if (!steps.empty()) {
++      step = steps.front();
++      steps.pop_front();
++    } else {
++      step.status = transport::AttemptStatus::fatal;
++      step.returned_credits = 0;
++    }
++    transport::AttemptResult result;
++    result.status = step.status;
++    result.returned_credits = step.returned_credits;
++    if (step.status == transport::AttemptStatus::reply) {
++      result.reply = transport::Reply{
++          step.reply_identity.value_or(request_identity), response_wire(request)};
++    }
++    return result;
++  }
++
++  std::deque<bool> connect_results;
++  std::deque<PeerStep> steps;
++  std::vector<ObservedAttempt> attempts;
++  std::size_t connect_calls{};
++  std::size_t disconnect_calls{};
++};
++
++transport::SubmitResult submit(transport::PersistentTransport& client,
++                               transport::RequestIdentity request_identity,
++                               transport::Lane lane,
++                               const frame::Bytes& wire,
++                               std::uint64_t deadline, Collector& collector,
++                               std::uint64_t now = 10) {
++  return client.submit(
++      {request_identity, lane, wire, deadline, &collector}, now);
++}
++
++void put_u32(frame::Bytes& bytes, std::size_t offset, std::uint32_t value) {
++  for (unsigned shift = 0; shift != 32; shift += 8) {
++    bytes[offset++] = static_cast<frame::Byte>(value >> shift);
++  }
++}
++
++void repair_header_crc(frame::Bytes& bytes) {
++  put_u32(bytes, 84,
++          frame::crc32c(std::span<const frame::Byte>(bytes).first(84)));
++}
++
++void test_reconnect_preserves_identity() {
++  ScriptedPeer peer;
++  peer.connect_results = {false, true};
++  peer.steps = {{transport::AttemptStatus::reply, 1, std::nullopt}};
++  Collector collector;
++  transport::PersistentTransport client(peer, test_config());
++  const auto id = identity(1, 101);
++  const auto wire = request_wire(id, 100);
++
++  expect(submit(client, id, transport::Lane::control, wire, 100, collector),
++         "reconnect request is admitted");
++  const auto disconnected = client.pump(10, 1);
++  expect(!disconnected.connected && peer.attempts.empty(),
++         "failed connect leaves request pending without an attempt");
++  const auto reconnected = client.pump(11, 2);
++  expect(reconnected.connected && peer.connect_calls == 2,
++         "next pump reconnects persistently");
++  expect(peer.attempts.size() == 1 && peer.attempts[0].identity == id &&
++             peer.attempts[0].wire == wire,
++         "reconnect sends the original identity and bytes");
++  expect(collector.records.size() == 1 &&
++             collector.records[0].error == transport::TransportErrc::none &&
++             collector.records[0].identity == id,
++         "reconnected request completes under its original identity");
++}
++
++void test_lost_reply_retries_same_request() {
++  ScriptedPeer peer;
++  peer.steps = {
++      {transport::AttemptStatus::reply_lost, 1, std::nullopt},
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++  };
++  Collector collector;
++  transport::PersistentTransport client(peer, test_config());
++  const auto id = identity(2, 202);
++  const auto wire = request_wire(id, 100);
++
++  expect(submit(client, id, transport::Lane::control, wire, 100, collector),
++         "lost-reply request is admitted");
++  const auto first = client.pump(10, 2);
++  expect(first.retries == 1 && collector.records.empty(),
++         "unknown outcome remains pending for retry");
++  const auto second = client.pump(11, 1);
++  expect(second.completions == 1 && peer.attempts.size() == 2,
++         "lost reply is retried once eligible");
++  expect(peer.attempts[0].identity == id && peer.attempts[1].identity == id &&
++             peer.attempts[0].wire == peer.attempts[1].wire,
++         "lost-reply retry is byte-identical and identity-stable");
++  expect(collector.records.size() == 1 &&
++             collector.records[0].attempts == 2,
++         "completion reports both execution attempts");
++}
++
++void test_deadline_expires_without_credit() {
++  auto config = test_config();
++  config.data.initial_credits = 0;
++  ScriptedPeer peer;
++  Collector collector;
++  transport::PersistentTransport client(peer, config);
++  const auto id = identity(3, 303);
++  const auto wire = request_wire(id, 12);
++
++  expect(submit(client, id, transport::Lane::data, wire, 12, collector),
++         "deadline request queues while credits are exhausted");
++  const auto expired = client.pump(12, 1);
++  expect(expired.completions == 1 && peer.connect_calls == 0 &&
++             peer.attempts.empty(),
++         "deadline is enforced without connection or send credit");
++  expect(collector.records.size() == 1 &&
++             collector.records[0].error ==
++                 transport::TransportErrc::deadline_exceeded &&
++             collector.records[0].attempts == 0,
++         "expired unsent request has a terminal deadline result");
++  expect(client.allocated_bytes(transport::Lane::data) == 0,
++         "deadline completion releases queue memory");
++}
++
++void test_disconnect_retry_and_bound() {
++  ScriptedPeer peer;
++  peer.steps = {
++      {transport::AttemptStatus::connection_lost, 1, std::nullopt},
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++  };
++  Collector collector;
++  transport::PersistentTransport client(peer, test_config());
++  const auto id = identity(4, 404);
++  const auto wire = request_wire(id, 100);
++
++  expect(submit(client, id, transport::Lane::control, wire, 100, collector),
++         "disconnect retry request is admitted");
++  (void)client.pump(10, 2);
++  expect(!client.connected() && peer.disconnect_calls == 1,
++         "connection-loss result tears down the persistent connection");
++  (void)client.pump(11, 2);
++  expect(peer.connect_calls == 2 && collector.records.size() == 1 &&
++             collector.records[0].error == transport::TransportErrc::none,
++         "retry reconnects and completes after pressure clears");
++  expect(peer.attempts.size() == 2 && peer.attempts[0].identity == id &&
++             peer.attempts[1].identity == id,
++         "disconnect retry preserves request identity");
++
++  ScriptedPeer exhausting_peer;
++  exhausting_peer.steps = {
++      {transport::AttemptStatus::reply_lost, 1, std::nullopt},
++      {transport::AttemptStatus::reply_lost, 1, std::nullopt},
++      {transport::AttemptStatus::reply_lost, 1, std::nullopt},
++  };
++  Collector exhausted;
++  transport::PersistentTransport bounded(exhausting_peer, test_config());
++  const auto bounded_id = identity(5, 405);
++  const auto bounded_wire = request_wire(bounded_id, 100);
++  expect(submit(bounded, bounded_id, transport::Lane::control, bounded_wire,
++                100, exhausted),
++         "bounded retry request is admitted");
++  (void)bounded.pump(10, 2);
++  (void)bounded.pump(11, 1);
++  (void)bounded.pump(13, 1);
++  expect(exhausted.records.size() == 1 &&
++             exhausted.records[0].error ==
++                 transport::TransportErrc::retry_exhausted &&
++             exhausted.records[0].attempts == 3,
++         "retry policy terminates at the configured attempt bound");
++}
++
++void test_queue_saturation_rejects_before_growth() {
++  const auto first_id = identity(6, 601);
++  const auto second_id = identity(7, 602);
++  const auto first_wire = request_wire(first_id, 100);
++  const auto second_wire = request_wire(second_id, 100);
++  auto config = test_config();
++  config.control.maximum_requests = 1;
++  config.control.maximum_bytes = first_wire.size() + second_wire.size();
++  config.control.initial_credits = 0;
++  ScriptedPeer peer;
++  Collector collector;
++  transport::PersistentTransport client(peer, config);
++
++  expect(submit(client, first_id, transport::Lane::control, first_wire, 100,
++                collector),
++         "first bounded-queue request is admitted");
++  const std::size_t bytes_before =
++      client.allocated_bytes(transport::Lane::control);
++  const auto saturated = submit(client, second_id, transport::Lane::control,
++                                second_wire, 100, collector);
++  expect(!saturated && saturated.error ==
++                           transport::TransportErrc::control_overloaded,
++         "full control queue rejects overload");
++  expect(client.queued_requests(transport::Lane::control) == 1 &&
++             client.allocated_bytes(transport::Lane::control) == bytes_before,
++         "queue rejection performs no transport allocation growth");
++  expect(client.cancel(first_id), "saturation fixture request can be cancelled");
++
++  auto byte_config = test_config();
++  byte_config.data.maximum_requests = 3;
++  byte_config.data.maximum_bytes = first_wire.size();
++  byte_config.data.initial_credits = 0;
++  ScriptedPeer byte_peer;
++  Collector byte_collector;
++  transport::PersistentTransport byte_bounded(byte_peer, byte_config);
++  expect(submit(byte_bounded, first_id, transport::Lane::data, first_wire, 100,
++                byte_collector),
++         "first byte-bounded request is admitted");
++  const std::size_t byte_limit_before =
++      byte_bounded.allocated_bytes(transport::Lane::data);
++  const auto byte_saturated = submit(byte_bounded, second_id,
++                                     transport::Lane::data, second_wire, 100,
++                                     byte_collector);
++  expect(!byte_saturated && byte_saturated.error ==
++                                transport::TransportErrc::data_overloaded &&
++             byte_bounded.allocated_bytes(transport::Lane::data) ==
++                 byte_limit_before,
++         "byte saturation rejects data before allocation growth");
++  expect(byte_bounded.cancel(first_id),
++         "byte-saturation fixture request can be cancelled");
++}
++
++void test_credit_exhaustion_is_lane_local() {
++  auto config = test_config();
++  config.data.initial_credits = 0;
++  ScriptedPeer peer;
++  peer.steps = {
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++  };
++  Collector collector;
++  transport::PersistentTransport client(peer, config);
++  const auto data_id = identity(8, 801);
++  const auto control_id = identity(9, 901);
++  const auto data_wire = request_wire(data_id, 100);
++  const auto control_wire = request_wire(control_id, 100);
++
++  expect(submit(client, data_id, transport::Lane::data, data_wire, 100,
++                collector) &&
++             submit(client, control_id, transport::Lane::control, control_wire,
++                    100, collector),
++         "requests in both credit domains are admitted");
++  (void)client.pump(10, 2);
++  expect(peer.attempts.size() == 1 &&
++             peer.attempts[0].lane == transport::Lane::control &&
++             client.queued_requests(transport::Lane::data) == 1,
++         "data credit exhaustion cannot stall the control queue");
++  expect(client.grant_credits(transport::Lane::data, 1) == 1,
++         "data credit grant clears send pressure");
++  (void)client.pump(10, 1);
++  expect(peer.attempts.size() == 2 &&
++             peer.attempts[1].lane == transport::Lane::data &&
++             collector.records.size() == 2,
++         "queued data makes bounded progress after a credit grant");
++}
++
++void test_oversized_declared_length_rejects_before_copy() {
++  auto config = test_config();
++  config.maximum_payload = 16;
++  ScriptedPeer peer;
++  Collector collector;
++  transport::PersistentTransport client(peer, config);
++  const auto id = identity(10, 1001);
++  auto hostile = request_wire(id, 100);
++  put_u32(hostile, 80, 17);
++  repair_header_crc(hostile);
++
++  const std::size_t before = client.allocated_bytes(transport::Lane::data);
++  const auto rejected =
++      submit(client, id, transport::Lane::data, hostile, 100, collector);
++  expect(!rejected && rejected.error ==
++                          transport::TransportErrc::request_too_large,
++         "oversized fixed-header length is rejected");
++  expect(client.queued_requests(transport::Lane::data) == 0 &&
++             client.allocated_bytes(transport::Lane::data) == before &&
++             peer.connect_calls == 0,
++         "oversized declaration is rejected before queue allocation or I/O");
++}
++
++void test_slow_data_peer_does_not_block_control() {
++  ScriptedPeer peer;
++  peer.steps = {
++      {transport::AttemptStatus::would_block, 0, std::nullopt},
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++      {transport::AttemptStatus::reply, 1, std::nullopt},
++  };
++  Collector collector;
++  transport::PersistentTransport client(peer, test_config());
++  const auto data_id = identity(11, 1101);
++  const auto control_id = identity(12, 1201);
++  const auto data_wire = request_wire(data_id, 100);
++  const auto control_wire = request_wire(control_id, 100);
++
++  expect(submit(client, data_id, transport::Lane::data, data_wire, 100,
++                collector),
++         "slow-peer data request is admitted");
++  (void)client.pump(10, 2);
++  expect(peer.attempts.size() == 1 && collector.records.empty() &&
++             client.queued_requests(transport::Lane::data) == 1,
++         "would-block peer keeps data queued without consuming retry budget");
++  expect(submit(client, control_id, transport::Lane::control, control_wire, 100,
++                collector),
++         "control request is admitted beside stalled data");
++  (void)client.pump(10, 2);
++  expect(peer.attempts.size() == 3 &&
++             peer.attempts[1].lane == transport::Lane::control &&
++             peer.attempts[2].lane == transport::Lane::data,
++         "separate scheduler advances control before revisiting slow data");
++  expect(collector.records.size() == 2 &&
++             collector.records[0].identity == control_id &&
++             collector.records[1].identity == data_id &&
++             collector.records[1].attempts == 1,
++         "both lanes make bounded forward progress after slow-peer pressure");
++}
++
++void test_reply_identity_is_checked() {
++  ScriptedPeer peer;
++  const auto id = identity(13, 1301);
++  peer.steps = {{transport::AttemptStatus::reply, 1, identity(13, 9999)}};
++  Collector collector;
++  transport::PersistentTransport client(peer, test_config());
++  const auto wire = request_wire(id, 100);
++
++  expect(submit(client, id, transport::Lane::control, wire, 100, collector),
++         "reply-identity request is admitted");
++  (void)client.pump(10, 2);
++  expect(collector.records.size() == 1 &&
++             collector.records[0].error ==
++                 transport::TransportErrc::invalid_reply,
++         "reply for a different request identity fails closed");
++}
++
++}  // namespace
++
++int main() {
++  test_reconnect_preserves_identity();
++  test_lost_reply_retries_same_request();
++  test_deadline_expires_without_credit();
++  test_disconnect_retry_and_bound();
++  test_queue_saturation_rejects_before_growth();
++  test_credit_exhaustion_is_lane_local();
++  test_oversized_declared_length_rejects_before_copy();
++  test_slow_data_peer_does_not_block_control();
++  test_reply_identity_is_checked();
++
++  if (failures != 0) {
++    std::cerr << failures << " transport contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "persistent transport contract passed\n";
++  return 0;
++}

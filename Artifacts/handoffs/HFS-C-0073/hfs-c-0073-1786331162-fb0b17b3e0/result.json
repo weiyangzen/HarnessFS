@@ -1,0 +1,236 @@
+{
+  "active_phase": "community",
+  "artifacts": [],
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "66da634ccea15e37aca64b6b644c3737039675df1b74c719860b9927a254f77a",
+  "blueprint_generation": 7,
+  "changed_paths": [
+    "include/harnessfs/file/durability/durability.hpp",
+    "src/file/durability/durability.cc",
+    "src/file/durability/hfs-module.cmake",
+    "tests/cpp/publication/durability/durability_contract_test.cc",
+    "tests/cpp/publication/durability/hfs-module.cmake",
+    "tests/cpp/publication/durability/test_support.hpp",
+    "tests/model/publication/integration/hfs-module.cmake",
+    "tests/model/publication/integration/publication_model_conformance.cc"
+  ],
+  "claim_id": "hfs-c-0073-1786331162-fb0b17b3e0",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/tmp/hfs-c-0073-final-validation.vzXKLN",
+      "summary": "All registered C++20 product targets built successfully."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/tmp/hfs-c-0073-final-validation.vzXKLN",
+      "summary": "All 28 registered C++ tests passed, including durability and publication-model conformance."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.model_replay$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "model-replay",
+      "resolved_build_root": "/tmp/hfs-c-0073-final-validation.vzXKLN",
+      "summary": "The exact rust.model_replay CTest filter passed (1/1)."
+    }
+  ],
+  "completed_at_epoch": 1786332089,
+  "item_id": "HFS-C-0073",
+  "loc_report": {
+    "additions": 1503,
+    "current_patch": {
+      "additions": 1503,
+      "deletions": 0,
+      "files": [
+        {
+          "additions": 281,
+          "deletions": 0,
+          "path": "include/harnessfs/file/durability/durability.hpp"
+        },
+        {
+          "additions": 484,
+          "deletions": 0,
+          "path": "src/file/durability/durability.cc"
+        },
+        {
+          "additions": 12,
+          "deletions": 0,
+          "path": "src/file/durability/hfs-module.cmake"
+        },
+        {
+          "additions": 361,
+          "deletions": 0,
+          "path": "tests/cpp/publication/durability/durability_contract_test.cc"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/cpp/publication/durability/hfs-module.cmake"
+        },
+        {
+          "additions": 127,
+          "deletions": 0,
+          "path": "tests/cpp/publication/durability/test_support.hpp"
+        },
+        {
+          "additions": 14,
+          "deletions": 0,
+          "path": "tests/model/publication/integration/hfs-module.cmake"
+        },
+        {
+          "additions": 210,
+          "deletions": 0,
+          "path": "tests/model/publication/integration/publication_model_conformance.cc"
+        }
+      ],
+      "patch_sha256": "1e7b83f764cc235aadd58eebf127ef76ab4274a06c31724afc0025175df2658c"
+    },
+    "deletions": 0,
+    "events": [
+      {
+        "additions": 1503,
+        "attempt": 0,
+        "deletions": 0,
+        "files": [
+          {
+            "additions": 281,
+            "deletions": 0,
+            "path": "include/harnessfs/file/durability/durability.hpp"
+          },
+          {
+            "additions": 484,
+            "deletions": 0,
+            "path": "src/file/durability/durability.cc"
+          },
+          {
+            "additions": 12,
+            "deletions": 0,
+            "path": "src/file/durability/hfs-module.cmake"
+          },
+          {
+            "additions": 361,
+            "deletions": 0,
+            "path": "tests/cpp/publication/durability/durability_contract_test.cc"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/cpp/publication/durability/hfs-module.cmake"
+          },
+          {
+            "additions": 127,
+            "deletions": 0,
+            "path": "tests/cpp/publication/durability/test_support.hpp"
+          },
+          {
+            "additions": 14,
+            "deletions": 0,
+            "path": "tests/model/publication/integration/hfs-module.cmake"
+          },
+          {
+            "additions": 210,
+            "deletions": 0,
+            "path": "tests/model/publication/integration/publication_model_conformance.cc"
+          }
+        ],
+        "kind": "worker_initial",
+        "patch_sha256": "1e7b83f764cc235aadd58eebf127ef76ab4274a06c31724afc0025175df2658c",
+        "total": 1503
+      }
+    ],
+    "files": [
+      {
+        "additions": 281,
+        "deletions": 0,
+        "path": "include/harnessfs/file/durability/durability.hpp"
+      },
+      {
+        "additions": 484,
+        "deletions": 0,
+        "path": "src/file/durability/durability.cc"
+      },
+      {
+        "additions": 12,
+        "deletions": 0,
+        "path": "src/file/durability/hfs-module.cmake"
+      },
+      {
+        "additions": 361,
+        "deletions": 0,
+        "path": "tests/cpp/publication/durability/durability_contract_test.cc"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/cpp/publication/durability/hfs-module.cmake"
+      },
+      {
+        "additions": 127,
+        "deletions": 0,
+        "path": "tests/cpp/publication/durability/test_support.hpp"
+      },
+      {
+        "additions": 14,
+        "deletions": 0,
+        "path": "tests/model/publication/integration/hfs-module.cmake"
+      },
+      {
+        "additions": 210,
+        "deletions": 0,
+        "path": "tests/model/publication/integration/publication_model_conformance.cc"
+      }
+    ],
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "55b5099909cc34f9fe56eca057020a895e19cb0ff785501c9e52a5cf9ddd1a70",
+    "planned_max": 4100,
+    "total": 1503
+  },
+  "patch_sha256": "1e7b83f764cc235aadd58eebf127ef76ab4274a06c31724afc0025175df2658c",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "run_id": "1786331162-fb0b17b3e0",
+  "schema_version": 2,
+  "spec_digest": "9fe8f8ab6180e8ac774878c0f64e01084ca8d6216c6448d5ff0693de104206bc",
+  "status": "self_tested",
+  "validation_registry_digest": "cb902b19378acdce1d4caf7a9ddcee10186ad87ab21a17367823763ddf54f26a"
+}

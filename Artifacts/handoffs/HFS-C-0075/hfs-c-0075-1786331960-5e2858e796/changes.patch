@@ -1,0 +1,1841 @@
+diff --git a/include/harnessfs/namespace/directory/directory.hpp b/include/harnessfs/namespace/directory/directory.hpp
+new file mode 100644
+index 0000000..4e1ba2a
+--- /dev/null
++++ b/include/harnessfs/namespace/directory/directory.hpp
+@@ -0,0 +1,163 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include <harnessfs/namespace/core/core.hpp>
++#include <harnessfs/namespace/handles/handles.hpp>
++
++namespace harnessfs::namespace_directory {
++
++using NamespaceSequence = namespace_core::RaftSequence;
++using RequestId = namespace_core::RequestId;
++using FileHandle = namespace_handles::FileHandle;
++
++enum class EntryKind : std::uint8_t {
++  regular,
++  directory,
++  symlink,
++};
++
++struct DirectoryEntry {
++  std::string name;
++  FileHandle handle{};
++  EntryKind kind{EntryKind::regular};
++  friend bool operator==(const DirectoryEntry&, const DirectoryEntry&) =
++      default;
++};
++
++// Cookies are stateless continuations.  They bind the complete directory
++// incarnation, one frozen MVCC sequence, its content generation, and a byte-
++// sorted position.  The authenticator makes altered fields fail with ESTALE.
++struct DirectoryCookie {
++  FileHandle directory{};
++  NamespaceSequence snapshot_sequence{};
++  std::uint64_t directory_generation{};
++  std::uint64_t position{};
++  std::uint64_t authenticator{};
++  friend constexpr bool operator==(const DirectoryCookie&,
++                                   const DirectoryCookie&) = default;
++};
++
++struct DirectoryPage {
++  FileHandle directory{};
++  NamespaceSequence snapshot_sequence{};
++  std::uint64_t directory_generation{};
++  std::vector<DirectoryEntry> entries;
++  std::optional<DirectoryCookie> next_cookie;
++  friend bool operator==(const DirectoryPage&, const DirectoryPage&) = default;
++};
++
++struct InstallCommand {
++  RequestId request{};
++  FileHandle directory{};
++};
++
++struct RetireCommand {
++  RequestId request{};
++  FileHandle directory{};
++};
++
++struct PutCommand {
++  RequestId request{};
++  FileHandle directory{};
++  DirectoryEntry entry;
++  bool replace{};
++};
++
++struct EraseCommand {
++  RequestId request{};
++  FileHandle directory{};
++  std::string name;
++  std::optional<FileHandle> expected;
++};
++
++struct MutationResult {
++  int error{};
++  NamespaceSequence committed_sequence{};
++  bool replayed{};
++  [[nodiscard]] explicit operator bool() const noexcept { return error == 0; }
++};
++
++struct DirectoryReceipt {
++  FileHandle directory{};
++  NamespaceSequence namespace_sequence{};
++  std::uint64_t directory_generation{};
++  std::uint64_t authenticator{};
++  friend constexpr bool operator==(const DirectoryReceipt&,
++                                   const DirectoryReceipt&) = default;
++};
++
++struct FsyncCommand {
++  RequestId request{};
++  FileHandle directory{};
++  NamespaceSequence through_sequence{};
++};
++
++struct FsyncResult {
++  DirectoryReceipt receipt{};
++  int error{};
++  bool replayed{};
++  [[nodiscard]] explicit operator bool() const noexcept { return error == 0; }
++};
++
++struct DirectorySnapshot {
++  FileHandle directory{};
++  NamespaceSequence namespace_sequence{};
++  std::uint64_t directory_generation{};
++  std::vector<DirectoryEntry> entries;
++  friend bool operator==(const DirectorySnapshot&,
++                         const DirectorySnapshot&) = default;
++};
++
++// A durable projection of committed directory versions.  apply_* is called in
++// Raft apply order and atomically persists both the version and its dedup result.
++// readdir pages an immutable sequence.  fsync persists a receipt for exactly
++// the caller-supplied committed sequence; recover verifies and opens that exact
++// view even when later committed versions also survived the crash.
++class DirectoryIndex final {
++ public:
++  [[nodiscard]] static namespace_core::Result<std::shared_ptr<DirectoryIndex>>
++  open(FileHandle root, std::shared_ptr<namespace_core::Storage> storage);
++  ~DirectoryIndex();
++
++  DirectoryIndex(const DirectoryIndex&) = delete;
++  DirectoryIndex& operator=(const DirectoryIndex&) = delete;
++
++  [[nodiscard]] FileHandle root() const noexcept;
++  [[nodiscard]] NamespaceSequence latest_sequence() const noexcept;
++
++  [[nodiscard]] MutationResult apply_install(
++      NamespaceSequence committed_sequence, const InstallCommand& command);
++  [[nodiscard]] MutationResult apply_retire(
++      NamespaceSequence committed_sequence, const RetireCommand& command);
++  [[nodiscard]] MutationResult apply_put(
++      NamespaceSequence committed_sequence, const PutCommand& command);
++  [[nodiscard]] MutationResult apply_erase(
++      NamespaceSequence committed_sequence, const EraseCommand& command);
++
++  [[nodiscard]] namespace_core::Result<DirectoryPage> readdir(
++      FileHandle directory, std::optional<DirectoryCookie> cookie,
++      std::size_t limit) const;
++
++  [[nodiscard]] FsyncResult fsync(const FsyncCommand& command);
++  [[nodiscard]] namespace_core::Result<DirectorySnapshot> recover(
++      const DirectoryReceipt& receipt) const;
++  [[nodiscard]] namespace_core::Result<NamespaceSequence> durable_sequence(
++      FileHandle directory) const;
++
++  // Retention can explicitly invalidate old cookies without weakening fsync
++  // receipts, whose exact versions remain recoverable.
++  [[nodiscard]] int expire_cookies_before(NamespaceSequence sequence);
++
++ private:
++  struct Impl;
++  explicit DirectoryIndex(std::unique_ptr<Impl> impl);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::namespace_directory
+diff --git a/include/harnessfs/namespace/handles/handles.hpp b/include/harnessfs/namespace/handles/handles.hpp
+new file mode 100644
+index 0000000..42b4f41
+--- /dev/null
++++ b/include/harnessfs/namespace/handles/handles.hpp
+@@ -0,0 +1,91 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++
++#include <harnessfs/namespace/core/core.hpp>
++
++namespace harnessfs::namespace_handles {
++
++struct ClusterId {
++  std::array<std::uint8_t, 16> bytes{};
++
++  [[nodiscard]] static constexpr ClusterId tagged(std::uint8_t tag) noexcept {
++    ClusterId result;
++    result.bytes[15] = tag;
++    return result;
++  }
++
++  friend constexpr bool operator==(const ClusterId&, const ClusterId&) =
++      default;
++  friend constexpr auto operator<=>(const ClusterId&, const ClusterId&) =
++      default;
++};
++
++// A wire identity is never just an inode number.  A restored cluster receives
++// a new ClusterId, and every inode incarnation carries its own generation.
++struct FileHandle {
++  ClusterId cluster{};
++  std::uint64_t inode{};
++  std::uint64_t generation{};
++
++  friend constexpr bool operator==(const FileHandle&, const FileHandle&) =
++      default;
++  friend constexpr auto operator<=>(const FileHandle&, const FileHandle&) =
++      default;
++};
++
++using EncodedHandle = std::array<std::byte, 32>;
++
++enum class HandleKind : std::uint8_t {
++  regular,
++  directory,
++  symlink,
++};
++
++struct ResolvedHandle {
++  FileHandle handle{};
++  HandleKind kind{HandleKind::regular};
++  friend constexpr bool operator==(const ResolvedHandle&,
++                                   const ResolvedHandle&) = default;
++};
++
++[[nodiscard]] bool valid_cluster_id(ClusterId cluster) noexcept;
++[[nodiscard]] bool structurally_valid(FileHandle handle) noexcept;
++[[nodiscard]] EncodedHandle encode(FileHandle handle) noexcept;
++[[nodiscard]] namespace_core::Result<FileHandle> decode(
++    const EncodedHandle& bytes);
++
++// Tracks the authoritative incarnation for each inode.  Publishing the same
++// incarnation is idempotent; publishing an older incarnation or resolving any
++// retired, superseded, or old-cluster handle returns ESTALE.
++class HandleTable final {
++ public:
++  [[nodiscard]] static namespace_core::Result<std::shared_ptr<HandleTable>>
++  create(ClusterId cluster);
++  ~HandleTable();
++
++  HandleTable(const HandleTable&) = delete;
++  HandleTable& operator=(const HandleTable&) = delete;
++
++  [[nodiscard]] ClusterId cluster() const noexcept;
++  [[nodiscard]] namespace_core::Result<FileHandle> publish(
++      std::uint64_t inode, std::uint64_t generation, HandleKind kind);
++  [[nodiscard]] namespace_core::Result<ResolvedHandle> resolve(
++      FileHandle handle) const;
++  [[nodiscard]] int retire(FileHandle handle);
++
++  // Disaster recovery changes the cluster identity and atomically fences all
++  // handles minted under the prior identity.
++  [[nodiscard]] int rotate_cluster(ClusterId replacement);
++  [[nodiscard]] std::size_t live_count() const noexcept;
++
++ private:
++  struct Impl;
++  explicit HandleTable(std::unique_ptr<Impl> impl);
++  std::unique_ptr<Impl> impl_;
++};
++
++}  // namespace harnessfs::namespace_handles
+diff --git a/src/namespace/directory/directory.cc b/src/namespace/directory/directory.cc
+new file mode 100644
+index 0000000..ab2e012
+--- /dev/null
++++ b/src/namespace/directory/directory.cc
+@@ -0,0 +1,931 @@
++#include <harnessfs/namespace/directory/directory.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cerrno>
++#include <functional>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <span>
++#include <utility>
++
++namespace harnessfs::namespace_directory {
++namespace {
++
++constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'D', 'I'};
++constexpr std::uint32_t kFormatVersion = 1;
++constexpr std::size_t kMaximumNameBytes = 255;
++constexpr std::size_t kMaximumPageEntries = 4096;
++constexpr std::size_t kMaximumCollectionEntries = 1U << 20;
++constexpr std::size_t kMaximumFingerprintBytes = 1024;
++
++template <class T>
++namespace_core::Result<T> failure(int error) {
++  return namespace_core::Result<T>::failure(error);
++}
++
++struct ByteLess {
++  bool operator()(const std::string& left, const std::string& right) const {
++    return std::lexicographical_compare(
++        left.begin(), left.end(), right.begin(), right.end(),
++        [](char a, char b) {
++          return static_cast<unsigned char>(a) <
++                 static_cast<unsigned char>(b);
++        });
++  }
++};
++
++int validate_name(std::string_view name) {
++  if (name.size() > kMaximumNameBytes) return ENAMETOOLONG;
++  if (name.empty() || name == "." || name == ".." ||
++      name.find('/') != std::string_view::npos ||
++      name.find('\0') != std::string_view::npos) {
++    return EINVAL;
++  }
++  return 0;
++}
++
++std::uint64_t checksum(std::span<const std::byte> bytes) {
++  std::uint64_t value = 1469598103934665603ULL;
++  for (const std::byte byte : bytes) {
++    value ^= std::to_integer<std::uint8_t>(byte);
++    value *= 1099511628211ULL;
++  }
++  return value;
++}
++
++class Writer {
++ public:
++  void u8(std::uint8_t value) { bytes_.push_back(static_cast<std::byte>(value)); }
++  void u32(std::uint32_t value) {
++    for (int shift = 24; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  void u64(std::uint64_t value) {
++    for (int shift = 56; shift >= 0; shift -= 8) {
++      u8(static_cast<std::uint8_t>(value >> shift));
++    }
++  }
++  void raw(std::span<const std::uint8_t> bytes) {
++    for (const std::uint8_t byte : bytes) u8(byte);
++  }
++  void cluster(namespace_handles::ClusterId value) { raw(value.bytes); }
++  void handle(FileHandle value) {
++    cluster(value.cluster);
++    u64(value.inode);
++    u64(value.generation);
++  }
++  void client(namespace_core::ClientId value) { raw(value.bytes); }
++  void request(RequestId value) {
++    client(value.client);
++    u64(value.sequence);
++  }
++  void string(std::string_view value) {
++    u64(value.size());
++    for (const unsigned char byte : value) u8(byte);
++  }
++  void bytes(std::span<const std::byte> value) {
++    u64(value.size());
++    bytes_.insert(bytes_.end(), value.begin(), value.end());
++  }
++  void entry(const DirectoryEntry& value) {
++    string(value.name);
++    handle(value.handle);
++    u8(static_cast<std::uint8_t>(value.kind));
++  }
++  [[nodiscard]] const namespace_core::Bytes& view() const noexcept {
++    return bytes_;
++  }
++  [[nodiscard]] namespace_core::Bytes take() && { return std::move(bytes_); }
++
++ private:
++  namespace_core::Bytes bytes_;
++};
++
++class Reader {
++ public:
++  Reader(std::span<const std::byte> bytes, std::size_t limit)
++      : bytes_(bytes), limit_(limit) {}
++
++  bool u8(std::uint8_t& value) {
++    if (position_ >= limit_) return false;
++    value = std::to_integer<std::uint8_t>(bytes_[position_++]);
++    return true;
++  }
++  bool u32(std::uint32_t& value) {
++    value = 0;
++    for (int index = 0; index < 4; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++  bool u64(std::uint64_t& value) {
++    value = 0;
++    for (int index = 0; index < 8; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value = (value << 8U) | byte;
++    }
++    return true;
++  }
++  bool cluster(namespace_handles::ClusterId& value) {
++    for (std::uint8_t& byte : value.bytes) {
++      if (!u8(byte)) return false;
++    }
++    return true;
++  }
++  bool handle(FileHandle& value) {
++    return cluster(value.cluster) && u64(value.inode) && u64(value.generation);
++  }
++  bool client(namespace_core::ClientId& value) {
++    for (std::uint8_t& byte : value.bytes) {
++      if (!u8(byte)) return false;
++    }
++    return true;
++  }
++  bool request(RequestId& value) {
++    return client(value.client) && u64(value.sequence);
++  }
++  bool string(std::string& value, std::size_t maximum) {
++    std::uint64_t size{};
++    if (!u64(size) || size > maximum || size > limit_ - position_) return false;
++    value.clear();
++    value.reserve(static_cast<std::size_t>(size));
++    for (std::uint64_t index = 0; index < size; ++index) {
++      std::uint8_t byte{};
++      if (!u8(byte)) return false;
++      value.push_back(static_cast<char>(byte));
++    }
++    return true;
++  }
++  bool bytes(namespace_core::Bytes& value, std::size_t maximum) {
++    std::uint64_t size{};
++    if (!u64(size) || size > maximum || size > limit_ - position_) return false;
++    value.assign(bytes_.begin() + static_cast<std::ptrdiff_t>(position_),
++                 bytes_.begin() +
++                     static_cast<std::ptrdiff_t>(position_ + size));
++    position_ += static_cast<std::size_t>(size);
++    return true;
++  }
++  bool entry(DirectoryEntry& value) {
++    std::uint8_t kind{};
++    if (!string(value.name, kMaximumNameBytes) || !handle(value.handle) ||
++        !u8(kind) || kind > static_cast<std::uint8_t>(EntryKind::symlink)) {
++      return false;
++    }
++    value.kind = static_cast<EntryKind>(kind);
++    return true;
++  }
++  [[nodiscard]] bool finished() const noexcept { return position_ == limit_; }
++
++ private:
++  std::span<const std::byte> bytes_;
++  std::size_t limit_{};
++  std::size_t position_{};
++};
++
++enum class StoredKind : std::uint8_t {
++  install,
++  retire,
++  put,
++  erase,
++  fsync,
++};
++
++using EntryMap = std::map<std::string, DirectoryEntry, ByteLess>;
++
++struct DirectoryVersion {
++  NamespaceSequence sequence{};
++  FileHandle handle{};
++  std::uint64_t directory_generation{};
++  bool live{};
++  EntryMap entries;
++};
++
++struct StoredResult {
++  StoredKind kind{StoredKind::install};
++  namespace_core::Bytes fingerprint;
++  int error{};
++  NamespaceSequence sequence{};
++};
++
++struct ClientDirectoryKey {
++  namespace_core::ClientId client{};
++  FileHandle directory{};
++  friend bool operator==(const ClientDirectoryKey&,
++                         const ClientDirectoryKey&) = default;
++  friend auto operator<=>(const ClientDirectoryKey&,
++                          const ClientDirectoryKey&) = default;
++};
++
++struct State {
++  FileHandle root{};
++  NamespaceSequence latest_sequence{};
++  NamespaceSequence cookie_floor{};
++  std::uint64_t authenticator_key{};
++  std::map<std::uint64_t, std::vector<DirectoryVersion>> directories;
++  std::map<RequestId, StoredResult> results;
++  std::map<namespace_core::ClientId, std::uint64_t> client_highest;
++  std::map<ClientDirectoryKey, NamespaceSequence> local_mutations;
++  std::map<FileHandle, NamespaceSequence> durable;
++};
++
++const DirectoryVersion* version_at(const State& state, std::uint64_t inode,
++                                   NamespaceSequence sequence) {
++  const auto found = state.directories.find(inode);
++  if (found == state.directories.end()) return nullptr;
++  const auto version = std::upper_bound(
++      found->second.begin(), found->second.end(), sequence,
++      [](NamespaceSequence target, const DirectoryVersion& candidate) {
++        return target < candidate.sequence;
++      });
++  return version == found->second.begin() ? nullptr : &*std::prev(version);
++}
++
++const DirectoryVersion* current_version(const State& state,
++                                        FileHandle directory) {
++  const DirectoryVersion* version =
++      version_at(state, directory.inode, state.latest_sequence);
++  return version != nullptr && version->live && version->handle == directory
++             ? version
++             : nullptr;
++}
++
++namespace_core::Bytes encode_state(const State& state) {
++  Writer writer;
++  writer.raw(kMagic);
++  writer.u32(kFormatVersion);
++  writer.handle(state.root);
++  writer.u64(state.latest_sequence);
++  writer.u64(state.cookie_floor);
++  writer.u64(state.authenticator_key);
++  writer.u64(state.directories.size());
++  for (const auto& [inode, versions] : state.directories) {
++    writer.u64(inode);
++    writer.u64(versions.size());
++    for (const DirectoryVersion& version : versions) {
++      writer.u64(version.sequence);
++      writer.handle(version.handle);
++      writer.u64(version.directory_generation);
++      writer.u8(version.live ? 1 : 0);
++      writer.u64(version.entries.size());
++      for (const auto& [name, entry] : version.entries) {
++        (void)name;
++        writer.entry(entry);
++      }
++    }
++  }
++  writer.u64(state.results.size());
++  for (const auto& [request, result] : state.results) {
++    writer.request(request);
++    writer.u8(static_cast<std::uint8_t>(result.kind));
++    writer.bytes(result.fingerprint);
++    writer.u32(static_cast<std::uint32_t>(result.error));
++    writer.u64(result.sequence);
++  }
++  writer.u64(state.client_highest.size());
++  for (const auto& [client, highest] : state.client_highest) {
++    writer.client(client);
++    writer.u64(highest);
++  }
++  writer.u64(state.local_mutations.size());
++  for (const auto& [key, sequence] : state.local_mutations) {
++    writer.client(key.client);
++    writer.handle(key.directory);
++    writer.u64(sequence);
++  }
++  writer.u64(state.durable.size());
++  for (const auto& [directory, sequence] : state.durable) {
++    writer.handle(directory);
++    writer.u64(sequence);
++  }
++  writer.u64(checksum(writer.view()));
++  return std::move(writer).take();
++}
++
++namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
++  if (bytes.size() < kMagic.size() + sizeof(std::uint32_t) +
++                         sizeof(std::uint64_t)) {
++    return failure<State>(EIO);
++  }
++  const std::size_t payload_size = bytes.size() - sizeof(std::uint64_t);
++  std::uint64_t stored_checksum{};
++  for (std::size_t index = payload_size; index < bytes.size(); ++index) {
++    stored_checksum =
++        (stored_checksum << 8U) | std::to_integer<std::uint8_t>(bytes[index]);
++  }
++  if (checksum(bytes.first(payload_size)) != stored_checksum) {
++    return failure<State>(EIO);
++  }
++  Reader reader(bytes, payload_size);
++  for (const std::uint8_t expected : kMagic) {
++    std::uint8_t actual{};
++    if (!reader.u8(actual) || actual != expected) return failure<State>(EIO);
++  }
++  std::uint32_t format{};
++  State state;
++  if (!reader.u32(format) || format != kFormatVersion ||
++      !reader.handle(state.root) ||
++      !namespace_handles::structurally_valid(state.root) ||
++      !reader.u64(state.latest_sequence) || !reader.u64(state.cookie_floor) ||
++      state.cookie_floor > state.latest_sequence +
++                               (state.latest_sequence !=
++                                std::numeric_limits<NamespaceSequence>::max()) ||
++      !reader.u64(state.authenticator_key) || state.authenticator_key == 0) {
++    return failure<State>(EIO);
++  }
++  std::uint64_t count{};
++  if (!reader.u64(count) || count == 0 ||
++      count > kMaximumCollectionEntries) {
++    return failure<State>(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    std::uint64_t inode{};
++    std::uint64_t version_count{};
++    if (!reader.u64(inode) || inode == 0 || !reader.u64(version_count) ||
++        version_count == 0 || version_count > kMaximumCollectionEntries) {
++      return failure<State>(EIO);
++    }
++    std::vector<DirectoryVersion> versions;
++    versions.reserve(static_cast<std::size_t>(version_count));
++    NamespaceSequence previous{};
++    bool first = true;
++    for (std::uint64_t version_index = 0; version_index < version_count;
++         ++version_index) {
++      DirectoryVersion version;
++      std::uint8_t live{};
++      std::uint64_t entry_count{};
++      if (!reader.u64(version.sequence) ||
++          (!first && version.sequence <= previous) ||
++          version.sequence > state.latest_sequence ||
++          !reader.handle(version.handle) || version.handle.inode != inode ||
++          version.handle.cluster != state.root.cluster ||
++          !namespace_handles::structurally_valid(version.handle) ||
++          !reader.u64(version.directory_generation) ||
++          version.directory_generation == 0 || !reader.u8(live) || live > 1 ||
++          !reader.u64(entry_count) ||
++          entry_count > kMaximumCollectionEntries) {
++        return failure<State>(EIO);
++      }
++      version.live = live != 0;
++      for (std::uint64_t entry_index = 0; entry_index < entry_count;
++           ++entry_index) {
++        DirectoryEntry entry;
++        if (!reader.entry(entry) || validate_name(entry.name) != 0 ||
++            !namespace_handles::structurally_valid(entry.handle) ||
++            entry.handle.cluster != state.root.cluster ||
++            !version.entries.emplace(entry.name, std::move(entry)).second) {
++          return failure<State>(EIO);
++        }
++      }
++      if (!version.live && !version.entries.empty()) return failure<State>(EIO);
++      previous = version.sequence;
++      first = false;
++      versions.push_back(std::move(version));
++    }
++    if (!state.directories.emplace(inode, std::move(versions)).second) {
++      return failure<State>(EIO);
++    }
++  }
++  const DirectoryVersion* root = version_at(state, state.root.inode, 0);
++  if (root == nullptr || !root->live || root->handle != state.root) {
++    return failure<State>(EIO);
++  }
++
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return failure<State>(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    RequestId request;
++    StoredResult result;
++    std::uint8_t kind{};
++    std::uint32_t error{};
++    if (!reader.request(request) || request.sequence == 0 || !reader.u8(kind) ||
++        kind > static_cast<std::uint8_t>(StoredKind::fsync) ||
++        !reader.bytes(result.fingerprint, kMaximumFingerprintBytes) ||
++        !reader.u32(error) || !reader.u64(result.sequence)) {
++      return failure<State>(EIO);
++    }
++    result.kind = static_cast<StoredKind>(kind);
++    result.error = static_cast<int>(error);
++    if (!state.results.emplace(request, std::move(result)).second) {
++      return failure<State>(EIO);
++    }
++  }
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return failure<State>(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    namespace_core::ClientId client;
++    std::uint64_t highest{};
++    if (!reader.client(client) || !reader.u64(highest) || highest == 0 ||
++        !state.client_highest.emplace(client, highest).second) {
++      return failure<State>(EIO);
++    }
++  }
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return failure<State>(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    ClientDirectoryKey key;
++    NamespaceSequence sequence{};
++    if (!reader.client(key.client) || !reader.handle(key.directory) ||
++        !namespace_handles::structurally_valid(key.directory) ||
++        key.directory.cluster != state.root.cluster || !reader.u64(sequence) ||
++        sequence == 0 || sequence > state.latest_sequence ||
++        !state.local_mutations.emplace(key, sequence).second) {
++      return failure<State>(EIO);
++    }
++    const DirectoryVersion* version =
++        version_at(state, key.directory.inode, sequence);
++    if (version == nullptr || !version->live ||
++        version->handle != key.directory) {
++      return failure<State>(EIO);
++    }
++  }
++  if (!reader.u64(count) || count > kMaximumCollectionEntries) {
++    return failure<State>(EIO);
++  }
++  for (std::uint64_t index = 0; index < count; ++index) {
++    FileHandle directory;
++    NamespaceSequence sequence{};
++    if (!reader.handle(directory) ||
++        !namespace_handles::structurally_valid(directory) ||
++        directory.cluster != state.root.cluster || !reader.u64(sequence) ||
++        sequence > state.latest_sequence ||
++        !state.durable.emplace(directory, sequence).second) {
++      return failure<State>(EIO);
++    }
++    const DirectoryVersion* version =
++        version_at(state, directory.inode, sequence);
++    if (version == nullptr || !version->live || version->handle != directory) {
++      return failure<State>(EIO);
++    }
++  }
++  if (!reader.finished()) return failure<State>(EIO);
++  for (const auto& [request, result] : state.results) {
++    const auto highest = state.client_highest.find(request.client);
++    if (highest == state.client_highest.end() ||
++        highest->second < request.sequence ||
++        result.sequence > state.latest_sequence) {
++      return failure<State>(EIO);
++    }
++  }
++  return namespace_core::Result<State>::success(std::move(state));
++}
++
++namespace_core::Bytes install_fingerprint(const InstallCommand& command) {
++  Writer writer;
++  writer.handle(command.directory);
++  return std::move(writer).take();
++}
++
++namespace_core::Bytes retire_fingerprint(const RetireCommand& command) {
++  Writer writer;
++  writer.handle(command.directory);
++  return std::move(writer).take();
++}
++
++namespace_core::Bytes put_fingerprint(const PutCommand& command) {
++  Writer writer;
++  writer.handle(command.directory);
++  writer.entry(command.entry);
++  writer.u8(command.replace ? 1 : 0);
++  return std::move(writer).take();
++}
++
++namespace_core::Bytes erase_fingerprint(const EraseCommand& command) {
++  Writer writer;
++  writer.handle(command.directory);
++  writer.string(command.name);
++  writer.u8(command.expected.has_value() ? 1 : 0);
++  if (command.expected) writer.handle(*command.expected);
++  return std::move(writer).take();
++}
++
++namespace_core::Bytes fsync_fingerprint(const FsyncCommand& command) {
++  Writer writer;
++  writer.handle(command.directory);
++  writer.u64(command.through_sequence);
++  return std::move(writer).take();
++}
++
++std::uint64_t authentication(std::uint64_t key, std::uint8_t domain,
++                             FileHandle directory, NamespaceSequence sequence,
++                             std::uint64_t generation, std::uint64_t position) {
++  Writer writer;
++  writer.u64(key);
++  writer.u8(domain);
++  writer.handle(directory);
++  writer.u64(sequence);
++  writer.u64(generation);
++  writer.u64(position);
++  return checksum(writer.view());
++}
++
++DirectoryReceipt receipt_for(const State& state, FileHandle directory,
++                             NamespaceSequence sequence,
++                             std::uint64_t generation) {
++  return {directory, sequence, generation,
++          authentication(state.authenticator_key, 'R', directory, sequence,
++                         generation, 0)};
++}
++
++std::vector<DirectoryEntry> entries_of(const DirectoryVersion& version) {
++  std::vector<DirectoryEntry> entries;
++  entries.reserve(version.entries.size());
++  for (const auto& [name, entry] : version.entries) {
++    (void)name;
++    entries.push_back(entry);
++  }
++  return entries;
++}
++
++}  // namespace
++
++struct DirectoryIndex::Impl {
++  Impl(std::shared_ptr<namespace_core::Storage> value, State initial)
++      : storage(std::move(value)), state(std::move(initial)) {}
++
++  MutationResult apply(
++      NamespaceSequence committed_sequence, RequestId request,
++      StoredKind kind, namespace_core::Bytes fingerprint,
++      const std::function<int(State&, NamespaceSequence)>& mutation) {
++    std::lock_guard lock(mutex);
++    const auto replay = state.results.find(request);
++    if (replay != state.results.end()) {
++      if (replay->second.kind != kind ||
++          replay->second.fingerprint != fingerprint) {
++        return {EPROTO, 0, false};
++      }
++      return {replay->second.error, replay->second.sequence, true};
++    }
++    if (request.sequence == 0) return {EINVAL, 0, false};
++    const auto highest = state.client_highest.find(request.client);
++    if (highest != state.client_highest.end() &&
++        request.sequence <= highest->second) {
++      return {EPROTO, 0, false};
++    }
++    if (committed_sequence == 0 || committed_sequence <= state.latest_sequence) {
++      return {ERANGE, 0, false};
++    }
++
++    State candidate = state;
++    const int error = mutation(candidate, committed_sequence);
++    candidate.latest_sequence = committed_sequence;
++    candidate.results.emplace(
++        request, StoredResult{kind, std::move(fingerprint), error,
++                              committed_sequence});
++    candidate.client_highest.insert_or_assign(request.client, request.sequence);
++    const namespace_core::Bytes encoded = encode_state(candidate);
++    const int storage_error = storage->replace(encoded);
++    if (storage_error != 0) return {storage_error, 0, false};
++    state = std::move(candidate);
++    return {error, committed_sequence, false};
++  }
++
++  std::shared_ptr<namespace_core::Storage> storage;
++  mutable std::mutex mutex;
++  State state;
++};
++
++namespace_core::Result<std::shared_ptr<DirectoryIndex>> DirectoryIndex::open(
++    FileHandle root, std::shared_ptr<namespace_core::Storage> storage) {
++  if (!namespace_handles::structurally_valid(root)) {
++    return failure<std::shared_ptr<DirectoryIndex>>(EINVAL);
++  }
++  if (!storage) return failure<std::shared_ptr<DirectoryIndex>>(ENODEV);
++  auto loaded = storage->load();
++  if (!loaded) return failure<std::shared_ptr<DirectoryIndex>>(loaded.error());
++  State state;
++  if (loaded.value().empty()) {
++    state.root = root;
++    state.authenticator_key = checksum(namespace_handles::encode(root));
++    if (state.authenticator_key == 0) state.authenticator_key = 1;
++    state.directories[root.inode].push_back({0, root, 1, true, {}});
++    const namespace_core::Bytes encoded = encode_state(state);
++    const int error = storage->replace(encoded);
++    if (error != 0) return failure<std::shared_ptr<DirectoryIndex>>(error);
++  } else {
++    auto decoded = decode_state(loaded.value());
++    if (!decoded) {
++      return failure<std::shared_ptr<DirectoryIndex>>(decoded.error());
++    }
++    state = std::move(decoded).value();
++    if (state.root != root) {
++      return failure<std::shared_ptr<DirectoryIndex>>(ESTALE);
++    }
++  }
++  return namespace_core::Result<std::shared_ptr<DirectoryIndex>>::success(
++      std::shared_ptr<DirectoryIndex>(new DirectoryIndex(std::make_unique<Impl>(
++          std::move(storage), std::move(state)))));
++}
++
++DirectoryIndex::DirectoryIndex(std::unique_ptr<Impl> impl)
++    : impl_(std::move(impl)) {}
++DirectoryIndex::~DirectoryIndex() = default;
++
++FileHandle DirectoryIndex::root() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state.root;
++}
++
++NamespaceSequence DirectoryIndex::latest_sequence() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->state.latest_sequence;
++}
++
++MutationResult DirectoryIndex::apply_install(
++    NamespaceSequence committed_sequence, const InstallCommand& command) {
++  return impl_->apply(
++      committed_sequence, command.request, StoredKind::install,
++      install_fingerprint(command),
++      [directory = command.directory](State& state, NamespaceSequence sequence) {
++        if (!namespace_handles::structurally_valid(directory)) return EINVAL;
++        if (directory.cluster != state.root.cluster) return ESTALE;
++        const auto found = state.directories.find(directory.inode);
++        if (found != state.directories.end()) {
++          const DirectoryVersion& current = found->second.back();
++          if (directory.generation < current.handle.generation) return ESTALE;
++          if (directory.generation == current.handle.generation) {
++            return current.live && current.handle == directory ? EEXIST : ESTALE;
++          }
++        }
++        state.directories[directory.inode].push_back(
++            {sequence, directory, 1, true, {}});
++        return 0;
++      });
++}
++
++MutationResult DirectoryIndex::apply_retire(
++    NamespaceSequence committed_sequence, const RetireCommand& command) {
++  return impl_->apply(
++      committed_sequence, command.request, StoredKind::retire,
++      retire_fingerprint(command),
++      [directory = command.directory](State& state, NamespaceSequence sequence) {
++        const DirectoryVersion* current = current_version(state, directory);
++        if (current == nullptr) return ESTALE;
++        state.directories[directory.inode].push_back(
++            {sequence, directory, current->directory_generation + 1, false, {}});
++        return 0;
++      });
++}
++
++MutationResult DirectoryIndex::apply_put(
++    NamespaceSequence committed_sequence, const PutCommand& command) {
++  return impl_->apply(
++      committed_sequence, command.request, StoredKind::put,
++      put_fingerprint(command),
++      [command](State& state, NamespaceSequence sequence) {
++        const DirectoryVersion* current =
++            current_version(state, command.directory);
++        if (current == nullptr) return ESTALE;
++        const int name_error = validate_name(command.entry.name);
++        if (name_error != 0) return name_error;
++        if (!namespace_handles::structurally_valid(command.entry.handle)) {
++          return EINVAL;
++        }
++        if (static_cast<std::uint8_t>(command.entry.kind) >
++            static_cast<std::uint8_t>(EntryKind::symlink)) {
++          return EINVAL;
++        }
++        if (command.entry.handle.cluster != state.root.cluster) return ESTALE;
++        const auto existing = current->entries.find(command.entry.name);
++        if (existing != current->entries.end() && !command.replace) return EEXIST;
++        DirectoryVersion next = *current;
++        next.sequence = sequence;
++        ++next.directory_generation;
++        next.entries.insert_or_assign(command.entry.name, command.entry);
++        state.directories[command.directory.inode].push_back(std::move(next));
++        state.local_mutations.insert_or_assign(
++            ClientDirectoryKey{command.request.client, command.directory},
++            sequence);
++        return 0;
++      });
++}
++
++MutationResult DirectoryIndex::apply_erase(
++    NamespaceSequence committed_sequence, const EraseCommand& command) {
++  return impl_->apply(
++      committed_sequence, command.request, StoredKind::erase,
++      erase_fingerprint(command),
++      [command](State& state, NamespaceSequence sequence) {
++        const DirectoryVersion* current =
++            current_version(state, command.directory);
++        if (current == nullptr) return ESTALE;
++        const int name_error = validate_name(command.name);
++        if (name_error != 0) return name_error;
++        const auto existing = current->entries.find(command.name);
++        if (existing == current->entries.end()) return ENOENT;
++        if (command.expected && existing->second.handle != *command.expected) {
++          return ESTALE;
++        }
++        DirectoryVersion next = *current;
++        next.sequence = sequence;
++        ++next.directory_generation;
++        next.entries.erase(command.name);
++        state.directories[command.directory.inode].push_back(std::move(next));
++        state.local_mutations.insert_or_assign(
++            ClientDirectoryKey{command.request.client, command.directory},
++            sequence);
++        return 0;
++      });
++}
++
++namespace_core::Result<DirectoryPage> DirectoryIndex::readdir(
++    FileHandle directory, std::optional<DirectoryCookie> cookie,
++    std::size_t limit) const {
++  if (limit == 0 || limit > kMaximumPageEntries) {
++    return failure<DirectoryPage>(EINVAL);
++  }
++  std::lock_guard lock(impl_->mutex);
++  const State& state = impl_->state;
++  if (!namespace_handles::structurally_valid(directory)) {
++    return failure<DirectoryPage>(EINVAL);
++  }
++  if (current_version(state, directory) == nullptr) {
++    return failure<DirectoryPage>(ESTALE);
++  }
++
++  NamespaceSequence snapshot_sequence = state.latest_sequence;
++  std::uint64_t generation{};
++  std::uint64_t position{};
++  if (cookie) {
++    const std::uint64_t expected = authentication(
++        state.authenticator_key, 'C', cookie->directory,
++        cookie->snapshot_sequence, cookie->directory_generation,
++        cookie->position);
++    if (cookie->directory != directory || cookie->authenticator != expected ||
++        cookie->snapshot_sequence < state.cookie_floor ||
++        cookie->snapshot_sequence > state.latest_sequence ||
++        cookie->position == 0) {
++      return failure<DirectoryPage>(ESTALE);
++    }
++    snapshot_sequence = cookie->snapshot_sequence;
++    generation = cookie->directory_generation;
++    position = cookie->position;
++  }
++  const DirectoryVersion* version =
++      version_at(state, directory.inode, snapshot_sequence);
++  if (version == nullptr || !version->live || version->handle != directory ||
++      (cookie && version->directory_generation != generation) ||
++      position > version->entries.size()) {
++    return failure<DirectoryPage>(ESTALE);
++  }
++  generation = version->directory_generation;
++  DirectoryPage page{directory, snapshot_sequence, generation, {}, std::nullopt};
++  page.entries.reserve(
++      std::min(limit, version->entries.size() - static_cast<std::size_t>(position)));
++  auto entry = version->entries.begin();
++  std::advance(entry, static_cast<std::ptrdiff_t>(position));
++  while (entry != version->entries.end() && page.entries.size() < limit) {
++    page.entries.push_back(entry->second);
++    ++entry;
++    ++position;
++  }
++  if (entry != version->entries.end()) {
++    page.next_cookie = DirectoryCookie{
++        directory,
++        snapshot_sequence,
++        generation,
++        position,
++        authentication(state.authenticator_key, 'C', directory,
++                       snapshot_sequence, generation, position)};
++  }
++  return namespace_core::Result<DirectoryPage>::success(std::move(page));
++}
++
++FsyncResult DirectoryIndex::fsync(const FsyncCommand& command) {
++  const namespace_core::Bytes fingerprint = fsync_fingerprint(command);
++  std::lock_guard lock(impl_->mutex);
++  const auto replay = impl_->state.results.find(command.request);
++  if (replay != impl_->state.results.end()) {
++    if (replay->second.kind != StoredKind::fsync ||
++        replay->second.fingerprint != fingerprint) {
++      return {{}, EPROTO, false};
++    }
++    if (replay->second.error != 0) {
++      return {{}, replay->second.error, true};
++    }
++    const DirectoryVersion* version = version_at(
++        impl_->state, command.directory.inode, replay->second.sequence);
++    if (version == nullptr || !version->live ||
++        version->handle != command.directory) {
++      return {{}, EIO, true};
++    }
++    return {receipt_for(impl_->state, command.directory,
++                        replay->second.sequence,
++                        version->directory_generation),
++            0, true};
++  }
++  if (command.request.sequence == 0) return {{}, EINVAL, false};
++  const auto highest = impl_->state.client_highest.find(command.request.client);
++  if (highest != impl_->state.client_highest.end() &&
++      command.request.sequence <= highest->second) {
++    return {{}, EPROTO, false};
++  }
++
++  State candidate = impl_->state;
++  int error{};
++  const DirectoryVersion* current =
++      current_version(candidate, command.directory);
++  const DirectoryVersion* requested = version_at(
++      candidate, command.directory.inode, command.through_sequence);
++  if (current == nullptr) {
++    error = ESTALE;
++  } else if (command.through_sequence > candidate.latest_sequence) {
++    error = EAGAIN;
++  } else if (requested == nullptr || !requested->live ||
++             requested->handle != command.directory) {
++    error = ESTALE;
++  } else {
++    const auto local = candidate.local_mutations.find(
++        ClientDirectoryKey{command.request.client, command.directory});
++    const auto durable = candidate.durable.find(command.directory);
++    if (local != candidate.local_mutations.end() &&
++        command.through_sequence < local->second) {
++      error = EINVAL;
++    } else if (durable != candidate.durable.end() &&
++        command.through_sequence < durable->second) {
++      error = EINVAL;
++    } else {
++      candidate.durable.insert_or_assign(command.directory,
++                                         command.through_sequence);
++    }
++  }
++  candidate.results.emplace(
++      command.request,
++      StoredResult{StoredKind::fsync, fingerprint, error,
++                   error == 0 ? command.through_sequence : 0});
++  candidate.client_highest.insert_or_assign(command.request.client,
++                                            command.request.sequence);
++  const namespace_core::Bytes encoded = encode_state(candidate);
++  const int storage_error = impl_->storage->replace(encoded);
++  if (storage_error != 0) return {{}, storage_error, false};
++  impl_->state = std::move(candidate);
++  if (error != 0) return {{}, error, false};
++  const DirectoryVersion* durable_version = version_at(
++      impl_->state, command.directory.inode, command.through_sequence);
++  return {receipt_for(impl_->state, command.directory,
++                      command.through_sequence,
++                      durable_version->directory_generation),
++          0, false};
++}
++
++namespace_core::Result<DirectorySnapshot> DirectoryIndex::recover(
++    const DirectoryReceipt& receipt) const {
++  std::lock_guard lock(impl_->mutex);
++  const State& state = impl_->state;
++  const std::uint64_t expected = authentication(
++      state.authenticator_key, 'R', receipt.directory,
++      receipt.namespace_sequence, receipt.directory_generation, 0);
++  const auto durable = state.durable.find(receipt.directory);
++  if (receipt.authenticator != expected || durable == state.durable.end() ||
++      durable->second < receipt.namespace_sequence) {
++    return failure<DirectorySnapshot>(ESTALE);
++  }
++  const DirectoryVersion* version = version_at(
++      state, receipt.directory.inode, receipt.namespace_sequence);
++  if (version == nullptr || !version->live ||
++      version->handle != receipt.directory ||
++      version->directory_generation != receipt.directory_generation) {
++    return failure<DirectorySnapshot>(ESTALE);
++  }
++  return namespace_core::Result<DirectorySnapshot>::success(
++      {receipt.directory, receipt.namespace_sequence,
++       receipt.directory_generation, entries_of(*version)});
++}
++
++namespace_core::Result<NamespaceSequence> DirectoryIndex::durable_sequence(
++    FileHandle directory) const {
++  std::lock_guard lock(impl_->mutex);
++  if (current_version(impl_->state, directory) == nullptr) {
++    return failure<NamespaceSequence>(ESTALE);
++  }
++  const auto found = impl_->state.durable.find(directory);
++  return namespace_core::Result<NamespaceSequence>::success(
++      found == impl_->state.durable.end() ? 0 : found->second);
++}
++
++int DirectoryIndex::expire_cookies_before(NamespaceSequence sequence) {
++  std::lock_guard lock(impl_->mutex);
++  if (sequence < impl_->state.cookie_floor ||
++      sequence > impl_->state.latest_sequence +
++                     (impl_->state.latest_sequence !=
++                      std::numeric_limits<NamespaceSequence>::max())) {
++    return EINVAL;
++  }
++  State candidate = impl_->state;
++  candidate.cookie_floor = sequence;
++  const namespace_core::Bytes encoded = encode_state(candidate);
++  const int error = impl_->storage->replace(encoded);
++  if (error != 0) return error;
++  impl_->state = std::move(candidate);
++  return 0;
++}
++
++}  // namespace harnessfs::namespace_directory
+diff --git a/src/namespace/directory/hfs-module.cmake b/src/namespace/directory/hfs-module.cmake
+new file mode 100644
+index 0000000..0f90d56
+--- /dev/null
++++ b/src/namespace/directory/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME namespace_directory
++    TYPE STATIC_LIBRARY
++    SOURCES directory.cc
++    MODULE_DEPENDENCIES namespace_core namespace_handles
++  )
++  target_include_directories(
++    hfs_namespace_directory
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/src/namespace/handles/handles.cc b/src/namespace/handles/handles.cc
+new file mode 100644
+index 0000000..02d8497
+--- /dev/null
++++ b/src/namespace/handles/handles.cc
+@@ -0,0 +1,171 @@
++#include <harnessfs/namespace/handles/handles.hpp>
++
++#include <cerrno>
++#include <map>
++#include <mutex>
++#include <utility>
++
++namespace harnessfs::namespace_handles {
++namespace {
++
++template <class T>
++namespace_core::Result<T> failure(int error) {
++  return namespace_core::Result<T>::failure(error);
++}
++
++void put_u64(EncodedHandle& bytes, std::size_t offset, std::uint64_t value) {
++  for (int shift = 56; shift >= 0; shift -= 8) {
++    bytes[offset++] = static_cast<std::byte>(value >> shift);
++  }
++}
++
++std::uint64_t get_u64(const EncodedHandle& bytes, std::size_t offset) {
++  std::uint64_t value{};
++  for (int index = 0; index < 8; ++index) {
++    value = (value << 8U) |
++            std::to_integer<std::uint8_t>(bytes[offset++]);
++  }
++  return value;
++}
++
++}  // namespace
++
++bool valid_cluster_id(ClusterId cluster) noexcept {
++  for (const std::uint8_t byte : cluster.bytes) {
++    if (byte != 0) return true;
++  }
++  return false;
++}
++
++bool structurally_valid(FileHandle handle) noexcept {
++  return valid_cluster_id(handle.cluster) && handle.inode != 0 &&
++         handle.generation != 0;
++}
++
++EncodedHandle encode(FileHandle handle) noexcept {
++  EncodedHandle bytes{};
++  for (std::size_t index = 0; index < handle.cluster.bytes.size(); ++index) {
++    bytes[index] = static_cast<std::byte>(handle.cluster.bytes[index]);
++  }
++  put_u64(bytes, 16, handle.inode);
++  put_u64(bytes, 24, handle.generation);
++  return bytes;
++}
++
++namespace_core::Result<FileHandle> decode(const EncodedHandle& bytes) {
++  FileHandle handle;
++  for (std::size_t index = 0; index < handle.cluster.bytes.size(); ++index) {
++    handle.cluster.bytes[index] = std::to_integer<std::uint8_t>(bytes[index]);
++  }
++  handle.inode = get_u64(bytes, 16);
++  handle.generation = get_u64(bytes, 24);
++  if (!structurally_valid(handle)) return failure<FileHandle>(EINVAL);
++  return namespace_core::Result<FileHandle>::success(handle);
++}
++
++struct HandleTable::Impl {
++  struct Incarnation {
++    std::uint64_t generation{};
++    HandleKind kind{HandleKind::regular};
++    bool live{};
++  };
++
++  explicit Impl(ClusterId value) : cluster(value) {}
++
++  mutable std::mutex mutex;
++  ClusterId cluster{};
++  std::map<std::uint64_t, Incarnation> inodes;
++  std::size_t live{};
++};
++
++namespace_core::Result<std::shared_ptr<HandleTable>> HandleTable::create(
++    ClusterId cluster) {
++  if (!valid_cluster_id(cluster)) {
++    return failure<std::shared_ptr<HandleTable>>(EINVAL);
++  }
++  return namespace_core::Result<std::shared_ptr<HandleTable>>::success(
++      std::shared_ptr<HandleTable>(
++          new HandleTable(std::make_unique<Impl>(cluster))));
++}
++
++HandleTable::HandleTable(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
++HandleTable::~HandleTable() = default;
++
++ClusterId HandleTable::cluster() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->cluster;
++}
++
++namespace_core::Result<FileHandle> HandleTable::publish(
++    std::uint64_t inode, std::uint64_t generation, HandleKind kind) {
++  if (inode == 0 || generation == 0 ||
++      static_cast<std::uint8_t>(kind) >
++          static_cast<std::uint8_t>(HandleKind::symlink)) {
++    return failure<FileHandle>(EINVAL);
++  }
++  std::lock_guard lock(impl_->mutex);
++  auto found = impl_->inodes.find(inode);
++  if (found != impl_->inodes.end()) {
++    if (generation < found->second.generation) {
++      return failure<FileHandle>(ESTALE);
++    }
++    if (generation == found->second.generation) {
++      if (!found->second.live) return failure<FileHandle>(ESTALE);
++      if (found->second.kind != kind) return failure<FileHandle>(EPROTOTYPE);
++      return namespace_core::Result<FileHandle>::success(
++          {impl_->cluster, inode, generation});
++    }
++    if (found->second.live) --impl_->live;
++    found->second = {generation, kind, true};
++  } else {
++    impl_->inodes.emplace(inode, Impl::Incarnation{generation, kind, true});
++  }
++  ++impl_->live;
++  return namespace_core::Result<FileHandle>::success(
++      {impl_->cluster, inode, generation});
++}
++
++namespace_core::Result<ResolvedHandle> HandleTable::resolve(
++    FileHandle handle) const {
++  if (!structurally_valid(handle)) return failure<ResolvedHandle>(EINVAL);
++  std::lock_guard lock(impl_->mutex);
++  if (handle.cluster != impl_->cluster) return failure<ResolvedHandle>(ESTALE);
++  const auto found = impl_->inodes.find(handle.inode);
++  if (found == impl_->inodes.end() || !found->second.live ||
++      found->second.generation != handle.generation) {
++    return failure<ResolvedHandle>(ESTALE);
++  }
++  return namespace_core::Result<ResolvedHandle>::success(
++      {handle, found->second.kind});
++}
++
++int HandleTable::retire(FileHandle handle) {
++  if (!structurally_valid(handle)) return EINVAL;
++  std::lock_guard lock(impl_->mutex);
++  if (handle.cluster != impl_->cluster) return ESTALE;
++  const auto found = impl_->inodes.find(handle.inode);
++  if (found == impl_->inodes.end() || !found->second.live ||
++      found->second.generation != handle.generation) {
++    return ESTALE;
++  }
++  found->second.live = false;
++  --impl_->live;
++  return 0;
++}
++
++int HandleTable::rotate_cluster(ClusterId replacement) {
++  if (!valid_cluster_id(replacement)) return EINVAL;
++  std::lock_guard lock(impl_->mutex);
++  if (replacement == impl_->cluster) return 0;
++  impl_->cluster = replacement;
++  impl_->inodes.clear();
++  impl_->live = 0;
++  return 0;
++}
++
++std::size_t HandleTable::live_count() const noexcept {
++  std::lock_guard lock(impl_->mutex);
++  return impl_->live;
++}
++
++}  // namespace harnessfs::namespace_handles
+diff --git a/src/namespace/handles/hfs-module.cmake b/src/namespace/handles/hfs-module.cmake
+new file mode 100644
+index 0000000..83dc409
+--- /dev/null
++++ b/src/namespace/handles/hfs-module.cmake
+@@ -0,0 +1,12 @@
++if(HFS_ENABLE_CPP)
++  hfs_add_cpp_module(
++    NAME namespace_handles
++    TYPE STATIC_LIBRARY
++    SOURCES handles.cc
++    MODULE_DEPENDENCIES namespace_core
++  )
++  target_include_directories(
++    hfs_namespace_handles
++    PUBLIC "${HFS_REPOSITORY_ROOT}/include"
++  )
++endif()
+diff --git a/tests/cpp/namespace/directory/directory_contract_test.cc b/tests/cpp/namespace/directory/directory_contract_test.cc
+new file mode 100644
+index 0000000..1edac27
+--- /dev/null
++++ b/tests/cpp/namespace/directory/directory_contract_test.cc
+@@ -0,0 +1,276 @@
++#include <harnessfs/namespace/directory/directory.hpp>
++
++#include <cerrno>
++#include <iostream>
++#include <memory>
++#include <optional>
++#include <set>
++#include <string>
++#include <vector>
++
++namespace directory = harnessfs::namespace_directory;
++namespace handles = harnessfs::namespace_handles;
++namespace metadata = harnessfs::namespace_core;
++
++namespace {
++
++int failures;
++
++void expect(bool condition, const char* message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++void expect(const directory::MutationResult& result, const char* message) {
++  expect(static_cast<bool>(result), message);
++}
++
++metadata::RequestId request(std::uint8_t client, std::uint64_t sequence) {
++  return {metadata::ClientId::tagged(client), sequence};
++}
++
++handles::FileHandle handle(handles::ClusterId cluster, std::uint64_t inode,
++                           std::uint64_t generation = 1) {
++  return {cluster, inode, generation};
++}
++
++std::shared_ptr<directory::DirectoryIndex> open(
++    handles::FileHandle root,
++    const std::shared_ptr<metadata::MemoryStorage>& storage) {
++  auto result = directory::DirectoryIndex::open(root, storage);
++  expect(static_cast<bool>(result), "directory index opens");
++  return result ? result.value() : nullptr;
++}
++
++directory::MutationResult put(
++    const std::shared_ptr<directory::DirectoryIndex>& index,
++    std::uint64_t raft_sequence, std::uint8_t client, std::string name,
++    handles::FileHandle child, bool replace = false,
++    std::uint64_t request_sequence = 1) {
++  return index->apply_put(
++      raft_sequence,
++      {request(client, request_sequence), index->root(),
++       {std::move(name), child, directory::EntryKind::regular}, replace});
++}
++
++void pagination_is_frozen_byte_sorted_and_complete() {
++  const handles::ClusterId cluster = handles::ClusterId::tagged(1);
++  const handles::FileHandle root = handle(cluster, 1);
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto index = open(root, storage);
++  if (!index) return;
++
++  expect(put(index, 1, 1, "z", handle(cluster, 10)),
++         "z is committed");
++  expect(put(index, 2, 2, std::string(1, '\xff'), handle(cluster, 11)),
++         "high-byte name is committed");
++  expect(put(index, 3, 3, "a", handle(cluster, 12)),
++         "a is committed");
++  expect(put(index, 4, 4, "m", handle(cluster, 13)),
++         "m is committed");
++
++  const auto first = index->readdir(root, std::nullopt, 2);
++  expect(first && first.value().snapshot_sequence == 4 &&
++             first.value().entries.size() == 2 &&
++             first.value().entries[0].name == "a" &&
++             first.value().entries[1].name == "m" &&
++             first.value().next_cookie.has_value(),
++         "first page freezes sequence four in unsigned-byte order");
++  if (!first || !first.value().next_cookie) return;
++  const directory::DirectoryCookie cookie = *first.value().next_cookie;
++
++  expect(put(index, 5, 5, "b", handle(cluster, 14)),
++         "concurrent insertion commits after the frozen page");
++  const auto erased = index->apply_erase(
++      6, {request(6, 1), root, "z", handle(cluster, 10)});
++  expect(static_cast<bool>(erased),
++         "concurrent removal commits after the frozen page");
++
++  index = open(root, storage);
++  if (!index) return;
++  const auto second = index->readdir(root, cookie, 2);
++  expect(second && second.value().snapshot_sequence == 4 &&
++             second.value().entries.size() == 2 &&
++             second.value().entries[0].name == "z" &&
++             second.value().entries[1].name == std::string(1, '\xff') &&
++             !second.value().next_cookie,
++         "continuation neither skips nor duplicates entries in its snapshot");
++  if (second) {
++    std::set<std::string> all;
++    for (const auto& entry : first.value().entries) all.insert(entry.name);
++    for (const auto& entry : second.value().entries) all.insert(entry.name);
++    expect(all.size() == 4, "all frozen entries appear exactly once");
++  }
++
++  const auto current = index->readdir(root, std::nullopt, 10);
++  expect(current && current.value().snapshot_sequence == 6 &&
++             current.value().entries.size() == 4 &&
++             current.value().entries[0].name == "a" &&
++             current.value().entries[1].name == "b" &&
++             current.value().entries[2].name == "m",
++         "a fresh enumeration sees the later namespace sequence");
++
++  auto altered = cookie;
++  ++altered.position;
++  expect(!index->readdir(root, altered, 2) &&
++             index->readdir(root, altered, 2).error() == ESTALE,
++         "an altered continuation fails explicitly");
++  expect(!index->readdir(handle(cluster, 1, 2), std::nullopt, 2) &&
++             index->readdir(handle(cluster, 1, 2), std::nullopt, 2).error() ==
++                 ESTALE,
++         "a stale directory generation fails explicitly");
++  expect(index->expire_cookies_before(5) == 0 &&
++             index->readdir(root, cookie, 2).error() == ESTALE,
++         "retention expiry makes an otherwise authentic cookie stale");
++}
++
++void retries_are_durable_idempotent_results() {
++  const handles::ClusterId cluster = handles::ClusterId::tagged(2);
++  const handles::FileHandle root = handle(cluster, 1);
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto index = open(root, storage);
++  if (!index) return;
++
++  const directory::PutCommand command{
++      request(20, 1), root,
++      {"once", handle(cluster, 2), directory::EntryKind::regular}, false};
++  const auto first = index->apply_put(11, command);
++  const auto retry = index->apply_put(99, command);
++  expect(first && first.committed_sequence == 11 && !first.replayed && retry &&
++             retry.committed_sequence == 11 && retry.replayed &&
++             index->latest_sequence() == 11,
++         "lost-reply retry returns the sole original commit");
++  auto conflict = command;
++  conflict.entry.name = "different";
++  const auto conflicting = index->apply_put(12, conflict);
++  expect(!conflicting && conflicting.error == EPROTO &&
++             conflicting.committed_sequence == 0 &&
++             index->latest_sequence() == 11,
++         "same request identity with different bytes cannot mutate state");
++
++  const directory::PutCommand stale{
++      request(21, 1), handle(cluster, 1, 2),
++      {"stale", handle(cluster, 3), directory::EntryKind::regular}, false};
++  const auto rejected = index->apply_put(12, stale);
++  const auto rejected_retry = index->apply_put(12, stale);
++  expect(!rejected && rejected.error == ESTALE &&
++             rejected.committed_sequence == 12 && !rejected_retry &&
++             rejected_retry.error == ESTALE && rejected_retry.replayed &&
++             rejected_retry.committed_sequence == 12,
++         "semantic ESTALE is itself one durable idempotent result");
++
++  storage->fail_next_replace(EIO);
++  const directory::PutCommand after_failure{
++      request(22, 1), root,
++      {"retryable", handle(cluster, 4), directory::EntryKind::regular}, false};
++  const auto failed = index->apply_put(13, after_failure);
++  const auto succeeded = index->apply_put(13, after_failure);
++  expect(!failed && failed.error == EIO && failed.committed_sequence == 0 &&
++             succeeded && succeeded.committed_sequence == 13,
++         "failed atomic persistence leaves the request safely retryable");
++
++  auto recovered = open(root, storage);
++  if (!recovered) return;
++  const auto restart_retry = recovered->apply_put(100, command);
++  const auto page = recovered->readdir(root, std::nullopt, 10);
++  expect(restart_retry && restart_retry.replayed &&
++             restart_retry.committed_sequence == 11 && page &&
++             page.value().entries.size() == 2,
++         "restart restores dedup results without duplicating directory entries");
++}
++
++void fsync_receipt_recovers_exact_acknowledged_sequence() {
++  const handles::ClusterId cluster = handles::ClusterId::tagged(3);
++  const handles::FileHandle root = handle(cluster, 1);
++  auto storage = std::make_shared<metadata::MemoryStorage>();
++  auto index = open(root, storage);
++  if (!index) return;
++  expect(put(index, 1, 30, "acknowledged", handle(cluster, 2)),
++         "receipt fixture mutation commits");
++
++  const auto undershot = index->fsync({request(30, 2), root, 0});
++  expect(!undershot && undershot.error == EINVAL,
++         "fsync cannot acknowledge before a preceding local mutation");
++  const directory::FsyncCommand sync{request(30, 3), root, 1};
++  storage->fail_next_replace(EIO);
++  const auto failed_sync = index->fsync(sync);
++  expect(!failed_sync && failed_sync.error == EIO &&
++             index->durable_sequence(root) &&
++             index->durable_sequence(root).value() == 0,
++         "failed fsync persistence acknowledges no namespace sequence");
++  const auto receipt = index->fsync(sync);
++  expect(receipt && !receipt.replayed &&
++             receipt.receipt.namespace_sequence == 1 &&
++             index->durable_sequence(root) &&
++             index->durable_sequence(root).value() == 1,
++         "directory fsync acknowledges exactly the requested committed sequence");
++  if (!receipt) return;
++
++  expect(put(index, 2, 30, "later", handle(cluster, 3), false, 4),
++         "a later committed mutation survives independently");
++  auto recovered = open(root, storage);
++  if (!recovered) return;
++  const auto exact = recovered->recover(receipt.receipt);
++  const auto latest = recovered->readdir(root, std::nullopt, 10);
++  expect(exact && exact.value().namespace_sequence == 1 &&
++             exact.value().entries.size() == 1 &&
++             exact.value().entries[0].name == "acknowledged" && latest &&
++             latest.value().snapshot_sequence == 2 &&
++             latest.value().entries.size() == 2,
++         "crash recovery opens the exact receipt view, not an inferred latest view");
++
++  const auto replay = recovered->fsync(sync);
++  expect(replay && replay.replayed && replay.receipt == receipt.receipt,
++         "fsync retry after restart returns the identical receipt");
++  auto forged = receipt.receipt;
++  ++forged.namespace_sequence;
++  expect(!recovered->recover(forged) &&
++             recovered->recover(forged).error() == ESTALE,
++         "a forged receipt fails explicitly");
++}
++
++void directory_reincarnation_stales_handles_and_cookies() {
++  const handles::ClusterId cluster = handles::ClusterId::tagged(4);
++  const handles::FileHandle root = handle(cluster, 1);
++  auto index = open(root, std::make_shared<metadata::MemoryStorage>());
++  if (!index) return;
++  const handles::FileHandle old_directory = handle(cluster, 50, 7);
++  const handles::FileHandle new_directory = handle(cluster, 50, 8);
++  expect(index->apply_install(1, {request(40, 1), old_directory}),
++         "first directory incarnation installs");
++  expect(index->apply_put(
++             2, {request(41, 1), old_directory,
++                 {"entry", handle(cluster, 51), directory::EntryKind::regular},
++                 false}),
++         "entry is placed in first incarnation");
++  const auto page = index->readdir(old_directory, std::nullopt, 1);
++  expect(page && page.value().entries.size() == 1,
++         "first directory incarnation enumerates");
++  expect(index->apply_retire(3, {request(42, 1), old_directory}),
++         "first directory incarnation retires");
++  expect(index->apply_install(4, {request(43, 1), new_directory}),
++         "newer directory incarnation installs");
++  expect(index->readdir(old_directory, std::nullopt, 1).error() == ESTALE &&
++             index->readdir(new_directory, std::nullopt, 1) &&
++             index->readdir(new_directory, std::nullopt, 1)
++                 .value()
++                 .entries.empty(),
++         "old handle cannot alias the empty replacement incarnation");
++}
++
++}  // namespace
++
++int main() {
++  pagination_is_frozen_byte_sorted_and_complete();
++  retries_are_durable_idempotent_results();
++  fsync_receipt_recovers_exact_acknowledged_sequence();
++  directory_reincarnation_stales_handles_and_cookies();
++  if (failures != 0) {
++    std::cerr << failures << " directory contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "namespace directory contract passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/namespace/directory/hfs-module.cmake b/tests/cpp/namespace/directory/hfs-module.cmake
+new file mode 100644
+index 0000000..d00e7d6
+--- /dev/null
++++ b/tests/cpp/namespace/directory/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME namespace_directory_contract
++  TYPE TEST
++  SOURCES directory_contract_test.cc
++  MODULE_DEPENDENCIES namespace_directory namespace_handles namespace_core
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.namespace_directory_contract
++    PROPERTIES LABELS "cpp;unit;namespace;readdir;durability" TIMEOUT 30
++  )
++endif()
+diff --git a/tests/cpp/namespace/handles/handles_contract_test.cc b/tests/cpp/namespace/handles/handles_contract_test.cc
+new file mode 100644
+index 0000000..f15fcd5
+--- /dev/null
++++ b/tests/cpp/namespace/handles/handles_contract_test.cc
+@@ -0,0 +1,99 @@
++#include <harnessfs/namespace/handles/handles.hpp>
++
++#include <cerrno>
++#include <cstddef>
++#include <iostream>
++
++namespace handles = harnessfs::namespace_handles;
++
++namespace {
++
++int failures;
++
++void expect(bool condition, const char* message) {
++  if (!condition) {
++    std::cerr << "FAIL: " << message << '\n';
++    ++failures;
++  }
++}
++
++void wire_handles_are_fixed_width_and_generation_safe() {
++  const handles::ClusterId cluster = handles::ClusterId::tagged(7);
++  auto opened = handles::HandleTable::create(cluster);
++  expect(static_cast<bool>(opened), "nonzero cluster identity opens a table");
++  if (!opened) return;
++  const auto table = opened.value();
++
++  const auto first = table->publish(42, 9, handles::HandleKind::regular);
++  expect(first && table->resolve(first.value()) && table->live_count() == 1,
++         "published handle resolves to its sole live incarnation");
++  if (!first) return;
++  const handles::EncodedHandle encoded = handles::encode(first.value());
++  const auto decoded = handles::decode(encoded);
++  expect(decoded && decoded.value() == first.value(),
++         "32-byte wire encoding preserves cluster, inode, and generation");
++
++  const auto repeated = table->publish(42, 9, handles::HandleKind::regular);
++  expect(repeated && repeated.value() == first.value() &&
++             table->live_count() == 1,
++         "publishing the same incarnation is idempotent");
++  expect(!table->publish(42, 8, handles::HandleKind::regular) &&
++             table->publish(42, 8, handles::HandleKind::regular).error() ==
++                 ESTALE,
++         "an older generation fails explicitly");
++
++  const auto replacement =
++      table->publish(42, 10, handles::HandleKind::directory);
++  expect(replacement && !table->resolve(first.value()) &&
++             table->resolve(first.value()).error() == ESTALE,
++         "a new incarnation fences the old handle");
++  expect(replacement && table->resolve(replacement.value()) &&
++             table->resolve(replacement.value()).value().kind ==
++                 handles::HandleKind::directory,
++         "the replacement resolves with its authoritative kind");
++}
++
++void retirement_and_cluster_rotation_never_alias() {
++  auto opened = handles::HandleTable::create(handles::ClusterId::tagged(1));
++  if (!opened) return;
++  const auto table = opened.value();
++  const auto handle = table->publish(5, 3, handles::HandleKind::symlink);
++  if (!handle) return;
++  expect(table->retire(handle.value()) == 0 &&
++             table->resolve(handle.value()).error() == ESTALE &&
++             table->retire(handle.value()) == ESTALE,
++         "retired and twice-retired handles report ESTALE");
++  expect(!table->publish(5, 3, handles::HandleKind::symlink) &&
++             table->publish(5, 3, handles::HandleKind::symlink).error() ==
++                 ESTALE,
++         "a retired generation cannot be resurrected");
++  const auto later = table->publish(5, 4, handles::HandleKind::symlink);
++  expect(static_cast<bool>(later), "a strictly newer incarnation may publish");
++  expect(table->rotate_cluster(handles::ClusterId::tagged(2)) == 0 && later &&
++             table->resolve(later.value()).error() == ESTALE &&
++             table->live_count() == 0,
++         "cluster rotation atomically stales every disaster-era handle");
++}
++
++void malformed_handles_fail_closed() {
++  expect(!handles::HandleTable::create({}) &&
++             handles::HandleTable::create({}).error() == EINVAL,
++         "zero cluster identity is rejected");
++  handles::EncodedHandle zero{};
++  expect(!handles::decode(zero) && handles::decode(zero).error() == EINVAL,
++         "zero wire identity is rejected");
++}
++
++}  // namespace
++
++int main() {
++  wire_handles_are_fixed_width_and_generation_safe();
++  retirement_and_cluster_rotation_never_alias();
++  malformed_handles_fail_closed();
++  if (failures != 0) {
++    std::cerr << failures << " handle contract assertion(s) failed\n";
++    return 1;
++  }
++  std::cout << "namespace handle contract passed\n";
++  return 0;
++}
+diff --git a/tests/cpp/namespace/handles/hfs-module.cmake b/tests/cpp/namespace/handles/hfs-module.cmake
+new file mode 100644
+index 0000000..29abf77
+--- /dev/null
++++ b/tests/cpp/namespace/handles/hfs-module.cmake
+@@ -0,0 +1,13 @@
++hfs_add_cpp_module(
++  NAME namespace_handles_contract
++  TYPE TEST
++  SOURCES handles_contract_test.cc
++  MODULE_DEPENDENCIES namespace_handles
++)
++
++if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
++  set_tests_properties(
++    cpp.namespace_handles_contract
++    PROPERTIES LABELS "cpp;unit;namespace;handles;generation" TIMEOUT 30
++  )
++endif()

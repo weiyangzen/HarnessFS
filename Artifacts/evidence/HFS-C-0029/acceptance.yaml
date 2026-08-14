@@ -1,0 +1,277 @@
+{
+  "acceptance": "the frozen matrix separately proves two-node 2/2 CP, two storage nodes plus an independent witness, three-node three-voter, and four-node three-voter behavior; every advertised single-node service-HA topology loses no acknowledged data, all layouts obey their exact readable/writable/self-healing contract, every accepted namespace history is linearizable, and stale term/session/certificate/epoch credentials, lost callbacks, and minority partitions authorize no cache use, write, repair, deletion, or publication",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_digest": "282a9511f5ccf39d2e5ab577d6d9ec7bdd254f09b21519eeb831b248bc6c518c",
+  "blueprint_generation": 10,
+  "canonical_source_snapshot_digest": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+  "changed_canonical_product_paths": [],
+  "changed_paths": [],
+  "claim_id": "master-only-hfs-c-0029-1786418816-25490832",
+  "commands": [
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-build",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Fresh Release configure and aggregate hfs_cpp_build completed successfully, including every registered Community C++20 product target."
+    },
+    {
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "cpp-unit",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Fresh Debug configure built every product/test target and passed all 67/67 registered C++ unit, property, model, fault, integration, deployment, security, storage, layout, repair, and build-contract tests."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^Raft-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "Raft-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.raft_checkpoint_contract, cpp.raft_membership_contract, and cpp.raft_fault_matrix passed (3/3), proving certified independent-domain witness and ordinary three-voter modes, every single-voter fault, safe joint consensus, and exact committed checkpoint-plus-Raft-tail recovery."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^session-model$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "session-model",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.session_contract passed (1/1), proving durable lost-reply replay and deduplication, ACK-fenced compaction, and tombstone/replacement fencing without mutation reexecution."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^fencing-fault$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fencing-fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.fencing_fault_matrix passed (1/1); current committed credentials make positive progress, while stale term/session/epoch/capability credentials, callback loss/timeout, reconnect, delayed traffic, and minority partitions authorize zero cached reads requiring recall and zero writes, repairs, deletions, or publications."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-layout$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-layout",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.distributed_cold_contract and cpp.distributed_cold_loss_matrix passed (2/2), proving fully receipted 2+1, 3+1, and 2+2 publish/read, exact readability/writability thresholds, all declared loss subsets, verified-only reconstruction, and fail-closed unavailable, under-policy, or stale layouts."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/rust-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^rust\\.publication_crash_matrix$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fault",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly rust.publication_crash_matrix passed (1/1), covering all 396 publication/checkpoint/cleaner crash cells and recovering exactly an old or new committed payload with no torn, mixed, poison, superseded, or reachable-data-loss state."
+    },
+    {
+      "argv": [
+        "cmake",
+        "-DGENERATOR=<fresh-build-root>/cpp-unit/tree/hfs_failover_history_matrix",
+        "-DCARGO=cargo",
+        "-DMANIFEST=tests/linearizability/Cargo.toml",
+        "-DTARGET_DIR=<fresh-build-root>/linearizability/cargo",
+        "-DWORK_DIR=<fresh-build-root>/linearizability/histories",
+        "-P",
+        "tests/linearizability/run_failover_linearizability.cmake"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "linearizability",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "The independent checker accepted exactly 8 deterministic nonempty Community histories with 32 linearized mutations, 8 lost-reply retries, 30 refused mutations, and 8 denied cached writes across 2/2 CP, independent witness, and ordinary three-voter failures."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-L",
+        "^distributed-repair$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "distributed-repair",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.distributed_repair_conformance passed (1/1), exhausting 56 positive HOT/COLD two-to-four-node same-device/whole-node replacement cases with verified distinct targets, exact policy restoration, atomic locator advance, restart-safe idempotence, and zero mutation for all stale, mismatched, under-resourced, or replayed plans."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "<fresh-build-root>/cpp-unit/tree",
+        "--output-on-failure",
+        "-R",
+        "^(cpp\\.control_contract|cpp\\.cli_command_contract|cli\\.operator_integration)$"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "CLI-integration",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Exactly cpp.control_contract, cpp.cli_command_contract, and cli.operator_integration passed (3/3), preserving plan-first destructive identity, stale identity/epoch refusal, and idempotent guarded operator behavior."
+    },
+    {
+      "argv": [
+        "<fresh semantic topology, HOT/COLD layout, repair, certificate, fencing, publication, and namespace-history acceptance audit>"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "fresh-semantic-acceptance",
+      "resolved_build_root": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/fresh-build",
+      "result": "Fresh focused execution passed cpp.raft_core_contract, cpp.distributed_hot_contract, cpp.security_ca_contract, and cpp.security_identity_contract; the deterministic planner mapped 2 nodes to 2/2, 2 nodes plus one external voter to the witness mode, and both 3- and 4-storage-node layouts to exactly three voters. Combined with the frozen profiles, this satisfies every clause of the milestone acceptance."
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "<inline immutable-card, 55-item recursive evidence, source-snapshot, registry, spec, controller-authority, protected-surface, and zero-delta verification>"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "profile": "dependency-and-authority-audit",
+      "result": "The mode-0444 card retained sha256 73cd56e05fa8fd40a0e9dc384d2be1215a2072816bf32d65133301b74f1455ec before its deadline. All 407 source-snapshot entries matched digest c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609; the registry self-digest matched 1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9; validate-authority and validate-only returned valid=true/errors=[]; all 55 recursive predecessor evidence files matched their blueprint pins and were acceptance-satisfied; and the canonical product, Blueprint, registry, final evidence, and acceptance-candidate surfaces were not written by Master."
+    }
+  ],
+  "deliverable": "integrated two-to-four-node Community HA and security evidence",
+  "handoff_digest": null,
+  "integration_card_sha256": "73cd56e05fa8fd40a0e9dc384d2be1215a2072816bf32d65133301b74f1455ec",
+  "integration_id": "master-only-hfs-c-0029-1786418816-25490832",
+  "item_id": "HFS-C-0029",
+  "loc_report": {
+    "additions": 0,
+    "deletions": 0,
+    "max_exclusive": 5000,
+    "metric": "canonical_handwritten_delta_ploc_v1",
+    "origin": "c917de21c39807d4d526f1dd1dbc8e9efd6fb4a0d968b1ab488614bd51663609",
+    "planned_max": 2150,
+    "total": 0,
+    "valid": true
+  },
+  "loc_report_paths": {
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/acceptance-transaction/comparison.json",
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0029/1786418816-25490832/acceptance-transaction/executor.json"
+  },
+  "profile_entries": {},
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "schema_version": 3,
+  "spec_digest": "c2fcccc0921bc8f07334a967d46c854e7cc05ef16b3aba483d551fcd967cd857",
+  "validated_at": "2026-08-11T03:43:09Z",
+  "validation_registry_digest": "1e77da0efe3af2bd7736803e6711b73025e94b413d4f440b56313d1bc06c05d9",
+  "worker_claim_sha256": null,
+  "worker_loc_auditor_sha256": null,
+  "worker_patch_sha256": null,
+  "worker_result_sha256": null
+}

@@ -1,0 +1,187 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0098",
+  "claim_id": "hfs-c-0098-1786295809-4ebd19eddf",
+  "integration_id": "master-hfs-c-0098-1786296095-d7cf966f",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 3,
+  "blueprint_digest": "46057037bdebbfffcf1b388733a4a8c4f721d5c696a55d586ebbf0e346686311",
+  "validation_registry_digest": "6935e9137eb45faac4e6724a3eea7605b6476e723dc77ed029672b11da16d33a",
+  "spec_digest": "ed1945a9c18dcdeb8346e89ce0782923bbd2ea67bc7804a24a0f6580790f34d7",
+  "canonical_source_snapshot_digest": "e229d9e665de3396be2584a628598945ba151ba442e7dff733b2fe0815c2e41a",
+  "integration_card_sha256": "19a51f19082867d02e1e368c3f320902deeec47f563d34b6e810ca7f60de0f35",
+  "handoff_digest": "ce15f65e0d7b9b82008ff5347b78789c3222a59a81210d20744196e0f266ca1b",
+  "worker_claim_sha256": "90161f138bd547265a46dc534f2b3af4b1c14e5deb3b441ba44ca3503d966b8d",
+  "worker_result_sha256": "b9884f08b9064555df394e32b0fafab13bae677fc16220e9ed2f77a60bd9975f",
+  "worker_patch_sha256": "690c91f0c64d689258c898e3c41c7fbb9593f5bb44cb0f74a5a2230daa644e86",
+  "worker_loc_auditor_sha256": "07023730f0afb42ff9abe210f7823885545c67f165093c05ed8d48cbe89aeae3",
+  "deliverable": "profile-safe format and codec module registration plus independent regression contracts that never reference absent C++ targets when C++ is disabled",
+  "acceptance": "fresh `cpp-build`, `cpp-unit`, `rust-build`, and `rust-unit` runs all pass; with `HFS_ENABLE_CPP=OFF` the format and codec manifests create or mutate no C++ target and never call a target command on `hfs_format` or `hfs_codec`, while C++-enabled builds retain both complete contracts and regression fixtures fail if either profile boundary is weakened",
+  "acceptance_decision": "accepted",
+  "acceptance_satisfied": true,
+  "changed_paths": [
+    "src/codec/hfs-module.cmake",
+    "tests/cpp/codec/HFS-C-0098/codec_profile_isolation_test.cmake",
+    "tests/cpp/codec/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/fixture/CMakeLists.txt",
+    "tests/cpp/format/HFS-C-0098/format_profile_isolation_test.cmake",
+    "tests/cpp/format/hfs-module.cmake"
+  ],
+  "commands": [
+    {
+      "profile": "cpp-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "fresh Master build root /home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/master-validation.3mxxiu; all six canonical product paths were first verified byte-identical to the exact worker patch; GCC 13.3.0",
+      "exit_code": 0,
+      "result": "C++20 configure succeeded and hfs_cpp_build completed with both format and codec manifests"
+    },
+    {
+      "profile": "cpp-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "cpp-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "fresh Master build root /home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/master-validation.3mxxiu; all six canonical product paths were first verified byte-identical to the exact worker patch; GCC 13.3.0",
+      "exit_code": 0,
+      "result": "8/8 C++ unit and build-contract tests passed, including build.format_profile_isolation, build.codec_profile_isolation, cpp.format_contract, and cpp.codec_contract"
+    },
+    {
+      "profile": "rust-build",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-build"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "fresh Master build root /home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/master-validation.3mxxiu; HFS_ENABLE_CPP=OFF throughout the Rust-only profile",
+      "exit_code": 0,
+      "result": "Rust-only configure and locked offline release build passed without either C++ manifest creating, mutating, or commanding an absent target"
+    },
+    {
+      "profile": "rust-unit",
+      "argv": [
+        "tools/build/run-profile",
+        "--build-root",
+        "<fresh-build-root>",
+        "rust-unit"
+      ],
+      "environment": {
+        "CARGO_NET_OFFLINE": "true",
+        "LC_ALL": "C",
+        "SOURCE_DATE_EPOCH": "0",
+        "TZ": "UTC"
+      },
+      "context": "fresh Master build root /home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/master-validation.3mxxiu; HFS_ENABLE_CPP=OFF throughout the Rust-only profile",
+      "exit_code": 0,
+      "result": "2/2 Rust unit and build-contract tests passed without either C++ manifest creating, mutating, or commanding an absent target"
+    },
+    {
+      "profile": "profile-boundary-mutation-audit",
+      "argv": [
+        "/bin/bash",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/profile_boundary_mutation_audit.sh",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/mutation-contract.5GO8Yk"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "four isolated mutations were rejected with the expected oracle: format disabled guard removed, format enabled include contract removed, codec disabled guard removed, and codec enabled link contract removed"
+    },
+    {
+      "profile": "item-loc-budget",
+      "argv": [
+        "/usr/bin/python3",
+        "/home/sansha/Github/HarnessFS/tools/harnessfs_loc_auditor.py",
+        "verify-result",
+        "--claim",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0098/hfs-c-0098-1786295809-4ebd19eddf/claim.json",
+        "--result",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0098/hfs-c-0098-1786295809-4ebd19eddf/result.json",
+        "--patch",
+        "/home/sansha/Github/HarnessFS/Artifacts/handoffs/HFS-C-0098/hfs-c-0098-1786295809-4ebd19eddf/changes.patch",
+        "--output",
+        "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/fresh-loc-auditor.json"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "independent auditor valid=true; additions=3832; deletions=71; total=3903; total<=4200 and total<5000"
+    },
+    {
+      "profile": "authority-validation",
+      "argv": [
+        "python3",
+        "tools/harnessfs_execution_controller.py",
+        "--repo",
+        "/home/sansha/Github/HarnessFS",
+        "validate-authority"
+      ],
+      "environment": {
+        "LC_ALL": "C",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "TZ": "UTC"
+      },
+      "exit_code": 0,
+      "result": "authority valid=true; Community graph 96 nodes/277 edges; Enterprise successor sealed at 67 nodes/242 edges"
+    },
+    {
+      "profile": "exact-patch-verification",
+      "argv": [
+        "git",
+        "apply",
+        "--reverse",
+        "--check",
+        "--binary",
+        "Artifacts/handoffs/HFS-C-0098/hfs-c-0098-1786295809-4ebd19eddf/changes.patch"
+      ],
+      "environment": {},
+      "exit_code": 0,
+      "result": "all six canonical product paths are byte-identical and executable-mode-identical to an independent application of worker_patch_sha256"
+    }
+  ],
+  "profile_entries": {},
+  "loc_report_paths": {
+    "executor": "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/acceptance-transaction/executor.json",
+    "auditor": [
+      "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/acceptance-transaction/acceptance_manifest.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/acceptance-transaction/registry_commit.auditor.json",
+      "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/acceptance-transaction/master_acceptance_state.auditor.json"
+    ],
+    "comparison": "/home/sansha/.local/state/hfc/74099410a6/m/0098/1786296095-d7cf966f/acceptance-transaction/comparison.json"
+  },
+  "validated_at": "2026-08-09T17:27:07Z"
+}
