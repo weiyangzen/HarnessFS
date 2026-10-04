@@ -1,0 +1,196 @@
+{
+  "schema_version": "harnessfs.distributed-readiness-audit.v1",
+  "observed_at": "2026-10-03T15:19:44.440004+00:00",
+  "source_head": "180556c2c2cf058f5bd00f86569b2d1edab70d28",
+  "scope": "operator admission, same-cluster local durability, cross-host namespace, service-stop health, source call-chain audit; no benchmark admission",
+  "cluster_id": "f6ab107c592ae0e22bc87c3aebcaad6a",
+  "observations": {
+    "outage": {
+      "before": {
+        "chunk_id": "1391a6",
+        "wall_time_seconds": 0.060328656,
+        "exit_code": 0,
+        "original_token_count": 6,
+        "output": "active\nMainPID=1067970\n"
+      },
+      "stop": {
+        "chunk_id": "0c4e1c",
+        "wall_time_seconds": 0.141288275,
+        "exit_code": 0,
+        "original_token_count": 10,
+        "output": "[sudo] password for sansha: inactive\n"
+      },
+      "coordinator_during_outage": {
+        "chunk_id": "3eaed1",
+        "wall_time_seconds": 0.074276222,
+        "exit_code": 0,
+        "original_token_count": 46,
+        "output": "[sudo] password for sansha: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
+      },
+      "restore": {
+        "chunk_id": "ddc481",
+        "wall_time_seconds": 0.104431672,
+        "exit_code": 1,
+        "original_token_count": 9,
+        "output": "[sudo] password for sansha: active\n"
+      }
+    },
+    "services": {
+      "192.168.50.220": {
+        "chunk_id": "be0a42",
+        "wall_time_seconds": 0.122215264,
+        "exit_code": 0,
+        "original_token_count": 171,
+        "output": "[sudo] password for sansha: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
+      },
+      "192.168.50.168": {
+        "chunk_id": "1547bb",
+        "wall_time_seconds": 0.099386503,
+        "exit_code": 0,
+        "original_token_count": 2,
+        "output": "active\n"
+      },
+      "192.168.50.38": {
+        "chunk_id": "f09dba",
+        "wall_time_seconds": 0.078849633,
+        "exit_code": 0,
+        "original_token_count": 2,
+        "output": "active\n"
+      }
+    },
+    "remount_read": {
+      "192.168.50.220": {
+        "host": "220",
+        "action": "read",
+        "files": {
+          "38": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          },
+          "168": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          },
+          "220": {
+            "exists": true,
+            "bytes": 1079,
+            "sha256": "164d2413f12130afc7015afecc4e8299a4bcc37964586d46fe7e1a1b58dde6cd"
+          }
+        }
+      },
+      "192.168.50.168": {
+        "host": "168",
+        "action": "read",
+        "files": {
+          "38": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          },
+          "168": {
+            "exists": true,
+            "bytes": 1079,
+            "sha256": "8b7b99fda284ba6be9c6dac2a88bacd59563414c29b1b39cb2718fd0c3b9a5b4"
+          },
+          "220": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          }
+        }
+      },
+      "192.168.50.38": {
+        "host": "38",
+        "action": "read",
+        "files": {
+          "38": {
+            "exists": true,
+            "bytes": 1078,
+            "sha256": "ad647dcc4520c8491a32ac09ea37e48fcd9e16d0c8b3e5500e744980adb3b864"
+          },
+          "168": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          },
+          "220": {
+            "exists": false,
+            "bytes": null,
+            "sha256": null
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "192.168.50.220": {
+        "host": "220",
+        "action": "stop",
+        "mount_absent": true,
+        "root_absent": true
+      },
+      "192.168.50.168": {
+        "host": "168",
+        "action": "stop",
+        "mount_absent": true,
+        "root_absent": true
+      },
+      "192.168.50.38": {
+        "host": "38",
+        "action": "stop",
+        "mount_absent": true,
+        "root_absent": true
+      }
+    }
+  },
+  "result": {
+    "coordinator_admission_persists_service_restart": true,
+    "local_file_fsync_and_remount": true,
+    "cross_host_shared_namespace": false,
+    "member_service_outage_detected": false,
+    "distributed_raid_protection": "not established",
+    "release_gate_complete": false
+  },
+  "source_trace": [
+    {
+      "path": "src/daemon/core/main.cc",
+      "finding": "mount_client constructs Dispatcher(one_host::open_model(device, cluster)); server constructs Daemon(echo_dispatcher())."
+    },
+    {
+      "path": "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc",
+      "finding": "EndpointMutations commits membership and enables placement by append_receipt; format callback initializes/promotes independent one_host device."
+    },
+    {
+      "path": "src/control/control.cc",
+      "finding": "mount starts local device mount; status uses persisted projection counts; policy does not prove reachable members or data receipts."
+    },
+    {
+      "path": "src/one_host/assembly.cc",
+      "finding": "two fixed 128MiB namespace snapshot slots, each containing all file data; aggregate serialized namespace must fit kMaximumPayload."
+    }
+  ],
+  "remaining_requirements": [
+    "Recover host 21 or identify its current network address.",
+    "Wire FUSE namespace and file publication to actual storage and metadata RPC, quorum and fencing.",
+    "Connect all required stable-member receipts and topology-valid HOT/COLD placement to publication.",
+    "Persist joined-host local control identity and provide usable client mount entry point.",
+    "Connect membership health and partition write admission to live peer status.",
+    "Replace bounded all-in-memory one-host snapshot payload with durable extent/manifest storage before real large workloads.",
+    "Run full two/three/four-host correctness, failure/repair and preregistered benchmark gates; complete downstream audit/public-release/final gates."
+  ],
+  "artifact_provenance": {
+    "generator": "operator audit assembled from recorded remote outputs and current source inspection",
+    "raw_read_and_cleanup": true,
+    "benchmark_scoring": "none"
+  },
+  "host_21_network_recheck": {
+    "tcp22": "down",
+    "arp": "FAILED",
+    "icmp": "host unreachable",
+    "gateway_api": "connection reset; no DHCP view available",
+    "known_mac": "58:47:ca:77:81:36",
+    "wake_on_lan_attempted": true,
+    "result": "no response"
+  }
+}

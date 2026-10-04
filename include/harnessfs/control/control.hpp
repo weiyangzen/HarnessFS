@@ -169,6 +169,17 @@ class ControlPlane {
     std::uint64_t topology_epoch, std::uint32_t healthy_nodes,
     std::uint32_t total_nodes);
 
+// Persist the local control identity after an authenticated remote join.  The
+// device must already contain the serving one-host store for cluster_id; this
+// helper only creates/updates local control metadata and is idempotent for the
+// same node and device identity.
+[[nodiscard]] Error persist_joined_member_status(
+    const std::filesystem::path& state_directory, std::string_view cluster_id,
+    std::string_view node_id, std::string_view name,
+    std::string_view advertise, std::string_view disk,
+    std::uint64_t topology_epoch, std::uint32_t healthy_nodes,
+    std::uint32_t total_nodes);
+
 [[nodiscard]] bool valid_plan_hash(std::string_view hash) noexcept;
 [[nodiscard]] std::string canonical_plan(const Plan& plan);
 [[nodiscard]] std::string hash_plan(const Plan& plan);

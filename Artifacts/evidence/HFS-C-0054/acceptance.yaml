@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "item_id": "HFS-C-0054",
+  "claim_id": "hfs-c-0054-1786656485-c5f84848d7",
+  "release_run_id": "community-20260809T143156Z-74099410a6",
+  "active_phase": "community",
+  "authoritative_path": "Docs/HarnessFS_Community_Blueprint.md",
+  "authority_epoch": "hfs-community-75239429-a70d-41a7-b15d-65748cde63ef",
+  "blueprint_generation": 10,
+  "blueprint_digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09",
+  "validation_registry_digest": "603eb6cb69cb351deeffa087af075c2bfb99082682c2e50f61eaaa73ae77ca07",
+  "spec_digest": "c9033d51e6fa939095a35671bb81b7a031537d11b833ed8cf74ab80ffb59e7b2",
+  "acceptance": "the complete Community benchmark matrix, repetition inventory, and required public evidence are declared; this worker records the exact incomplete-release-gate disposition because the required external filesystems and benchmark dataset are unavailable, and makes no performance or durability claim",
+  "acceptance_decision": "incomplete_release_gate",
+  "acceptance_satisfied": false,
+  "evidence_scope": "complete-preregistration-and-truthful-incomplete-gate-record",
+  "changed_paths": [
+    "Artifacts/evidence/HFS-C-0054/acceptance.yaml",
+    "Artifacts/evidence/HFS-C-0054/matrix-manifest.json",
+    "Artifacts/evidence/HFS-C-0054/representative.bundle",
+    "Artifacts/evidence/HFS-C-0054/representative-report.md",
+    "Artifacts/evidence/HFS-C-0054/run-preregistration.json",
+    "tests/release/HFS-C-0054/README.md"
+  ],
+  "matrix": {
+    "required_cells": 1920,
+    "required_runs": 26040,
+    "matrix_manifest": "Artifacts/evidence/HFS-C-0054/matrix-manifest.json",
+    "machine_failure_code": "incomplete_release_gate",
+    "failed_rows_are_published": true,
+    "scored_cells": 0,
+    "scored_runs": 0,
+    "failure_reason": "required external filesystem or benchmark dataset unavailable in worker environment",
+    "imputation": "forbidden",
+    "failed_repetition_replacement": "forbidden"
+  },
+  "representative": {
+    "bundle": "Artifacts/evidence/HFS-C-0054/representative.bundle",
+    "bundle_sha256": "3bcf31ecfc7fa3834bee48707bdad1c304e9f96f00115bbfea108b5e5c552ea1",
+    "report": "Artifacts/evidence/HFS-C-0054/representative-report.md",
+    "report_sha256": "9f9709be0b77874aadd668bfea2413817207843bc7d42c1004bc9327af753944",
+    "systems": ["harnessfs-community", "local-nvme", "nfsv4.2", "beegfs", "cephfs"],
+    "cells": ["git-clone/community-2-storage/cold/healthy", "archive-extract/community-3-storage/cold/healthy"],
+    "paired_confidence_level": 0.95,
+    "practical_margin": 0.05,
+    "sample_disposition": "excluded_fixture_outcomes_retained_for_parser_and_report_contract_only",
+    "release_oracle": "FAIL; no confidence-bound or composite conclusion is admitted"
+  },
+  "pins": {
+    "protocol_sha256": "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7",
+    "run_preregistration_sha256": "3a07855772d8130ff3b53a356cee78a20a91e0654fc66d2bdf932a47571fb1ac",
+    "matrix_manifest_sha256": "312fd426e0973c96e301f5fa122ddf3e1fd98a03619d34995fed22604b9acd01"
+  },
+  "durability_and_ceiling": {
+    "distributed_profile": "stable-all-required-members-v1",
+    "local_nvme_profile": "local-single-host-fsync-v1",
+    "local_nvme_role": "single-host hardware ceiling",
+    "local_nvme_in_distributed_wins": false
+  },
+  "conclusions": {
+    "representative_distributed": "not evaluated; excluded fixture outcomes are retained and the report decision is FAIL",
+    "unavailable_external_filesystems": "incomplete_release_gate is retained for every planned cell and run",
+    "unqualified_superiority_claim": false,
+    "ties_inconclusive_regressions_published": true
+  },
+  "commands": [
+    {
+      "profile": "benchmark",
+      "argv": ["cargo", "test", "--manifest-path", "benchmarks/analysis/Cargo.toml", "--locked", "--offline", "--test", "analysis_contract", "--", "--test-threads=1"],
+      "exit_code": 0,
+      "result": "The locked offline Rust analysis contract passed; canonical bundle/report serialization, paired bootstrap, completeness failures, tamper detection, unsupported claims, and local-NVMe durability labeling are covered."
+    },
+    {
+      "profile": "representative-evidence-reproduction",
+      "argv": ["cargo", "run", "--manifest-path", "benchmarks/analysis/Cargo.toml", "--locked", "--offline", "--", "verify", "Artifacts/evidence/HFS-C-0054/representative.bundle", "benchmarks/protocol/community-preregistration.v1.json", "Artifacts/evidence/HFS-C-0054/run-preregistration.json", "Artifacts/evidence/HFS-C-0054/representative-report.md"],
+      "exit_code": 2,
+      "result": "The Rust verifier reproduced the excluded diagnostic report bytes from the checksum-bound bundle and preregistration, then correctly rejected release admission because the report decision is FAIL."
+    }
+  ]
+}

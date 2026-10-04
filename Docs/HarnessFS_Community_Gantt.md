@@ -1,6 +1,6 @@
 # HarnessFS Community Gantt
 
-> Generated from `Docs/HarnessFS_Community_Blueprint.md` at `2026-08-14T19:52:03+00:00`. The blueprint remains the SSOT; this file is a derived progress board.
+> Generated from `Docs/HarnessFS_Community_Blueprint.md` at `2026-10-04T10:42:03+00:00`. The blueprint remains the SSOT; this file is a derived progress board.
 
 ## Execution summary
 
@@ -8,7 +8,7 @@
 - Worker target/cap: **12**; authenticated live: **0**; starting: **0**
 - Integration cap: **1**; active: **0**
 - Scheduler cadence: **120 seconds**; route: `gpt-5.6-sol`, `xhigh`, service tier `default`
-- Last tick: `2026-08-14T19:52:03+00:00`; last progress: `2026-08-13T23:06:02+00:00`
+- Last tick: `2026-10-04T10:42:03+00:00`; last progress: `2026-08-13T23:06:02+00:00`
 
 ### Lane occupancy
 

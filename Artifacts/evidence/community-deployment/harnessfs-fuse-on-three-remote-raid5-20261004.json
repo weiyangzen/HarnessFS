@@ -1,0 +1,41 @@
+{
+  "schema_version": "harnessfs.temporary-real-fuse-on-md-raid5.v1",
+  "observed_at": "2026-10-03T21:15:04.145441Z",
+  "members": {
+    "192.168.50.220": "logical sparse 1TiB NFSv4.2 export",
+    "192.168.50.168": "logical sparse 1TiB NFSv4.2 export",
+    "192.168.50.38": "logical sparse 1TiB NFSv4.2 export"
+  },
+  "array": {
+    "device": "temporary md127",
+    "level": 5,
+    "metadata": "1.2",
+    "assume_clean": true,
+    "array_size_bytes": 2147219456,
+    "active_devices": 3,
+    "working_devices": 3,
+    "failed_devices": 0,
+    "state": "clean"
+  },
+  "harnessfs": {
+    "init": "success",
+    "phase": "SERVING",
+    "mount": "success",
+    "first_mount_write_read_hex": "68656c6c6f2d66726f6d2d72616964350a",
+    "unmount": "success",
+    "remount": "success",
+    "remount_read_hex": "68656c6c6f2d66726f6d2d72616964350a",
+    "content_match": true
+  },
+  "cleanup": {
+    "md_stopped": true,
+    "nfs_unmounted": true,
+    "loops_detached": true,
+    "remote_exports_removed": true,
+    "remote_files_removed": true,
+    "local_state_removed": true,
+    "mount_removed": true
+  },
+  "verified_clean": true,
+  "scope": "proves the real HarnessFS one-host FUSE mount can write, unmount, remount, and read durable namespace/data on a temporary md RAID5 aggregate built over three remote NFS file members; assume-clean was used, so this does not prove full RAID resync, RAID6 policy, four-node membership, distributed shared namespace, repair, or benchmark release admission."
+}

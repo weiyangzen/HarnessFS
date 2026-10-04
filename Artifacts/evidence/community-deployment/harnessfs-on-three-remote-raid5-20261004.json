@@ -1,0 +1,39 @@
+{
+  "schema_version": "harnessfs.temporary-real-hfs-on-md-raid5.v1",
+  "observed_at": "2026-10-03T21:09:57.620589Z",
+  "members": {
+    "192.168.50.220": "logical sparse 1TiB NFSv4.2 export",
+    "192.168.50.168": "logical sparse 1TiB NFSv4.2 export",
+    "192.168.50.38": "logical sparse 1TiB NFSv4.2 export"
+  },
+  "array": {
+    "device": "/dev/md127",
+    "level": 5,
+    "metadata": "1.2",
+    "assume_clean": true,
+    "array_size_bytes": 2147219456,
+    "persistent_uuid": "ebf421c8-dde7-a5af-f2f2-7f3afb5905a6",
+    "state": "clean",
+    "active_devices": 3,
+    "working_devices": 3,
+    "failed_devices": 0
+  },
+  "harnessfs": {
+    "binary": "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+    "init": "success",
+    "phase": "SERVING",
+    "status": "HEALTH OK NODES 1/1",
+    "device_stable_id": "ebf421c8-dde7-a5af-f2f2-7f3afb5905a6",
+    "scrub_plan": "success"
+  },
+  "cleanup": {
+    "md_stopped": true,
+    "nfs_unmounted": true,
+    "loops_detached": true,
+    "remote_exports_removed": true,
+    "remote_files_removed": true,
+    "local_state_removed": true
+  },
+  "verified_clean": true,
+  "scope": "proves HarnessFS one-host durable store can initialize and inspect a temporary md RAID5 block aggregate built over three remote NFS file members; assume-clean was used, so this is a product-path integration diagnostic, not proof of full RAID resync, RAID6 policy, four-node membership, repair, shared namespace, or benchmark release admission."
+}

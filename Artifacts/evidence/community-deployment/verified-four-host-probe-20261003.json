@@ -1,0 +1,260 @@
+{
+  "schema_version": "harnessfs.four-host-live-probe.v2",
+  "scope": "actual FUSE and fsync diagnostic; not benchmark acceptance",
+  "cluster": "81b8543389228016efe6ef7e3b4a7bd2",
+  "started_at": "2026-10-03T13:39:31.353947+00:00",
+  "hosts": {
+    "192.168.50.21": {
+      "mount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "write": {
+        "file": "verified-host-21.txt",
+        "bytes": 105,
+        "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c",
+        "expected_sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c",
+        "file_fsync": true,
+        "directory_fsync": true
+      },
+      "simultaneous_visibility": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": true,
+            "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c"
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "remount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "remount_read": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": true,
+            "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c"
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "cleanup": {
+        "mount_absent": true,
+        "temporary_root_removed": true
+      }
+    },
+    "192.168.50.220": {
+      "mount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "write": {
+        "file": "verified-host-220.txt",
+        "bytes": 106,
+        "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978",
+        "expected_sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978",
+        "file_fsync": true,
+        "directory_fsync": true
+      },
+      "simultaneous_visibility": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": true,
+            "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978"
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "remount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "remount_read": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": true,
+            "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978"
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "cleanup": {
+        "mount_absent": true,
+        "temporary_root_removed": true
+      }
+    },
+    "192.168.50.168": {
+      "mount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "write": {
+        "file": "verified-host-168.txt",
+        "bytes": 106,
+        "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d",
+        "expected_sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d",
+        "file_fsync": true,
+        "directory_fsync": true
+      },
+      "simultaneous_visibility": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": true,
+            "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d"
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "remount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "remount_read": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": true,
+            "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d"
+          },
+          "verified-host-38.txt": {
+            "exists": false,
+            "sha256": null
+          }
+        }
+      },
+      "cleanup": {
+        "mount_absent": true,
+        "temporary_root_removed": true
+      }
+    },
+    "192.168.50.38": {
+      "mount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "write": {
+        "file": "verified-host-38.txt",
+        "bytes": 105,
+        "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc",
+        "expected_sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc",
+        "file_fsync": true,
+        "directory_fsync": true
+      },
+      "simultaneous_visibility": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": true,
+            "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc"
+          }
+        }
+      },
+      "remount": {
+        "ready": true,
+        "fstype": "fuse.harnessfs"
+      },
+      "remount_read": {
+        "files": {
+          "verified-host-21.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-220.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-168.txt": {
+            "exists": false,
+            "sha256": null
+          },
+          "verified-host-38.txt": {
+            "exists": true,
+            "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc"
+          }
+        }
+      },
+      "cleanup": {
+        "mount_absent": true,
+        "temporary_root_removed": true
+      }
+    }
+  },
+  "errors": [],
+  "completed_at": "2026-10-03T13:39:39.148397+00:00",
+  "local_fsync_and_remount_pass": true,
+  "shared_namespace_pass": false
+}

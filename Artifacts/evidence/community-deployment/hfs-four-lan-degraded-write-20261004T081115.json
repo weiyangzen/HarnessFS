@@ -1,0 +1,1509 @@
+{
+  "schema_version": "harnessfs.four-real-lan-hosts-raid6-degraded-write.v2",
+  "started_at": "2026-10-04T08:11:15Z",
+  "hosts": [
+    "192.168.50.21",
+    "192.168.50.220",
+    "192.168.50.168",
+    "192.168.50.38"
+  ],
+  "per_member_bytes": 1099511627776,
+  "external_transport": "NFSv4.2 sync/noac + loop + md RAID6",
+  "steps": [
+    {
+      "name": "export_192.168.50.21",
+      "argv": [
+        "ssh",
+        "192.168.50.21",
+        "sudo bash -c",
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
+      "stderr": ""
+    },
+    {
+      "name": "nfs_mount_192.168.50.21",
+      "argv": [
+        "mount",
+        "-t",
+        "nfs4",
+        "-o",
+        "vers=4.2,proto=tcp,sync,noac",
+        "192.168.50.21:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "loop_192.168.50.21",
+      "argv": [
+        "losetup",
+        "--find",
+        "--show",
+        "--direct-io=on",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/loop7\n",
+      "stderr": ""
+    },
+    {
+      "name": "member_size_192.168.50.21",
+      "argv": [
+        "blockdev",
+        "--getsize64",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776\n",
+      "stderr": ""
+    },
+    {
+      "name": "export_192.168.50.220",
+      "argv": [
+        "ssh",
+        "192.168.50.220",
+        "sudo bash -c",
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
+      "stderr": ""
+    },
+    {
+      "name": "nfs_mount_192.168.50.220",
+      "argv": [
+        "mount",
+        "-t",
+        "nfs4",
+        "-o",
+        "vers=4.2,proto=tcp,sync,noac",
+        "192.168.50.220:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "loop_192.168.50.220",
+      "argv": [
+        "losetup",
+        "--find",
+        "--show",
+        "--direct-io=on",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/loop24\n",
+      "stderr": ""
+    },
+    {
+      "name": "member_size_192.168.50.220",
+      "argv": [
+        "blockdev",
+        "--getsize64",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776\n",
+      "stderr": ""
+    },
+    {
+      "name": "export_192.168.50.168",
+      "argv": [
+        "ssh",
+        "192.168.50.168",
+        "sudo bash -c",
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
+      "stderr": ""
+    },
+    {
+      "name": "nfs_mount_192.168.50.168",
+      "argv": [
+        "mount",
+        "-t",
+        "nfs4",
+        "-o",
+        "vers=4.2,proto=tcp,sync,noac",
+        "192.168.50.168:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "loop_192.168.50.168",
+      "argv": [
+        "losetup",
+        "--find",
+        "--show",
+        "--direct-io=on",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/loop25\n",
+      "stderr": ""
+    },
+    {
+      "name": "member_size_192.168.50.168",
+      "argv": [
+        "blockdev",
+        "--getsize64",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776\n",
+      "stderr": ""
+    },
+    {
+      "name": "export_192.168.50.38",
+      "argv": [
+        "ssh",
+        "192.168.50.38",
+        "sudo bash -c",
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
+      "stderr": ""
+    },
+    {
+      "name": "nfs_mount_192.168.50.38",
+      "argv": [
+        "mount",
+        "-t",
+        "nfs4",
+        "-o",
+        "vers=4.2,proto=tcp,sync,noac",
+        "192.168.50.38:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "loop_192.168.50.38",
+      "argv": [
+        "losetup",
+        "--find",
+        "--show",
+        "--direct-io=on",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38/member.img"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "member_size_192.168.50.38",
+      "argv": [
+        "blockdev",
+        "--getsize64",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "1099511627776\n",
+      "stderr": ""
+    },
+    {
+      "name": "create_raid6",
+      "argv": [
+        "mdadm",
+        "--create",
+        "/dev/md/hfs4landiag",
+        "--run",
+        "--force",
+        "--metadata=1.2",
+        "--level=6",
+        "--raid-devices=4",
+        "--bitmap=internal",
+        "--assume-clean",
+        "/dev/loop7",
+        "/dev/loop24",
+        "/dev/loop25",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "mdadm: array /dev/md/hfs4landiag started.\n",
+      "stderr": ""
+    },
+    {
+      "name": "udev",
+      "argv": [
+        "udevadm",
+        "settle"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "aggregate_capacity",
+      "argv": [
+        "blockdev",
+        "--getsize64",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "2198752722944\n",
+      "stderr": ""
+    },
+    {
+      "name": "hfs_init_plan",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "init",
+        "--name",
+        "hfs-four-lan-degraded-write-20261004T081115",
+        "--advertise",
+        "192.168.50.165",
+        "--disk",
+        "/dev/md/hfs4landiag",
+        "--plan"
+      ],
+      "returncode": 0,
+      "stdout": "PLAN schema=1 action=init destructive=yes\nINTENT seal PENDING bootstrap identity and initialize only the named device\nCLUSTER id=82f2dd77b5a49c7d2d300f11fafa8b58 topology_epoch=0\nDEVICE path=\"/dev/md127\" stable_id=\"627cc332-d061-d46e-d45c-0bb9884fde94\" capacity_bytes=2198752722944 signatures=none\nPARAM advertise=\"192.168.50.165\"\nPARAM allow_existing_signatures=\"no\"\nPARAM name=\"hfs-four-lan-degraded-write-20261004T081115\"\nPLAN_HASH sha256:576540099efb41d80a23555ec7164693736c976f68150d7091c0b9c1cddd98cd\nNO_CHANGES_APPLIED\n",
+      "stderr": ""
+    },
+    {
+      "name": "hfs_init_apply",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "init",
+        "--name",
+        "hfs-four-lan-degraded-write-20261004T081115",
+        "--advertise",
+        "192.168.50.165",
+        "--disk",
+        "/dev/md/hfs4landiag",
+        "--apply",
+        "sha256:576540099efb41d80a23555ec7164693736c976f68150d7091c0b9c1cddd98cd"
+      ],
+      "returncode": 0,
+      "stdout": "APPLIED action=init identity=82f2dd77b5a49c7d2d300f11fafa8b58 changed=yes\ndurable store and namespace reopened; phase=SERVING\n",
+      "stderr": ""
+    },
+    {
+      "name": "hfs_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "mount_identity",
+      "argv": [
+        "findmnt",
+        "-rn",
+        "-M",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount /tmp/hfs-four-lan-degraded-write-20261004T081115/mount fuse.harnessfs rw,nosuid,nodev,relatime,user_id=0,group_id=0,default_permissions,allow_other\n",
+      "stderr": ""
+    },
+    {
+      "name": "healthy_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_fail_remove_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop7",
+        "--remove",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_0_fail_remove_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop24",
+        "--remove",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop24 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop24 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_0_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:19 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 8\n\n    Number   Major   Minor   RaidDevice State\n       -       0        0        0      removed\n       -       0        0        1      removed\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_readd_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop7\n"
+    },
+    {
+      "name": "case_0_readd_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop24\n"
+    },
+    {
+      "name": "case_0_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:21 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 14\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       -       0        0        1      removed\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n\n       1       7       24        -      spare   /dev/loop24\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:22 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 15\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:24 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 99% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 17\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:26 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 19\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_0_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_fail_remove_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop7",
+        "--remove",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_1_fail_remove_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop25",
+        "--remove",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop25 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop25 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_1_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:30 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 25\n\n    Number   Major   Minor   RaidDevice State\n       -       0        0        0      removed\n       1       7       24        1      active sync   /dev/loop24\n       -       0        0        2      removed\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_readd_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop7\n"
+    },
+    {
+      "name": "case_1_readd_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop25\n"
+    },
+    {
+      "name": "case_1_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:32 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 32\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       -       0        0        2      removed\n       3       7       26        3      active sync   /dev/loop26\n\n       2       7       25        -      spare   /dev/loop25\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:32 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 33\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      spare rebuilding   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:36 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 36\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_1_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_fail_remove_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop7",
+        "--remove",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_2_fail_remove_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop26",
+        "--remove",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop26 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop26 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_2_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:38 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 42\n\n    Number   Major   Minor   RaidDevice State\n       -       0        0        0      removed\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       -       0        0        3      removed\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_readd_192.168.50.21",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop7\n"
+    },
+    {
+      "name": "case_2_readd_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop26\n"
+    },
+    {
+      "name": "case_2_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:41 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 49\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       -       0        0        3      removed\n\n       3       7       26        -      spare   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:41 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 50\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      spare rebuilding   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      spare rebuilding   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:44 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 53\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_2_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_fail_remove_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop24",
+        "--remove",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop24 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop24 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_3_fail_remove_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop25",
+        "--remove",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop25 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop25 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_3_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:47 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 59\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       -       0        0        1      removed\n       -       0        0        2      removed\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_readd_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop24\n"
+    },
+    {
+      "name": "case_3_readd_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop25\n"
+    },
+    {
+      "name": "case_3_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:49 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 66\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       -       0        0        2      removed\n       3       7       26        3      active sync   /dev/loop26\n\n       2       7       25        -      spare   /dev/loop25\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:49 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 67\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       2       7       25        2      spare rebuilding   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:53 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 70\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_3_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_fail_remove_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop24",
+        "--remove",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop24 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop24 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_4_fail_remove_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop26",
+        "--remove",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop26 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop26 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_4_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:55 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 76\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       -       0        0        1      removed\n       2       7       25        2      active sync   /dev/loop25\n       -       0        0        3      removed\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_readd_192.168.50.220",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop24\n"
+    },
+    {
+      "name": "case_4_readd_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop26\n"
+    },
+    {
+      "name": "case_4_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:58 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 83\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       -       0        0        3      removed\n\n       3       7       26        -      spare   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:11:58 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 84\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      spare rebuilding   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      spare rebuilding   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:12:01 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 87\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_4_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_fail_remove_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop25",
+        "--remove",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop25 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop25 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_5_fail_remove_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--fail",
+        "/dev/loop26",
+        "--remove",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: set /dev/loop26 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop26 from /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "case_5_degraded_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 2\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:12:04 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 2\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 93\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       -       0        0        2      removed\n       -       0        0        3      removed\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_degraded_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_degraded_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_readd_192.168.50.168",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop25\n"
+    },
+    {
+      "name": "case_5_readd_192.168.50.38",
+      "argv": [
+        "mdadm",
+        "/dev/md/hfs4landiag",
+        "--re-add",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: re-added /dev/loop26\n"
+    },
+    {
+      "name": "case_5_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:12:06 2026\n             State : clean, degraded \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 100\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      spare rebuilding   /dev/loop25\n       -       0        0        3      removed\n\n       3       7       26        -      spare   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:12:06 2026\n             State : clean, degraded, recovering \n    Active Devices : 2\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 2\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n    Rebuild Status : 0% complete\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 101\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      spare rebuilding   /dev/loop25\n       3       7       26        3      spare rebuilding   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_recovery_detail",
+      "argv": [
+        "mdadm",
+        "--detail",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "/dev/md/hfs4landiag:\n           Version : 1.2\n     Creation Time : Sun Oct  4 16:11:17 2026\n        Raid Level : raid6\n        Array Size : 2147219456 (2047.75 GiB 2198.75 GB)\n     Used Dev Size : 1073609728 (1023.87 GiB 1099.38 GB)\n      Raid Devices : 4\n     Total Devices : 4\n       Persistence : Superblock is persistent\n\n     Intent Bitmap : Internal\n\n       Update Time : Sun Oct  4 16:12:10 2026\n             State : clean \n    Active Devices : 4\n   Working Devices : 4\n    Failed Devices : 0\n     Spare Devices : 0\n\n            Layout : left-symmetric\n        Chunk Size : 512K\n\nConsistency Policy : bitmap\n\n              Name : hfs4landiag\n              UUID : 627cc332:d061d46e:d45c0bb9:884fde94\n            Events : 104\n\n    Number   Major   Minor   RaidDevice State\n       0       7        7        0      active sync   /dev/loop7\n       1       7       24        1      active sync   /dev/loop24\n       2       7       25        2      active sync   /dev/loop25\n       3       7       26        3      active sync   /dev/loop26\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_recovered_mount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "mount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 0,
+      "stdout": "MOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes mount requested\n",
+      "stderr": ""
+    },
+    {
+      "name": "case_5_recovered_unmount",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=/tmp/hfs-four-lan-degraded-write-20261004T081115/mount changed=yes fuse.harnessfs unmounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_hfs",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 0,
+      "stdout": "UNMOUNT identity=82f2dd77b5a49c7d2d300f11fafa8b58 changed=no not mounted\n",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_fuse",
+      "argv": [
+        "fusermount3",
+        "-uz",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/mount"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "fusermount3: failed to unmount /tmp/hfs-four-lan-degraded-write-20261004T081115/mount: Invalid argument\n"
+    },
+    {
+      "name": "cleanup_md",
+      "argv": [
+        "mdadm",
+        "--stop",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": "mdadm: stopped /dev/md/hfs4landiag\n"
+    },
+    {
+      "name": "cleanup_loop_/dev/loop26",
+      "argv": [
+        "losetup",
+        "-d",
+        "/dev/loop26"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_loop_/dev/loop25",
+      "argv": [
+        "losetup",
+        "-d",
+        "/dev/loop25"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_loop_/dev/loop24",
+      "argv": [
+        "losetup",
+        "-d",
+        "/dev/loop24"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_loop_/dev/loop7",
+      "argv": [
+        "losetup",
+        "-d",
+        "/dev/loop7"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_nfs_192.168.50.38",
+      "argv": [
+        "umount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_nfs_192.168.50.168",
+      "argv": [
+        "umount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_nfs_192.168.50.220",
+      "argv": [
+        "umount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_nfs_192.168.50.21",
+      "argv": [
+        "umount",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_export_192.168.50.21",
+      "argv": [
+        "ssh",
+        "192.168.50.21",
+        "sudo bash -c",
+        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_export_192.168.50.220",
+      "argv": [
+        "ssh",
+        "192.168.50.220",
+        "sudo bash -c",
+        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_export_192.168.50.168",
+      "argv": [
+        "ssh",
+        "192.168.50.168",
+        "sudo bash -c",
+        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_export_192.168.50.38",
+      "argv": [
+        "ssh",
+        "192.168.50.38",
+        "sudo bash -c",
+        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+      ],
+      "returncode": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "verify_loop_/dev/loop7",
+      "argv": [
+        "losetup",
+        "/dev/loop7"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "losetup: /dev/loop7: No such file or directory\n"
+    },
+    {
+      "name": "verify_loop_/dev/loop24",
+      "argv": [
+        "losetup",
+        "/dev/loop24"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "losetup: /dev/loop24: No such file or directory\n"
+    },
+    {
+      "name": "verify_loop_/dev/loop25",
+      "argv": [
+        "losetup",
+        "/dev/loop25"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "losetup: /dev/loop25: No such file or directory\n"
+    },
+    {
+      "name": "verify_loop_/dev/loop26",
+      "argv": [
+        "losetup",
+        "/dev/loop26"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "losetup: /dev/loop26: No such file or directory\n"
+    },
+    {
+      "name": "verify_unmounted_192.168.50.21",
+      "argv": [
+        "mountpoint",
+        "-q",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+      ],
+      "returncode": 32,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "verify_unmounted_192.168.50.220",
+      "argv": [
+        "mountpoint",
+        "-q",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+      ],
+      "returncode": 32,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "verify_unmounted_192.168.50.168",
+      "argv": [
+        "mountpoint",
+        "-q",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+      ],
+      "returncode": 32,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "verify_unmounted_192.168.50.38",
+      "argv": [
+        "mountpoint",
+        "-q",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+      ],
+      "returncode": 32,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "limitations": [
+    "md --assume-clean initializes without full parity scrub; full parity/resync acceptance is not claimed.",
+    "This is HarnessFS one-host FUSE on external RAID6, not built-in distributed namespace, placement, quorum or HA.",
+    "Sparse logical capacity is not physically reserved; measured payload is bounded.",
+    "Not a preregistered HFS-C-0054 scored benchmark."
+  ],
+  "aggregate_bytes": 2198752722944,
+  "tail_probe_offset": 2198735945728,
+  "tail_probe_sha256": "ddc3e0b8bd565dac7879e06652a44cd316b7d1713e4658bec16b66d747919b83",
+  "payload_bytes": 591872,
+  "payload_sha256": "a95e82d38599fa0b616c3f7bd47b94d167e2a6775289539359d9e4a6412c3dcc",
+  "fault_cases": [
+    {
+      "failed_hosts": [
+        "192.168.50.21",
+        "192.168.50.220"
+      ],
+      "file": "degraded-write-0.bin",
+      "bytes": 73728,
+      "sha256": "7cc543bb19ac8f075d62a3b9d68d46b74a3a201dcc5dc275764bd9ae436b3c28",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    },
+    {
+      "failed_hosts": [
+        "192.168.50.21",
+        "192.168.50.168"
+      ],
+      "file": "degraded-write-1.bin",
+      "bytes": 73728,
+      "sha256": "557d4de52d1fa651ce7e5de03c475488c3699442854afb852e87cff11fdbd0b8",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    },
+    {
+      "failed_hosts": [
+        "192.168.50.21",
+        "192.168.50.38"
+      ],
+      "file": "degraded-write-2.bin",
+      "bytes": 73728,
+      "sha256": "2431be39510852011b67cff7675db4d8abcdd78e30bd59506198e1e5a9c7ff8e",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    },
+    {
+      "failed_hosts": [
+        "192.168.50.220",
+        "192.168.50.168"
+      ],
+      "file": "degraded-write-3.bin",
+      "bytes": 73728,
+      "sha256": "d1666145a1ef398b60780d68f36671a8cc3082e6224c68a34db30681cce9bdca",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    },
+    {
+      "failed_hosts": [
+        "192.168.50.220",
+        "192.168.50.38"
+      ],
+      "file": "degraded-write-4.bin",
+      "bytes": 73728,
+      "sha256": "7790b3220b02e5d9a3bb8d37fdc241e4d44394b8b532c12bddeaebb6e438fabf",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    },
+    {
+      "failed_hosts": [
+        "192.168.50.168",
+        "192.168.50.38"
+      ],
+      "file": "degraded-write-5.bin",
+      "bytes": 73728,
+      "sha256": "5cf786a2162f002c41b71cad5c8b83b2b75183a9a7c5310e33f53fc73c9de75b",
+      "degraded_write_fsync_rename_dirfsync": true,
+      "recovery_completed": true,
+      "recovered_all_payloads_and_tail_match": true
+    }
+  ],
+  "all_six_double_failure_cases_passed": true,
+  "recovery_completed": true,
+  "two_member_failure_payload_readback": true,
+  "two_member_failure_tail_readback": true,
+  "final_payload_readback": true,
+  "diagnostic_pass": true,
+  "cleanup_verified": true,
+  "finished_at": "2026-10-04T08:12:15Z"
+}

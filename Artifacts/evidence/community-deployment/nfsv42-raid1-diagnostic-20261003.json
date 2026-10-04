@@ -1,0 +1,56 @@
+{
+  "schema_version": "harnessfs.operator-nfsv42-raid1-diagnostic.v1",
+  "scope": "real NFSv4.2 diagnostic comparison; not a scored HFS-C-0054 matrix result",
+  "timestamp_utc": "2026-10-03T11:56:43.965717+00:00",
+  "client": "192.168.50.165",
+  "server": "192.168.50.220",
+  "software": {
+    "nfs-common": "1:2.6.4-3ubuntu5.1",
+    "nfs-kernel-server": "1:2.6.4-3ubuntu5.1",
+    "mdadm": "4.3-1ubuntu2.1"
+  },
+  "mount_options": [
+    "vers=4.2",
+    "proto=tcp",
+    "sync",
+    "noac"
+  ],
+  "server_backing": {
+    "layout": "md-raid1",
+    "logical_capacity_bytes": 1099511627776,
+    "physical_backing": "two 1TiB sparse files on one server NVMe; not independent failure domains",
+    "array": "/dev/md/hfsbench",
+    "members": [
+      "/dev/loop16",
+      "/dev/loop21"
+    ]
+  },
+  "healthy_mount": {
+    "fstype": "nfs4",
+    "source": "192.168.50.220:/srv/hfsbench",
+    "probe_sha256": "b9f0d2cd06340d1bd8b679e73f60599f9bd5651f36b162b89f14c4d083255d61",
+    "remount_sha256": "b9f0d2cd06340d1bd8b679e73f60599f9bd5651f36b162b89f14c4d083255d61"
+  },
+  "degraded_mount": {
+    "array_state": "active, degraded; one active sync member",
+    "write_fsync_readback": true,
+    "probe_sha256": "43decd01bad4772fcd0e47292b0704ada9cd981ab0b4181c1440cf598b0a2eb9"
+  },
+  "recovery": {
+    "replacement": "same loop backing file re-added after hot removal",
+    "final_state": "active; 2 active devices; 0 failed devices",
+    "rebuild_observed": true
+  },
+  "limitations": [
+    "This is an NFS competitor diagnostic only, not HarnessFS evidence.",
+    "It cannot satisfy all 1920 preregistered cells, all competitors, or the frozen benchmark repetition schedule.",
+    "The two RAID members share one physical NVMe failure domain."
+  ],
+  "cleanup": {
+    "client_nfs_mount": "removed",
+    "server_export": "removed",
+    "server_md_array": "stopped_and_removed",
+    "server_test_loop_devices": "detached",
+    "residual_test_mounts": "none_observed"
+  }
+}

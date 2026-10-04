@@ -208,6 +208,17 @@ int join_command(Arguments arguments, std::ostream& output,
   const edition::AdmissionCoordinator admissions(decisions);
   const auto admission = admissions.plan(proposal);
 
+  if (values.contains("--apply") && admission.decision.admitted() &&
+      *parsed_role == edition::NodeRole::storage) {
+    auto local = control::make_local_control_plane(state_directory());
+    const auto status = local->status();
+    if (status || status.error().code != control::Errc::not_initialized) {
+      error << "hfs: local_join_conflict: joining storage node requires an "
+               "empty, readable local control state; no join requested\n";
+      return 2;
+    }
+  }
+
   EndpointReply remote;
   bool remote_plan = false;
   {
@@ -276,9 +287,21 @@ int join_command(Arguments arguments, std::ostream& output,
                "durable stages\n";
       return 2;
     }
+    if (*parsed_role == edition::NodeRole::storage) {
+      const auto persisted = control::persist_joined_member_status(
+          state_directory(), remote.cluster_id, values.at("--identity"),
+          values.at("--identity"), "joined-via:" + address,
+          values.at("--disk"), remote.topology_epoch, remote.total_nodes,
+          remote.total_nodes);
+      if (persisted.code != control::Errc::none) {
+        error << "hfs: mutation_failed: joined device committed but local "
+                 "control state was not persisted: " << persisted.detail << '\n';
+        return 2;
+      }
+    }
     output << "JOIN_APPLIED plan=" << remote.plan_id
            << " changed=yes token_consumed=yes membership=committed "
-              "device=formatted placement=enabled topology_epoch="
+               "device=formatted placement=enabled topology_epoch="
            << remote.topology_epoch << " nodes=" << remote.total_nodes << '\n';
     return 0;
   }

@@ -1,0 +1,23 @@
+{
+  "schema_version": "harnessfs.nfs-live-cross-host.v1",
+  "recorded_at": "2026-10-03T20:23:50.570393+00:00",
+  "server": "192.168.50.168",
+  "client": "192.168.50.220",
+  "temporary_member": "/tmp/hfs-cross-fa4ea1ba/member.img",
+  "logical_member_bytes": 1099511627776,
+  "operation": {
+    "protocol": "NFSv4.2",
+    "mount_options": "vers=4.2,proto=tcp,sync,noac",
+    "write_bytes": 292864,
+    "fsync": true,
+    "expected_sha256": "ecba99c67280815f76d2506fb4e56858aa97840a4b956cb8aa8fb5d3058c63ac",
+    "actual_sha256": "ecba99c67280815f76d2506fb4e56858aa97840a4b956cb8aa8fb5d3058c63ac",
+    "readback_match": true
+  },
+  "cleanup": {
+    "server_export_removed": true,
+    "server_member_removed": true,
+    "client_mount_removed": true
+  },
+  "scope": "external NFS cross-host baseline only; this does not prove HarnessFS distributed data I/O, RAID layout, replication, repair, or benchmark release admission."
+}

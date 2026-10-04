@@ -1,0 +1,61 @@
+{
+  "schema_version": "harnessfs.community-four-node-current-audit.v4",
+  "audited_at": "2026-10-04T06:13:43.712256+00:00",
+  "scope": "current four-node runtime after 192.168.50.21 rejoin; diagnostic evidence, not release acceptance",
+  "hosts": {
+    "192.168.50.21": {
+      "reachable": false,
+      "exit_code": 1,
+      "hfs_sha256": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea",
+      "hfsd_sha256": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866",
+      "service_active": true,
+      "storage_files_1TiB": 0,
+      "fsck": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no",
+      "status": "HEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4"
+    },
+    "192.168.50.220": {
+      "reachable": false,
+      "exit_code": 1,
+      "hfs_sha256": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea",
+      "hfsd_sha256": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866",
+      "service_active": true,
+      "storage_files_1TiB": 0,
+      "fsck": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no",
+      "status": "HEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4"
+    },
+    "192.168.50.168": {
+      "reachable": false,
+      "exit_code": 1,
+      "hfs_sha256": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea",
+      "hfsd_sha256": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866",
+      "service_active": true,
+      "storage_files_1TiB": 0,
+      "fsck": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no",
+      "status": "HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3"
+    },
+    "192.168.50.38": {
+      "reachable": false,
+      "exit_code": 1,
+      "hfs_sha256": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea",
+      "hfsd_sha256": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866",
+      "service_active": true,
+      "storage_files_1TiB": 0,
+      "fsck": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no",
+      "status": "HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3"
+    }
+  },
+  "expected_aligned_binary_sha256": {
+    "hfs": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea",
+    "hfsd": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866"
+  },
+  "conclusions": {
+    "all_four_reachable": false,
+    "all_services_active": true,
+    "all_four_binaries_aligned": true,
+    "all_four_fsck_clean": true,
+    "cluster_identity_f6ab_on_21_and_220": true,
+    "local_projection_168_38_still_3_of_3": true,
+    "distributed_shared_namespace_verified": false,
+    "release_acceptance": false
+  }
+}

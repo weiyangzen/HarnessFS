@@ -1,0 +1,96 @@
+{
+  "schema_version": "harnessfs.community-completion-audit.v1",
+  "audited_at": "2026-10-03T22:07:28.400667Z",
+  "authoritative_blueprint": "Docs/HarnessFS_Community_Blueprint.md",
+  "selector": {
+    "active_phase": "community",
+    "generation": 10,
+    "digest": "b602cbfda26a0faa07f8ffffbec651c9156a6551510c8c8d7ffd604d42979d09"
+  },
+  "remaining_gates": {
+    "HFS-C-0054": "[_] repair_exhausted, incomplete_release_gate",
+    "HFS-C-0062": "[ ] blocked by HFS-C-0054",
+    "HFS-C-0093": "[ ] blocked by HFS-C-0054,HFS-C-0062",
+    "HFS-C-0061": "[ ] blocked by HFS-C-0093",
+    "HFS-C-0060": "[ ] final gate blocked by predecessors"
+  },
+  "target_21": {
+    "ipv4": "192.168.50.21",
+    "mac": "58:47:CA:77:81:36",
+    "hostname": "sansha-MotherBoard-Series",
+    "ping": "no response",
+    "ssh": "No route to host",
+    "router_checks": {
+      "dhcp": {
+        "exit_code": 0,
+        "stdout": "Flags: X - disabled, R - radius, D - dynamic, B - blocked \n 0 D address=192.168.50.21 mac-address=58:47:CA:77:81:36 \n     client-id=\"1:58:47:ca:77:81:36\" address-lists=\"\" server=dhcp-LAN \n     dhcp-option=\"\" status=bound expires-after=2h13m31s last-seen=9h46m29s \n     age=9h46m29s active-address=192.168.50.21 \n     active-mac-address=58:47:CA:77:81:36 \n     active-client-id=\"1:58:47:ca:77:81:36\" active-server=dhcp-LAN \n     host-name=\"sansha-MotherBoard-Series\" \n\n",
+        "stderr": ""
+      },
+      "arp": {
+        "exit_code": 0,
+        "stdout": "Flags: D - DYNAMIC; C - COMPLETE\nColumns: ADDRESS, MAC-ADDRESS, INTERFACE, STATUS\n#    ADDRESS        MAC-ADDRESS        INTERFACE   STATUS\n0 DC 192.168.50.21  58:47:CA:77:81:36  bridge-LAN  stale \n\n",
+        "stderr": ""
+      },
+      "bridge": {
+        "exit_code": 0,
+        "stdout": "\n",
+        "stderr": ""
+      }
+    },
+    "conclusion": "currently unreachable; precise physical cause not proven"
+  },
+  "online_nodes": {
+    "192.168.50.220": {
+      "exit_code": 0,
+      "stdout": "sansha-MotherBoard-Series\n6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea  /usr/bin/hfs\n34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866  /usr/bin/hfsd\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\ntemp_clean=0\n",
+      "stderr": ""
+    },
+    "192.168.50.168": {
+      "exit_code": 0,
+      "stdout": "sansha-Default-string\n6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea  /usr/bin/hfs\n34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866  /usr/bin/hfsd\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\ntemp_clean=0\n",
+      "stderr": ""
+    },
+    "192.168.50.38": {
+      "exit_code": 0,
+      "stdout": "sansha-DeskMini-Series\n6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea  /usr/bin/hfs\n34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866  /usr/bin/hfsd\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\ntemp_clean=0\n",
+      "stderr": ""
+    }
+  },
+  "benchmark": {
+    "required_cells": 1920,
+    "manifest_cells": 1920,
+    "required_runs": 26040,
+    "declared_run_inventory": 26040,
+    "raw_evidence_available": false,
+    "scored_runs": 0,
+    "acceptance_decision": "incomplete_release_gate",
+    "acceptance_satisfied": false,
+    "systems": [
+      "harnessfs-community",
+      "local-nvme",
+      "nfsv4.2",
+      "beegfs",
+      "cephfs"
+    ],
+    "external_systems_available": "BeeGFS tools absent; Ceph cluster configuration absent"
+  },
+  "product_data_plane": {
+    "current_hfsd_default": "echo dispatcher/self-test plus one-host FUSE path",
+    "built_in_distributed_tcp_data_listener": false,
+    "cross_host_namespace_evidence": "failed/not proven",
+    "four_node_real_data_plane": false
+  },
+  "local_validation": {
+    "authority": "passed",
+    "sbom": "passed",
+    "full_ctest": "112/112 passed in last complete locked run",
+    "benchmark_contracts": "analysis 5, scheduler 8, runner-core 13 passed"
+  },
+  "completion_decision": "incomplete",
+  "blocking_reasons": [
+    "21 host unreachable",
+    "HFS-C-0054 has no raw scored benchmark runs and fails release oracle",
+    "HFS-C-0062/0093/0061/0060 dependency closure remains open",
+    "current source does not provide a built-in distributed TCP data plane"
+  ]
+}

@@ -278,7 +278,7 @@ Error durable_replace(const std::filesystem::path& directory,
   const auto temporary = directory / (".control.state.tmp." +
                                       std::to_string(::getpid()));
   const int descriptor = ::open(temporary.c_str(),
-                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
   if (descriptor < 0) return {Errc::io_error, errno, temporary.string()};
   std::size_t offset = 0;
   while (offset != bytes.size()) {
@@ -415,8 +415,12 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
     const auto sysfs = std::filesystem::path("/sys/dev/block") /
                        (std::to_string(major(metadata.st_rdev)) + ":" +
                         std::to_string(minor(metadata.st_rdev)));
+    // Linux md arrays expose a persistent UUID under md/uuid rather than a
+    // SCSI serial/WWN.  Treat that UUID as the stable identity of the
+    // assembled aggregate; it is durable across restart and binds the
+    // control state to the exact RAID set.
     for (const auto& candidate : {sysfs / "wwid", sysfs / "device/wwid",
-                                  sysfs / "device/serial"}) {
+                                  sysfs / "device/serial", sysfs / "md/uuid"}) {
       if (auto identity = read_identity_file(candidate)) {
         result.stable_id = *identity;
         break;
@@ -720,7 +724,9 @@ Result<StoredState> deserialize(std::string_view input) {
     return Result<StoredState>::failure(Errc::corrupt_state,
                                         "invalid cluster phase");
   }
-  state.status.writable = state.status.phase == ClusterPhase::serving;
+  state.status.writable = state.status.phase == ClusterPhase::serving &&
+                          (state.status.total_nodes < 2 ||
+                           state.status.healthy_nodes == state.status.total_nodes);
   state.status.self_healing = state.status.total_nodes >= 2;
   state.status.self_healing_reason =
       state.status.self_healing ? std::string{} : "no spare host";
@@ -1224,10 +1230,85 @@ Error synchronize_membership_status(
   state.value().status.total_nodes = total_nodes;
   state.value().status.healthy_voters = healthy_nodes;
   state.value().status.total_voters = total_nodes;
+  state.value().status.writable =
+      state.value().status.phase == ClusterPhase::serving &&
+      (total_nodes < 2 || healthy_nodes == total_nodes);
   state.value().status.self_healing = total_nodes >= 2;
   state.value().status.self_healing_reason =
       total_nodes >= 2 ? std::string{} : "no spare host";
   return durable_replace(state_directory, path, serialize(state.value()));
+}
+
+Error persist_joined_member_status(
+    const std::filesystem::path& state_directory, std::string_view cluster_id,
+    std::string_view node_id, std::string_view name,
+    std::string_view advertise, std::string_view disk,
+    std::uint64_t topology_epoch, std::uint32_t healthy_nodes,
+    std::uint32_t total_nodes) {
+  constexpr std::size_t kMaxIdentityField = 512;
+  if (cluster_id.empty() || node_id.empty() || name.empty() ||
+      advertise.empty() || disk.empty() || topology_epoch == 0 ||
+      total_nodes == 0 || healthy_nodes > total_nodes || total_nodes > 16 ||
+      cluster_id.size() > kMaxIdentityField || node_id.size() > kMaxIdentityField ||
+      name.size() > kMaxIdentityField || advertise.size() > kMaxIdentityField ||
+      disk.size() > kMaxIdentityField) {
+    return {Errc::invalid_argument, 0, "invalid joined-member identity"};
+  }
+  auto device = inspect_device(disk);
+  if (!device) return device.error();
+  auto store = one_host::inspect(device.value().path, cluster_id);
+  if (!store) return store_error(store.error());
+  if (store.value().phase != one_host::Phase::serving) {
+    return {Errc::not_serving, 0, "joined device is not SERVING"};
+  }
+  auto lock = ExclusiveLock::acquire(state_directory);
+  if (!lock) return lock.error();
+  const auto path = state_directory / "control.state";
+  auto bytes = read_file(path);
+  if (bytes) {
+    auto current = deserialize(bytes.value());
+    if (!current) return current.error();
+    const auto& status = current.value().status;
+    if (status.cluster_id != cluster_id || status.node_id != node_id ||
+        status.device != device.value()) {
+      return {Errc::already_initialized, 0,
+              "existing local identity does not match joined member"};
+    }
+    if (topology_epoch < status.topology_epoch) {
+      return {Errc::stale_plan, 0,
+              "joined-member projection regressed topology epoch"};
+    }
+    current.value().status.topology_epoch = topology_epoch;
+    current.value().status.healthy_nodes = healthy_nodes;
+    current.value().status.total_nodes = total_nodes;
+    current.value().status.healthy_voters = healthy_nodes;
+    current.value().status.total_voters = total_nodes;
+    current.value().status.writable =
+        current.value().status.phase == ClusterPhase::serving &&
+        (total_nodes < 2 || healthy_nodes == total_nodes);
+    current.value().status.self_healing = total_nodes >= 2;
+    current.value().status.self_healing_reason =
+        total_nodes >= 2 ? std::string{} : "no spare host";
+    return durable_replace(state_directory, path, serialize(current.value()));
+  }
+  if (bytes.error().code != Errc::not_initialized) return bytes.error();
+  StoredState joined;
+  joined.status.cluster_id = std::string(cluster_id);
+  joined.status.node_id = std::string(node_id);
+  joined.status.name = std::string(name);
+  joined.status.advertise = std::string(advertise);
+  joined.status.phase = ClusterPhase::serving;
+  joined.status.topology_epoch = topology_epoch;
+  joined.status.healthy_nodes = healthy_nodes;
+  joined.status.total_nodes = total_nodes;
+  joined.status.healthy_voters = healthy_nodes;
+  joined.status.total_voters = total_nodes;
+  joined.status.writable = healthy_nodes == total_nodes && total_nodes >= 2;
+  joined.status.self_healing = total_nodes >= 2;
+  joined.status.self_healing_reason =
+      total_nodes >= 2 ? std::string{} : "no spare host";
+  joined.status.device = std::move(device.value());
+  return durable_replace(state_directory, path, serialize(joined));
 }
 
 bool valid_plan_hash(std::string_view hash) noexcept {

@@ -1,0 +1,80 @@
+{
+  "schema_version": "harnessfs.four-real-lan-hosts-full-capacity-external-raid6.v1",
+  "started_at": "2026-10-04T07:38:53Z",
+  "hosts": [
+    "192.168.50.21",
+    "192.168.50.220",
+    "192.168.50.168",
+    "192.168.50.38"
+  ],
+  "per_member_bytes": 1099511627776,
+  "external_transport": "NFSv4.2 sync/noac + loop + md RAID6",
+  "steps": [
+    {
+      "name": "export_192.168.50.21",
+      "argv": [
+        "ssh",
+        "192.168.50.21",
+        "sudo bash -c",
+        "set -eu; test ! -e /tmp/hfs-four-lan-20261004T073853; mkdir /tmp/hfs-four-lan-20261004T073853; truncate -s 1T /tmp/hfs-four-lan-20261004T073853/member.img; chmod 600 /tmp/hfs-four-lan-20261004T073853/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-20261004T073853; stat -c \"%s %n\" /tmp/hfs-four-lan-20261004T073853/member.img"
+      ],
+      "returncode": 6,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "name": "cleanup_hfs",
+      "argv": [
+        "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+        "unmount"
+      ],
+      "returncode": 2,
+      "stdout": "",
+      "stderr": "hfs: not_initialized: /tmp/hfs-four-lan-20261004T073853/state/control.state (errno=2)\n"
+    },
+    {
+      "name": "cleanup_fuse",
+      "argv": [
+        "fusermount3",
+        "-uz",
+        "/tmp/hfs-four-lan-20261004T073853/mount"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "fusermount3: failed to unmount /tmp/hfs-four-lan-20261004T073853/mount: Invalid argument\n"
+    },
+    {
+      "name": "cleanup_md",
+      "argv": [
+        "mdadm",
+        "--stop",
+        "/dev/md/hfs4landiag"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "mdadm: error opening /dev/md/hfs4landiag: No such file or directory\n"
+    },
+    {
+      "name": "cleanup_export_192.168.50.21",
+      "argv": [
+        "ssh",
+        "192.168.50.21",
+        "sudo bash -c",
+        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-20261004T073853; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-20261004T073853'\"'\"',ignore_errors=True)'"
+      ],
+      "returncode": 6,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "limitations": [
+    "md --assume-clean initializes without full parity scrub; full parity/resync acceptance is not claimed.",
+    "This is HarnessFS one-host FUSE on external RAID6, not built-in distributed namespace, placement, quorum or HA.",
+    "Sparse logical capacity is not physically reserved; measured payload is bounded.",
+    "Not a preregistered HFS-C-0054 scored benchmark."
+  ],
+  "diagnostic_pass": false,
+  "error": "export_192.168.50.21 failed",
+  "cleanup_verified": true,
+  "finished_at": "2026-10-04T07:38:55Z"
+}

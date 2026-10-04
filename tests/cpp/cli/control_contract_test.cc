@@ -1,4 +1,5 @@
 #include <harnessfs/control/control.hpp>
+#include <harnessfs/one_host/assembly.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -102,6 +104,10 @@ void test_plan_apply_identity_and_idempotency() {
   CHECK(status.value().writable);
   CHECK(status.value().healthy_nodes == 1);
   CHECK(status.value().topology_epoch == 1);
+  struct stat state_metadata {};
+  CHECK(::stat((root / "state" / "control.state").c_str(),
+               &state_metadata) == 0);
+  CHECK((state_metadata.st_mode & 0777) == 0644);
   const auto rendered = format_status(status.value());
   CHECK(rendered.find("EDITION Community  VALIDATED 2-4") !=
         std::string::npos);
@@ -239,6 +245,47 @@ void test_existing_signature_requires_explicit_intent() {
   std::filesystem::remove_all(root, ignored);
 }
 
+void test_joined_member_projection_is_durable_and_monotonic() {
+  const auto root = make_root("joined-member");
+  const auto disk = root / "disk";
+  make_device(disk);
+  constexpr std::string_view cluster = "cluster-community-test";
+  CHECK(harnessfs::one_host::initialize(disk, cluster));
+  CHECK(harnessfs::one_host::promote_serving(disk, cluster));
+
+  const auto state = root / "state";
+  auto first = persist_joined_member_status(
+      state, cluster, "node-storage-2", "storage-2", "joined-via:test",
+      disk.string(), 2, 2, 2);
+  CHECK(first.code == Errc::none);
+  auto control = make_local_control_plane(state);
+  auto status = control->status();
+  CHECK(status);
+  if (status) {
+    CHECK(status.value().cluster_id == cluster);
+    CHECK(status.value().node_id == "node-storage-2");
+    CHECK(status.value().phase == ClusterPhase::serving);
+    CHECK(status.value().topology_epoch == 2);
+    CHECK(status.value().healthy_nodes == 2);
+    CHECK(status.value().total_nodes == 2);
+  }
+  auto retry = persist_joined_member_status(
+      state, cluster, "node-storage-2", "storage-2", "joined-via:test",
+      disk.string(), 2, 2, 2);
+  CHECK(retry.code == Errc::none);
+  auto stale = persist_joined_member_status(
+      state, cluster, "node-storage-2", "storage-2", "joined-via:test",
+      disk.string(), 1, 1, 2);
+  CHECK(stale.code == Errc::stale_plan);
+  auto wrong_identity = persist_joined_member_status(
+      state, cluster, "node-other", "storage-2", "joined-via:test",
+      disk.string(), 3, 2, 2);
+  CHECK(wrong_identity.code == Errc::already_initialized);
+
+  std::error_code ignored;
+  std::filesystem::remove_all(root, ignored);
+}
+
 }  // namespace
 
 int main() {
@@ -247,6 +294,7 @@ int main() {
   test_hash_contract_and_competing_initialization();
   test_scrub_fsck_and_stale_device_guard();
   test_existing_signature_requires_explicit_intent();
+  test_joined_member_projection_is_durable_and_monotonic();
   ::unsetenv("HFS_ALLOW_FILE_DEVICE");
   return failures == 0 ? 0 : 1;
 }

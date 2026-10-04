@@ -19,6 +19,7 @@ struct EndpointRequest {
 
 struct EndpointReply {
   Error error;
+  std::string cluster_id;
   bool has_plan{};
   std::string plan_id;
   std::string decision;

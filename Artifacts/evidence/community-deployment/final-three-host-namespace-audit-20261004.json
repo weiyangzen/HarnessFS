@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "probe_completed": true,
+  "shared_namespace_passed": false,
+  "visible_files": {
+    "192.168.50.220": [
+      "formal-220.txt",
+      "verified-192.168.50.220.txt"
+    ],
+    "192.168.50.168": [
+      "formal-168.txt",
+      "verified-192.168.50.168.txt"
+    ],
+    "192.168.50.38": [
+      "formal-38.txt",
+      "verified-192.168.50.38.txt"
+    ]
+  },
+  "expected_files": [
+    "verified-192.168.50.220.txt",
+    "verified-192.168.50.168.txt",
+    "verified-192.168.50.38.txt"
+  ],
+  "records": [
+    {
+      "host": "192.168.50.220",
+      "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
+    },
+    {
+      "host": "192.168.50.168",
+      "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
+    },
+    {
+      "host": "192.168.50.38",
+      "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
+    },
+    {
+      "host": "192.168.50.220",
+      "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
+      "exit_code": 0,
+      "output": "[\"formal-220.txt\", \"verified-192.168.50.220.txt\"]\n"
+    },
+    {
+      "host": "192.168.50.168",
+      "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
+      "exit_code": 0,
+      "output": "[\"formal-168.txt\", \"verified-192.168.50.168.txt\"]\n"
+    },
+    {
+      "host": "192.168.50.38",
+      "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
+      "exit_code": 0,
+      "output": "[\"formal-38.txt\", \"verified-192.168.50.38.txt\"]\n"
+    },
+    {
+      "host": "192.168.50.220",
+      "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"
+    },
+    {
+      "host": "192.168.50.168",
+      "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"
+    },
+    {
+      "host": "192.168.50.38",
+      "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
+      "exit_code": 0,
+      "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"
+    }
+  ]
+}

@@ -301,7 +301,7 @@ Descriptor listen_socket(std::string_view address) {
 
 std::string request_frame(const EndpointRequest& request) {
   std::ostringstream output;
-  output << "HFS_JOIN_REQUEST_V1\n"
+  output << "HFS_JOIN_REQUEST_V2\n"
          << static_cast<unsigned>(request.mode) << ' '
          << static_cast<unsigned>(request.join.target_role) << ' '
          << request.join.now_unix_seconds << ' '
@@ -317,7 +317,7 @@ std::optional<EndpointRequest> parse_request(std::string_view frame) {
   unsigned mode = 0;
   unsigned role = 0;
   EndpointRequest result;
-  if (!(input >> magic) || magic != "HFS_JOIN_REQUEST_V1" ||
+  if (!(input >> magic) || magic != "HFS_JOIN_REQUEST_V2" ||
       !(input >> mode >> role >> result.join.now_unix_seconds >>
         std::quoted(result.join.target_identity) >>
         std::quoted(result.join.token) >> std::quoted(result.disk) >>
@@ -338,8 +338,9 @@ std::optional<EndpointRequest> parse_request(std::string_view frame) {
 
 std::string reply_frame(const EndpointReply& reply) {
   std::ostringstream output;
-  output << "HFS_JOIN_REPLY_V1\n"
+  output << "HFS_JOIN_REPLY_V2\n"
          << static_cast<unsigned>(reply.error.code) << ' '
+         << std::quoted(reply.cluster_id) << ' '
          << std::quoted(reply.error.detail) << ' ' << reply.has_plan << ' '
          << std::quoted(reply.plan_id) << ' ' << std::quoted(reply.decision)
          << ' ' << reply.current_storage_nodes << ' '
@@ -356,8 +357,9 @@ std::optional<EndpointReply> parse_reply(std::string_view frame) {
   std::string magic;
   unsigned error = 0;
   EndpointReply result;
-  if (!(input >> magic) || magic != "HFS_JOIN_REPLY_V1" ||
-      !(input >> error >> std::quoted(result.error.detail) >> result.has_plan >>
+  if (!(input >> magic) || magic != "HFS_JOIN_REPLY_V2" ||
+      !(input >> error >> std::quoted(result.cluster_id) >>
+        std::quoted(result.error.detail) >> result.has_plan >>
         std::quoted(result.plan_id) >> std::quoted(result.decision) >>
         result.current_storage_nodes >> result.proposed_storage_nodes >>
         result.topology_epoch >> result.total_nodes >> result.changed >>
@@ -515,6 +517,7 @@ EndpointReply handle_request(const EndpointRequest& request,
   }
   EndpointMutations mutations(store, channel, state_directory / "bootstrap",
                               request.disk, initial->cluster_id);
+  reply.cluster_id = initial->cluster_id;
   const edition::DecisionEngine decisions;
   const edition::AdmissionCoordinator admissions(decisions);
   Service service(store, admissions, mutations);
@@ -541,6 +544,7 @@ EndpointReply handle_request(const EndpointRequest& request,
   reply.shard_placement_enabled = response.apply.shard_placement_enabled;
   const auto completed = store.load();
   if (completed) {
+    reply.cluster_id = completed->cluster_id;
     reply.topology_epoch = completed->topology_epoch;
     reply.total_nodes = static_cast<std::uint32_t>(completed->nodes.size());
     if (reply.changed) {

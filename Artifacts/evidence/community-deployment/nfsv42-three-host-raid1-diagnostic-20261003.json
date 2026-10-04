@@ -1,0 +1,32 @@
+{
+  "schema_version": "harnessfs.nfsv42-three-host-raid1-diagnostic.v2",
+  "observed_at": "2026-10-03T16:11:54.784002+00:00",
+  "scope": "temporary NFSv4.2 shared namespace over server-side md RAID1; diagnostic only; no HFS-C-0054 scoring",
+  "hosts": {
+    "server": "192.168.50.220",
+    "clients": [
+      "192.168.50.168",
+      "192.168.50.38"
+    ]
+  },
+  "attempts": [
+    {
+      "attempt": "setup",
+      "result": "passed",
+      "evidence": "220 created /dev/md/hfsbench2 from two 1TiB sparse loop members and exported /srv/hfsbench2; array reported active/resyncing."
+    },
+    {
+      "attempt": "client_mount",
+      "result": "failed_before_mount",
+      "reason": "remote sudo stdin/heredoc transport mistake; no client mount or write was admitted."
+    },
+    {
+      "attempt": "cleanup",
+      "result": "passed",
+      "evidence": "220/168/38 rechecked: /proc/mdstat has no hfsbench2, no hfsbench2 mount/export, and temporary paths are absent."
+    }
+  ],
+  "prior_reliable_evidence": "Artifacts/evidence/community-deployment/nfsv42-raid1-diagnostic-20261003.json proves NFSv4.2 healthy/degraded fsync readback and md RAID1 rebuild, with the stated single-NVMe failure-domain limitation.",
+  "conclusion": "No new cross-host result is scored from this attempt; temporary setup was fully removed.",
+  "credentials_used": "operator-supplied SSH credential; secret omitted"
+}

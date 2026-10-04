@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #include <dirent.h>
 #include <linux/falloc.h>
+#include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -57,6 +58,42 @@ int run(const std::vector<std::string>& arguments) {
   while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+}
+
+// Exercise the same pipe lifetime as SSH and subprocess capture: after the
+// CLI exits, its long-lived mount daemon must not keep either output open.
+int run_captured_mount(const std::string& cli, const std::string& mountpoint) {
+  int capture[2];
+  if (::pipe2(capture, O_CLOEXEC) != 0) return 255;
+  const pid_t child = ::fork();
+  if (child == 0) {
+    ::close(capture[0]);
+    (void)::dup2(capture[1], STDOUT_FILENO);
+    (void)::dup2(capture[1], STDERR_FILENO);
+    ::close(capture[1]);
+    ::execl(cli.c_str(), cli.c_str(), "mount", mountpoint.c_str(),
+            static_cast<char*>(nullptr));
+    ::_exit(127);
+  }
+  ::close(capture[1]);
+  if (child < 0) { ::close(capture[0]); return 255; }
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::seconds(25);
+  bool eof = false;
+  while (std::chrono::steady_clock::now() < deadline) {
+    pollfd fd{capture[0], POLLIN | POLLHUP, 0};
+    if (::poll(&fd, 1, 100) <= 0) continue;
+    char bytes[1024];
+    const auto count = ::read(capture[0], bytes, sizeof(bytes));
+    if (count == 0) { eof = true; break; }
+    if (count < 0 && errno != EINTR) break;
+  }
+  ::close(capture[0]);
+  if (!eof) (void)::kill(child, SIGKILL);
+  int status{};
+  while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+  check(eof, "mount command output reaches EOF while mount daemon is alive");
+  return eof && WIFEXITED(status) ? WEXITSTATUS(status) : 255;
 }
 
 bool mounted_at(std::string_view mountpoint) {
@@ -185,7 +222,7 @@ int main() {
   check(status && status.value().phase == harnessfs::control::ClusterPhase::serving,
         "durable namespace is SERVING before mount");
 
-  check(run({cli, "mount", mountpoint.string()}) == 0,
+  check(run_captured_mount(cli, mountpoint.string()) == 0,
         "hfs mount starts the client process");
   check(mounted_at(mountpoint.string()),
         "mount table reports fuse.harnessfs, not a host directory");

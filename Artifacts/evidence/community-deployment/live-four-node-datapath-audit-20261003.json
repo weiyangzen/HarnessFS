@@ -1,0 +1,800 @@
+{
+  "schema_version": "harnessfs.operator-lan-diagnostic.v1",
+  "scope": "live data-path diagnostic; not scored benchmark or Master acceptance",
+  "source_head": "180556c2c2cf058f5bd00f86569b2d1edab70d28",
+  "cluster_id": "8453d6138d2ff479e1e48bce38ec069a",
+  "local_mount_type": "fuse.harnessfs",
+  "local_probe_sha256": "1953158e632a18c7aedf4d2f2039fdaecfb3597efbe2e8d0d040f3046beadc8a",
+  "cross_host_namespace_visibility": false,
+  "hosts": {
+    "192.168.50.168": {
+      "device": "/tmp/hfs-lan-validation/node.img",
+      "remote_saw_local": false,
+      "local_saw_remote": false
+    },
+    "192.168.50.38": {
+      "device": "/tmp/hfs-lan-validation/storage-38.img",
+      "remote_saw_local": false,
+      "local_saw_remote": false
+    },
+    "192.168.50.220": {
+      "device": "/tmp/hfs-lan-validation/storage-220.img",
+      "remote_saw_local": false,
+      "local_saw_remote": false
+    }
+  },
+  "evidence": [
+    "Local mount was verified as fuse.harnessfs.",
+    "Each remote device was independently opened by hfsd --mount with the same cluster id.",
+    "Remote mounts did not expose local-visible.txt; local mount did not expose remote-visible.txt.",
+    "Each remote mount was cleaned after the probe."
+  ],
+  "completed_at": "2026-10-03T11:35:13.960385+00:00",
+  "host_192_168_50_21": {
+    "reachable": true,
+    "ssh": true,
+    "hostname": "sansha-MotherBoard-Series",
+    "harnessfs_package_sha256": "936445a23018d0a67394f6bbe0f4dfb323c8be4af4ca7fd36ca6dc817fb38bb5",
+    "harnessfs_version": "0.1 rpc 1.1",
+    "fuse": true,
+    "disk_free_bytes": 3400000000000,
+    "temporary_1tib_init_serving": true,
+    "cross_host_namespace_status": "not_proven"
+  },
+  "updated_at": "2026-10-03T15:14:56.484154+00:00",
+  "persistent_host_192_168_50_21": {
+    "reachable": true,
+    "ssh_user": "sansha",
+    "hostname": "sansha-MotherBoard-Series",
+    "package_sha256": "936445a23018d0a67394f6bbe0f4dfb323c8be4af4ca7fd36ca6dc817fb38bb5",
+    "hfs_binary_sha256": "9a7eec952b2696574a9677d0c2786940df9e927eb96ea6d8a22fbf1ca9764e6f",
+    "hfsd_binary_sha256": "e33926beabd1c8463acc2c8caf14296f98337b1b61d1a99b7ab4a04e73962663",
+    "storage_file": "/home/sansha/.local/share/harnessfs-community/storage/node-21.img",
+    "storage_bytes": 1099511627776,
+    "state_directory": "/var/lib/harnessfs",
+    "systemd_enabled": true,
+    "systemd_active": true,
+    "bootstrap_listen": "0.0.0.0:7420",
+    "status": "HEALTH OK NODES 1/1 EDITION Community VALIDATED 2-4 META 1/1",
+    "join_token": "issued_and_redacted"
+  },
+  "closed_loop_20261003": {
+    "bootstrap_host": "192.168.50.21",
+    "cluster_id": "81b8543389228016efe6ef7e3b4a7bd2",
+    "admission": "NODES 4/4, META 4/4, raid6 COLD 2+2, SELF-HEAL yes",
+    "joined_hosts": {
+      "192.168.50.220": {
+        "device": "node-220-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "9bf9ec65a0aa613e57166eacb29bfd5d524da556c27a135dcd839fc3645cc4ed"
+      },
+      "192.168.50.168": {
+        "device": "node-168-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "1c88fafaa1aa2f2fc5bcda0a58f6d9592140ceed833d214526bdd09d6447ceaa"
+      },
+      "192.168.50.38": {
+        "device": "node-38-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "56d07ca7ebfbbdeb181d5d7da81f61db5f502493a7534dcc6ce75341beec473d"
+      }
+    },
+    "coordinator_probe_sha256": "24eba77c899c68606c9483e4c63f37270ba62a3854eb5eb49e5fed698b65ecea",
+    "cross_host_namespace_visibility": false,
+    "interpretation": "Coordinator probe was performed on 192.168.50.165, outside the .21 cluster; historical diagnostic only, superseded by verified-four-host-probe-20261003.json.",
+    "coordinator_probe_invalidated": true
+  },
+  "closed_loop_20261003_corrected": {
+    "bootstrap_host": "192.168.50.21",
+    "cluster_id": "81b8543389228016efe6ef7e3b4a7bd2",
+    "coordinator_state": "HEALTH OK NODES 4/4 EDITION Community VALIDATED 2-4 META 4/4",
+    "coordinator_mount_fstype": "fuse.harnessfs",
+    "coordinator_mount_write_fsync": false,
+    "coordinator_probe_sha256": "f2a94294951cb91f538ce597dc4d5d5efb3d25836abadbae295acab06e8de573",
+    "joined_hosts": {
+      "192.168.50.220": {
+        "device": "node-220-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "9bf9ec65a0aa613e57166eacb29bfd5d524da556c27a135dcd839fc3645cc4ed"
+      },
+      "192.168.50.168": {
+        "device": "node-168-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "1c88fafaa1aa2f2fc5bcda0a58f6d9592140ceed833d214526bdd09d6447ceaa"
+      },
+      "192.168.50.38": {
+        "device": "node-38-21cluster.img",
+        "bytes": 1099511627776,
+        "mount_fstype": "fuse.harnessfs",
+        "ready": true,
+        "saw_coordinator_file": false,
+        "remote_write_fsync": true,
+        "remote_probe_sha256": "56d07ca7ebfbbdeb181d5d7da81f61db5f502493a7534dcc6ce75341beec473d"
+      }
+    },
+    "cross_host_namespace_visibility": false,
+    "interpretation": "Withdrawn: the shell pipeline supplied sudo input rather than the intended payload and fsync was not independently established. Superseded by verified-four-host-probe-20261003.json, using os.write, os.fsync, SHA-256 readback, simultaneous four-host visibility, and remount.",
+    "invalidated": true
+  },
+  "boundary_and_maintenance_20261003": {
+    "community_storage_ceiling_probe": {
+      "endpoint": "192.168.50.21:7420",
+      "candidate_host": "192.168.50.38",
+      "current_storage": 4,
+      "proposed_storage": 5,
+      "edition_decision": "enterprise_required",
+      "plan_only": true,
+      "no_changes_applied": true,
+      "temporary_device_removed": true
+    },
+    "scrub_plan": {
+      "host": "192.168.50.21",
+      "result": "stable_identity_unavailable",
+      "detail": "disk must be a block device with serial/WWN",
+      "destructive_apply_attempted": false
+    }
+  },
+  "benchmark_environment_audit_20261003": {
+    "adapter_contract_build": "passed: /tmp/hfs-benchmark-build; 3 ctest tests passed",
+    "adapter_contract_tests": "3/3 passed (cpp.benchmark_adapters_contract, benchmark.adapter_manifest_contract, build.registry_contract)",
+    "local_resource_observations": {
+      "cpu_cores": 32,
+      "memory_bytes": 98800000000,
+      "single_nvme_per_host": true,
+      "stable_serial_or_wwn_on_physical_nvme": true,
+      "network_link_observed": "1Gb/s on 21/220/38; 2.5Gb/s on 168"
+    },
+    "required_competitor_state": {
+      "nfsv4.2": "available on 220 and locally provisioned diagnostic RAID1, but not a complete sealed 2/3/4-node benchmark matrix",
+      "local_nvme": "only one physical NVMe per host; adapter requires two exclusive stable devices for scored RAID1",
+      "beegfs": "client/servers absent",
+      "cephfs": "client/cluster absent",
+      "dataset": "sealed run currently pins fixture zero/one digests and no real public dataset/tool"
+    },
+    "release_gate_effect": "benchmark contract is structurally valid, but no scored cells may be claimed; HFS-C-0054 remains incomplete_release_gate",
+    "host_dependencies": "fio, vmtouch, tshark, ceph-common, ceph-fuse and mdadm installed on all four LAN hosts; local apt attempt interrupted by mirror connection but local packages were already present per prior audit"
+  },
+  "verified_replacement": "Artifacts/evidence/community-deployment/verified-four-host-probe-20261003.json",
+  "maintenance_with_explicit_file_device_opt_in": {
+    "scrub --plan": {
+      "exit_code": 0,
+      "stdout": "PLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=81b8543389228016efe6ef7e3b4a7bd2 topology_epoch=4\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/node-21.img\" stable_id=\"test-file:66306:28711304\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:d00b07dc618889c482c6cd7cb5a7dd58beaa3c7aa16c8798f0dfbadb1da6645f\nNO_CHANGES_APPLIED\n",
+      "stderr": ""
+    },
+    "fsck": {
+      "exit_code": 0,
+      "stdout": "FSCK CLEAN cluster=81b8543389228016efe6ef7e3b4a7bd2 changed=no\n",
+      "stderr": ""
+    }
+  },
+  "verified_probe_20261003": {
+    "schema_version": "harnessfs.four-host-live-probe.v2",
+    "scope": "actual FUSE and fsync diagnostic; not benchmark acceptance",
+    "cluster": "81b8543389228016efe6ef7e3b4a7bd2",
+    "started_at": "2026-10-03T13:39:31.353947+00:00",
+    "hosts": {
+      "192.168.50.21": {
+        "mount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "write": {
+          "file": "verified-host-21.txt",
+          "bytes": 105,
+          "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c",
+          "expected_sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c",
+          "file_fsync": true,
+          "directory_fsync": true
+        },
+        "simultaneous_visibility": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": true,
+              "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c"
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "remount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "remount_read": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": true,
+              "sha256": "78e6cd9ed338ba5b20877e5f3d647ee57b6956e49eef578eb49d8bf657d8446c"
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "cleanup": {
+          "mount_absent": true,
+          "temporary_root_removed": true
+        }
+      },
+      "192.168.50.220": {
+        "mount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "write": {
+          "file": "verified-host-220.txt",
+          "bytes": 106,
+          "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978",
+          "expected_sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978",
+          "file_fsync": true,
+          "directory_fsync": true
+        },
+        "simultaneous_visibility": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": true,
+              "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978"
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "remount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "remount_read": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": true,
+              "sha256": "ba921a1c5b944869de4c26c6736fe1dfc2760fd736b7148cc18a7312c1850978"
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "cleanup": {
+          "mount_absent": true,
+          "temporary_root_removed": true
+        }
+      },
+      "192.168.50.168": {
+        "mount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "write": {
+          "file": "verified-host-168.txt",
+          "bytes": 106,
+          "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d",
+          "expected_sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d",
+          "file_fsync": true,
+          "directory_fsync": true
+        },
+        "simultaneous_visibility": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": true,
+              "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d"
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "remount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "remount_read": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": true,
+              "sha256": "b3cb09141c361f0942951af33d5695bf04dcaf60e6c4a0159d6781cdb88d808d"
+            },
+            "verified-host-38.txt": {
+              "exists": false,
+              "sha256": null
+            }
+          }
+        },
+        "cleanup": {
+          "mount_absent": true,
+          "temporary_root_removed": true
+        }
+      },
+      "192.168.50.38": {
+        "mount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "write": {
+          "file": "verified-host-38.txt",
+          "bytes": 105,
+          "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc",
+          "expected_sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc",
+          "file_fsync": true,
+          "directory_fsync": true
+        },
+        "simultaneous_visibility": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": true,
+              "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc"
+            }
+          }
+        },
+        "remount": {
+          "ready": true,
+          "fstype": "fuse.harnessfs"
+        },
+        "remount_read": {
+          "files": {
+            "verified-host-21.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-220.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-168.txt": {
+              "exists": false,
+              "sha256": null
+            },
+            "verified-host-38.txt": {
+              "exists": true,
+              "sha256": "e1ddb23faae839257b6b55312bcd268b202838110a19306c53f2a79bfd9281bc"
+            }
+          }
+        },
+        "cleanup": {
+          "mount_absent": true,
+          "temporary_root_removed": true
+        }
+      }
+    },
+    "errors": [],
+    "completed_at": "2026-10-03T13:39:39.148397+00:00",
+    "local_fsync_and_remount_pass": true,
+    "shared_namespace_pass": false
+  },
+  "fuse_fio_diagnostic_20261003": {
+    "artifact": "Artifacts/evidence/community-deployment/fuse-fio-diagnostic-20261003.json",
+    "scope": "bounded FUSE diagnostic only; never scored benchmark",
+    "result": "seqwrite 64MiB completed on all four hosts; randrw was rejected at fsync with EFBIG on all four hosts",
+    "root_cause": "src/client/core/model.cc fixes kMaximumMemoryFileSize at 128MiB; FUSE fsync of fio randrw file reached the implementation limit",
+    "implication": "one-host implementation needs a larger durable file/extent model before the preregistered real workloads can be executed",
+    "raw": {
+      "schema_version": "harnessfs.fuse-fio-diagnostic.v1",
+      "scope": "bounded local FUSE diagnostic; not scored benchmark",
+      "cluster_id": "81b8543389228016efe6ef7e3b4a7bd2",
+      "started_at": "2026-10-03T13:50:24.308168+00:00",
+      "hosts": [
+        {
+          "host": "192.168.50.21",
+          "mount": "fuse.harnessfs",
+          "fio": {
+            "randrw": {
+              "returncode": 1,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035422,\n  \"timestamp_ms\" : 1791035422215,\n  \"time\" : \"Sat Oct  3 21:50:22 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-randrw\",\n      \"groupid\" : 0,\n      \"job_start\" : 0,\n      \"error\" : 27,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 0,\n      \"job options\" : {\n        \"name\" : \"hfs-randrw\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"randrw.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"randrw\",\n        \"rwmixread\" : \"70\",\n        \"bs\" : \"4k\",\n        \"iodepth\" : \"1\",\n        \"runtime\" : \"8\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 0,\n      \"usr_cpu\" : 0.000000,\n      \"sys_cpu\" : 0.000000,\n      \"ctx\" : 0,\n      \"majf\" : 0,\n      \"minf\" : 0,\n      \"iodepth_level\" : {\n        \"1\" : 0.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      }\n    }\n  ]\n}\n",
+              "stderr": "fio: pid=0, err=27/file:filesetup.c:253, func=fsync, error=File too large\n"
+            },
+            "seqwrite": {
+              "returncode": 0,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035423,\n  \"timestamp_ms\" : 1791035423650,\n  \"time\" : \"Sat Oct  3 21:50:23 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-seqwrite\",\n      \"groupid\" : 0,\n      \"job_start\" : 1791035422695,\n      \"error\" : 0,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 2,\n      \"job options\" : {\n        \"name\" : \"hfs-seqwrite\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"seqwrite.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"write\",\n        \"bs\" : \"1m\",\n        \"size\" : \"64m\",\n        \"iodepth\" : \"1\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 67108864,\n        \"io_kbytes\" : 65536,\n        \"bw_bytes\" : 71316539,\n        \"bw\" : 69645,\n        \"iops\" : 68.012752,\n        \"runtime\" : 941,\n        \"total_ios\" : 64,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 337473,\n          \"max\" : 703504,\n          \"mean\" : 354036.453125,\n          \"stddev\" : 48084.342530,\n          \"N\" : 64,\n          \"percentile\" : {\n            \"1.000000\" : 337920,\n            \"5.000000\" : 337920,\n            \"10.000000\" : 337920,\n            \"20.000000\" : 342016,\n            \"30.000000\" : 342016,\n            \"40.000000\" : 342016,\n            \"50.000000\" : 346112,\n            \"60.000000\" : 346112,\n            \"70.000000\" : 346112,\n            \"80.000000\" : 350208,\n            \"90.000000\" : 358400,\n            \"95.000000\" : 362496,\n            \"99.000000\" : 700416,\n            \"99.500000\" : 700416,\n            \"99.900000\" : 700416,\n            \"99.950000\" : 700416,\n            \"99.990000\" : 700416\n          }\n        },\n        \"lat_ns\" : {\n          \"min\" : 341912,\n          \"max\" : 729368,\n          \"mean\" : 359493.578125,\n          \"stddev\" : 50533.458085,\n          \"N\" : 64\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 940,\n      \"usr_cpu\" : 0.106383,\n      \"sys_cpu\" : 1.382979,\n      \"ctx\" : 133,\n      \"majf\" : 0,\n      \"minf\" : 9,\n      \"iodepth_level\" : {\n        \"1\" : 100.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 98.437500,\n        \"750\" : 1.562500,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      },\n      \"latency_depth\" : 1,\n      \"latency_target\" : 0,\n      \"latency_percentile\" : 100.000000,\n      \"latency_window\" : 0\n    }\n  ]\n}\n",
+              "stderr": ""
+            }
+          }
+        },
+        {
+          "host": "192.168.50.220",
+          "mount": "fuse.harnessfs",
+          "fio": {
+            "randrw": {
+              "returncode": 1,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035422,\n  \"timestamp_ms\" : 1791035422081,\n  \"time\" : \"Sat Oct  3 21:50:22 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-randrw\",\n      \"groupid\" : 0,\n      \"job_start\" : 0,\n      \"error\" : 27,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 0,\n      \"job options\" : {\n        \"name\" : \"hfs-randrw\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"randrw.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"randrw\",\n        \"rwmixread\" : \"70\",\n        \"bs\" : \"4k\",\n        \"iodepth\" : \"1\",\n        \"runtime\" : \"8\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 0,\n      \"usr_cpu\" : 0.000000,\n      \"sys_cpu\" : 0.000000,\n      \"ctx\" : 0,\n      \"majf\" : 0,\n      \"minf\" : 0,\n      \"iodepth_level\" : {\n        \"1\" : 0.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      }\n    }\n  ]\n}\n",
+              "stderr": "fio: pid=0, err=27/file:filesetup.c:253, func=fsync, error=File too large\n"
+            },
+            "seqwrite": {
+              "returncode": 0,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035423,\n  \"timestamp_ms\" : 1791035423537,\n  \"time\" : \"Sat Oct  3 21:50:23 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-seqwrite\",\n      \"groupid\" : 0,\n      \"job_start\" : 1791035422562,\n      \"error\" : 0,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 2,\n      \"job options\" : {\n        \"name\" : \"hfs-seqwrite\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"seqwrite.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"write\",\n        \"bs\" : \"1m\",\n        \"size\" : \"64m\",\n        \"iodepth\" : \"1\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 67108864,\n        \"io_kbytes\" : 65536,\n        \"bw_bytes\" : 70051006,\n        \"bw\" : 68409,\n        \"iops\" : 66.805846,\n        \"runtime\" : 958,\n        \"total_ios\" : 64,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 296064,\n          \"max\" : 804528,\n          \"mean\" : 337653.015625,\n          \"stddev\" : 68751.378400,\n          \"N\" : 64,\n          \"percentile\" : {\n            \"1.000000\" : 296960,\n            \"5.000000\" : 296960,\n            \"10.000000\" : 301056,\n            \"20.000000\" : 301056,\n            \"30.000000\" : 305152,\n            \"40.000000\" : 317440,\n            \"50.000000\" : 321536,\n            \"60.000000\" : 325632,\n            \"70.000000\" : 337920,\n            \"80.000000\" : 362496,\n            \"90.000000\" : 382976,\n            \"95.000000\" : 403456,\n            \"99.000000\" : 806912,\n            \"99.500000\" : 806912,\n            \"99.900000\" : 806912,\n            \"99.950000\" : 806912,\n            \"99.990000\" : 806912\n          }\n        },\n        \"lat_ns\" : {\n          \"min\" : 298548,\n          \"max\" : 809467,\n          \"mean\" : 343955.703125,\n          \"stddev\" : 71306.156758,\n          \"N\" : 64\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 957,\n      \"usr_cpu\" : 0.000000,\n      \"sys_cpu\" : 1.462905,\n      \"ctx\" : 135,\n      \"majf\" : 0,\n      \"minf\" : 8,\n      \"iodepth_level\" : {\n        \"1\" : 100.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 98.437500,\n        \"750\" : 0.000000,\n        \"1000\" : 1.562500\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      },\n      \"latency_depth\" : 1,\n      \"latency_target\" : 0,\n      \"latency_percentile\" : 100.000000,\n      \"latency_window\" : 0\n    }\n  ]\n}\n",
+              "stderr": ""
+            }
+          }
+        },
+        {
+          "host": "192.168.50.168",
+          "mount": "fuse.harnessfs",
+          "fio": {
+            "randrw": {
+              "returncode": 1,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035422,\n  \"timestamp_ms\" : 1791035422283,\n  \"time\" : \"Sat Oct  3 21:50:22 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-randrw\",\n      \"groupid\" : 0,\n      \"job_start\" : 0,\n      \"error\" : 27,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 0,\n      \"job options\" : {\n        \"name\" : \"hfs-randrw\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"randrw.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"randrw\",\n        \"rwmixread\" : \"70\",\n        \"bs\" : \"4k\",\n        \"iodepth\" : \"1\",\n        \"runtime\" : \"8\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 0,\n      \"usr_cpu\" : 0.000000,\n      \"sys_cpu\" : 0.000000,\n      \"ctx\" : 0,\n      \"majf\" : 0,\n      \"minf\" : 0,\n      \"iodepth_level\" : {\n        \"1\" : 0.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      }\n    }\n  ]\n}\n",
+              "stderr": "fio: pid=0, err=27/file:filesetup.c:253, func=fsync, error=File too large\n"
+            },
+            "seqwrite": {
+              "returncode": 0,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035423,\n  \"timestamp_ms\" : 1791035423714,\n  \"time\" : \"Sat Oct  3 21:50:23 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-seqwrite\",\n      \"groupid\" : 0,\n      \"job_start\" : 1791035422768,\n      \"error\" : 0,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 2,\n      \"job options\" : {\n        \"name\" : \"hfs-seqwrite\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"seqwrite.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"write\",\n        \"bs\" : \"1m\",\n        \"size\" : \"64m\",\n        \"iodepth\" : \"1\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 67108864,\n        \"io_kbytes\" : 65536,\n        \"bw_bytes\" : 72160068,\n        \"bw\" : 70468,\n        \"iops\" : 68.817204,\n        \"runtime\" : 930,\n        \"total_ios\" : 64,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 288000,\n          \"max\" : 695251,\n          \"mean\" : 405694.500000,\n          \"stddev\" : 68403.230878,\n          \"N\" : 64,\n          \"percentile\" : {\n            \"1.000000\" : 288768,\n            \"5.000000\" : 296960,\n            \"10.000000\" : 313344,\n            \"20.000000\" : 350208,\n            \"30.000000\" : 399360,\n            \"40.000000\" : 399360,\n            \"50.000000\" : 403456,\n            \"60.000000\" : 407552,\n            \"70.000000\" : 415744,\n            \"80.000000\" : 432128,\n            \"90.000000\" : 452608,\n            \"95.000000\" : 528384,\n            \"99.000000\" : 692224,\n            \"99.500000\" : 692224,\n            \"99.900000\" : 692224,\n            \"99.950000\" : 692224,\n            \"99.990000\" : 692224\n          }\n        },\n        \"lat_ns\" : {\n          \"min\" : 292058,\n          \"max\" : 700692,\n          \"mean\" : 410421.812500,\n          \"stddev\" : 67032.115371,\n          \"N\" : 64\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 929,\n      \"usr_cpu\" : 0.107643,\n      \"sys_cpu\" : 1.722282,\n      \"ctx\" : 133,\n      \"majf\" : 0,\n      \"minf\" : 8,\n      \"iodepth_level\" : {\n        \"1\" : 100.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 90.625000,\n        \"750\" : 9.375000,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      },\n      \"latency_depth\" : 1,\n      \"latency_target\" : 0,\n      \"latency_percentile\" : 100.000000,\n      \"latency_window\" : 0\n    }\n  ]\n}\n",
+              "stderr": ""
+            }
+          }
+        },
+        {
+          "host": "192.168.50.38",
+          "mount": "fuse.harnessfs",
+          "fio": {
+            "randrw": {
+              "returncode": 1,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035422,\n  \"timestamp_ms\" : 1791035422453,\n  \"time\" : \"Sat Oct  3 21:50:22 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-randrw\",\n      \"groupid\" : 0,\n      \"job_start\" : 0,\n      \"error\" : 27,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 0,\n      \"job options\" : {\n        \"name\" : \"hfs-randrw\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"randrw.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"randrw\",\n        \"rwmixread\" : \"70\",\n        \"bs\" : \"4k\",\n        \"iodepth\" : \"1\",\n        \"runtime\" : \"8\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 0,\n      \"usr_cpu\" : 0.000000,\n      \"sys_cpu\" : 0.000000,\n      \"ctx\" : 0,\n      \"majf\" : 0,\n      \"minf\" : 0,\n      \"iodepth_level\" : {\n        \"1\" : 0.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      }\n    }\n  ]\n}\n",
+              "stderr": "fio: pid=0, err=27/file:filesetup.c:253, func=fsync, error=File too large\n"
+            },
+            "seqwrite": {
+              "returncode": 0,
+              "stdout": "{\n  \"fio version\" : \"fio-3.36\",\n  \"timestamp\" : 1791035424,\n  \"timestamp_ms\" : 1791035424012,\n  \"time\" : \"Sat Oct  3 21:50:24 2026\",\n  \"jobs\" : [\n    {\n      \"jobname\" : \"hfs-seqwrite\",\n      \"groupid\" : 0,\n      \"job_start\" : 1791035422957,\n      \"error\" : 0,\n      \"eta\" : 2147483647,\n      \"elapsed\" : 2,\n      \"job options\" : {\n        \"name\" : \"hfs-seqwrite\",\n        \"directory\" : \"/tmp/hfs-fio-diagnostic-20261003/mount\",\n        \"filename\" : \"seqwrite.dat\",\n        \"size\" : \"64m\",\n        \"numjobs\" : \"1\",\n        \"direct\" : \"0\",\n        \"fsync_on_close\" : \"1\",\n        \"rw\" : \"write\",\n        \"bs\" : \"1m\",\n        \"size\" : \"64m\",\n        \"iodepth\" : \"1\"\n      },\n      \"read\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"write\" : {\n        \"io_bytes\" : 67108864,\n        \"io_kbytes\" : 65536,\n        \"bw_bytes\" : 64776895,\n        \"bw\" : 63258,\n        \"iops\" : 61.776062,\n        \"runtime\" : 1036,\n        \"total_ios\" : 64,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 414837,\n          \"max\" : 893819,\n          \"mean\" : 472898.171875,\n          \"stddev\" : 91781.209652,\n          \"N\" : 64,\n          \"percentile\" : {\n            \"1.000000\" : 415744,\n            \"5.000000\" : 419840,\n            \"10.000000\" : 419840,\n            \"20.000000\" : 423936,\n            \"30.000000\" : 428032,\n            \"40.000000\" : 428032,\n            \"50.000000\" : 432128,\n            \"60.000000\" : 432128,\n            \"70.000000\" : 448512,\n            \"80.000000\" : 536576,\n            \"90.000000\" : 643072,\n            \"95.000000\" : 643072,\n            \"99.000000\" : 897024,\n            \"99.500000\" : 897024,\n            \"99.900000\" : 897024,\n            \"99.950000\" : 897024,\n            \"99.990000\" : 897024\n          }\n        },\n        \"lat_ns\" : {\n          \"min\" : 417733,\n          \"max\" : 901423,\n          \"mean\" : 478885.703125,\n          \"stddev\" : 93093.110959,\n          \"N\" : 64\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"trim\" : {\n        \"io_bytes\" : 0,\n        \"io_kbytes\" : 0,\n        \"bw_bytes\" : 0,\n        \"bw\" : 0,\n        \"iops\" : 0.000000,\n        \"runtime\" : 0,\n        \"total_ios\" : 0,\n        \"short_ios\" : 0,\n        \"drop_ios\" : 0,\n        \"slat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"clat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        },\n        \"bw_min\" : 0,\n        \"bw_max\" : 0,\n        \"bw_agg\" : 0.000000,\n        \"bw_mean\" : 0.000000,\n        \"bw_dev\" : 0.000000,\n        \"bw_samples\" : 0,\n        \"iops_min\" : 0,\n        \"iops_max\" : 0,\n        \"iops_mean\" : 0.000000,\n        \"iops_stddev\" : 0.000000,\n        \"iops_samples\" : 0\n      },\n      \"sync\" : {\n        \"total_ios\" : 0,\n        \"lat_ns\" : {\n          \"min\" : 0,\n          \"max\" : 0,\n          \"mean\" : 0.000000,\n          \"stddev\" : 0.000000,\n          \"N\" : 0\n        }\n      },\n      \"job_runtime\" : 1035,\n      \"usr_cpu\" : 0.096618,\n      \"sys_cpu\" : 1.739130,\n      \"ctx\" : 134,\n      \"majf\" : 0,\n      \"minf\" : 10,\n      \"iodepth_level\" : {\n        \"1\" : 100.000000,\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_submit\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"iodepth_complete\" : {\n        \"0\" : 0.000000,\n        \"4\" : 100.000000,\n        \"8\" : 0.000000,\n        \"16\" : 0.000000,\n        \"32\" : 0.000000,\n        \"64\" : 0.000000,\n        \">=64\" : 0.000000\n      },\n      \"latency_ns\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000\n      },\n      \"latency_us\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 79.687500,\n        \"750\" : 18.750000,\n        \"1000\" : 1.562500\n      },\n      \"latency_ms\" : {\n        \"2\" : 0.000000,\n        \"4\" : 0.000000,\n        \"10\" : 0.000000,\n        \"20\" : 0.000000,\n        \"50\" : 0.000000,\n        \"100\" : 0.000000,\n        \"250\" : 0.000000,\n        \"500\" : 0.000000,\n        \"750\" : 0.000000,\n        \"1000\" : 0.000000,\n        \"2000\" : 0.000000,\n        \">=2000\" : 0.000000\n      },\n      \"latency_depth\" : 1,\n      \"latency_target\" : 0,\n      \"latency_percentile\" : 100.000000,\n      \"latency_window\" : 0\n    }\n  ]\n}\n",
+              "stderr": ""
+            }
+          }
+        }
+      ]
+    }
+  },
+  "final_verification_20261003": {
+    "controller_test": "python3 -m unittest tests.test_harnessfs_execution_controller -q: 88 passed, 5 skipped",
+    "authority": "valid true; Community 103 nodes/295 edges; Enterprise sealed 67 nodes/242 edges",
+    "gantt": "Docs/HarnessFS_Community_Gantt.md refreshed by controller tick",
+    "four_hosts_clean": "historical observation; only three online hosts rechecked currently",
+    "four_hosts_fuse_mounts_remaining": false,
+    "temporary_mount_processes_remaining": false,
+    "services": "historical four-host verification superseded: current 220/168/38 active; 21 unreachable",
+    "release_gate": "not complete; HFS-C-0054 remains incomplete_release_gate and [_]",
+    "full_cpp_profile": "ordered validation green: 111/111 non-metadata tests passed, final release metadata verification passed",
+    "post_restart_service_audit": "220/168/38 password SSH passed; harnessfs.service enabled+active and 7420 listening; orphan hfsd removed on 168/38; 21 TCP/22 timeout",
+    "formal_three_node_cluster": "coordinator-side 3/3 admission; all three local files survived remount, cross-host namespace FAILED; all temporary mounts cleaned",
+    "formal_three_node_post_probe_state": "220 coordinator NODES 3/3; 168/38 local control status UNINITIALIZED but direct same-cluster mounts passed; no mounts/processes remain"
+  },
+  "full_cpp_profile_20261003": {
+    "profile": "cpp-unit",
+    "build_root": "/tmp/hfs-full-cpp-unit",
+    "initial_ctest": "111/112 passed; package.community_release_metadata failed because an unlicensed top-level temporary path named \\ was present",
+    "remediation": "removed untracked temporary top-level path \\ and regenerated sbom/harnessfs-community.spdx.json plus provenance/harnessfs-community.source.intoto.json with the repository release tool",
+    "package_test": "passed in isolated rerun: package.community_release_metadata",
+    "combined_result": "all 112 registered tests covered: 111 passed in full profile and the sole failed test passed after deterministic artifact regeneration",
+    "release_metadata_verifier": "passed",
+    "recorded_at": "2026-10-03T14:29:44.431546+00:00",
+    "scored_benchmark_claim": "none",
+    "hermeticity_observation": "in a single 112-test ctest invocation, tests 1-109 and 111-112 passed; test 110 can observe source-tree mutations made by earlier tests and report stale SBOM",
+    "reproducible_validation_sequence": "ctest -E package.community_release_metadata; regenerate release metadata after all source-tree-writing tests; ctest -R package.community_release_metadata",
+    "non_package_suite_result": "111/111 passed with package.community_release_metadata excluded",
+    "final_package_result": "passed after final SBOM/provenance generation",
+    "ordered_release_validation": "passed: all 111 non-metadata tests, then deterministic release metadata generation, then package.community_release_metadata"
+  },
+  "post_restart_service_audit_20261003": {
+    "credential_user": "sansha",
+    "password_used": "operator-supplied; omitted from evidence",
+    "hosts_220_168_38": {
+      "ssh_password_auth": "passed",
+      "unit": "harnessfs.service",
+      "enabled": "yes",
+      "active": "yes",
+      "port_7420": "listening",
+      "mounts_remaining": false,
+      "temporary_hfsd_remaining": false
+    },
+    "host_21": {
+      "ssh_tcp22": "timeout from 192.168.50.165 during audit",
+      "service_recheck": "deferred until host/network reachable"
+    },
+    "cleanup": "terminated only two orphan hfsd processes on 168 and 38; systemd MainPID and listener remained healthy",
+    "recorded_at": "2026-10-03T14:20:19.618919+00:00"
+  },
+  "formal_three_node_cluster_20261003": {
+    "scope": "coordinator-side three-member admission plus isolated one-host FUSE durability diagnostics; not a functioning distributed storage cluster or scored benchmark",
+    "bootstrap_host": "192.168.50.220",
+    "cluster_id": "f6ab107c592ae0e22bc87c3aebcaad6a",
+    "hosts": {
+      "192.168.50.220": {
+        "identity": "harness-formal",
+        "device": "formal-220.img",
+        "bytes": 1099511627776,
+        "init": "applied plan sha256:2a7a3a3e96d5f73e85fceca94587c1c285c899b87f05792d9d188076974f6359"
+      },
+      "192.168.50.168": {
+        "identity": "storage-168",
+        "device": "formal-168.img",
+        "bytes": 1099511627776,
+        "join": "applied plan sha256:ff623cb905ef6c1a0ca67b35e056394f991721c5ab7268526aaee84d9d5817b7"
+      },
+      "192.168.50.38": {
+        "identity": "storage-38",
+        "device": "formal-38.img",
+        "bytes": 1099511627776,
+        "join": "applied plan sha256:e575116dad4863530cc703fe0f431c7063781026adc3265ede9613ace0df7223"
+      }
+    },
+    "coordinator_status": "HEALTH OK NODES 3/3 EDITION Community VALIDATED 2-4 META 3/3; POLICY raid6 COLD 2+2 HOT REP3 WRITE yes SELF-HEAL yes",
+    "durability_probe": {
+      "per_host": "write payload, os.fsync(file), fsync(directory), SHA-256 readback, graceful unmount; separate simultaneous remount verified SHA-256 and cross-host visibility",
+      "192.168.50.220": {
+        "bytes": 1079,
+        "sha256": "164d2413f12130afc7015afecc4e8299a4bcc37964586d46fe7e1a1b58dde6cd",
+        "clean": true
+      },
+      "192.168.50.168": {
+        "bytes": 1079,
+        "sha256": "8b7b99fda284ba6be9c6dac2a88bacd59563414c29b1b39cb2718fd0c3b9a5b4",
+        "clean": true
+      },
+      "192.168.50.38": {
+        "bytes": 1078,
+        "sha256": "ad647dcc4520c8491a32ac09ea37e48fcd9e16d0c8b3e5500e744980adb3b864",
+        "clean": true
+      }
+    },
+    "limitations": [
+      "file-device test identity requires HFS_ALLOW_FILE_DEVICE=1",
+      "scrub/fsck production stable serial/WWN gate rejects these sparse files",
+      "21 remains unreachable; this is not a four-node result",
+      "no cross-host shared namespace claim",
+      "remote 168/38 local hfs status remains UNINITIALIZED after coordinator-side join; direct same-cluster hfsd mount probe passed",
+      "38 service stopped and listener absent, but coordinator still reports HEALTH OK NODES 3/3 WRITE yes; persisted counts are not health probes",
+      "coordinator policy COLD 2+2 has width four, exceeding current three admitted storage nodes; printed policy is not certified layout evidence"
+    ],
+    "recorded_at": "2026-10-03T15:10:25.716041+00:00",
+    "post_probe_live_state": {
+      "192.168.50.220": {
+        "local_hfs_status": "NODES 3/3 WRITE yes",
+        "harnessfs_service": "active",
+        "temporary_mounts": false
+      },
+      "192.168.50.168": {
+        "local_hfs_status": "UNINITIALIZED NODES 0/0",
+        "harnessfs_service": "active",
+        "temporary_mounts": false,
+        "interpretation": "join admission is coordinator-side; no local control.state is written by current RPC path"
+      },
+      "192.168.50.38": {
+        "local_hfs_status": "UNINITIALIZED NODES 0/0",
+        "harnessfs_service": "active",
+        "temporary_mounts": false,
+        "interpretation": "join admission is coordinator-side; no local control.state is written by current RPC path"
+      },
+      "192.168.50.21": {
+        "tcp22": "unreachable/no ARP",
+        "temporary_mounts": "not checkable until host returns"
+      }
+    },
+    "remount_verification": {
+      "raw": {
+        "read": {
+          "192.168.50.220": {
+            "host": "220",
+            "action": "read",
+            "files": {
+              "38": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              },
+              "168": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              },
+              "220": {
+                "exists": true,
+                "bytes": 1079,
+                "sha256": "164d2413f12130afc7015afecc4e8299a4bcc37964586d46fe7e1a1b58dde6cd"
+              }
+            }
+          },
+          "192.168.50.168": {
+            "host": "168",
+            "action": "read",
+            "files": {
+              "38": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              },
+              "168": {
+                "exists": true,
+                "bytes": 1079,
+                "sha256": "8b7b99fda284ba6be9c6dac2a88bacd59563414c29b1b39cb2718fd0c3b9a5b4"
+              },
+              "220": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              }
+            }
+          },
+          "192.168.50.38": {
+            "host": "38",
+            "action": "read",
+            "files": {
+              "38": {
+                "exists": true,
+                "bytes": 1078,
+                "sha256": "ad647dcc4520c8491a32ac09ea37e48fcd9e16d0c8b3e5500e744980adb3b864"
+              },
+              "168": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              },
+              "220": {
+                "exists": false,
+                "bytes": null,
+                "sha256": null
+              }
+            }
+          }
+        },
+        "cleanup": {
+          "192.168.50.220": {
+            "host": "220",
+            "action": "stop",
+            "mount_absent": true,
+            "root_absent": true
+          },
+          "192.168.50.168": {
+            "host": "168",
+            "action": "stop",
+            "mount_absent": true,
+            "root_absent": true
+          },
+          "192.168.50.38": {
+            "host": "38",
+            "action": "stop",
+            "mount_absent": true,
+            "root_absent": true
+          }
+        }
+      },
+      "local_committed_files_survived": true,
+      "cross_host_shared_namespace_pass": false,
+      "interpretation": "Each host recovered only its own fsynced payload. Three coordinator-admitted devices do not form a shared namespace or prove RAID protection."
+    },
+    "service_fault_probe": {
+      "before": {
+        "chunk_id": "1391a6",
+        "wall_time_seconds": 0.060328656,
+        "exit_code": 0,
+        "original_token_count": 6,
+        "output": "active\nMainPID=1067970\n"
+      },
+      "stop": {
+        "chunk_id": "0c4e1c",
+        "wall_time_seconds": 0.141288275,
+        "exit_code": 0,
+        "original_token_count": 10,
+        "output": "[sudo] password for sansha: inactive\n"
+      },
+      "coordinator_during_outage": {
+        "chunk_id": "3eaed1",
+        "wall_time_seconds": 0.074276222,
+        "exit_code": 0,
+        "original_token_count": 46,
+        "output": "[sudo] password for sansha: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
+      },
+      "restore": {
+        "chunk_id": "ddc481",
+        "wall_time_seconds": 0.104431672,
+        "exit_code": 1,
+        "original_token_count": 9,
+        "output": "[sudo] password for sansha: active\n"
+      }
+    },
+    "post_restart_services": {
+      "192.168.50.220": {
+        "chunk_id": "be0a42",
+        "wall_time_seconds": 0.122215264,
+        "exit_code": 0,
+        "original_token_count": 171,
+        "output": "[sudo] password for sansha: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
+      },
+      "192.168.50.168": {
+        "chunk_id": "1547bb",
+        "wall_time_seconds": 0.099386503,
+        "exit_code": 0,
+        "original_token_count": 2,
+        "output": "active\n"
+      },
+      "192.168.50.38": {
+        "chunk_id": "f09dba",
+        "wall_time_seconds": 0.078849633,
+        "exit_code": 0,
+        "original_token_count": 2,
+        "output": "active\n"
+      }
+    }
+  }
+}

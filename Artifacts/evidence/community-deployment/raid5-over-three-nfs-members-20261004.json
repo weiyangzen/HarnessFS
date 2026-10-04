@@ -1,0 +1,69 @@
+{
+  "schema_version": "harnessfs.external-raid-adapter.v1",
+  "recorded_at": "2026-10-04",
+  "scope": "isolated diagnostic using temporary 1 TiB sparse members exported by LAN hosts; md RAID5 intentionally used only a 256 MiB prefix per member; formal 1 TiB devices were not modified",
+  "members": {
+    "192.168.50.220": {
+      "path": "/tmp/hfs-raid-1t-lab/member.img",
+      "bytes": 1099511627776
+    },
+    "192.168.50.168": {
+      "path": "/tmp/hfs-raid-1t-lab/member.img",
+      "bytes": 1099511627776
+    },
+    "192.168.50.38": {
+      "path": "/tmp/hfs-raid-1t-lab/member.img",
+      "bytes": 1099511627776
+    }
+  },
+  "assembly": {
+    "transport": "NFSv4.2",
+    "mdadm_level": "raid5",
+    "raid_devices": 3,
+    "array_bytes": 532676608,
+    "state_healthy": "[UUU]",
+    "stable_identity": "Linux md UUID read from /sys/dev/block/.../md/uuid",
+    "member_bytes": 1099511627776,
+    "md_prefix_bytes_per_member": 268435456
+  },
+  "harnessfs": {
+    "init": "passed",
+    "mount_fstype": "fuse.harnessfs",
+    "write_bytes": 4111,
+    "readback_bytes": 4111,
+    "unmount": "passed",
+    "control_status": "HEALTH OK NODES 1/1",
+    "one_tib_member_probe": {
+      "init": "passed",
+      "mount_fstype": "fuse.harnessfs",
+      "write_bytes": 8224,
+      "readback_bytes": 8224,
+      "unmount": "passed",
+      "write_sha256": "a2525fc077b1a92b04dc81fbee461e614f81ed4ed4eaf43eb3e072896a3e2b0e",
+      "degraded_remount_read_sha256": "a2525fc077b1a92b04dc81fbee461e614f81ed4eaf43eb3e072896a3e2b0e",
+      "sha256_match": true
+    }
+  },
+  "degraded_test": {
+    "failed_member": "192.168.50.168 temporary member (device marked faulty; md removal was deferred by active I/O, then array stopped cleanly)",
+    "md_state": "clean, degraded [U_U]",
+    "remount": "passed",
+    "readback_sha256": "a2525fc077b1a92b04dc81fbee461e614f81ed4ed4eaf43eb3e072896a3e2b0e",
+    "readback_prefix": "raid5-over-nfs\\n",
+    "performed_on": "256 MiB-prefix diagnostic array; one-member degraded remount read passed",
+    "expected_sha256": "a2525fc077b1a92b04dc81fbee461e614f81ed4eaf43eb3e072896a3e2b0e",
+    "readback_bytes": 1048606
+  },
+  "cleanup": {
+    "md_stopped": true,
+    "nfs_unmounted": true,
+    "temporary_exports_removed": true,
+    "temporary_member_files_removed": true,
+    "one_tib_exports_removed": true
+  },
+  "limitations": [
+    "This validates HarnessFS on an externally assembled Linux md RAID device, not HarnessFS distributed cross-host placement or namespace replication.",
+    "The production hfsd data path still opens one local device; control-plane NODES 3/3 does not imply distributed data.",
+    "21 remained unreachable and was not part of this diagnostic."
+  ]
+}

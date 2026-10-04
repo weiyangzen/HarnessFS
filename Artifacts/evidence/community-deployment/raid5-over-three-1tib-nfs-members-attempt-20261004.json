@@ -1,0 +1,32 @@
+{
+  "schema_version": "harnessfs.temporary-1tib-nfs-raid5-attempt.v1",
+  "observed_at": "2026-10-03T21:06:18.388421Z",
+  "members": {
+    "192.168.50.220": "/tmp/hfs-live-1tb-20261004/member.img",
+    "192.168.50.168": "/tmp/hfs-live-1tb-20261004/member.img",
+    "192.168.50.38": "/tmp/hfs-live-1tb-20261004/member.img"
+  },
+  "member_logical_size_bytes": 1099511627776,
+  "array": {
+    "level": 5,
+    "raid_devices": 3,
+    "array_size_bytes": 2147219456,
+    "state_observed": "clean, degraded, recovering",
+    "active_devices": 2,
+    "working_devices": 3,
+    "failed_devices": 0,
+    "recovery_observed": "0.5%",
+    "estimated_remaining_minutes_at_observation": 310.6
+  },
+  "result": "not_completed_due_to_full-1TiB-resync-cost",
+  "cleanup": {
+    "md_stopped": true,
+    "nfs_unmounted": true,
+    "loops_detached": true,
+    "remote_exports_removed": true,
+    "remote_files_removed": true,
+    "local_temp_removed": true
+  },
+  "verified_clean": true,
+  "scope": "diagnostic feasibility only; no HarnessFS format/mount or release benchmark claim; formal 1TiB members were not modified."
+}

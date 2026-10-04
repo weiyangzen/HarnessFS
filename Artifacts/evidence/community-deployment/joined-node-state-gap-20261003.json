@@ -1,0 +1,35 @@
+{
+  "schema_version": "harnessfs.joined-node-state-gap.v1",
+  "observed_at": "2026-10-03T16:17:27.619316+00:00",
+  "cluster_id": "f6ab107c592ae0e22bc87c3aebcaad6a",
+  "scope": "joined-member local control identity versus coordinator admission projection",
+  "observations": [
+    {
+      "host": "192.168.50.220",
+      "exit_code": 0,
+      "output": "HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n--STATE--\n/var/lib/harnessfs/bootstrap/bootstrap.lock 0\n/var/lib/harnessfs/bootstrap/bootstrap.state 358\n/var/lib/harnessfs/bootstrap/mutation.receipts 149\n/var/lib/harnessfs/control.lock 0\n/var/lib/harnessfs/control.state 461\n",
+      "stderr": ""
+    },
+    {
+      "host": "192.168.50.168",
+      "exit_code": 0,
+      "output": "HEALTH UNINITIALIZED  NODES 0/0  EDITION Community  VALIDATED 2-4  META 0/0\nPOLICY none  COLD none  HOT none  WRITE no  SELF-HEAL no:not initialized  NEXT hfs help\n--STATE--\n",
+      "stderr": ""
+    },
+    {
+      "host": "192.168.50.38",
+      "exit_code": 0,
+      "output": "HEALTH UNINITIALIZED  NODES 0/0  EDITION Community  VALIDATED 2-4  META 0/0\nPOLICY none  COLD none  HOT none  WRITE no  SELF-HEAL no:not initialized  NEXT hfs help\n--STATE--\n",
+      "stderr": ""
+    }
+  ],
+  "result": {
+    "coordinator_220_admission": "NODES 3/3 from prior formal audit",
+    "member_168_local_status": "UNINITIALIZED",
+    "member_38_local_status": "UNINITIALIZED",
+    "joined_member_local_control_state_persisted": false,
+    "usable_member_mount_entry_point": false
+  },
+  "conclusion": "authenticated join formats remote one-host storage and commits coordinator receipts but does not persist joined-member control.state; no distributed namespace claim is admitted",
+  "credentials_used": "operator-supplied SSH credential; secret omitted"
+}

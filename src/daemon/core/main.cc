@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <fcntl.h>
 #include <pthread.h>
 #include <string_view>
 #include <string>
@@ -134,6 +135,25 @@ int mount_client(int argc, char** argv) {
     close(ready_fd);
     return 1;
   }
+  // Once mounted, the serving process outlives its CLI/SSH caller. Keeping
+  // the caller's output pipes open prevents command capture from observing
+  // EOF even after hfs mount exits successfully. Preserve startup diagnostics
+  // until this point, then detach only the standard streams, not ready_fd.
+  const int detached = open("/dev/null", O_RDWR | O_CLOEXEC);
+  if (detached < 0) {
+    close(ready_fd);
+    (void)mount.stop();
+    return 1;
+  }
+  for (int stream = 0; stream < 3; ++stream) {
+    if (dup2(detached, stream) < 0) {
+      close(detached);
+      close(ready_fd);
+      (void)mount.stop();
+      return 1;
+    }
+  }
+  close(detached);
   const char ready = 'R';
   if (write(ready_fd, &ready, 1) != 1) {
     close(ready_fd);

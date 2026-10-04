@@ -1,0 +1,90 @@
+{
+  "schema_version": "harnessfs.community-current-storage-validation.v2",
+  "audited_at": "2026-10-04T08:16:28.462348Z",
+  "scope": "current local and four-host storage validation; diagnostics are not release acceptance",
+  "four_node_runtime": "Artifacts/evidence/community-deployment/current-four-node-audit-20261004-v6.json",
+  "external_raid6": "Artifacts/evidence/community-deployment/hfs-four-lan-degraded-write-20261004T081115.json",
+  "external_raid6_result": {
+    "members": {
+      "192.168.50.21": "1 TiB sparse NFSv4.2 member",
+      "192.168.50.220": "1 TiB sparse NFSv4.2 member",
+      "192.168.50.168": "1 TiB sparse NFSv4.2 member",
+      "192.168.50.38": "1 TiB sparse NFSv4.2 member"
+    },
+    "raid_level": "RAID6",
+    "aggregate_bytes": 2198752722944,
+    "six_two_member_failure_combinations": 6,
+    "degraded_write_fsync_rename_dirfsync": true,
+    "recovery_to_four_active": true,
+    "all_payloads_and_tail_verified_after_recovery": true,
+    "cleanup_verified": true
+  },
+  "four_node_runtime_result": {
+    "all_services_active": true,
+    "all_binaries_aligned": true,
+    "all_fsck_clean": true,
+    "node_21_and_220_projection": "4/4",
+    "node_168_and_38_local_projection": "3/3 stale projection",
+    "strict_root_fuse_smoke_on_21": true,
+    "shared_harnessfs_namespace_verified": false
+  },
+  "benchmark_gate": {
+    "hfs_c_0054_acceptance_satisfied": false,
+    "hfs_c_0062_independent_audit": "implemented and fail-closed; audit_pass=false because raw scored matrix absent",
+    "required_cells": 1920,
+    "required_runs": 26040,
+    "raw_scored_runs": 0,
+    "missing_or_unavailable": [
+      "BeeGFS 7.4.4 deployment",
+      "Ceph 19.2.3 cluster",
+      "frozen benchmark dataset/raw samples",
+      "full equivalent adapter proof"
+    ],
+    "ceph_package_available": "apt candidate 19.2.3 on all hosts, no configured cluster",
+    "beegfs_tools_available": false
+  },
+  "validation": {
+    "controller_authority": "passed",
+    "cpp_ctest_excluding_release_metadata": "111/111 passed",
+    "release_metadata_ctest": "passed",
+    "benchmark_audit": "fail-closed expected failure",
+    "four_host_raid6": true
+  },
+  "limitations": [
+    "External md RAID6 over NFS members does not prove built-in HarnessFS distributed namespace/placement/HA.",
+    "Sparse files are logical capacity, not independent physical failure domains.",
+    "168/38 retain stale local membership projections because join projection is not broadcast after later membership changes."
+  ],
+  "four_node_environment": "Artifacts/evidence/community-deployment/current-four-node-environment-audit-20261004.json",
+  "public_export_audit": {
+    "source": "git archive HEAD (clean public tree)",
+    "tree_scan": "passed",
+    "public_sbom_generate_verify": "passed",
+    "tree_sha256": "e952fd424958a161b5d96ef2602d0c5647b0f2ada8768032462ba8636e420bbc",
+    "release_acceptance": "not claimed because HFS-C-0054 raw matrix and independent public-audit profile remain incomplete"
+  },
+  "benchmark_structural_diagnostic": {
+    "path": "Artifacts/evidence/HFS-C-0062/audit.json",
+    "sha256": "bc51e65e3adf3e201b1db68009a4a3b5786a1b327ce00bd21b9fb6938aa4d347",
+    "exit_code": 3,
+    "issues": [
+      "placeholder_preregistration_digest:release_core_sha",
+      "placeholder_preregistration_digest:benchmark_tool_sha256",
+      "placeholder_preregistration_digest:parser_sha256",
+      "placeholder_preregistration_digest:randomized_schedule_sha256",
+      "placeholder_preregistration_digest:fault_schedule_sha256",
+      "bundle_sample_inventory:10/26040",
+      "bundle_seal_timestamp_not_bound_to_preregistration",
+      "bundle_result_window_not_bound_to_preregistration",
+      "missing_real_raw_scored_runs"
+    ],
+    "scope": "Structural diagnostic only; no independent statistical recomputation, durability/resource equivalence proof, warm-up audit, public retrieval, signed audit or HFS-C-0062 acceptance",
+    "unit_tests": "6 passed; omission, substitution, status/storage_count tampering and canonical UTC validation",
+    "release_acceptance": false
+  },
+  "audit_tool_preparation": {
+    "benchmark": "independent structural diagnostic retained; full HFS-C-0062 not complete",
+    "public_export": "incomplete prototype quarantined; history/retrieval coverage insufficient; no passing HFS-C-0093 profile registered",
+    "blueprint_marks_changed": false
+  }
+}

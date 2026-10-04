@@ -1,0 +1,46 @@
+{
+  "schema_version": "harnessfs.community-three-node-cli-accessibility.v1",
+  "observed_at": "2026-10-03T20:42:35.979331Z",
+  "nodes": [
+    {
+      "host": "192.168.50.220",
+      "exit_code": 0,
+      "stdout": "644 root:root /var/lib/harnessfs/control.state\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stderr": "",
+      "state_mode": "0644",
+      "service_active": true,
+      "status_ok": true
+    },
+    {
+      "host": "192.168.50.168",
+      "exit_code": 0,
+      "stdout": "644 root:root /var/lib/harnessfs/control.state\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stderr": "",
+      "state_mode": "0644",
+      "service_active": true,
+      "status_ok": true
+    },
+    {
+      "host": "192.168.50.38",
+      "exit_code": 0,
+      "stdout": "644 root:root /var/lib/harnessfs/control.state\nactive\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stderr": "",
+      "state_mode": "0644",
+      "service_active": true,
+      "status_ok": true
+    }
+  ],
+  "local_binaries": [
+    {
+      "path": "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfs",
+      "sha256": "6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea"
+    },
+    {
+      "path": "/tmp/hfs-full-cpp-unit/cpp-unit/tree/hfsd",
+      "sha256": "34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866"
+    }
+  ],
+  "change": "control.state atomic replacements now use 0644; control.lock remains 0600",
+  "scope": "proves service status readability and binary deployment on three reachable nodes; does not prove four-node distributed data I/O or benchmark release admission",
+  "verified": true
+}

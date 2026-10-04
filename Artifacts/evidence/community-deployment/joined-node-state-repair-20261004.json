@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-10-04",
+  "scope": "community-production-join-local-state",
+  "change": {
+    "joined_member_projection": "persisted after authenticated storage join",
+    "identity_fence": "same cluster, node, and device required for retry",
+    "epoch_fence": "topology epochs cannot regress",
+    "reply_protocol": "HFS_JOIN_REPLY_V2",
+    "non_storage_roles": "do not create local storage control state"
+  },
+  "validation": {
+    "ctest_full": {
+      "total": 112,
+      "passed": 111,
+      "first_run_failure": "package.community_release_metadata",
+      "first_run_failure_reason": "cron changed execution evidence during SBOM scan",
+      "follow_up": "regenerated SBOM/provenance; release metadata test passed"
+    },
+    "community_production": "passed",
+    "control_contract": "passed",
+    "community_bootstrap_contract": "passed",
+    "release_metadata": "passed",
+    "authority_validation": "valid"
+  },
+  "limits": [
+    "This repair persists each joined host's local control projection; it does not claim a distributed data namespace or RAID datapath.",
+    "192.168.50.21 remained unreachable during the final network check and could not be configured remotely."
+  ]
+}

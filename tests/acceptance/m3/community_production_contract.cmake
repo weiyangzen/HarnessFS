@@ -98,6 +98,8 @@ file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
 file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
 set(device "${HFS_TEST_ROOT}/node-1-device")
 set(state "${HFS_TEST_ROOT}/state")
+set(coordinator_state "${state}")
+set(active_state "${state}")
 file(WRITE "${device}" "")
 find_program(HFS_TRUNCATE_EXECUTABLE NAMES truncate REQUIRED)
 find_program(HFS_FUSERMOUNT_EXECUTABLE NAMES fusermount3 REQUIRED)
@@ -117,7 +119,7 @@ function(run_installed expected output_variable error_variable)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
             HFS_ALLOW_FILE_DEVICE=1
-            "HFS_STATE_DIRECTORY=${state}"
+            "HFS_STATE_DIRECTORY=${active_state}"
             "HFS_HFSD=${installed_daemon}"
             "${installed_cli}" ${ARGN}
     RESULT_VARIABLE status OUTPUT_FILE "${command_output}"
@@ -144,7 +146,7 @@ function(stop_mount mountpoint output_variable)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
             HFS_ALLOW_FILE_DEVICE=1
-            "HFS_STATE_DIRECTORY=${state}"
+            "HFS_STATE_DIRECTORY=${active_state}"
             "HFS_HFSD=${installed_daemon}"
             "${installed_cli}" unmount
     RESULT_VARIABLE unmount_status OUTPUT_VARIABLE unmount_output
@@ -212,7 +214,7 @@ function(start_coordinator)
   file(REMOVE "${daemon_log}" "${daemon_pid_file}")
   execute_process(
     COMMAND /bin/sh -c
-      "parent=$PPID; /bin/sh '${supervisor_script}' \"$parent\" 120 '${daemon_pid_file}' '${daemon_log}' '${CMAKE_COMMAND}' -E env 'HFS_STATE_DIRECTORY=${state}' 'HFS_BOOTSTRAP_LISTEN=${endpoint}' '${installed_daemon}' >/dev/null 2>&1 & echo $!"
+      "parent=$PPID; /bin/sh '${supervisor_script}' \"$parent\" 120 '${daemon_pid_file}' '${daemon_log}' '${CMAKE_COMMAND}' -E env 'HFS_STATE_DIRECTORY=${coordinator_state}' 'HFS_BOOTSTRAP_LISTEN=${endpoint}' '${installed_daemon}' >/dev/null 2>&1 & echo $!"
     RESULT_VARIABLE daemon_start OUTPUT_VARIABLE supervisor_pid
     ERROR_VARIABLE daemon_start_error OUTPUT_STRIP_TRAILING_WHITESPACE
     TIMEOUT 5)
@@ -297,6 +299,12 @@ start_coordinator()
 foreach(current RANGE 1 3)
   math(EXPR proposed "${current} + 1")
   set(join_device "${HFS_TEST_ROOT}/node-${proposed}-device")
+  set(node_state "${HFS_TEST_ROOT}/node-${proposed}-state")
+  file(MAKE_DIRECTORY "${node_state}")
+  # The coordinator and each joining host have independent durable control
+  # state. Reusing the coordinator state would correctly trigger the local
+  # identity fence instead of exercising joined-member persistence.
+  set(active_state "${node_state}")
   file(WRITE "${join_device}" "")
   execute_process(COMMAND "${HFS_TRUNCATE_EXECUTABLE}" -s 1T "${join_device}"
                   RESULT_VARIABLE join_truncate_status TIMEOUT 10)
@@ -315,6 +323,26 @@ foreach(current RANGE 1 3)
      NOT join_output MATCHES "NO_CHANGES_APPLIED")
     message(FATAL_ERROR "installed binary did not admit Community node ${proposed}")
   endif()
+  if(proposed EQUAL 2)
+    file(SHA256 "${coordinator_state}/bootstrap/bootstrap.state" conflict_before)
+    file(SHA256 "${coordinator_state}/control.state" control_before)
+    set(active_state "${coordinator_state}")
+    run_installed(2 conflict_output conflict_error join "${endpoint}"
+                  --token "${join_token}" --disk "${join_device}"
+                  --identity "storage-${proposed}" --role storage
+                  --current-storage "${current}" --apply "${join_hash}")
+    if(NOT conflict_error MATCHES "local_join_conflict")
+      message(FATAL_ERROR "local identity conflict did not fail before joining")
+    endif()
+    file(SHA256 "${coordinator_state}/bootstrap/bootstrap.state" conflict_after)
+    file(SHA256 "${coordinator_state}/control.state" control_after)
+    if(NOT conflict_before STREQUAL conflict_after OR
+       NOT control_before STREQUAL control_after OR
+       EXISTS "${coordinator_state}/bootstrap/mutation.receipts")
+      message(FATAL_ERROR "local identity conflict mutated remote membership/token")
+    endif()
+    set(active_state "${node_state}")
+  endif()
   run_installed(0 join_apply join_apply_error join "${endpoint}"
                 --token "${join_token}"
                 --disk "${join_device}" --identity "storage-${proposed}"
@@ -324,9 +352,16 @@ foreach(current RANGE 1 3)
     message(FATAL_ERROR "installed binary did not apply node ${proposed}: ${join_apply}")
   endif()
   run_installed(0 joined_status joined_status_error status)
-  if(NOT joined_status MATCHES "NODES ${proposed}/${proposed}")
-    message(FATAL_ERROR "status did not expose applied node ${proposed}: ${joined_status}")
+  if(NOT joined_status MATCHES "NODES ${proposed}/${proposed}" OR
+     NOT joined_status MATCHES "HEALTH OK")
+    message(FATAL_ERROR "joined node ${proposed} did not reopen persisted healthy state: ${joined_status}")
   endif()
+  if(NOT EXISTS "${node_state}/control.state")
+    message(FATAL_ERROR "joined node ${proposed} did not persist control.state")
+  endif()
+  # Return the client-side command context to the coordinator before issuing
+  # the next single-use token and coordinator status checks.
+  set(active_state "${coordinator_state}")
 
   # The acceptance file must be created after node 2 was actually applied, not
   # borrowed from an independent one-host component test.

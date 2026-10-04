@@ -1,0 +1,51 @@
+{
+  "schema_version": "harnessfs.external-raid6-adapter.v1",
+  "recorded_at": "2026-10-04",
+  "scope": "isolated diagnostic: 1 TiB sparse members on 220/168/38 plus one local 1 TiB sparse member; each md member limited to 256 MiB prefix; formal devices untouched",
+  "members": {
+    "192.168.50.220": {
+      "bytes": 1099511627776,
+      "transport": "NFSv4.2"
+    },
+    "192.168.50.168": {
+      "bytes": 1099511627776,
+      "transport": "NFSv4.2"
+    },
+    "192.168.50.38": {
+      "bytes": 1099511627776,
+      "transport": "NFSv4.2"
+    },
+    "local": {
+      "bytes": 1099511627776,
+      "transport": "local sparse file"
+    }
+  },
+  "array": {
+    "level": "raid6",
+    "devices": 4,
+    "md_array_bytes": 532676608,
+    "healthy_state": "4 active",
+    "degraded_state": "2 active / 2 faulty",
+    "stable_id": "md UUID from sysfs"
+  },
+  "harnessfs": {
+    "init": "passed",
+    "mount_fstype": "fuse.harnessfs",
+    "payload_bytes": 1028137,
+    "healthy_sha256": "57f7363567270cda258449573ce96e60ea213cb3901b3c3b6cdb3c64d7cb65e9",
+    "degraded_remount_sha256": "57f7363567270cda258449573ce96e60ea213cb3901b3c3b6cdb3c64d7cb65e9",
+    "sha256_match": true,
+    "unmount": "passed"
+  },
+  "cleanup": {
+    "md_stopped": true,
+    "nfs_unmounted": true,
+    "exports_removed": true,
+    "temporary_files_removed": true
+  },
+  "limitations": [
+    "Local fourth member substituted for unreachable 192.168.50.21; no claim of four real LAN hosts.",
+    "This validates HarnessFS over externally assembled md RAID6, not built-in distributed placement/namespace replication.",
+    "21 remained ARP FAILED and SSH unreachable."
+  ]
+}

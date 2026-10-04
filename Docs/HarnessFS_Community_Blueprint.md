@@ -626,7 +626,7 @@ Community product invariants:
   IDs, wire/on-disk schemas, security invariants, topology matrix, validation
   registry, benchmark cases, and accepted evidence digests.
 
-Initial derived counts: `[ ] = 4`, `[_] = 1`, `[x] = 98`.
+Initial derived counts: `[ ] = 9`, `[_] = 0`, `[x] = 94`.
 The actor authorized for a checklist transition atomically recounts them in the
 same transaction. Item headers are state authority; count drift is a hard
 validation failure.
@@ -636,19 +636,6 @@ Operational execution state is generated from this SSOT into `Artifacts/executio
 The checklist item slots are a dynamic BFS execution projection owned only by the canonical Master/controller. Every `[x]` item is layer 0; every unfinished item is `1 + max(direct dependency layer)`. Blueprint, Gantt, Master integration, and worker admission use the same `(layer, descending direct unlocks, descending descendant unlocks, stable item ID)` order. The controller first materializes the complete dependency-clear frontier and only then applies path-conflict and resource limits. Workers may consume this order but never reorder the SSOT. Item-block position is excluded from the structural digest; item identity, fields, dependencies, budgets, marks, evidence, and derived counts retain their existing authority rules. This paragraph enables the dynamic BFS execution projection.
 
 ## 3. M0 — Formats and Model
-
-- [x] `HFS-C-0055` Publish the full performance and repair matrix.
-  - `kind`: release gate
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"rust","allowed":["rust"],"artifact_role":"benchmark_validation","ffi":"file_evidence"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1950,"max_exclusive":5000}`
-  - `design_ref`: §12.1 gate 11
-  - `depends_on`: `[HFS-C-0038, HFS-C-0046, HFS-C-0090]`
-  - `owned_paths`: `tests/release/HFS-C-0055/**`, `Artifacts/evidence/HFS-C-0055/**`
-  - `deliverable`: public environment-qualified two-to-four-node performance, resource, and repair matrix
-  - `acceptance`: for every preregistered healthy/repair and cold/warm Community cell, public evidence reports p50/p95/p99, throughput, CPU cycles/byte, memory, network bytes/logical byte, EC amplification, repair progress and rebuild time, foreground latency during repair, and exact readable/writable/self-healing state; all applicable Design §6 and Community benchmark-contract thresholds pass, and any missing cell, hidden failed run, or unmet threshold blocks `[x]`
-  - `validation`: `["benchmark","item-loc-budget"]`
-  - `evidence`: sha256:10c7b0736be1389eb419959a6731036d3519ed2651f6c0a48aa0a0fb15d37fe5@Artifacts/evidence/HFS-C-0055/acceptance.yaml
 
 - [x] `HFS-C-0090` Implement benchmark statistics, evidence verification, and public reports.
   - `kind`: validation infrastructure
@@ -662,6 +649,30 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `registers_profiles`: `["benchmark"]`
   - `validation`: `["rust-build","rust-unit","item-loc-budget"]`
   - `evidence`: sha256:7e06d0e1d090cbedbb6393fb3801c1b74e4bda75874dd7062f905b3751bd1ede@Artifacts/evidence/HFS-C-0090/acceptance.yaml
+
+- [x] `HFS-C-0042` Implement FUSE-over-io_uring behind capability checks.
+  - `kind`: optimization
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"mixed","allowed":["c11","cpp20"],"artifact_role":"product","ffi":"c_abi:liburing_libfuse_syscall"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0012, HFS-C-0090]`
+  - `owned_paths`: `src/client/io_uring/**`, `src/client/fast_path_dispatch/HFS-C-0042.*`, `tests/cpp/client/io_uring/**`, `benchmarks/cases/HFS-C-0042/**`
+  - `deliverable`: supported-kernel fast path with one unchanged semantic implementation
+  - `acceptance`: unsupported stacks retain the verified `/dev/fuse` path and supported stacks pass correctness plus benchmark admission
+  - `validation`: `["cpp-build","posix","fault","benchmark","item-loc-budget"]`
+  - `evidence`: sha256:45a359501a17fb243600062aa5b817014befb946d5901de95bda8a53ee5710a3@Artifacts/evidence/HFS-C-0042/acceptance.yaml
+
+- [x] `HFS-C-0043` Implement immutable local-NVMe passthrough.
+  - `kind`: optimization
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"mixed","allowed":["c11","cpp20"],"artifact_role":"product","ffi":"c_abi:libfuse_syscall"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0012, HFS-C-0090]`
+  - `owned_paths`: `src/client/passthrough/**`, `src/client/fast_path_dispatch/HFS-C-0043.*`, `tests/cpp/client/passthrough/**`, `benchmarks/cases/HFS-C-0043/**`
+  - `deliverable`: read-only passthrough for complete immutable locally materialized generations
+  - `acceptance`: an eligible immutable generation uses the faster path and remains byte-identical; recall, generation change, and process failure revoke access before stale data can be served
+  - `validation`: `["posix","fault","benchmark","item-loc-budget"]`
+  - `evidence`: sha256:13f386d8f7ca184bea6265c2f937d635e3b5dbe33fcb138e6d626ac4aa0f88f8@Artifacts/evidence/HFS-C-0043/acceptance.yaml
 
 - [x] `HFS-C-0058` Prove the official Community storage-node boundary.
   - `kind`: release gate
@@ -702,17 +713,30 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["cpp-build","cpp-unit","rust-build","rust-unit","package","upgrade","item-loc-budget"]`
   - `evidence`: sha256:6da97d1f5c5c2758863a91d6a2348820d071eaca0d04941297c2f77ce71b8ab1@Artifacts/evidence/HFS-C-0092/acceptance.yaml
 
-- [x] `HFS-C-0046` Accept the M4 measured-fast-path gate.
-  - `kind`: milestone gate
+- [x] `HFS-C-0025` Enforce fully protected HOT records.
+  - `kind`: implementation
   - `change_class`: code-bearing
-  - `technology`: `{"primary":"mixed","allowed":["cpp20","rust"],"artifact_role":"integration_test","ffi":"file_manifest"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1900,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0042, HFS-C-0043, HFS-C-0044, HFS-C-0045]`
-  - `owned_paths`: `tests/acceptance/m4/**`, `Artifacts/evidence/HFS-C-0046/**`
-  - `deliverable`: integrated Community optimization acceptance and evidence-backed optional-path deferral manifest
-  - `acceptance`: each of io_uring, immutable local-NVMe passthrough, and adaptive hedged reads has a nonempty eligible success path with a statistically demonstrated improvement in at least one preregistered real workload or tail metric, no release-threshold regression elsewhere, and the complete POSIX/failure/security matrix plus single semantic implementation preserved; all optional-path decisions are bounded by `HFS-C-0045`
-  - `validation`: `["cpp-build","cpp-unit","posix","fault","benchmark","item-loc-budget"]`
-  - `evidence`: sha256:faa63ff12a7196fab524c3fd391fe9fc7f71d04600ca9209d631423b17d3d6af@Artifacts/evidence/HFS-C-0046/acceptance.yaml
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0003, HFS-C-0006, HFS-C-0068, HFS-C-0079]`
+  - `owned_paths`: `include/harnessfs/distributed/hot/**`, `src/distributed/hot/**`, `tests/cpp/distributed/hot/**`
+  - `deliverable`: topology-appropriate REP2/REP3 HOT records with all-member durable-receipt admission
+  - `acceptance`: across the frozen two-, three-, and four-node matrix, every applicable REP2/REP3 layout has a nonempty successful publish/read case after all required durable receipts; unavailable or under-policy PG/device sets fail explicitly, and no stale epoch or missing receipt can publish or silently lower replication
+  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
+  - `evidence`: sha256:1a33e27790b88c0b731862a321ce155198006bf78badc0d2e4c003b6ec419944@Artifacts/evidence/HFS-C-0025/acceptance.yaml
+
+- [x] `HFS-C-0038` Expose metrics and foreground-latency controls.
+  - `kind`: implementation
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4550,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0018, HFS-C-0030, HFS-C-0082, HFS-C-0084]`
+  - `owned_paths`: `include/harnessfs/metrics/**`, `src/metrics/**`, `src/control/status/**`, `src/repair/throttle/**`, `tests/cpp/metrics/**`
+  - `deliverable`: workload, repair, reserve, amplification, and p99 observability with repair backoff
+  - `acceptance`: one-screen status and public metrics distinguish decodable, writable, and self-healing states, expose capacity/reserve/repair ETA/amplification and workload p50/p95/p99, and demonstrably back repair off before the frozen foreground p99 admission threshold is exceeded
+  - `registers_profiles`: `["metrics-integration"]`
+  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
+  - `evidence`: sha256:fca9d2141dd768f5723d47f9bcd664d0e2ffad18b38273eae42b3e8f7ea7672f@Artifacts/evidence/HFS-C-0038/acceptance.yaml
 
 - [x] `HFS-C-0053` Prove rolling upgrade and rollback compatibility.
   - `kind`: release gate
@@ -831,6 +855,8 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["fault","distributed-layout","item-loc-budget"]`
   - `evidence`: sha256:1a91251e8d8bd1fd89f9a7245b87859958e0a1dbe9ec9ead922cd422a1ad1b29@Artifacts/evidence/HFS-C-0059/acceptance.yaml
 
+## 4. M1 — One-Host Laboratory
+
 - [x] `HFS-C-0102` Validate the dynamic BFS Master execution projection.
   - `kind`: validation
   - `change_class`: code-bearing
@@ -854,8 +880,6 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `acceptance`: the failed HFS-C-0104 v1 transition remains immutable; v2 records exact physical additions and deletions, pins the controller generator digest, charges zero product PLOC only for byte-reproducible acceptance-manifest and checklist/evidence/count/status output, continues counting executable registry payloads and every generator/input/template/test, recovers an orphan preparation without duplicate lineage, and passes the full controller and authority suites
   - `validation`: `["item-loc-budget"]`
   - `evidence`: sha256:d4080bb7ff1e681dd905b5915c711f3be964ac5dc3f236cedf64864c393ea3bd@Artifacts/evidence/HFS-C-0105/acceptance.yaml
-
-## 4. M1 — One-Host Laboratory
 
 - [x] `HFS-C-0001` Freeze the C++20 build and validation entry points.
   - `kind`: infrastructure
@@ -1156,18 +1180,6 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
   - `evidence`: sha256:3f44ae2069bdb5ca38b52ba8047e82150c64d6ff06fb06b58e9132e15f4e2593@Artifacts/evidence/HFS-C-0024/acceptance.yaml
 
-- [x] `HFS-C-0025` Enforce fully protected HOT records.
-  - `kind`: implementation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0003, HFS-C-0006, HFS-C-0068, HFS-C-0079]`
-  - `owned_paths`: `include/harnessfs/distributed/hot/**`, `src/distributed/hot/**`, `tests/cpp/distributed/hot/**`
-  - `deliverable`: topology-appropriate REP2/REP3 HOT records with all-member durable-receipt admission
-  - `acceptance`: across the frozen two-, three-, and four-node matrix, every applicable REP2/REP3 layout has a nonempty successful publish/read case after all required durable receipts; unavailable or under-policy PG/device sets fail explicitly, and no stale epoch or missing receipt can publish or silently lower replication
-  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
-  - `evidence`: sha256:1a33e27790b88c0b731862a321ce155198006bf78badc0d2e4c003b6ec419944@Artifacts/evidence/HFS-C-0025/acceptance.yaml
-
 - [x] `HFS-C-0026` Prove leader failover and minority self-fencing.
   - `kind`: implementation and validation
   - `change_class`: code-bearing
@@ -1181,6 +1193,8 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["fault","item-loc-budget"]`
   - `evidence`: sha256:f538ae0b3db1b13ce108890bbb9986c5dce5b1ae8729c089cc485a5774efd713@Artifacts/evidence/HFS-C-0026/acceptance.yaml
 
+## 5. M2 — Community Two-to-Four-Node HA
+
 - [x] `HFS-C-0027` Implement scrub, damage detection, and source verification.
   - `kind`: implementation
   - `change_class`: code-bearing
@@ -1192,8 +1206,6 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `acceptance`: healthy scrub makes bounded positive progress without mutation, every declared missing or corrupt shard is identified, unverified sources are rejected, and at least one valid source or exact non-repairable reason is produced for every frozen HOT/COLD loss case
   - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
   - `evidence`: sha256:56ebc3bf61474a0123de9bc37fdcd963b15846b30486f2153b48f5a7fbca7934@Artifacts/evidence/HFS-C-0027/acceptance.yaml
-
-## 5. M2 — Community Two-to-Four-Node HA
 
 - [x] `HFS-C-0028` Make destructive operations content-addressed and plan-first.
   - `kind`: implementation
@@ -1307,19 +1319,6 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["cpp-build","fault","item-loc-budget"]`
   - `evidence`: sha256:b081a32fbe3a1e4dde24900b73fe15cac25ff3ddaf96567963af94eb6ecc5d12@Artifacts/evidence/HFS-C-0037/acceptance.yaml
 
-- [x] `HFS-C-0038` Expose metrics and foreground-latency controls.
-  - `kind`: implementation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4550,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0018, HFS-C-0030, HFS-C-0082, HFS-C-0084]`
-  - `owned_paths`: `include/harnessfs/metrics/**`, `src/metrics/**`, `src/control/status/**`, `src/repair/throttle/**`, `tests/cpp/metrics/**`
-  - `deliverable`: workload, repair, reserve, amplification, and p99 observability with repair backoff
-  - `acceptance`: one-screen status and public metrics distinguish decodable, writable, and self-healing states, expose capacity/reserve/repair ETA/amplification and workload p50/p95/p99, and demonstrably back repair off before the frozen foreground p99 admission threshold is exceeded
-  - `registers_profiles`: `["metrics-integration"]`
-  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
-  - `evidence`: sha256:fca9d2141dd768f5723d47f9bcd664d0e2ffad18b38273eae42b3e8f7ea7672f@Artifacts/evidence/HFS-C-0038/acceptance.yaml
-
 - [x] `HFS-C-0039` Package a signed DEB and safe join workflow.
   - `kind`: packaging and implementation
   - `change_class`: code-bearing
@@ -1358,56 +1357,6 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["item-loc-budget"]`
   - `evidence`: sha256:706e29260726835eab2b34e79444126510e8467ca735a9cb0fcd54b8e8860162@Artifacts/evidence/HFS-C-0041/acceptance.yaml
 
-- [x] `HFS-C-0042` Implement FUSE-over-io_uring behind capability checks.
-  - `kind`: optimization
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"mixed","allowed":["c11","cpp20"],"artifact_role":"product","ffi":"c_abi:liburing_libfuse_syscall"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0012, HFS-C-0090]`
-  - `owned_paths`: `src/client/io_uring/**`, `src/client/fast_path_dispatch/HFS-C-0042.*`, `tests/cpp/client/io_uring/**`, `benchmarks/cases/HFS-C-0042/**`
-  - `deliverable`: supported-kernel fast path with one unchanged semantic implementation
-  - `acceptance`: unsupported stacks retain the verified `/dev/fuse` path and supported stacks pass correctness plus benchmark admission
-  - `validation`: `["cpp-build","posix","fault","benchmark","item-loc-budget"]`
-  - `evidence`: sha256:45a359501a17fb243600062aa5b817014befb946d5901de95bda8a53ee5710a3@Artifacts/evidence/HFS-C-0042/acceptance.yaml
-
-## 6. M3 — Community Production Product
-
-- [x] `HFS-C-0043` Implement immutable local-NVMe passthrough.
-  - `kind`: optimization
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"mixed","allowed":["c11","cpp20"],"artifact_role":"product","ffi":"c_abi:libfuse_syscall"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0012, HFS-C-0090]`
-  - `owned_paths`: `src/client/passthrough/**`, `src/client/fast_path_dispatch/HFS-C-0043.*`, `tests/cpp/client/passthrough/**`, `benchmarks/cases/HFS-C-0043/**`
-  - `deliverable`: read-only passthrough for complete immutable locally materialized generations
-  - `acceptance`: an eligible immutable generation uses the faster path and remains byte-identical; recall, generation change, and process failure revoke access before stale data can be served
-  - `validation`: `["posix","fault","benchmark","item-loc-budget"]`
-  - `evidence`: sha256:13f386d8f7ca184bea6265c2f937d635e3b5dbe33fcb138e6d626ac4aa0f88f8@Artifacts/evidence/HFS-C-0043/acceptance.yaml
-
-- [x] `HFS-C-0044` Implement adaptive hedged reads.
-  - `kind`: optimization
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4100,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0025, HFS-C-0090]`
-  - `owned_paths`: `src/client/hedged_read/**`, `src/client/fast_path_dispatch/HFS-C-0044.*`, `tests/cpp/client/hedged_read/**`, `benchmarks/cases/HFS-C-0044/**`
-  - `deliverable`: bounded duplicate reads selecting the fastest verified HOT replica or valid COLD shard set
-  - `acceptance`: the policy improves tail latency without returning unverified data or exceeding its amplification budget
-  - `validation`: `["cpp-unit","fault","benchmark","item-loc-budget"]`
-  - `evidence`: sha256:14fc871ed7cefc3eaea8c98c710980bde694777ca077548c2cc9d7760edab05f@Artifacts/evidence/HFS-C-0044/acceptance.yaml
-
-- [x] `HFS-C-0045` Measure and hand off future Enterprise fast-path candidates.
-  - `kind`: measured decision
-  - `change_class`: non-code
-  - `technology`: `{"primary":"not_applicable","allowed":[],"artifact_role":"decision_record","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1900,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0042, HFS-C-0043, HFS-C-0044, HFS-C-0090]`
-  - `owned_paths`: `Docs/decisions/fast_paths/**`, `Artifacts/evidence/HFS-C-0045/**`
-  - `deliverable`: public measurement dossier handing RDMA, SPDK, and kernel-front-end candidates to the Enterprise phase; no candidate is admitted to Community
-  - `acceptance`: every candidate has a public profile showing whether TCP, NVMe, FUSE, CPU, or copying is the measured bottleneck, a quantified benefit ceiling, correctness/security risk, and maintenance cost; all three remain explicit Community deferrals and only their immutable evidence digests may be handed to Enterprise for a later private implement-or-defer decision, while this item authorizes no Community code, allocates no ID, and edits neither phase DAG
-  - `validation`: `["benchmark","item-loc-budget"]`
-  - `evidence`: sha256:a9a2d62ec3a808ddb80cb9ae37429a5885e14a8a39ce91c1ef8005fd1d437cb3@Artifacts/evidence/HFS-C-0045/acceptance.yaml
-
 - [x] `HFS-C-0063` Model namespace and inode/dentry semantics.
   - `kind`: implementation and validation
   - `change_class`: code-bearing
@@ -1419,6 +1368,8 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `acceptance`: nonempty histories cover every declared namespace operation and deterministically expose the documented success, stale, conflict, and retry results
   - `validation`: `["rust-build","rust-unit","item-loc-budget"]`
   - `evidence`: sha256:772b1823987414fa763384400cdb75221fa57dda857fea9f18468f2c6534bad0@Artifacts/evidence/HFS-C-0063/acceptance.yaml
+
+## 6. M3 — Community Production Product
 
 - [x] `HFS-C-0064` Model sessions, request deduplication, and fencing.
   - `kind`: implementation and validation
@@ -1593,6 +1544,56 @@ The checklist item slots are a dynamic BFS execution projection owned only by th
   - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
   - `evidence`: sha256:20cd6c4686d6e57eef939e4b2cbc1b3e02a4b793adb96ff7426c9ce7d70f944e@Artifacts/evidence/HFS-C-0077/acceptance.yaml
 
+- [x] `HFS-C-0078` Implement scoped capability tokens and authorization.
+  - `kind`: implementation
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":3900,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0024]`
+  - `owned_paths`: `include/harnessfs/capability/token/**`, `include/harnessfs/capability/authorization/**`, `src/capability/token/**`, `src/capability/authorization/**`, `tests/cpp/capability/token/**`, `tests/cpp/capability/authorization/**`
+  - `deliverable`: signed term/session/object/operation-scoped capability tokens with bounded lifetime and default-deny authorization
+  - `acceptance`: nonempty allow cases authorize only their frozen identity, object, operation, term, session, and lifetime; alteration, widening, replay outside scope, expiry, unknown issuer, and malformed encoding fail without mutation or information-bearing fallback
+  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
+  - `evidence`: sha256:eb5f545b3c69faf24fd93f011f27e740deb57f99f8ca7c6abf47238099b1f94b@Artifacts/evidence/HFS-C-0078/acceptance.yaml
+
+- [x] `HFS-C-0079` Enforce write epochs, callback loss, and minority fencing.
+  - `kind`: implementation and validation
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product_and_test","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0023, HFS-C-0078]`
+  - `owned_paths`: `include/harnessfs/capability/fencing/**`, `src/capability/fencing/**`, `tests/cpp/capability/fencing/**`, `tests/fault/fencing/**`
+  - `deliverable`: exclusive Raft-committed write epochs and fail-closed fencing for stale terms, sessions, callbacks, credentials, and minority partitions
+  - `acceptance`: a valid epoch makes positive write, repair, deletion, and publication progress; stale term/session/epoch credentials, lost callbacks, expired capability tokens, and minority partitions authorize no cached read requiring recall and no mutation, including after reconnect or delayed message delivery
+  - `registers_profiles`: `["fencing-fault"]`
+  - `validation`: `["cpp-build","cpp-unit","Raft-fault","session-model","item-loc-budget"]`
+  - `evidence`: sha256:8a521ec80dd872814fe7cd0bec9454a97bcda8211ccc52d5f99ae50429a52e8f@Artifacts/evidence/HFS-C-0079/acceptance.yaml
+
+- [x] `HFS-C-0080` Enforce fully protected Community COLD layouts.
+  - `kind`: implementation and validation
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product_and_test","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0006, HFS-C-0025]`
+  - `owned_paths`: `include/harnessfs/distributed/cold/**`, `src/distributed/cold/**`, `tests/cpp/distributed/cold/**`, `tests/fault/distributed_layout/**`
+  - `deliverable`: fixed Community `2+1`, `3+1`, and `2+2` records with exact geometry, distinct-node placement, receipt, readability, and writability contracts
+  - `acceptance`: every applicable COLD geometry has a nonempty successful publish/read case after all required durable receipts and exhausts its declared loss matrix; unavailable geometries fail explicitly, and no under-policy or stale-epoch shard set can publish, reconstruct unverified bytes, or silently lower parity
+  - `registers_profiles`: `["distributed-layout"]`
+  - `validation`: `["cpp-build","cpp-unit","codec-property","placement-property","fencing-fault","item-loc-budget"]`
+  - `evidence`: sha256:e71366136ef9a58a8778931ade2b274347408b75d23465282451135e8c707057@Artifacts/evidence/HFS-C-0080/acceptance.yaml
+
+- [x] `HFS-C-0081` Implement bounded reconstruction and restart-safe repair progress.
+  - `kind`: implementation
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0027, HFS-C-0080]`
+  - `owned_paths`: `include/harnessfs/repair/reconstruction/**`, `include/harnessfs/repair/scheduler/**`, `src/repair/reconstruction/**`, `src/repair/scheduler/**`, `tests/cpp/repair/reconstruction/**`, `tests/cpp/repair/scheduler/**`
+  - `deliverable`: checksum-verified reconstruction with explicit byte/IO/concurrency limits, durable progress, and idempotent daemon/leader restart
+  - `acceptance`: every repairable HOT/COLD loss case reconstructs the original BLAKE3 root, respects frozen rate and reserve ceilings, advances under available resources, and resumes without duplicated or skipped work after interruption; unrepairable cases stop safely with exact cause
+  - `validation`: `["cpp-build","cpp-unit","codec-property","repair-flow-property","item-loc-budget"]`
+  - `evidence`: sha256:492f9fe43a4a1e1c88ba00f10481b792ba452f7f38e110eb569a68e49714bc60@Artifacts/evidence/HFS-C-0081/acceptance.yaml
+
 ## 7. M4 — Publicly Measured Community Fast Path
 
 Community benchmark contract:
@@ -1662,56 +1663,6 @@ Community benchmark contract:
   p50/p95/p99, throughput, amplification, repair progress, analysis code, and
   a content-addressed retrieval manifest.
 
-- [x] `HFS-C-0078` Implement scoped capability tokens and authorization.
-  - `kind`: implementation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":3900,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0024]`
-  - `owned_paths`: `include/harnessfs/capability/token/**`, `include/harnessfs/capability/authorization/**`, `src/capability/token/**`, `src/capability/authorization/**`, `tests/cpp/capability/token/**`, `tests/cpp/capability/authorization/**`
-  - `deliverable`: signed term/session/object/operation-scoped capability tokens with bounded lifetime and default-deny authorization
-  - `acceptance`: nonempty allow cases authorize only their frozen identity, object, operation, term, session, and lifetime; alteration, widening, replay outside scope, expiry, unknown issuer, and malformed encoding fail without mutation or information-bearing fallback
-  - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
-  - `evidence`: sha256:eb5f545b3c69faf24fd93f011f27e740deb57f99f8ca7c6abf47238099b1f94b@Artifacts/evidence/HFS-C-0078/acceptance.yaml
-
-- [x] `HFS-C-0079` Enforce write epochs, callback loss, and minority fencing.
-  - `kind`: implementation and validation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product_and_test","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4200,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0023, HFS-C-0078]`
-  - `owned_paths`: `include/harnessfs/capability/fencing/**`, `src/capability/fencing/**`, `tests/cpp/capability/fencing/**`, `tests/fault/fencing/**`
-  - `deliverable`: exclusive Raft-committed write epochs and fail-closed fencing for stale terms, sessions, callbacks, credentials, and minority partitions
-  - `acceptance`: a valid epoch makes positive write, repair, deletion, and publication progress; stale term/session/epoch credentials, lost callbacks, expired capability tokens, and minority partitions authorize no cached read requiring recall and no mutation, including after reconnect or delayed message delivery
-  - `registers_profiles`: `["fencing-fault"]`
-  - `validation`: `["cpp-build","cpp-unit","Raft-fault","session-model","item-loc-budget"]`
-  - `evidence`: sha256:8a521ec80dd872814fe7cd0bec9454a97bcda8211ccc52d5f99ae50429a52e8f@Artifacts/evidence/HFS-C-0079/acceptance.yaml
-
-- [x] `HFS-C-0080` Enforce fully protected Community COLD layouts.
-  - `kind`: implementation and validation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product_and_test","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0006, HFS-C-0025]`
-  - `owned_paths`: `include/harnessfs/distributed/cold/**`, `src/distributed/cold/**`, `tests/cpp/distributed/cold/**`, `tests/fault/distributed_layout/**`
-  - `deliverable`: fixed Community `2+1`, `3+1`, and `2+2` records with exact geometry, distinct-node placement, receipt, readability, and writability contracts
-  - `acceptance`: every applicable COLD geometry has a nonempty successful publish/read case after all required durable receipts and exhausts its declared loss matrix; unavailable geometries fail explicitly, and no under-policy or stale-epoch shard set can publish, reconstruct unverified bytes, or silently lower parity
-  - `registers_profiles`: `["distributed-layout"]`
-  - `validation`: `["cpp-build","cpp-unit","codec-property","placement-property","fencing-fault","item-loc-budget"]`
-  - `evidence`: sha256:e71366136ef9a58a8778931ade2b274347408b75d23465282451135e8c707057@Artifacts/evidence/HFS-C-0080/acceptance.yaml
-
-- [x] `HFS-C-0081` Implement bounded reconstruction and restart-safe repair progress.
-  - `kind`: implementation
-  - `change_class`: code-bearing
-  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
-  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4300,"max_exclusive":5000}`
-  - `depends_on`: `[HFS-C-0027, HFS-C-0080]`
-  - `owned_paths`: `include/harnessfs/repair/reconstruction/**`, `include/harnessfs/repair/scheduler/**`, `src/repair/reconstruction/**`, `src/repair/scheduler/**`, `tests/cpp/repair/reconstruction/**`, `tests/cpp/repair/scheduler/**`
-  - `deliverable`: checksum-verified reconstruction with explicit byte/IO/concurrency limits, durable progress, and idempotent daemon/leader restart
-  - `acceptance`: every repairable HOT/COLD loss case reconstructs the original BLAKE3 root, respects frozen rate and reserve ceilings, advances under available resources, and resumes without duplicated or skipped work after interruption; unrepairable cases stop safely with exact cause
-  - `validation`: `["cpp-build","cpp-unit","codec-property","repair-flow-property","item-loc-budget"]`
-  - `evidence`: sha256:492f9fe43a4a1e1c88ba00f10481b792ba452f7f38e110eb569a68e49714bc60@Artifacts/evidence/HFS-C-0081/acceptance.yaml
-
 - [x] `HFS-C-0082` Implement identity-safe replacement and policy restoration.
   - `kind`: implementation and validation
   - `change_class`: code-bearing
@@ -1774,13 +1725,6 @@ Community benchmark contract:
   - `validation`: `["cpp-build","cpp-unit","item-loc-budget"]`
   - `evidence`: sha256:2918860eff68bc3f441004a2427e56beda087c2c14312902ef4d71f3da4315c2@Artifacts/evidence/HFS-C-0086/acceptance.yaml
 
-## 8. Release Acceptance Gates
-
-These nodes operationalize the normative requirements in
-[Design §12](HarnessFS_Design_Specification.md#12-release-gates). The design
-text owns what must be proven; these checklist nodes alone own its execution
-state and evidence.
-
 - [x] `HFS-C-0087` Restore and fence an empty replacement cluster.
   - `kind`: implementation and validation
   - `change_class`: code-bearing
@@ -1830,6 +1774,13 @@ state and evidence.
   - `registers_profiles`: `["extension-control-spi"]`
   - `validation`: `["cpp-build","cpp-unit","placement-property","metrics-integration","item-loc-budget"]`
   - `evidence`: sha256:2f64cd63ea0570c083463a4ac7319a032fe14492c2cfd6d3e6193d4fee38e8a5@Artifacts/evidence/HFS-C-0094/acceptance.yaml
+
+## 8. Release Acceptance Gates
+
+These nodes operationalize the normative requirements in
+[Design §12](HarnessFS_Design_Specification.md#12-release-gates). The design
+text owns what must be proven; these checklist nodes alone own its execution
+state and evidence.
 
 - [x] `HFS-C-0095` Freeze bounded data-I/O, verified-read, and EC extension hooks.
   - `kind`: specification and implementation
@@ -1943,7 +1894,43 @@ state and evidence.
   - `validation`: `["cpp-build","cpp-unit","mount-smoke","one-host-deployment","posix","item-loc-budget"]`
   - `evidence`: sha256:4136b06c274b3a7059136255062930e88a9189e8f2c593e60fe5f69715d3ff53@Artifacts/evidence/HFS-C-0104/acceptance.yaml
 
-- [_] `HFS-C-0054` Run representative harness A/B comparisons.
+- [ ] `HFS-C-0044` Implement adaptive hedged reads.
+  - `kind`: optimization
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"cpp20","allowed":["cpp20"],"artifact_role":"product","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":4100,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0025, HFS-C-0090]`
+  - `owned_paths`: `src/client/hedged_read/**`, `src/client/fast_path_dispatch/HFS-C-0044.*`, `tests/cpp/client/hedged_read/**`, `benchmarks/cases/HFS-C-0044/**`
+  - `deliverable`: bounded duplicate reads selecting the fastest verified HOT replica or valid COLD shard set
+  - `acceptance`: the policy improves tail latency without returning unverified data or exceeding its amplification budget
+  - `validation`: `["cpp-unit","fault","benchmark","item-loc-budget"]`
+  - `evidence`: pending
+
+- [ ] `HFS-C-0045` Measure and hand off future Enterprise fast-path candidates.
+  - `kind`: measured decision
+  - `change_class`: non-code
+  - `technology`: `{"primary":"not_applicable","allowed":[],"artifact_role":"decision_record","ffi":"none"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1900,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0042, HFS-C-0043, HFS-C-0044, HFS-C-0090]`
+  - `owned_paths`: `Docs/decisions/fast_paths/**`, `Artifacts/evidence/HFS-C-0045/**`
+  - `deliverable`: public measurement dossier handing RDMA, SPDK, and kernel-front-end candidates to the Enterprise phase; no candidate is admitted to Community
+  - `acceptance`: every candidate has a public profile showing whether TCP, NVMe, FUSE, CPU, or copying is the measured bottleneck, a quantified benefit ceiling, correctness/security risk, and maintenance cost; all three remain explicit Community deferrals and only their immutable evidence digests may be handed to Enterprise for a later private implement-or-defer decision, while this item authorizes no Community code, allocates no ID, and edits neither phase DAG
+  - `validation`: `["benchmark","item-loc-budget"]`
+  - `evidence`: pending
+
+- [ ] `HFS-C-0046` Accept the M4 measured-fast-path gate.
+  - `kind`: milestone gate
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"mixed","allowed":["cpp20","rust"],"artifact_role":"integration_test","ffi":"file_manifest"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1900,"max_exclusive":5000}`
+  - `depends_on`: `[HFS-C-0042, HFS-C-0043, HFS-C-0044, HFS-C-0045]`
+  - `owned_paths`: `tests/acceptance/m4/**`, `Artifacts/evidence/HFS-C-0046/**`
+  - `deliverable`: integrated Community optimization acceptance and evidence-backed optional-path deferral manifest
+  - `acceptance`: each of io_uring, immutable local-NVMe passthrough, and adaptive hedged reads has a nonempty eligible success path with a statistically demonstrated improvement in at least one preregistered real workload or tail metric, no release-threshold regression elsewhere, and the complete POSIX/failure/security matrix plus single semantic implementation preserved; all optional-path decisions are bounded by `HFS-C-0045`
+  - `validation`: `["cpp-build","cpp-unit","posix","fault","benchmark","item-loc-budget"]`
+  - `evidence`: pending
+
+- [ ] `HFS-C-0054` Run representative harness A/B comparisons.
   - `kind`: release gate
   - `change_class`: code-bearing
   - `technology`: `{"primary":"rust","allowed":["rust"],"artifact_role":"benchmark_validation","ffi":"file_evidence"}`
@@ -1954,7 +1941,20 @@ state and evidence.
   - `deliverable`: complete public Git/archive/build/dataset and microbenchmark A/B report against local NVMe, NFSv4.2, BeeGFS, and CephFS
   - `acceptance`: every preregistered Community benchmark-contract cell and repetition is present or carries a preregistered machine-evaluated failure, all outputs verify, configurations and raw evidence are public, the disclosed composite/floor gates pass, every advertised superiority statement has its complete paired 95% confidence interval beyond the 5% practical-advantage boundary, ties/inconclusive results/regressions are published, and local NVMe remains a labeled ceiling rather than a false durability-equivalent win
   - `validation`: `["benchmark","item-loc-budget"]`
-  - `evidence`: self_tested:sha256:51145b96332f48f16e2d00302edbd72c5215b1a3918fbf4dca8fbc066f44601d@Artifacts/handoffs/HFS-C-0054/hfs-c-0054-1786656485-c5f84848d7/attempt-004/handoff.json
+  - `evidence`: pending
+
+- [ ] `HFS-C-0055` Publish the full performance and repair matrix.
+  - `kind`: release gate
+  - `change_class`: code-bearing
+  - `technology`: `{"primary":"rust","allowed":["rust"],"artifact_role":"benchmark_validation","ffi":"file_evidence"}`
+  - `loc_budget`: `{"metric":"canonical_handwritten_delta_ploc_v1","planned_max":1950,"max_exclusive":5000}`
+  - `design_ref`: §12.1 gate 11
+  - `depends_on`: `[HFS-C-0038, HFS-C-0046, HFS-C-0090]`
+  - `owned_paths`: `tests/release/HFS-C-0055/**`, `Artifacts/evidence/HFS-C-0055/**`
+  - `deliverable`: public environment-qualified two-to-four-node performance, resource, and repair matrix
+  - `acceptance`: for every preregistered healthy/repair and cold/warm Community cell, public evidence reports p50/p95/p99, throughput, CPU cycles/byte, memory, network bytes/logical byte, EC amplification, repair progress and rebuild time, foreground latency during repair, and exact readable/writable/self-healing state; all applicable Design §6 and Community benchmark-contract thresholds pass, and any missing cell, hidden failed run, or unmet threshold blocks `[x]`
+  - `validation`: `["benchmark","item-loc-budget"]`
+  - `evidence`: pending
 
 - [ ] `HFS-C-0062` Independently audit benchmark completeness and anti-cherry-picking.
   - `kind`: release gate

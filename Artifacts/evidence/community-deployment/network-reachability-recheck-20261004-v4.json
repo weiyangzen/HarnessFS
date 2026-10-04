@@ -1,0 +1,117 @@
+{
+  "schema_version": "harnessfs.community-node21-reachability.v4",
+  "observed_at": "2026-10-03T21:30:16.566490Z",
+  "target": {
+    "ipv4": "192.168.50.21",
+    "known_mac": "58:47:ca:77:81:36",
+    "known_ipv6": "fe80::5a47:caff:fe77:8136"
+  },
+  "cluster_observers": [
+    {
+      "observer": "192.168.50.220",
+      "checks": {
+        "hostname": {
+          "exit_code": 0,
+          "stdout": "sansha-MotherBoard-Series\n",
+          "stderr": ""
+        },
+        "neighbor_v4": {
+          "exit_code": 0,
+          "stdout": "192.168.50.21 dev enp4s0 FAILED \n",
+          "stderr": ""
+        },
+        "neighbor_v6": {
+          "exit_code": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        "ping": {
+          "exit_code": 1,
+          "stdout": "PING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2068ms\n\n",
+          "stderr": ""
+        },
+        "ssh_port": {
+          "exit_code": 124,
+          "stdout": "",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "observer": "192.168.50.168",
+      "checks": {
+        "hostname": {
+          "exit_code": 0,
+          "stdout": "sansha-Default-string\n",
+          "stderr": ""
+        },
+        "neighbor_v4": {
+          "exit_code": 0,
+          "stdout": "192.168.50.21 dev enp3s0 FAILED \n",
+          "stderr": ""
+        },
+        "neighbor_v6": {
+          "exit_code": 0,
+          "stdout": "fe80::5a47:caff:fe77:8136 dev enp3s0 FAILED \n",
+          "stderr": ""
+        },
+        "ping": {
+          "exit_code": 1,
+          "stdout": "PING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2081ms\n\n",
+          "stderr": ""
+        },
+        "ssh_port": {
+          "exit_code": 124,
+          "stdout": "",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "observer": "192.168.50.38",
+      "checks": {
+        "hostname": {
+          "exit_code": 0,
+          "stdout": "sansha-DeskMini-Series\n",
+          "stderr": ""
+        },
+        "neighbor_v4": {
+          "exit_code": 0,
+          "stdout": "192.168.50.21 dev enp3s0 FAILED \n",
+          "stderr": ""
+        },
+        "neighbor_v6": {
+          "exit_code": 0,
+          "stdout": "fe80::5a47:caff:fe77:8136 dev enp3s0 FAILED \n",
+          "stderr": ""
+        },
+        "ping": {
+          "exit_code": 1,
+          "stdout": "PING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2083ms\n\n",
+          "stderr": ""
+        },
+        "ssh_port": {
+          "exit_code": 124,
+          "stdout": "",
+          "stderr": ""
+        }
+      }
+    }
+  ],
+  "local_neighbor_observation": {
+    "neighbor_v4": {
+      "exit_code": 0,
+      "stdout": "192.168.50.21 dev enp4s0 FAILED \n",
+      "stderr": ""
+    },
+    "neighbor_v6": {
+      "exit_code": 0,
+      "stdout": "fe80::5a47:caff:fe77:8136 dev enp4s0 FAILED \n",
+      "stderr": ""
+    },
+    "ping": null
+  },
+  "conclusion": "All three reachable HarnessFS members independently fail to resolve, ping, or open SSH to 192.168.50.21; the target is absent from their neighbor observations. Password authentication was not reached because the network path is unavailable.",
+  "verified_unreachable": true,
+  "next_required_external_change": "restore target power/link or provide a reachable address"
+}

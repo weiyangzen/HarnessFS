@@ -1,0 +1,119 @@
+{
+  "schema_version": "harnessfs.final-four-node-audit.v1",
+  "recorded_at": "2026-10-03T18:33:54.108459+00:00",
+  "scope": "current operator state; diagnostic evidence, not release acceptance",
+  "source_head": "180556c2c2cf058f5bd00f86569b2d1edab70d28",
+  "build_binaries": {
+    "hfs": "b4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811",
+    "hfsd": "db6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434"
+  },
+  "reachable_hosts": {
+    "192.168.50.220": {
+      "runtime": {
+        "exit_code": 0,
+        "stdout": "2206061 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+        "stderr": ""
+      },
+      "device": {
+        "exit_code": 0,
+        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-220.img 1099511627776\n",
+        "stderr": ""
+      },
+      "binaries": {
+        "exit_code": 0,
+        "stdout": "b4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      },
+      "binaries_current": {
+        "exit_code": 0,
+        "stdout": "e83dbe16edd594513427725e1ad1403cde5f44816a625bbee6c4aa866b465023  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      }
+    },
+    "192.168.50.168": {
+      "runtime": {
+        "exit_code": 0,
+        "stdout": " 914878 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+        "stderr": ""
+      },
+      "device": {
+        "exit_code": 0,
+        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-168.img 1099511627776\n",
+        "stderr": ""
+      },
+      "binaries": {
+        "exit_code": 0,
+        "stdout": "b4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      },
+      "binaries_current": {
+        "exit_code": 0,
+        "stdout": "e83dbe16edd594513427725e1ad1403cde5f44816a625bbee6c4aa866b465023  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      }
+    },
+    "192.168.50.38": {
+      "runtime": {
+        "exit_code": 0,
+        "stdout": "1852995 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+        "stderr": ""
+      },
+      "device": {
+        "exit_code": 0,
+        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-38.img 1099511627776\n",
+        "stderr": ""
+      },
+      "binaries": {
+        "exit_code": 0,
+        "stdout": "b4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      },
+      "binaries_current": {
+        "exit_code": 0,
+        "stdout": "e83dbe16edd594513427725e1ad1403cde5f44816a625bbee6c4aa866b465023  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n",
+        "stderr": ""
+      }
+    }
+  },
+  "host_21": {
+    "known_mac": "58:47:ca:77:81:36",
+    "probes": {
+      "local": {
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+      },
+      "192.168.50.220": {
+        "exit_code": 1,
+        "stdout": "192.168.50.21 dev enp4s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stderr": ""
+      },
+      "192.168.50.168": {
+        "exit_code": 1,
+        "stdout": "192.168.50.21 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stderr": ""
+      },
+      "192.168.50.38": {
+        "exit_code": 1,
+        "stdout": "192.168.50.21 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stderr": ""
+      }
+    },
+    "reachable": false
+  },
+  "source_call_chain": [
+    "src/daemon/core/main.cc: mount_client calls one_host::open_model(device, cluster)",
+    "src/one_host/assembly.cc: DurableModel stores namespace/data in one local device snapshot",
+    "src/daemon/core/main.cc: default daemon uses echo_dispatcher and no storage RPC listener",
+    "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc: bootstrap endpoint mutates membership/device formatting only"
+  ],
+  "conclusions": {
+    "three_node_control_plane": true,
+    "three_node_local_durability": true,
+    "shared_cross_host_namespace": false,
+    "distributed_raid_data_path": false,
+    "host_21_configured": false,
+    "blueprint_release_complete": false
+  },
+  "remaining_external_blocker": "192.168.50.21 is absent from ARP and SSH from all currently reachable LAN members; Tailscale has no peer for 192.168.50.21."
+}

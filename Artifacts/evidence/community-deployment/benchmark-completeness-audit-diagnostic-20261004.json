@@ -1,0 +1,129 @@
+{
+  "schema_version": "harnessfs.community-benchmark-independent-audit-diagnostic.v1",
+  "audited_at": "2026-10-03T22:02:13.825198Z",
+  "source_artifacts": [
+    "benchmarks/protocol/community-preregistration.v1.json",
+    "Artifacts/evidence/HFS-C-0054/run-preregistration.json",
+    "Artifacts/evidence/HFS-C-0054/matrix-manifest.json",
+    "Artifacts/evidence/HFS-C-0054/acceptance.yaml"
+  ],
+  "checks": {
+    "manifest_sha256": "312fd426e0973c96e301f5fa122ddf3e1fd98a03619d34995fed22604b9acd01",
+    "protocol_sha256": "16e1486b0910d560c48fd3fbef78fc7c84eb0209184f5745dcce51ce3df6a4c7",
+    "run_preregistration_sha256": "3a07855772d8130ff3b53a356cee78a20a91e0654fc66d2bdf932a47571fb1ac",
+    "required_cell_count_matches": true,
+    "cell_ids_unique": true,
+    "axis_order_exact": true,
+    "observed_axes": {
+      "topology": [
+        "community-2-storage",
+        "community-3-storage",
+        "community-4-storage"
+      ],
+      "system": [
+        "beegfs",
+        "cephfs",
+        "harnessfs-community",
+        "local-nvme",
+        "nfsv4.2"
+      ],
+      "workload": [
+        "archive-extract",
+        "artifact-publication",
+        "checkout-build-loop",
+        "git-checkout",
+        "git-clone",
+        "git-fetch",
+        "git-status",
+        "metadata-create-unlink",
+        "metadata-getattr",
+        "metadata-lookup",
+        "metadata-rename",
+        "random-4k-read",
+        "random-4k-write",
+        "sequential-read",
+        "sequential-write",
+        "tree-walk"
+      ],
+      "cache_state": [
+        "cold",
+        "warm"
+      ],
+      "condition": [
+        "healthy",
+        "one-storage-failure",
+        "repair",
+        "scrub"
+      ]
+    },
+    "required_axes": {
+      "topology": [
+        "community-2-storage",
+        "community-3-storage",
+        "community-4-storage"
+      ],
+      "system": [
+        "beegfs",
+        "cephfs",
+        "harnessfs-community",
+        "local-nvme",
+        "nfsv4.2"
+      ],
+      "workload": [
+        "archive-extract",
+        "artifact-publication",
+        "checkout-build-loop",
+        "git-checkout",
+        "git-clone",
+        "git-fetch",
+        "git-status",
+        "metadata-create-unlink",
+        "metadata-getattr",
+        "metadata-lookup",
+        "metadata-rename",
+        "random-4k-read",
+        "random-4k-write",
+        "sequential-read",
+        "sequential-write",
+        "tree-walk"
+      ],
+      "cache_state": [
+        "cold",
+        "warm"
+      ],
+      "condition": [
+        "healthy",
+        "one-storage-failure",
+        "repair",
+        "scrub"
+      ]
+    },
+    "all_rows_machine_failed": true,
+    "all_failed_rows_have_reason": true,
+    "imputation_forbidden": true,
+    "failed_repetition_replacement_forbidden": true,
+    "release_acceptance_satisfied": false,
+    "release_decision": "incomplete_release_gate",
+    "placeholder_fixture_digests_present": true,
+    "unsupported_for_release": true,
+    "full_cartesian_coverage_exact": true,
+    "missing_cell_count": 0,
+    "unexpected_cell_count": 0,
+    "axes_match_exact": true,
+    "required_runs_independently_derived": 26040,
+    "run_count_declaration_matches": true,
+    "fault_identity_inventory_matches": true,
+    "individual_raw_run_records_available": false,
+    "fault_schedule_covers_all_required_identities": false
+  },
+  "disposition": "diagnostic_only_incomplete_release_gate",
+  "acceptance_satisfied": false,
+  "scope": "Local read-only diagnostic of Cartesian cell declarations, repetition counts and failed dispositions. This is not an independent implementation/environment, signed audit, raw-run audit, statistical recomputation, or HFS-C-0062 acceptance.",
+  "blocking_reasons": [
+    "No individual raw run evidence; the inventory only declares a total",
+    "Fixture preregistration has placeholder digests and a fault schedule omitting required identities",
+    "No functioning built-in cross-host HarnessFS namespace/data path has been proved",
+    "192.168.50.21 remains unreachable; its precise physical port and outage cause are unproven",
+    "BeeGFS tools and configured CephFS cluster are absent from available hosts"
+  ]
+}
