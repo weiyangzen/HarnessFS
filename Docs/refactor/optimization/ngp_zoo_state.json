@@ -16,14 +16,117 @@
     "catastrophe_tol": 0.4
   },
   "anchor_sha": "dd615a8d8fa084692b495fe4593b10abfce5b02b",
-  "round": 0,
-  "best_leader_id": null,
-  "best_score": null,
+  "round": 1,
+  "best_leader_id": "r1_good_three_tier_occam",
+  "best_score": 82.0,
   "subprime_overtakes": 0,
-  "pool": [],
-  "inhibited_lineages": {},
+  "pool": [
+    {
+      "id": "r1_good_three_tier_occam",
+      "role": "good",
+      "lineage": "three_tier_occam_stack",
+      "mechanism": "three_tier_master_platform_4leaf_occam_factoring",
+      "tags": [
+        "architecture",
+        "occam",
+        "platform",
+        "dag_ordered"
+      ],
+      "score": 82.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 1.132277,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "r1_good_dual_key_versioning",
+      "role": "good",
+      "lineage": "dual_key_version_dag",
+      "mechanism": "monotonic_gen_plus_blake3_version_dag_hfmb_v2_hfsgcp_v2",
+      "tags": [
+        "versioning",
+        "cow",
+        "gc",
+        "merkle"
+      ],
+      "score": 80.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 0.452911,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "r1_good_vertical_waves",
+      "role": "good",
+      "lineage": "vertical_wave_slice",
+      "mechanism": "w0_stop_bleeding_to_w5_real_jepsen_vertical_waves",
+      "tags": [
+        "ha",
+        "security",
+        "wiring",
+        "waves"
+      ],
+      "score": 79.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 0.0,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "r1_weird_agent_branching_rocksdb",
+      "role": "weird",
+      "lineage": "agent_native_cow_branching_materializer",
+      "mechanism": "lazy_cow_workspace_tree_plus_rocksdb_mvcc_plus_live_rust_model_oracle",
+      "tags": [
+        "agent_ergonomics",
+        "versioning",
+        "rocksdb",
+        "formal_trace"
+      ],
+      "score": 76.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2,
+      "round_added": 1,
+      "origin_role": "weird",
+      "advantage": -1.585188,
+      "step_mult": 1.0,
+      "status": "weird_trial"
+    }
+  ],
+  "inhibited_lineages": {
+    "incremental_onehost_defer_shims": {
+      "round": 1,
+      "candidate_id": "r1_bad_onehost_shims",
+      "score": 21.0,
+      "advantage": 0.0,
+      "reason": "preserves 128 MiB cap, static-constructor listener, DEFER sprawl, and >5000 LOC monoliths"
+    }
+  },
   "last_contrastive_hint": {
-    "push_toward": [],
-    "push_away_from": []
+    "push_toward": [
+      "monotonic_gen_plus_blake3_version_dag_hfmb_v2_hfsgcp_v2",
+      "three_tier_master_platform_4leaf_occam_factoring",
+      "w0_stop_bleeding_to_w5_real_jepsen_vertical_waves"
+    ],
+    "push_away_from": [
+      "keep_onehost_128mb_defer_task_dirs_unsplit_monoliths"
+    ]
   }
 }

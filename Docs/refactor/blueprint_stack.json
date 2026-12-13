@@ -1,0 +1,78 @@
+{
+  "schema_version": "b3ehive-blueprint-stack/v1",
+  "stack_id": "harnessfs-v2-refactor",
+  "owned_paths_policy": "dag_ordered",
+  "budget_enforcement": "empirical",
+  "min_loc_per_learn_file": 60,
+  "default_budget_loc_cap": 5000,
+  "max_owned_prefixes_per_item": 8,
+  "layers": ["L0", "L1", "L2", "L3", "L4", "L5"],
+  "blueprints": [
+    {
+      "blueprint_id": "top",
+      "role": "master",
+      "path": "Docs/refactor/00_Master_Refactor_Blueprint.md",
+      "gantt": "Docs/refactor/00_Master_Refactor_Gantt.md",
+      "stable_id_pattern": "^M-\\d{3}$"
+    },
+    {
+      "blueprint_id": "plt",
+      "role": "platform",
+      "path": "Docs/refactor/01_Platform_Foundation_Blueprint.md",
+      "gantt": "Docs/refactor/01_Platform_Foundation_Gantt.md",
+      "stable_id_pattern": "^PLT-\\d{3}$"
+    },
+    {
+      "blueprint_id": "ha",
+      "role": "leaf",
+      "path": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md",
+      "gantt": "Docs/refactor/02_HA_Distributed_Storage_Gantt.md",
+      "stable_id_pattern": "^HA-\\d{3}$"
+    },
+    {
+      "blueprint_id": "perf",
+      "role": "leaf",
+      "path": "Docs/refactor/03_Performance_FastPath_Blueprint.md",
+      "gantt": "Docs/refactor/03_Performance_FastPath_Gantt.md",
+      "stable_id_pattern": "^PERF-\\d{3}$"
+    },
+    {
+      "blueprint_id": "sec",
+      "role": "leaf",
+      "path": "Docs/refactor/04_Security_Hardening_Blueprint.md",
+      "gantt": "Docs/refactor/04_Security_Hardening_Gantt.md",
+      "stable_id_pattern": "^SEC-\\d{3}$"
+    },
+    {
+      "blueprint_id": "ver",
+      "role": "leaf",
+      "path": "Docs/refactor/05_File_Version_Control_Blueprint.md",
+      "gantt": "Docs/refactor/05_File_Version_Control_Gantt.md",
+      "stable_id_pattern": "^VER-\\d{3}$"
+    }
+  ],
+  "mandatory_leaf_deps": [
+    "plt#PLT-000",
+    "plt#PLT-001",
+    "plt#PLT-003"
+  ],
+  "promoted_capabilities": [
+    "locked-cpp-rust-build",
+    "crypto-primitives",
+    "durable-wal-engine",
+    "format-schema-v2",
+    "ffi-abi-v2",
+    "cluster-test-harness",
+    "cluster-core-types",
+    "unified-operator-cli"
+  ],
+  "boundaries": {
+    "platform_root": "src/platform",
+    "leaf_roots": {
+      "ha": "src/raft",
+      "perf": "src/codec",
+      "sec": "src/security",
+      "ver": "src/versioning"
+    }
+  }
+}

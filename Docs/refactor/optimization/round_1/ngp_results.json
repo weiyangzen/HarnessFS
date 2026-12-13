@@ -1,0 +1,62 @@
+{
+  "round": 1,
+  "candidates": [
+    {
+      "id": "r1_good_three_tier_occam",
+      "role": "good",
+      "lineage": "three_tier_occam_stack",
+      "mechanism": "three_tier_master_platform_4leaf_occam_factoring",
+      "tags": ["architecture", "occam", "platform", "dag_ordered"],
+      "score": 82.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r1_good_vertical_waves",
+      "role": "good",
+      "lineage": "vertical_wave_slice",
+      "mechanism": "w0_stop_bleeding_to_w5_real_jepsen_vertical_waves",
+      "tags": ["ha", "security", "wiring", "waves"],
+      "score": 79.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r1_good_dual_key_versioning",
+      "role": "good",
+      "lineage": "dual_key_version_dag",
+      "mechanism": "monotonic_gen_plus_blake3_version_dag_hfmb_v2_hfsgcp_v2",
+      "tags": ["versioning", "cow", "gc", "merkle"],
+      "score": 80.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r1_bad_onehost_shims",
+      "role": "bad",
+      "lineage": "incremental_onehost_defer_shims",
+      "mechanism": "keep_onehost_128mb_defer_task_dirs_unsplit_monoliths",
+      "tags": ["anti_pattern", "monolith", "defer_hack"],
+      "score": 21.0,
+      "oracle_passed": false,
+      "regressed": false,
+      "catastrophe": true,
+      "reason": "preserves 128 MiB cap, static-constructor listener, DEFER sprawl, and >5000 LOC monoliths"
+    },
+    {
+      "id": "r1_weird_agent_branching_rocksdb",
+      "role": "weird",
+      "lineage": "agent_native_cow_branching_materializer",
+      "mechanism": "lazy_cow_workspace_tree_plus_rocksdb_mvcc_plus_live_rust_model_oracle",
+      "tags": ["agent_ergonomics", "versioning", "rocksdb", "formal_trace"],
+      "score": 76.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2
+    }
+  ]
+}

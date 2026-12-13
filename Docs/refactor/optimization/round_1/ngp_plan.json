@@ -1,0 +1,59 @@
+{
+  "schema": "b3ehive.ngp_plan.v1",
+  "round": 1,
+  "zoo_size_cap": 5,
+  "counts": {
+    "good": 3,
+    "bad": 1,
+    "weird": 1
+  },
+  "contrastive_hint": {
+    "push_toward": [],
+    "push_away_from": []
+  },
+  "inhibited_lineages": [],
+  "slots": [
+    {
+      "slot_id": "r1_slot_1",
+      "role": "good",
+      "policy": "accelerate_3x",
+      "step_mult": 3.0,
+      "parent_id": "anchor",
+      "directive": "leader_exploit_3x_accelerate"
+    },
+    {
+      "slot_id": "r1_slot_2",
+      "role": "good",
+      "policy": "accelerate_3x",
+      "step_mult": 3.0,
+      "parent_id": "anchor",
+      "directive": "runnerup_or_soup_recombination_3x"
+    },
+    {
+      "slot_id": "r1_slot_3",
+      "role": "good",
+      "policy": "accelerate_3x",
+      "step_mult": 3.0,
+      "parent_id": "anchor",
+      "directive": "contrastive_extrapolation_winners_minus_losers_3x"
+    },
+    {
+      "slot_id": "r1_slot_4",
+      "role": "bad",
+      "policy": "inhibit_negative_control",
+      "step_mult": 0.35,
+      "parent_id": "anchor",
+      "directive": "suppress_and_record_negative_boundary_for_contrastive_repulsion",
+      "do_not_retry_without_new_evidence": []
+    },
+    {
+      "slot_id": "r1_slot_5",
+      "role": "weird",
+      "policy": "non_greedy_trial",
+      "step_mult": 1.0,
+      "grace_rounds": 2,
+      "parent_id": "anchor",
+      "directive": "high_mechanism_distance_subprime_exploration_with_grace"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "rubric_sha256": "15ecfad3219949c2137b59f7d968dbf0fda8cb9d5e2a3d150fe93d1f067183b6",
+  "guard_regressed": false,
+  "notes": "round_1 initial three-tier Rev2 refactor stack: all 11 mechanical checks green (6 blueprints, 44 items, 193 edges, 54/54 findings, 32/32 modules); 6 dimensions at mid pending hostile self-grill hardening of cross-layer specs, operational runbooks, and edge invariants.",
+  "grades": [
+    {"id": "dim.architecture", "grade": "good", "evidence": "Docs/refactor/optimization/round_1/oracle_fast_receipt.json: validate stack+boundaries passed (6 blueprints, 44 items, 193 edges), 32/32 src/* modules in keep/rebuild, k+M+N=13 < M*N=28"},
+    {"id": "dim.performance", "grade": "mid", "evidence": "Docs/refactor/03_Performance_FastPath_Blueprint.md: all 12 AUD-PERF-* mapped with SLOs, but Ubuntu 6.8 vs 6.14 fallback matrix, buffer-pool/NUMA sizing, and backpressure bounds need tightening"},
+    {"id": "dim.security", "grade": "mid", "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md: all 12 AUD-SEC-* mapped incl. W0 backdoor excision, but key-compromise rotation, FUSE allow_other/mountns hardening, and token TTL bounds need explicit specs"},
+    {"id": "dim.ha", "grade": "mid", "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md: all 9 AUD-HA-* mapped, but v0.1->v2.0 disk migration, force-new-cluster/recover-quorum fencing steps, and Raft timing bounds need explicit items/invariants"},
+    {"id": "dim.versioning", "grade": "mid", "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md: all 6 AUD-VER-* mapped, but large-tree cow_fork_tree O(1) lazy-clone mechanics, concurrent branch CAS semantics, and VersionRecord wire schema need specification"},
+    {"id": "dim.verification", "grade": "mid", "evidence": "Docs/refactor/01_Platform_Foundation_Blueprint.md#PLT-005 & 02/03: real multi-process fault & benchmark runners mapped, but T0/T1/T2 CI hardware tier matrix and oracle anti-gaming checks need explicit contract"},
+    {"id": "dim.build_ops", "grade": "good", "evidence": "Docs/refactor/optimization/round_1/oracle_fast_receipt.json: PLT-000 + SEC-006 cover all 3 AUD-BUILD-* findings, locked deps, .deb deps+maintainer scripts, binary SPDX SBOM, 6 fresh *_Gantt.md"},
+    {"id": "dim.agent_ergonomics", "grade": "mid", "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md#VER-006: agent checkpoint/fork/rollback/diff defined, but concrete operator journeys, Python/MCP thin-client boundary & Enterprise handoff criteria need expansion"}
+  ]
+}

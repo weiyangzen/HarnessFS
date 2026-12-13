@@ -1,0 +1,151 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 1,
+  "rubric_sha256": "15ecfad3219949c2137b59f7d968dbf0fda8cb9d5e2a3d150fe93d1f067183b6",
+  "weighted_score": 55.559,
+  "best_score_before": 0.0,
+  "delta": 55.559,
+  "counts": {
+    "good": 2,
+    "mid": 6,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 50.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:ha": 50.0,
+    "axis0:performance": 50.0,
+    "axis0:security": 50.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 50.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.security",
+      "regret": 0.04,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.ha",
+      "regret": 0.04,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.versioning",
+      "regret": 0.04,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.performance",
+      "regret": 0.035,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.025,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": false
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.14,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_1/oracle_fast_receipt.json: validate stack+boundaries passed (6 blueprints, 44 items, 193 edges), 32/32 src/* modules in keep/rebuild, k+M+N=13 < M*N=28"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.14,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.035,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/03_Performance_FastPath_Blueprint.md: all 12 AUD-PERF-* mapped with SLOs, but Ubuntu 6.8 vs 6.14 fallback matrix, buffer-pool/NUMA sizing, and backpressure bounds need tightening"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.16,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.04,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md: all 12 AUD-SEC-* mapped incl. W0 backdoor excision, but key-compromise rotation, FUSE allow_other/mountns hardening, and token TTL bounds need explicit specs"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.16,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.04,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md: all 9 AUD-HA-* mapped, but v0.1->v2.0 disk migration, force-new-cluster/recover-quorum fencing steps, and Raft timing bounds need explicit items/invariants"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.16,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.04,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md: all 6 AUD-VER-* mapped, but large-tree cow_fork_tree O(1) lazy-clone mechanics, concurrent branch CAS semantics, and VersionRecord wire schema need specification"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.1,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.025,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/01_Platform_Foundation_Blueprint.md#PLT-005 & 02/03: real multi-process fault & benchmark runners mapped, but T0/T1/T2 CI hardware tier matrix and oracle anti-gaming checks need explicit contract"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.07,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_1/oracle_fast_receipt.json: PLT-000 + SEC-006 cover all 3 AUD-BUILD-* findings, locked deps, .deb deps+maintainer scripts, binary SPDX SBOM, 6 fresh *_Gantt.md"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md#VER-006: agent checkpoint/fork/rollback/diff defined, but concrete operator journeys, Python/MCP thin-client boundary & Enterprise handoff criteria need expansion"
+    }
+  ],
+  "potential": 0.19749999999999995,
+  "linear_score": 60.5
+}
