@@ -1,0 +1,647 @@
+{
+  "schema": "harnessfs.findings_registry.v1",
+  "baseline_commit": "121acedafe7e9ba12a1429b96cac19245306708d",
+  "baseline_tree_sha": "dd615a8d8fa084692b495fe4593b10abfce5b02b",
+  "findings": [
+    {
+      "id": "AUD-ARCH-01",
+      "axis": "architecture",
+      "severity": "blocker",
+      "title": "hfsd server mode is an in-memory echo_dispatcher with zero sockets, Raft, or storage RPCs",
+      "evidence": [
+        "src/daemon/core/main.cc:40-50",
+        "src/daemon/core/main.cc:215-229",
+        "src/daemon/core/daemon.cc:14-138"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-02",
+      "axis": "architecture",
+      "severity": "blocker",
+      "title": "hfsd --mount runs only local 128 MiB RAM one_host snapshot store; 59/85 modules unlinked and 9 dead-linked",
+      "evidence": [
+        "src/daemon/core/main.cc:122-132",
+        "src/one_host/hfs-module.cmake:6-8",
+        "src/one_host/assembly.cc:42-71"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-03",
+      "axis": "architecture",
+      "severity": "blocker",
+      "title": "hfs join fakes Raft quorum/membership/placement in text files, hardcodes 4/6 SafetyProof flags, leaves nodes 2..N-1 stale, swallows --plan network errors",
+      "evidence": [
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:405-445",
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:525-527",
+        "src/cli/extensions/HFS-C-0039/join_command.cc:241-255"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-04",
+      "axis": "architecture",
+      "severity": "blocker",
+      "title": "CLI backup/restore/upgrade/admit-node are stdout stubs; scrub/fsck are no-op stamps; status hardcodes raid6/2+2/REP3; explain/disk-replace/policy unimplemented",
+      "evidence": [
+        "src/cli/commands.cc:158-231",
+        "src/control/control.cc:849-870",
+        "include/harnessfs/control/control.hpp:99-101",
+        "src/cli/extensions/HFS-C-0035/backup_command.cc:73-82",
+        "src/cli/extensions/HFS-C-0087/restore_command.cc:43-105",
+        "src/cli/extensions/HFS-C-0037/upgrade_command.cc:34-44"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-05",
+      "axis": "architecture",
+      "severity": "major",
+      "title": "Four split incompatible namespace state machines, dual manifest formats, binary magic collisions (HFSM/HFSP), and mismatched InodeHandle vs FileHandle",
+      "evidence": [
+        "src/namespace/core/core.cc:49-58",
+        "src/namespace/topology/topology.cc:66-77",
+        "src/namespace/directory/directory.cc:16",
+        "src/namespace/quota/quota.cc:48-58",
+        "src/file/core/core.cc:77",
+        "src/snapshot/snapshot.cc:16",
+        "include/harnessfs/format/formats.hpp:13-16"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-06",
+      "axis": "architecture",
+      "severity": "major",
+      "title": "Task-ID-keyed directory sprawl (HFS-C-00XX in src/), cmake_language(DEFER) injection, and pre-main() static-constructor TCP listener",
+      "evidence": [
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint_daemon.cc:13-43",
+        "src/control/extensions/HFS-C-0039/hfs-module.cmake:27-36",
+        "src/namespace/quota_integration/HFS-C-0084.cc:1"
+      ]
+    },
+    {
+      "id": "AUD-ARCH-07",
+      "axis": "architecture",
+      "severity": "major",
+      "title": "C FFI ABI defects: topology_epoch always 0, lax struct_size < checks, UB catch(...) across extern C, self-defeating control SPI equality check, no signed dynamic loader",
+      "evidence": [
+        "src/edition/community/decision.cc:193-228",
+        "src/extensions/control/HFS-C-0094/dispatcher.cc:163-226",
+        "src/extensions/io/HFS-C-0095/dispatcher.cc:227",
+        "src/extensions/repair/HFS-C-0096/extension.cc:38-50"
+      ]
+    },
+    {
+      "id": "AUD-PERF-01",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "one_host::DurableModel 128 MiB cap, O(TotalFS) RAM clone/serialize/slot-pread + 3 fdatasyncs per mutation, O(F*D) readdir, per-write copy to all open handles",
+      "evidence": [
+        "src/one_host/assembly.cc:42-46",
+        "src/one_host/assembly.cc:462-500",
+        "src/one_host/assembly.cc:786-792",
+        "src/one_host/assembly.cc:1275-1308"
+      ]
+    },
+    {
+      "id": "AUD-PERF-02",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "LibfuseSession single-threaded loop, zero kernel TTL, write-only InodeCache, global callback mutex per op, O(N^2) readdir, O_DIRECT rejected, Result<T> unique_ptr heap alloc",
+      "evidence": [
+        "src/client/mount/mount.cc:159",
+        "src/client/mount/mount.cc:243-279",
+        "src/client/mount/mount.cc:454",
+        "src/client/mount/mount.cc:488-508",
+        "src/client/core/core.cc:28-30",
+        "src/client/core/core.cc:286-315",
+        "include/harnessfs/client/core/core.hpp:40-64"
+      ]
+    },
+    {
+      "id": "AUD-PERF-03",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "HFS-C-0043 local-NVMe passthrough is 100% in-memory std::map copy cache with zero FUSE_DEV_IOC_BACKING_OPEN or NVMe I/O and disconnected from hfsd",
+      "evidence": [
+        "src/client/passthrough/passthrough.cc:39-45",
+        "src/client/passthrough/passthrough.cc:143-154",
+        "src/client/fast_path_dispatch/HFS-C-0043.cc:27-64"
+      ]
+    },
+    {
+      "id": "AUD-PERF-04",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "HFS-C-0042 FUSE-over-io_uring has dead Ring code and uses thread-unsafe setenv(FUSE_URING_ENABLE) around single-threaded LibfuseSession, disconnected from hfsd",
+      "evidence": [
+        "src/client/io_uring/io_uring.cc:277-389",
+        "src/client/fast_path_dispatch/HFS-C-0042.cc:16-52"
+      ]
+    },
+    {
+      "id": "AUD-PERF-05",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "HFS-C-0044 adaptive hedged reads is a synchronous serial logical-clock simulation blocking on primary completion before issuing hedges",
+      "evidence": [
+        "src/client/hedged_read/hedged_read.cc:212-335"
+      ]
+    },
+    {
+      "id": "AUD-PERF-06",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "RestartStore::read re-opens segment and runs 2*records_per_segment preads per read; SegmentReader::read does 7 syscalls/record; SegmentWriter::seal reads back all payloads",
+      "evidence": [
+        "src/store/recovery/recovery.cc:141-175",
+        "src/store/recovery/recovery.cc:317-326",
+        "src/store/segment/segment.cc:544-595",
+        "src/store/segment/segment.cc:673-823",
+        "src/store/segment/segment.cc:872-918"
+      ]
+    },
+    {
+      "id": "AUD-PERF-07",
+      "axis": "performance",
+      "severity": "blocker",
+      "title": "12 copy-pasted bit-by-bit software crc32c loops (~200x slower) and pure-scalar recursive BLAKE3 (~10-30x slower)",
+      "evidence": [
+        "include/harnessfs/format/codec.hpp:111-121",
+        "src/rpc/frame/frame.cc:91-101",
+        "src/store/segment/segment.cc:132-142",
+        "src/manifest/manifest.cc:197-364"
+      ]
+    },
+    {
+      "id": "AUD-PERF-08",
+      "axis": "performance",
+      "severity": "major",
+      "title": "ISA-L codec encodes k identity rows, rebuilds ec_init_tables + 5 heap allocs per stripe, re-encodes all k+m shards on healthy decode, and lacks libisal2 .deb dependency",
+      "evidence": [
+        "src/codec/isa_l.cc:33-44",
+        "src/codec/isa_l.cc:63-84",
+        "src/codec/codec.cc:82-104",
+        "src/codec/codec.cc:148-213"
+      ]
+    },
+    {
+      "id": "AUD-PERF-09",
+      "axis": "performance",
+      "severity": "major",
+      "title": "Coldifier causes (k+m+1)x read, BLAKE3, and EC amplification (7x for 4+2) plus 2*(k+m+2) syncs per 4 MiB extent",
+      "evidence": [
+        "src/coldifier/coldifier.cc:634-664",
+        "src/coldifier/coldifier.cc:728-800"
+      ]
+    },
+    {
+      "id": "AUD-PERF-10",
+      "axis": "performance",
+      "severity": "major",
+      "title": "PgLocatorJournal and DurableIndex serialize reads behind exclusive lock + single-op fdatasync, lack mutex in DurableIndex, and suffer O(R^2)/O(N) cleanup",
+      "evidence": [
+        "src/locator/journal.cc:496",
+        "src/locator/journal.cc:847-909",
+        "src/store/index/index.cc:179-214"
+      ]
+    },
+    {
+      "id": "AUD-PERF-11",
+      "axis": "performance",
+      "severity": "major",
+      "title": "ManifestStore O(B) receipt scan, full decode+re-encode+BLAKE3 on every read_inode(), O(I*Tree) reachable(); PublicationCore O(L) read scan",
+      "evidence": [
+        "src/manifest/manifest.cc:542-594",
+        "src/manifest/manifest.cc:836-868",
+        "src/file/core/core.cc:472-532"
+      ]
+    },
+    {
+      "id": "AUD-PERF-12",
+      "axis": "performance",
+      "severity": "major",
+      "title": "metrics::Registry sorts 16,384 samples under global foreground mutex + stale ring starves throttle; placement O(N*D) + per-row std::set; SessionLockManager cross-file HOL blocking; statfs waterfill under global mutex",
+      "evidence": [
+        "src/metrics/observability.cc:82-109",
+        "src/metrics/observability.cc:180-210",
+        "src/placement/planner.cc:581-744",
+        "src/client/locking/locking.cc:145-210",
+        "src/client/statfs/statfs.cc:475-570"
+      ]
+    },
+    {
+      "id": "AUD-SEC-01",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Production FUSE mount backdoor executes ::system() with unquoted $RESULT_BASE and relative PATH binaries to forge xfstests log output (root command injection)",
+      "evidence": [
+        "src/client/mount/mount.cc:898"
+      ]
+    },
+    {
+      "id": "AUD-SEC-02",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Simulated boolean-only TLS 1.3 and CA with zero socket crypto, public unauthenticated Server::dispatch, and unkeyed CRC32C-only RPC frames",
+      "evidence": [
+        "src/rpc/tls/tls.cc:52-137",
+        "src/security/ca/ca.cc:237-277",
+        "src/security/ca/ca.cc:355-371",
+        "include/harnessfs/rpc/service/service.hpp:131",
+        "src/rpc/frame/frame.cc:190-222"
+      ]
+    },
+    {
+      "id": "AUD-SEC-03",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Bootstrap TLS-PSK trusts client clock for token expiry, uses stored SHA-256 digest directly as PSK (pass-the-hash), accepts consumed tokens at handshake, single-thread 10s DoS",
+      "evidence": [
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:100-114",
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:321",
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:564-591",
+        "src/control/extensions/HFS-C-0039/bootstrap.cc:450-453"
+      ]
+    },
+    {
+      "id": "AUD-SEC-04",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Live FUSE fails open to uid=0 on null ctx, unconditionally allows access(), enforces zero POSIX/ACL checks, permits rename() dir cycles, and allows 1025 xattrs bricking decode()",
+      "evidence": [
+        "src/client/mount/mount.cc:510-515",
+        "src/client/mount/mount.cc:746-748",
+        "src/one_host/assembly.cc:264",
+        "src/one_host/assembly.cc:908-950",
+        "src/one_host/assembly.cc:1049-1142"
+      ]
+    },
+    {
+      "id": "AUD-SEC-05",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Heap buffer over-read in DurableModel::read() on mismatched regular-file inode.size vs data.size() with weak FNV-1a snapshot checksum",
+      "evidence": [
+        "src/one_host/assembly.cc:79-86",
+        "src/one_host/assembly.cc:236-284",
+        "src/one_host/assembly.cc:736-747"
+      ]
+    },
+    {
+      "id": "AUD-SEC-06",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "Zero concrete cryptographic RootSigner/RootVerifier in backup/restore; upgrade trusts caller boolean signed_package",
+      "evidence": [
+        "src/upgrade/community_upgrade.cc:104-124",
+        "include/harnessfs/backup/export/export.hpp:1-50",
+        "include/harnessfs/restore/restore.hpp:1-50"
+      ]
+    },
+    {
+      "id": "AUD-SEC-07",
+      "axis": "security",
+      "severity": "blocker",
+      "title": "384 MB pre-allocation OOM bomb in backup decode_inventory() from a 200-byte payload",
+      "evidence": [
+        "include/harnessfs/backup/inventory/inventory.hpp:23",
+        "src/backup/inventory/inventory.cc:166-169",
+        "src/backup/inventory/inventory.cc:354-357"
+      ]
+    },
+    {
+      "id": "AUD-SEC-08",
+      "axis": "security",
+      "severity": "major",
+      "title": "Symmetric capability key on every verifier, no replay/issuer revocation, caller-trusted AuthZ booleans, unauthenticated CommitProof, stale-term session replay, unzeroized keys",
+      "evidence": [
+        "include/harnessfs/capability/token/token.hpp:89-113",
+        "src/capability/token/token.cc:248-256",
+        "src/capability/token/token.cc:360-384",
+        "src/capability/authorization/authorization.cc:8-24",
+        "src/capability/fencing/fencing.cc:189-208",
+        "src/session/session.cc:362-377"
+      ]
+    },
+    {
+      "id": "AUD-SEC-09",
+      "axis": "security",
+      "severity": "major",
+      "title": "MemorySecurity SUID/SGID create() priv-esc, xattr name/count quota DoS, symlink ACL bug; guessable FileHandle and public-keyed FNV-1a directory cookies",
+      "evidence": [
+        "src/client/security/security.cc:473-490",
+        "src/client/security/security.cc:591-600",
+        "src/client/security/security.cc:673-701",
+        "src/namespace/handles/handles.cc:45-64",
+        "src/namespace/directory/directory.cc:517-536"
+      ]
+    },
+    {
+      "id": "AUD-SEC-10",
+      "axis": "security",
+      "severity": "major",
+      "title": "Device path TOCTOU, HFS_HFSD and execlp(fusermount3) binary hijack, missing O_NOFOLLOW and unbounded read_all in operation_plan, join secret in argv, unhardened root systemd unit",
+      "evidence": [
+        "src/control/control.cc:394-484",
+        "src/control/control.cc:523-564",
+        "src/control/control.cc:604",
+        "src/plan/operation_plan.cc:308-325",
+        "src/cli/extensions/HFS-C-0039/join_command.cc:165",
+        "packaging/debian/harnessfs.service:1-14"
+      ]
+    },
+    {
+      "id": "AUD-SEC-11",
+      "axis": "security",
+      "severity": "major",
+      "title": "Seccomp filter omits AUDIT_ARCH check (32-bit/x32 bypass) + async-signal-unsafe pre_exec; ELF normalizer allows .comment/.text overlap; dpkg-deb extracts before path validation",
+      "evidence": [
+        "tools/release/reproduce/src/lib.rs:500-538",
+        "tools/release/reproduce/normalizer.cc:110-126",
+        "tools/release/correspondence/src/lib.rs:79-86"
+      ]
+    },
+    {
+      "id": "AUD-SEC-12",
+      "axis": "security",
+      "severity": "major",
+      "title": "io_uring half-zeroed 128B SQE, strict-aliasing UB, noexcept OOM abort; hand-typed libfuse3/OpenSSL3 ABI; DurableModel partial setattr rollback / statfs underflow / lock wraparound",
+      "evidence": [
+        "src/client/io_uring/io_uring.cc:248-280",
+        "src/client/mount/mount.cc:36-99",
+        "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc:27-63",
+        "src/one_host/assembly.cc:1055-1083",
+        "src/one_host/assembly.cc:1245-1252"
+      ]
+    },
+    {
+      "id": "AUD-HA-01",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "No networked multi-voter Raft: raft::core::Node is unwired 2-voter file SM with no TCP, no heartbeat/lease/ReadIndex step-down, no durable joint consensus, no compaction/InstallSnapshot",
+      "evidence": [
+        "src/raft/core/core.cc:180",
+        "src/raft/core/core.cc:228-239",
+        "src/raft/core/core.cc:624-967",
+        "src/raft/membership/membership.cc:36-274",
+        "src/raft/checkpoint/checkpoint.cc:206-378"
+      ]
+    },
+    {
+      "id": "AUD-HA-02",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "Torn WAL tail at EOF bricks DurableLog, DurableIndex, PgLocatorJournal, and SnapshotCatalog; missing parent-dir fsync, missing flock, PID-only O_EXCL temp collision, apply_forget restart brick",
+      "evidence": [
+        "src/raft/core/core.cc:322-371",
+        "src/store/index/index.cc:194-214",
+        "src/store/index/index.cc:390-430",
+        "src/store/index/index.cc:562-566",
+        "src/locator/journal.cc:707-751",
+        "src/snapshot/snapshot.cc:714-745",
+        "src/store/recovery/recovery.cc:146-170"
+      ]
+    },
+    {
+      "id": "AUD-HA-03",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "one_host::load bricks on torn 4 KiB inactive A/B slot header, inspect() races without flock, and HFS_ALLOW_FILE_DEVICE=1 silently disables all fdatasync() calls",
+      "evidence": [
+        "src/one_host/assembly.cc:414-447",
+        "src/one_host/assembly.cc:803-808",
+        "src/one_host/assembly.cc:1525-1539"
+      ]
+    },
+    {
+      "id": "AUD-HA-04",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "SegmentCleaner retires source segment BEFORE DurableIndex::forget_segment(), permanently bricking RestartStore::open() on crash between them",
+      "evidence": [
+        "src/gc/cleaner/cleaner.cc:616-638",
+        "src/gc/cleaner/cleaner.cc:810-845",
+        "src/store/recovery/recovery.cc:228-264"
+      ]
+    },
+    {
+      "id": "AUD-HA-05",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "repair::reconstruction checks target_node failure domain only against k selected.sources instead of all surviving shards, co-locating two shards on one node",
+      "evidence": [
+        "src/repair/reconstruction/reconstruction.cc:706-714",
+        "src/repair/verify/verify.cc:92-120"
+      ]
+    },
+    {
+      "id": "AUD-HA-06",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "file::durability, manifest, distributed/hot & cold are 100% in-memory with unauthenticated DurableReceipts, no staging abort/eviction, and zero repair-reserve ledger binding",
+      "evidence": [
+        "src/file/durability/durability.cc:171-174",
+        "src/file/durability/durability.cc:441-450",
+        "include/harnessfs/format/schemas.hpp:76-94",
+        "src/distributed/hot/hot.cc:86-115",
+        "src/distributed/cold/cold.cc:99-124"
+      ]
+    },
+    {
+      "id": "AUD-HA-07",
+      "axis": "ha",
+      "severity": "blocker",
+      "title": "restore::Engine::bootstrap discards restored bytes, requires live in-memory Cluster& source (impossible after site loss), and refuses DR restore on RPO breach",
+      "evidence": [
+        "src/restore/restore.cc:391-411",
+        "src/restore/restore.cc:452-527"
+      ]
+    },
+    {
+      "id": "AUD-HA-08",
+      "axis": "ha",
+      "severity": "major",
+      "title": "Repair throttle starves idle clusters, scheduler lacks 0-parity-first priority, reconstruction leaks 4 MiB .state files, replacement unresumable after topology change, scrub cursor unpersisted, rebalance/quota breach reserve",
+      "evidence": [
+        "src/repair/throttle/throttle.cc:66-108",
+        "src/repair/scheduler/scheduler.cc:139-293",
+        "src/repair/reconstruction/reconstruction.cc:553-612",
+        "src/repair/replacement/replacement.cc:637-683",
+        "src/repair/scrub/scrub.cc:73-191",
+        "src/rebalance/rebalance.cc:537-578"
+      ]
+    },
+    {
+      "id": "AUD-HA-09",
+      "axis": "ha",
+      "severity": "major",
+      "title": "DirectoryObjectSink .tmp crash bricks backup list() with extra_object; backup verify skips payload decode; rolling upgrade causes write outage, blocks second upgrade, and PersistentHeader lacks required_format_features",
+      "evidence": [
+        "src/control/extensions/HFS-C-0035/repository.cc:342-379",
+        "src/backup/export/export.cc:220-451",
+        "src/upgrade/community_upgrade.cc:315-362",
+        "include/harnessfs/format/schemas.hpp:33-50"
+      ]
+    },
+    {
+      "id": "AUD-VER-01",
+      "axis": "versioning",
+      "severity": "blocker",
+      "title": "Zero per-file version control in live hfsd or libraries (in-place overwrite, latest-only read, Inode lacks manifest_root/head_version_id/retention, ManifestStore overwrites single head)",
+      "evidence": [
+        "src/one_host/assembly.cc:1405-1409",
+        "src/file/core/core.cc:447-494",
+        "include/harnessfs/namespace/core/core.hpp:81-94",
+        "src/manifest/manifest.cc:515",
+        "src/manifest/manifest.cc:823"
+      ]
+    },
+    {
+      "id": "AUD-VER-02",
+      "axis": "versioning",
+      "severity": "blocker",
+      "title": "ManifestBlock rejects child.generation != block.generation, breaking O(log N) COW structural sharing across versions/forks and O(changed*log N) Merkle diff",
+      "evidence": [
+        "src/manifest/manifest.cc:145",
+        "src/manifest/manifest.cc:568"
+      ]
+    },
+    {
+      "id": "AUD-VER-03",
+      "axis": "versioning",
+      "severity": "blocker",
+      "title": "SnapshotCatalog permanently leaks tombstones, wedges at 128 MiB journal, scans O(K*V*B) under mutex, ignores LogicalExtents, wraps UINT64_MAX, hardcodes 2..4 nodes, has no disk journal or list API",
+      "evidence": [
+        "src/snapshot/snapshot.cc:219",
+        "src/snapshot/snapshot.cc:473-501",
+        "src/snapshot/snapshot.cc:898-912",
+        "src/snapshot/snapshot.cc:976"
+      ]
+    },
+    {
+      "id": "AUD-VER-04",
+      "axis": "versioning",
+      "severity": "blocker",
+      "title": "gc::proof lacks file_versions ReferenceFence (silently deletes retained versions), uses FNV-1a instead of BLAKE3, has COW-fork/rollback resurrection hazard, and PgLocatorJournal lacks erase()",
+      "evidence": [
+        "include/harnessfs/gc/proof/proof.hpp:113-153",
+        "src/gc/proof/proof.cc:55-90",
+        "src/gc/proof/proof.cc:471-521",
+        "src/locator/journal.cc:841-865"
+      ]
+    },
+    {
+      "id": "AUD-VER-05",
+      "axis": "versioning",
+      "severity": "major",
+      "title": "NamespaceLedger quota excludes open-unlinked files, double-counts hard links, ignores retained version/snapshot bytes, and reclaims unlinked inodes ignoring version pins",
+      "evidence": [
+        "src/namespace/quota/quota.cc:366-388",
+        "src/namespace/quota/quota.cc:423-430"
+      ]
+    },
+    {
+      "id": "AUD-VER-06",
+      "axis": "versioning",
+      "severity": "major",
+      "title": "Missing FUSE/CLI File Version Control surfaces: no .hfs/ shadow tree, no virtual version xattrs, unwired ioctl/copy_file_range (FICLONE), no hfs version/snapshot CLI, version-blind backup/restore",
+      "evidence": [
+        "src/client/mount/mount.cc:95-97",
+        "src/client/mount/mount.cc:388-413",
+        "src/namespace/attributes/attributes.cc:70-77",
+        "src/cli/commands.cc:235-268"
+      ]
+    },
+    {
+      "id": "AUD-VERIF-01",
+      "axis": "verification",
+      "severity": "blocker",
+      "title": "Fault/linearizability/publication-crash suites do not test HarnessFS (zero headers, standalone Rust toy, no Raft Node, M3 disables fdatasync, 4-host RAID evidence used NFSv4.2+losetup+mdadm)",
+      "evidence": [
+        "tests/fault/failover/failover_history_matrix_test.cc:1-14",
+        "tests/fault/publication/src/lib.rs:255-450",
+        "tests/fault/raft/raft_fault_matrix_test.cc:70-144",
+        "tests/acceptance/m3/community_production_contract.cmake:121",
+        "Artifacts/evidence/community-deployment/hfs-four-lan-degraded-write-20261004T081115.json:11-40"
+      ]
+    },
+    {
+      "id": "AUD-VERIF-02",
+      "axis": "verification",
+      "severity": "blocker",
+      "title": "Benchmark suite runs zero workloads, uses unresolved placeholders and nonexistent hfs commands/O_DIRECT, and Rust runner/scheduler journals do O(R^2) map clones + R fsyncs",
+      "evidence": [
+        "benchmarks/runner/adapters/main.cc:14-48",
+        "benchmarks/adapters/system_adapter.cc:88-225",
+        "benchmarks/workloads/src/lib.rs:144-177",
+        "benchmarks/runner/core/src/lib.rs:588-604",
+        "benchmarks/scheduler/src/ledger.rs:275-286"
+      ]
+    },
+    {
+      "id": "AUD-VERIF-03",
+      "axis": "verification",
+      "severity": "major",
+      "title": "Formal Rust models disconnected from live C++ hfsd execution traces and 9/103 Community benchmark/release gates remain unfinished",
+      "evidence": [
+        "model/core/README.md:1-20",
+        "Docs/releases/community/v0.1-pre-release.md:51-57"
+      ]
+    },
+    {
+      "id": "AUD-BUILD-01",
+      "axis": "build_ops",
+      "severity": "blocker",
+      "title": "Debian package omits fuse3/libfuse3-3/libisal2, lacks maintainer scripts, installs stub NOASSERTION SBOM, and SECURITY.md/provenance use .invalid contacts",
+      "evidence": [
+        "packaging/CMakeLists.txt:30-53",
+        "packaging/sbom.spdx.json:1-22",
+        "sbom/harnessfs-community.spdx.json:10-12",
+        "SECURITY.md:3",
+        "provenance/harnessfs-community.source.intoto.json:8-13"
+      ]
+    },
+    {
+      "id": "AUD-BUILD-02",
+      "axis": "build_ops",
+      "severity": "major",
+      "title": "Dependency lock bypassed (dependencies.v1.json cpp=[], 0 LOCKED_DEPENDENCIES callers), missing root CMakeLists.txt, PRIVATE static-lib transitive link bug, incomplete validation_registry",
+      "evidence": [
+        "tools/build/dependencies.v1.json:1-9",
+        "tools/build/cmake/HfsModule.cmake:182-229",
+        "tools/build/validation_registry.v1.json:1-93"
+      ]
+    },
+    {
+      "id": "AUD-BUILD-03",
+      "axis": "build_ops",
+      "severity": "major",
+      "title": "38.4 kLOC legacy execution-harness scripts with hardcoded /home/sansha/ paths, leaked LAN/MAC/sudo dumps in Artifacts, stray committed dotfile .lib.rs.gdtp68cb, 10+ SHA-256 & 9 FNV-1a duplicates",
+      "evidence": [
+        "tools/harnessfs_execution_authority.py:53-58",
+        "tools/harnessfs_execution_controller.py:55",
+        "tools/harnessfs_execution_tick.sh:4-5",
+        "benchmarks/analysis/src/.lib.rs.gdtp68cb:1"
+      ]
+    },
+    {
+      "id": "AUD-AGENT-01",
+      "axis": "agent_ergonomics",
+      "severity": "major",
+      "title": "Missing agent-harness native primitives (O(1) workspace checkpoints, zero-copy COW sandbox forks, sub-ms rollback with lineage, Merkle diff) and broken README CLI examples",
+      "evidence": [
+        "README.md:181-196",
+        "Docs/HarnessFS_Design_Specification.md:1-15"
+      ]
+    },
+    {
+      "id": "AUD-AGENT-02",
+      "axis": "agent_ergonomics",
+      "severity": "major",
+      "title": "Community/Enterprise boundary integrity gaps: broken FFI hooks, hardcoded 2..4 limits inside storage modules, and uncertified v0.1 core_sha base for sealed 67-item Enterprise blueprint",
+      "evidence": [
+        "Docs/HarnessFS_Enterprise_Blueprint.md:730-740",
+        "Docs/HarnessFS_Design_Specification.md:277-318",
+        "src/snapshot/snapshot.cc:219"
+      ]
+    }
+  ]
+}

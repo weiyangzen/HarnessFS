@@ -1,0 +1,14 @@
+id	locator	version	level	license	governs
+HFS-V01	git:121acedafe7e9ba12a1429b96cac19245306708d	v0.1.0	V	Apache-2.0	Baseline repository tree, source LOC measurements, and all forensic path:line findings
+HFS-SPEC	Docs/HarnessFS_Design_Specification.md	v0.1.0	V	Apache-2.0	Product contract, small-architecture (hfsd+hfs), <5000 LOC item cap, C++20/C11/Rust language rules, SLO targets, release gates
+HFS-CBP	Docs/HarnessFS_Community_Blueprint.md	v0.1.0	V	Apache-2.0	Existing 103 Community items (94 [x], 9 [ ]), ID reservation floor (HFS-C-0106+), Community 2-4 storage-node invariants
+HFS-EBP	Docs/HarnessFS_Enterprise_Blueprint.md	v0.1.0	V	Apache-2.0	Sealed 67 Enterprise items, strict superset (F/P/S/V_Enterprise = Community U Delta), extension ABI compatibility
+HFS-COMPAT	compatibility/community-upgrade-v1.json	v1.1	V	Apache-2.0	Wire/on-disk version gating, kCurrentFormatFeature bitmask, rolling upgrade compatibility
+B3-V33	/Users/mac/Github/b3ehive/VERSION	3.3.0	V	MIT	Seven laws, empirical LOC budget enforcement, Occam Rule-of-Two stack factoring, Mode 1/1.X/2(well-v1)/3 optimization
+EXT-RAFT	https://raft.github.io/raft.pdf	2014	V	Academic	Networked Raft consensus, joint consensus C_old,new, InstallSnapshot, ReadIndex/lease linearizable reads
+EXT-TLS13	https://datatracker.ietf.org/doc/html/rfc8446	RFC8446	V	IETF	Mutual TLS 1.3 transport authentication, AEAD record protection, X.509 certificate verification, ALPN binding
+EXT-ED25519	https://datatracker.ietf.org/doc/html/rfc8032	RFC8032	V	IETF	Asymmetric Ed25519 signatures for capability tokens, backup roots, upgrade bundles, and extension trust
+EXT-BLAKE3	https://c2sp.org/BLAKE3@v1.0.0	1.0.0	V	CC0/Apache-2.0	SIMD BLAKE3-256 content addressing, Merkle manifests, GC proofs, and on-disk integrity
+EXT-ISAL	https://github.com/intel/isa-l	v2.x	V	BSD-3	Hardware-accelerated Reed-Solomon GF(2^8) XOR/PQ encoding and CRC32C primitives
+EXT-FUSE	https://docs.kernel.org/6.16/filesystems/fuse-passthrough.html	Linux-6.14/6.16+libfuse-3.18.2	V	GPL-2.0/LGPL-2.1	Low-level FUSE3 MT loop, FUSE_DEV_IOC_BACKING_OPEN passthrough, FUSE-over-io_uring, FICLONE/copy_file_range
+EXT-POSIX	https://pubs.opengroup.org/onlinepubs/9699919799/	POSIX.1-2017+Linux	V	OpenGroup	POSIX permissions, SUID/SGID clearing, ACLs, renameat2 cycle prevention, O_NOFOLLOW, fsync+dir-fsync crash durability

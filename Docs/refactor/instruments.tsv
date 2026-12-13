@@ -1,0 +1,7 @@
+id	probe	capability	skill	playbook
+b3ehive	/Users/mac/Github/b3ehive/bin/b3ehive --version	blueprint-stack-validator-and-optimization-modes-v3.3.0	optimization-cron-builder	validate stack/boundaries/export-ir (--strict-budget) -> gantt --check -> optimize ngp-*/rubric-*/blind-*
+python3	/opt/homebrew/bin/python3 --version	oracle-runner-and-hfs-plan-tests	execution-cron-builder	run verify_refactor_blueprint.py + unittest tests/test_hfs_plan.py
+docker-rust	docker run --rm rust:1-slim-bookworm cargo --version	offline-rust-model-and-audit-crate-verification	execution-cron-builder	run cargo test --locked --offline across all 10 HarnessFS Rust crates (72 tests)
+clangxx	clang++ --version	cpp20-syntax-probe	execution-cron-builder	Apple clang 21.0.0 arm64 (Linux-specific C++20 libfuse3/io_uring/OpenSSL3 targets require Ubuntu Linux build container/host)
+git	git --version	immutable-tree-sha-and-diff-sealing	optimization-cron-builder	freeze round_0..round_N commits, compute tree SHA and unified diffs for Mode 3 blind-seal
+lean4	which lean || echo unavailable	formal-blueprint-verifier-b3elean	execution-cron-builder	UNAVAILABLE on host -> B3_FORMAL_VERIFIER=off; fall back to validate_blueprint_stack.py --strict-budget + export-ir

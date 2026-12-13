@@ -1,0 +1,170 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 0,
+  "rubric_sha256": "15ecfad3219949c2137b59f7d968dbf0fda8cb9d5e2a3d150fe93d1f067183b6",
+  "weighted_score": 0.0,
+  "best_score_before": null,
+  "delta": null,
+  "counts": {
+    "good": 0,
+    "mid": 0,
+    "poor": 8
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": true,
+  "veto_failures": [
+    "dim.architecture",
+    "dim.performance",
+    "dim.security",
+    "dim.ha",
+    "dim.versioning",
+    "dim.verification"
+  ],
+  "guard_regressed": false,
+  "decision": "veto_rejected",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 0.0,
+    "axis0:architecture": 0.0,
+    "axis0:build_ops": 0.0,
+    "axis0:ha": 0.0,
+    "axis0:performance": 0.0,
+    "axis0:security": 0.0,
+    "axis0:verification": 0.0,
+    "axis0:versioning": 0.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.security",
+      "regret": 0.16,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.ha",
+      "regret": 0.16,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.versioning",
+      "regret": 0.16,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.architecture",
+      "regret": 0.14,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.performance",
+      "regret": 0.14,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.1,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.build_ops",
+      "regret": 0.07,
+      "grade": "poor",
+      "veto": false
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "regret": 0.07,
+      "grade": "poor",
+      "veto": false
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.14,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.14,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-ARCH-01..07 open"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.14,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.14,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-PERF-01..12 open"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.16,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.16,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-SEC-01..12 open (mount.cc:898 backdoor)"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.16,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.16,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-HA-01..09 open"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.16,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.16,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-VER-01..06 open"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.1,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.1,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-VERIF-01..03 open"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.07,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.07,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-BUILD-01..03 open"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.07,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.07,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_0/oracle_full_receipt.json: blueprint_stack.json missing; AUD-AGENT-01..02 open"
+    }
+  ],
+  "potential": 1.0,
+  "linear_score": 0.0
+}

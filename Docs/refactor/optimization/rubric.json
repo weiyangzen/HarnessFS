@@ -1,0 +1,141 @@
+{
+  "schema": "b3ehive.rubric.v1",
+  "scoring": "well-v1",
+  "title": "HarnessFS v2 Open-Ended Refactor Optimization Rubric (well-v1 Quadratic Well)",
+  "axes": [
+    {
+      "name": "Dimension",
+      "values": [
+        "architecture",
+        "performance",
+        "security",
+        "ha",
+        "versioning",
+        "verification",
+        "build_ops",
+        "agent_ergonomics"
+      ]
+    }
+  ],
+  "excluded_cells": [],
+  "grade_scale": {
+    "good": 1.0,
+    "mid": 0.5,
+    "poor": 0.0
+  },
+  "target_score": 92.0,
+  "criteria": [
+    {
+      "id": "dim.architecture",
+      "title": "Core Architecture, Real Distributed Wiring & Occam Factoring",
+      "axis_tuple": ["architecture"],
+      "weight": 0.14,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py + b3ehive validate stack/boundaries --strict-budget",
+      "veto": true,
+      "anchors": {
+        "good": "All 32 src/* modules classified in keep/rebuild table; all 7 AUD-ARCH-* findings mapped; hfsd/hfs real distributed wiring replaces echo+one_host; Rule-of-Two platform factoring + empirical LOC budgets pass --strict-budget cleanly.",
+        "mid": "Stack validates and major wiring gaps addressed, but minor module/FFI/task-ID consolidation or transition details remain rough.",
+        "poor": "Stack validation fails, modules omitted, or echo/one_host wiring gap left unresolved."
+      }
+    },
+    {
+      "id": "dim.performance",
+      "title": "Performance, Storage Engine, FUSE Fast Paths & Executable Benchmarks",
+      "axis_tuple": ["performance"],
+      "weight": 0.14,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-PERF-01..12) + numeric SLO table",
+      "veto": true,
+      "anchors": {
+        "good": "All 12 AUD-PERF-* findings mapped to concrete items with measurable Baseline->Target SLOs (MT FUSE, real FUSE_DEV_IOC_BACKING_OPEN passthrough, real io_uring, real async hedged reads, reader cache, SIMD CRC32C/BLAKE3, cached ISA-L, 1-pass coldifier, O(N log N) placement/locks/metrics).",
+        "mid": "Primary bottlenecks addressed with targets, but secondary amplification or algorithmic/concurrency fixes lack quantitative oracles.",
+        "poor": "Simulated fast paths left unaddressed or performance findings unmapped."
+      }
+    },
+    {
+      "id": "dim.security",
+      "title": "Security, Real Cryptography, POSIX/ACL Enforcement & Supply-Chain Hardening",
+      "axis_tuple": ["security"],
+      "weight": 0.16,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-SEC-01..12) + adversarial security oracles",
+      "veto": true,
+      "anchors": {
+        "good": "All 12 AUD-SEC-* findings mapped with Wave-0 stop-bleeding removal of mount.cc:898 backdoor + env durability bypasses, real OpenSSL 3 mTLS 1.3 + X.509 CA, Ed25519 capability tokens with replay/revocation, live FUSE POSIX/ACL/SUID enforcement, heap over-read & 384MB OOM fixes, seccomp/ELF/SBOM/systemd hardening, and explicit adversarial oracles.",
+        "mid": "Critical blockers addressed, but key zeroization, constant-time, handle MACs, or supply-chain verification details remain incomplete.",
+        "poor": "Any security blocker unmapped or boolean-only TLS/CA/backdoor left without concrete cryptographic oracle."
+      }
+    },
+    {
+      "id": "dim.ha",
+      "title": "High Availability, Networked Raft Consensus, Crash Consistency & DR",
+      "axis_tuple": ["ha"],
+      "weight": 0.16,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-HA-01..09) + crash/failover oracles",
+      "veto": true,
+      "anchors": {
+        "good": "All 9 AUD-HA-* findings mapped: real networked multi-voter Raft + joint consensus + InstallSnapshot + ReadIndex, unified torn-tail-safe WAL engine with flock+dir-fsync, cleaner forget-before-retire ordering, all-surviving-shard repair domain isolation, real byte-persisting DR restore without live source or RPO block, and zero-write-outage multi-step rolling upgrade.",
+        "mid": "Networked Raft and major WAL fixes specified, but edge recovery (replacement resumption, scrub cursor, upgrade write availability, or DR fencing) lacks explicit cutpoint oracles.",
+        "poor": "Any HA/crash blocker unmapped or Raft/restore remains in-memory."
+      }
+    },
+    {
+      "id": "dim.versioning",
+      "title": "First-Class File Version Control, Merkle COW Sharing, GC v2 & Agent Workspaces",
+      "axis_tuple": ["versioning"],
+      "weight": 0.16,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-VER-01..06) + versioning invariants & feature-gate spec",
+      "veto": true,
+      "anchors": {
+        "good": "All 6 AUD-VER-* findings mapped: unified MVCC namespace, HFMB v2 child.generation<=block.generation COW sharing + O(changed*log N) Merkle diff, VersionRecord DAG with monotonic rollback & O(1) COW file/workspace forks, tags/branches/retention policies, BLAKE3 HFSGCP v2 file_versions fence + anti-resurrection invariant + PgLocatorJournal::erase, inode/version-aware quota respecting repair reserve, .hfs/ FUSE shadow tree + FICLONE/copy_file_range + hfs version/snapshot CLI, gated behind kFileVersionControlFeature.",
+        "mid": "Core VersionRecord model and CLI/FUSE surfaces designed, but GC anti-resurrection, quota charging for shared extents, or backup/upgrade compatibility has minor gaps.",
+        "poor": "File versioning remains global-snapshot-only, breaks data_generation monotonicity, or risks silent GC deletion of retained versions."
+      }
+    },
+    {
+      "id": "dim.verification",
+      "title": "Verification Truthfulness, Real Multi-Process Fault Oracles & Executable Benchmarks",
+      "axis_tuple": ["verification"],
+      "weight": 0.10,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-VERIF-01..03) + anti-gaming oracle contracts",
+      "veto": true,
+      "anchors": {
+        "good": "All 3 AUD-VERIF-* findings mapped: replaces synthetic zero-header failover/publication tests with real multi-process hfsd Jepsen/dm-flakey crash+partition+linearizability harness, connects Rust formal models via live trace conformance, builds real executable A/B benchmark runner matching real hfs CLI, and enforces anti-gaming CI checks.",
+        "mid": "Real multi-process fault harness and benchmark execution planned, but formal model trace conformance or anti-gaming gate details are partial.",
+        "poor": "Synthetic in-memory tests or non-executing benchmarks left intact."
+      }
+    },
+    {
+      "id": "dim.build_ops",
+      "title": "Build Dependency Lock, Debian Packaging, Repo Hygiene & Empirical Budget Discipline",
+      "axis_tuple": ["build_ops"],
+      "weight": 0.07,
+      "check_type": "gate",
+      "oracle": "verify_refactor_blueprint.py finding_coverage(AUD-BUILD-01..03) + b3ehive gantt --check",
+      "veto": false,
+      "anchors": {
+        "good": "All 3 AUD-BUILD-* findings mapped: locked OpenSSL3/libfuse3/libisal2/libblake3/liburing deps, root CMakeLists, fixed PUBLIC linkage, complete .deb deps + maintainer scripts + real binary SPDX SBOM + hardened systemd Type=notify, removal of 38kLOC legacy scripts/leaked LAN dumps/dotfile, and synchronized *_Gantt.md.",
+        "mid": "Packaging and dependency lock addressed, but legacy harness archival or duplicate hash consolidation details are partial.",
+        "poor": "Packaging or dependency lock bypass left unresolved."
+      }
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "title": "Agent-Harness Native Workflows & Community/Enterprise Edition Governance",
+      "axis_tuple": ["agent_ergonomics"],
+      "weight": 0.07,
+      "check_type": "review",
+      "oracle": "review:non-author-agent-ergonomics-and-edition-boundary",
+      "veto": false,
+      "anchors": {
+        "good": "All 2 AUD-AGENT-* findings mapped: first-class agent checkpoint/fork/rollback/diff UX verified end-to-end, README CLI accuracy restored, Community 2-4 vs Enterprise 5..N_validated strict-superset contract and signed extension ABI cleanly preserved without breaking sealed HFS-E-* readiness.",
+        "mid": "Agent workflows or edition governance described, but concrete operator journeys or Community->Enterprise promotion handoff criteria remain light.",
+        "poor": "Ignores agent-harness use cases or violates small-architecture / edition boundary."
+      }
+    }
+  ]
+}
