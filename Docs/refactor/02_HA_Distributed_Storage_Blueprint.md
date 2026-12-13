@@ -18,7 +18,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
 
 - [ ] [HA-001] Networked Multi-Voter Raft Consensus (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` Lease Bounds, Durable `C_old,new`, RocksDB Compaction & Throttled `InstallSnapshot`)
   - layer: L2
-  - depends_on: [plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-006, plt#PLT-011]
+  - depends_on: [plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-005, plt#PLT-006, plt#PLT-011]
   - owned_paths: src/raft/, include/harnessfs/raft/, tests/cpp/raft/, verify/gates/HA-001.sh
   - oracle: verify/gates/HA-001.sh
   - tier: T1
@@ -43,7 +43,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [HFS-SPEC, EXT-POSIX, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-PERF-06, AUD-PERF-10, AUD-HA-02, AUD-VER-04]
-  - deliverables: Implement `SegmentStorePort` & `LocatorPort` (`PLT-011`); add bounded ref-counted LRU open-FD `SegmentReader` cache (`cap = min(configured, RLIMIT_NOFILE / 4)`) in `RestartStore` eliminating per-read `open()` and `2*records` scans (`<= 2 pread`s/read) with **synchronous FD eviction & `close()`** on `forget_segment()` preventing phantom-`ENOSPC` deleted-inode pins; remove `SegmentWriter::seal()` full payload read-back and use `pwritev` + single `fdatasync` + dir `fsync`; migrate `DurableIndex` & `PgLocatorJournal` onto `hfs_wal` (`PLT-002`) with `std::shared_mutex`, reverse `segment -> keys` map (`O(seg_recs)` `apply_forget` preserving older live bindings), startup `.tmp-*` orphan sweep, bounded checkpoint-delta recovery (no historical re-scan limit brick); fix `collect_retired()` to `O(R)` via `std::erase_if`, persist retired-shard queue, and add proof-gated `PgLocatorJournal::erase(ObjectKey, ProofDigest)`.
+  - deliverables: Implement `StorageTargetPort` (`PLT-011`, `specs/wire_and_ports_v2.md` §5: segment store + PG locator); add bounded ref-counted LRU open-FD `SegmentReader` cache (`cap = min(configured, RLIMIT_NOFILE / 4)`) in `RestartStore` eliminating per-read `open()` and `2*records` scans (`<= 2 pread`s/read) with **synchronous FD eviction & `close()`** on `forget_segment()` preventing phantom-`ENOSPC` deleted-inode pins; remove `SegmentWriter::seal()` full payload read-back and use `pwritev` + single `fdatasync` + dir `fsync`; migrate `DurableIndex` & `PgLocatorJournal` onto `hfs_wal` (`PLT-002`) with `std::shared_mutex`, reverse `segment -> keys` map (`O(seg_recs)` `apply_forget` preserving older live bindings), startup `.tmp-*` orphan sweep, bounded checkpoint-delta recovery (no historical re-scan limit brick); fix `collect_retired()` to `O(R)` via `std::erase_if`, persist retired-shard queue, and add proof-gated `PgLocatorJournal::erase(ObjectKey, ProofDigest)`.
   - verification: `strace -c` on 1,000 `RestartStore::read()` calls over 10k-record segment (`<= 2 pread`/read, `0 open` post-warmup); `seal()` reads `0` bytes back; overwrite record in seg 2 + `forget_segment(2)` + restart succeeds and `/proc/<pid>/fd` holds `0` deleted segment FDs; 8-reader/2-writer concurrent `pin()` p99 `< 50 us`.
 
 - [ ] [HA-003] Authenticated Distributed HOT/COLD Stores, Retirement of 128 MiB `one_host` Store & `v0.1 -> v2.0` Disk Migration/Safety Guard
@@ -58,7 +58,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [HFS-SPEC, EXT-ED25519, EXT-BLAKE3, EXT-POSIX]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, cluster-core-types, platform-di-ports]
   - resolves: [AUD-ARCH-01, AUD-ARCH-02, AUD-PERF-01, AUD-HA-03, AUD-HA-06, AUD-SEC-05, AUD-SEC-12]
-  - deliverables: Wire `HotRecordStore` and `ColdRecordStore` via `PLT-011` ports (`RpcTransportPort`, `SegmentStorePort`, `ErasureCodecPort`, `PlacementResolverPort`, `ReceiptSignerPort`, `QuotaReservePort`) — zero direct leaf dependencies; enforce Ed25519-signed `DurableReceipt`s, verified `PlacementMap` signatures + `required_format_features`, multi-replica read failover, valid geometry transitions (4-node `3+1` -> 3-node `2+1`), and atomic repair-reserve charging; fix `one_host` bugs (heap over-read in `read()`, A/B slot fallback on torn 4 KiB header, remove `HFS_ALLOW_FILE_DEVICE`/`HFS_DEFER_FILE_DURABILITY` `fdatasync` bypasses, atomic `setattr` rollback, `statfs` underflow, 64-bit lock wraparound) strictly as a bounded read-only legacy importer; detect `HFS1HOSTSNAP0001` at offsets **`1 MiB` and `129 MiB`** failing closed with `legacy_v01_one_host_format_detected` (preventing silent `v2.0` auto-format wipe!) and ship one-shot `migrate-v01-to-v2` importer; retire `one_host` write path once single-node mode runs unified `store`+`raft`.
+  - deliverables: Wire `HotRecordStore` and `ColdRecordStore` exclusively via the 8 `PLT-011` ports (`RpcTransportPort`, `StorageTargetPort`, `ErasureCodecPort`, `PlacementResolverPort`, `CapabilityAuthPort`, `MetricsAndBudgetPort` + `ManifestReaderPort`) — breaking ALL 6 `distributed`/`one_host` cross-leaf edges to `codec`/`placement`/`manifest`/`client_core`/`namespace_core`/`file_core`; enforce Ed25519-signed `HFSR` v2 `DurableReceipt`s, verified `PlacementMap` signatures + `required_format_features`, multi-replica read failover, valid geometry transitions (4-node `3+1` -> 3-node `2+1`), and atomic repair-reserve charging; keep the read-only `one_host` v0.1 importer parsing raw `HFS1HOSTSNAP0001`/`HFSNS002` disk frames directly using ONLY `hfs_crypto` + `format` + `PLT-011` ports (fixing its heap over-read, A/B slot fallback, removing `HFS_ALLOW_FILE_DEVICE`/`HFS_DEFER_FILE_DURABILITY` `fdatasync` bypasses, atomic `setattr` rollback, `statfs` underflow, 64-bit lock wraparound); detect `HFS1HOSTSNAP0001` at offsets **`1 MiB` and `129 MiB`** failing closed with `legacy_v01_one_host_format_detected` and ship one-shot `migrate-v01-to-v2` importer; retire `one_host` write path.
   - verification: Golden `v0.1.0` disk image with `HFS1HOSTSNAP0001` at 1 MiB and zeroed offset 0..4095 is rejected by `v2.0` init/boot and imported losslessly by `migrate-v01-to-v2`; 1 GiB file write succeeds without `EFBIG`; `strace` proves `fdatasync > 0` per durable boundary; ASan/UBSan passes crafted snapshot & lock-overflow inputs.
 
 - [ ] [HA-004] Crash-Safe `SegmentCleaner` (Forget-Before-Retire + FD Eviction) & Reserve-Bound `Rebalance`
@@ -73,7 +73,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [HFS-SPEC, EXT-POSIX, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, platform-di-ports]
   - resolves: [AUD-HA-04, AUD-HA-08]
-  - deliverables: Reorder `SegmentCleaner` to call `DurableIndex::forget_segment()` + synchronous `SegmentReader` LRU FD eviction strictly BEFORE renaming/unlinking `segment-<src>.hfsseg` (eliminating `CutPoint::source_retired` restart brick AND phantom-`ENOSPC` deleted-inode FD leaks); switch `digest_records()` to BLAKE3 over payloads + offsets; pace cleaner and rebalance I/O through `BackgroundSchedulerBudget` (`PLT-011`) preventing foreground p99 regression; bind `rebalance::Executor` capacity to `QuotaReservePort` (`PLT-011`), reject `parity_shards == 0` upfront, sweep orphan target shards on mid-copy crash, and delete completed `.state`/`.tmp-*` files.
+  - deliverables: Reorder `SegmentCleaner` to call `DurableIndex::forget_segment()` + synchronous `SegmentReader` LRU FD eviction strictly BEFORE renaming/unlinking `segment-<src>.hfsseg` (eliminating `CutPoint::source_retired` restart brick AND phantom-`ENOSPC` deleted-inode FD leaks); switch `digest_records()` to BLAKE3 over payloads + offsets; pace cleaner and rebalance I/O through `MetricsAndBudgetPort` (`PLT-011`) and read manifests exclusively via `ManifestReaderPort` (breaking `rebalance -> manifest` cross-leaf link); bind `rebalance::Executor` capacity to `MetricsAndBudgetPort::QuotaReserve`, reject `parity_shards == 0` upfront, sweep orphan target shards on mid-copy crash, and delete completed `.state`/`.tmp-*` files.
   - verification: `SIGKILL` at `CutPoint::source_retired` boots cleanly via `RestartStore::open()` with `0` deleted open FDs in `/proc/<pid>/fd`; concurrent foreground writes + rebalance never breach repair reserve; mid-rebalance `SIGKILL` sweeps target orphans cleanly.
 
 - [ ] [HA-009] Failure-Domain-Safe Repair Reconstruction, 0-Parity Priority Scheduler, Resumable Replacement, Persistent Scrub & Idle-Safe Throttle
@@ -84,11 +84,11 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - tier: T1
   - budget: loc<4600
   - est_loc: 3400
-  - estimate_basis: src/repair+inc (4937 nloc total; targeted refactor of reconstruction/scheduler/replacement/scrub/throttle + HFS-C-0096 dir removal via PLT-011 ports = ~3400 changed LOC)
+  - estimate_basis: targeted surgical refactor of src/repair+inc (4937 nloc existing, never wholesale rewrite) for reconstruction/scheduler/replacement/scrub/throttle + HFS-C-0096 removal via PLT-011 ports (~3400 changed LOC)
   - canon: [HFS-SPEC, EXT-POSIX, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, ffi-abi-v2, platform-di-ports]
   - resolves: [AUD-HA-05, AUD-HA-08, AUD-ARCH-06]
-  - deliverables: Fix `repair::reconstruction` (`reconstruction.cc:706-714`) to verify `target_node` domain isolation against ALL surviving shards in `task.expected.shards` (not just `k` `selected.sources`), delete completed 4 MiB `.state` files, and migrate journals to `hfs_wal`; break `repair_throttle -> metrics` cycle by consuming `MetricsSinkPort` + `BackgroundSchedulerBudget` (`PLT-011`) and fixing idle clusters (`sample_count < min`) to run repair at full configured budget; add redundancy-risk priority (`0`-remaining-parity stripes first) in `repair::scheduler` and remove `scheduler_extensions/HFS-C-0096/`; make disk replacement resumable across live post-step topology epoch & byte changes; persist scrub cursor + epoch across restarts so catalog tail never starves.
+  - deliverables: Perform targeted surgical refactors decoupling all `repair/*` modules onto `PLT-011` `ErasureCodecPort`, `ManifestReaderPort`, and `MetricsAndBudgetPort` (breaking all 8 `repair -> manifest/codec` cross-leaf links and the `repair_throttle -> metrics` cycle); fix `repair::reconstruction` (`reconstruction.cc:706-714`) to verify `target_node` domain isolation against ALL surviving shards in `task.expected.shards`, delete completed 4 MiB `.state` files, and migrate journals to `hfs_wal`; fix `repair::throttle` so idle clusters (`sample_count < min`) run at full repair budget; add redundancy-risk priority (`0`-remaining-parity stripes first) in `repair::scheduler` and remove `scheduler_extensions/HFS-C-0096/`; make disk replacement resumable across live post-step topology epoch & byte changes; persist scrub cursor + epoch across restarts.
   - verification: `REP3`/`2+2` repair targeting a node holding any surviving non-source shard is rejected with `domain_conflict`; 0-sample idle cluster heals at 100% repair share; 0-parity task preempts 1-parity task; mid-replacement crash resumes after topology epoch bump; scrub restart continues from persisted cursor.
 
 - [ ] [HA-005] Hardened Streaming Backup Engine (Ed25519 Signed Roots, OOM-Safe Inventory Decoder, Atomic Sink & Structural Payload Verification)
@@ -108,7 +108,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
 
 - [ ] [HA-006] Production Off-Cluster Disaster Recovery Restore Engine (Durable Disk Materialization, Offline Fencing & Telemetry-Only RPO)
   - layer: L4
-  - depends_on: [HA-001, HA-003, HA-005, plt#PLT-011]
+  - depends_on: [HA-001, HA-003, HA-005, plt#PLT-005, plt#PLT-008, plt#PLT-011]
   - owned_paths: src/restore/backup_restore/, include/harnessfs/restore/backup_restore.hpp, tools/disaster_recovery/, tests/disaster_recovery/restore/, verify/gates/HA-006.sh
   - oracle: verify/gates/HA-006.sh
   - tier: T1
@@ -118,27 +118,27 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [HFS-SPEC, EXT-ED25519, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-07, AUD-SEC-06]
-  - deliverables: Rewrite `restore::Cluster::import_object()` to persist verified data extents, `HFMB` v2 manifests, `VersionCatalog`, and RocksDB Raft checkpoints durably to replacement storage nodes instead of discarding bytes; remove live in-memory `Cluster& source` parameter (`restore.cc:452-527`) and fence destroyed/partitioned old clusters via fresh `ClusterId`, rotated CA/Ed25519/handle-HMAC keys, and incremented cluster epoch; convert RPO > 24h (`rpo_exceeded`) into telemetry + explicit `--acknowledge-rpo-breach` operator flag rather than blocking recovery; replace `tools/disaster_recovery/runner.cc` timestamp arithmetic with real DR RPO/RTO measurement.
-  - verification: Back up 3-node cluster with versioned files, advance clock > 24h, wipe all source node directories completely, restore onto 3 fresh nodes -> byte-exact SHA-256/BLAKE3 parity on all files & versions; revived copy of old cluster rejected by new UUID/CA/epoch.
+  - deliverables: Rewrite `restore::Cluster::import_object()` to persist verified data extents, `HFMB` v2 manifests, and RocksDB Raft checkpoints durably to replacement storage nodes instead of discarding bytes; remove live in-memory `Cluster& source` parameter (`restore.cc:452-527`) and fence destroyed/partitioned old clusters via fresh `ClusterId`, rotated CA/Ed25519/handle-HMAC keys, and incremented cluster epoch; convert RPO > 24h (`rpo_exceeded`) into telemetry + explicit `--acknowledge-rpo-breach` operator flag rather than blocking recovery; replace `tools/disaster_recovery/runner.cc` timestamp arithmetic with real DR RPO/RTO measurement.
+  - verification: Back up 3-node live `PLT-008` cluster with committed extents/manifests, advance clock > 24h, wipe all source node directories completely, restore onto 3 fresh nodes -> byte-exact SHA-256/BLAKE3 parity (full multi-version DR restore certified in `VER-007` at L5); revived copy of old cluster rejected by new UUID/CA/epoch.
 
 - [ ] [HA-010] In-Place Quorum Salvage Engine (`force-new-cluster` & `recover-quorum` with `MOUNT_RO_RECOVERY` & Epoch Fencing)
   - layer: L4
-  - depends_on: [HA-001, HA-002, HA-003, plt#PLT-011]
-  - owned_paths: src/restore/quorum_salvage/, include/harnessfs/restore/quorum_salvage.hpp, src/restore/restore.cc, include/harnessfs/restore/restore.hpp, tests/disaster_recovery/quorum_salvage/, verify/gates/HA-010.sh
+  - depends_on: [HA-001, HA-002, HA-003, HA-006, plt#PLT-005, plt#PLT-008, plt#PLT-011]
+  - owned_paths: src/restore/quorum_salvage/, include/harnessfs/restore/quorum_salvage.hpp, src/restore/restore.cc, src/restore/hfs-module.cmake, include/harnessfs/restore/restore.hpp, tests/disaster_recovery/quorum_salvage/, verify/gates/HA-010.sh
   - oracle: verify/gates/HA-010.sh
   - tier: T1
   - budget: loc<3600
   - est_loc: 2400
-  - estimate_basis: Design Spec §10 force-new-cluster & recover-quorum engine (attestation fence, UUID/epoch/CA rotation, MOUNT_RO_RECOVERY, manifest/shard reconciliation & explicit commit) (~2400 non-blank LOC)
+  - estimate_basis: Design Spec §10 force-new-cluster & recover-quorum engine + src/restore/hfs-module.cmake (attestation fence, UUID/epoch/CA rotation, MOUNT_RO_RECOVERY, manifest/shard reconciliation & explicit commit) (~2400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-ED25519]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-07, AUD-ARCH-04]
-  - deliverables: Implement Design Spec §10 in-place quorum recovery (`force-new-cluster` and `recover-quorum`): require explicit signed operator attestation proving lost voters are powered off/fenced; rotate `ClusterId`/config epoch/CA/Ed25519 write credentials; restore newest verified Raft checkpoint into **read-only default mount (`MOUNT_RO_RECOVERY`)**; inventory all manifests vs surviving shards reporting exact healthy/degraded/unreadable paths; reject every lease, reservation, capability token, and GC delete intent from older epochs; enable read-write only after explicit operator `recovery-commit` plan approval.
-  - verification: 3-node cluster suffers permanent 2-voter destruction -> surviving node runs `recover-quorum`, mounts `MOUNT_RO_RECOVERY`, lists exact readable vs missing paths, rotates UUID/epoch/CA, and rejects reconnecting old-partition voters/clients with `ESTALE`/`untrusted_ca`.
+  - deliverables: Implement Design Spec §10 in-place quorum recovery (`force-new-cluster` and `recover-quorum`) and unify `src/restore/hfs-module.cmake`: require explicit signed operator attestation proving lost voters are powered off/fenced; rotate `ClusterId`/config epoch/CA/Ed25519 write credentials; restore newest verified Raft checkpoint into **read-only default mount (`MOUNT_RO_RECOVERY`)**; inventory all manifests vs surviving shards reporting exact healthy/degraded/unreadable paths; reject every lease, reservation, capability token, and GC delete intent from older epochs; enable read-write only after explicit operator `recovery-commit` plan approval.
+  - verification: 3-node live `PLT-008` cluster suffers permanent 2-voter destruction -> surviving node runs `recover-quorum`, mounts `MOUNT_RO_RECOVERY`, lists exact readable vs missing paths, rotates UUID/epoch/CA, and rejects reconnecting old-partition voters/clients with `ESTALE`/`untrusted_ca`.
 
 - [ ] [HA-007] Zero-Write-Outage Sequential Rolling Upgrade & Signed Feature-Gate Coordinator
   - layer: L4
-  - depends_on: [HA-001, HA-003, plt#PLT-003, plt#PLT-011]
+  - depends_on: [HA-001, HA-003, plt#PLT-003, plt#PLT-005, plt#PLT-008, plt#PLT-011]
   - owned_paths: src/upgrade/, include/harnessfs/upgrade/, tests/upgrade/, verify/gates/HA-007.sh
   - oracle: verify/gates/HA-007.sh
   - tier: T1
@@ -149,11 +149,11 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - capability: [crypto-primitives, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-09, AUD-SEC-06]
   - deliverables: Implement real `upgrade::ClusterPort` and Raft-persisted `upgrade::RecordStore` replacing hardcoded boolean `signed_package` with actual Ed25519 package-manifest verification; archive `Phase::complete` records so sequential minor upgrades (`2.0 -> 2.1 -> 2.2`) never wedge; check `commit_format_features()` against negotiated target-version capabilities; explicitly enforce write-continuity policy (spare-domain placement or explicit operator-acknowledged read-only drain window on zero-spare 2/3/4-node layouts).
-  - verification: 3-node live cluster performs sequential rolling upgrades `v2.0 -> v2.1 -> v2.2` with continuous read/write load; unsigned/tampered package rejected; un-upgraded node refuses records tagged with an uncommitted `required_format_features` bit.
+  - verification: 3-node live `PLT-008` cluster performs sequential rolling upgrades `v2.0 -> v2.1 -> v2.2` with continuous read/write load; unsigned/tampered package rejected; un-upgraded node refuses records tagged with an uncommitted `required_format_features` bit.
 
 - [ ] [HA-008] Real Multi-Process HA Fault, Power-Cut (`dm-flakey`), Partition & Jepsen Linearizability Certification Suite
   - layer: L5
-  - depends_on: [HA-001, HA-002, HA-003, HA-004, HA-009, HA-006, HA-010, HA-007, plt#PLT-005]
+  - depends_on: [HA-001, HA-002, HA-003, HA-004, HA-009, HA-006, HA-010, HA-007, plt#PLT-005, plt#PLT-009, plt#PLT-012]
   - owned_paths: tests/fault/, tests/acceptance/, verify/gates/HA-008.sh
   - oracle: verify/gates/HA-008.sh
   - tier: T1

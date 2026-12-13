@@ -1,0 +1,62 @@
+{
+  "round": 3,
+  "candidates": [
+    {
+      "id": "r3_good_snapshot_unified_overlay_rocksdb9cf",
+      "role": "good",
+      "lineage": "agent_native_cow_branching_materializer",
+      "mechanism": "snapshot_unified_overlay_base_snapshot_id_plus_persistent_st_ino_map_plus_rocksdb_9cf_single_persistence",
+      "tags": ["versioning", "overlay", "rocksdb_9cf", "two_tier_hfvh"],
+      "score": 98.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r3_good_strict_height_hfmb_v2_hfgp",
+      "role": "good",
+      "lineage": "dual_key_version_dag",
+      "mechanism": "strict_height_hfmb_v2_no_preraft_seq_plus_le_hfgp_v2_6fences_plus_72b_hkdf_handles",
+      "tags": ["hfmb_v2", "hfgp_v2", "wire_schema", "hkdf_handles"],
+      "score": 97.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r3_good_8cohesive_ports_sec009_split",
+      "role": "good",
+      "lineage": "three_tier_occam_stack",
+      "mechanism": "8_cohesive_di_ports_plus_sec006_sec009_split_plus_l0_wave_purity_plus_static_libfuse3182",
+      "tags": ["architecture", "di_ports", "sec_packaging", "boundary_gate"],
+      "score": 97.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r3_bad_15_microports_created_raft_seq_and_wildcard_deb",
+      "role": "bad",
+      "lineage": "microport_sprawl_preraft_seq_deb_wildcard",
+      "mechanism": "preraft_created_raft_sequence_plus_sbom_causal_cycle_plus_deb_wildcard_plus_dual_wal_drift",
+      "tags": ["anti_pattern", "chicken_and_egg", "causal_cycle", "deb_wildcard"],
+      "score": 28.0,
+      "oracle_passed": false,
+      "regressed": false,
+      "catastrophe": true,
+      "reason": "GRILL-R3-01/06/09/11: pre-Raft created_raft_sequence is impossible at serialization time, SEC-006 binary SBOM preceded PLT-009/012 binaries, librocksdb* glob is invalid in Debian control, and dual RocksDB+hfs_wal/HFSJ drifts state"
+    },
+    {
+      "id": "r3_weird_bit63_virtual_inodes_and_signed_promotion_capsule",
+      "role": "weird",
+      "lineage": "agent_ergonomics_bit63_virtual_inodes_enterprise_capsule",
+      "mechanism": "bit63_hfs_virtual_inodes_plus_hfs_cli_v2_json_plus_signed_v20_to_hfse0001_promotion_capsule",
+      "tags": ["agent_ergonomics", "bit63_virtual_inode", "json_cli", "enterprise_capsule"],
+      "score": 94.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2
+    }
+  ]
+}

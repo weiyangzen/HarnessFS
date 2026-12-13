@@ -1,9 +1,9 @@
 # 01_Platform_Foundation — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: d722f900a0b8fe04`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: c333f8eaa6d599aa`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **13** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **13** | Total Est LOC: **33,550**
+- Items: **13** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **13** | Total Est LOC: **33,500**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -14,12 +14,12 @@
 | `L1` | `[ ]` | `PLT-003` | Frozen Format, Wire & Schema Contract v2 (Feature-Gated, Cross-Inode `HFMB` v2, Canonical `'HFVR'` v2, Authenticated Receipts) | `3,100 / loc<4400` | `[PLT-001]` | `verify/gates/PLT-003.sh` |
 | `L1` | `[ ]` | `PLT-004` | Unified C11 Extension ABI v2 & Signed Dynamic Loader (`edition` + `control`/`io`/`repair` Hooks) | `3,400 / loc<4500` | `[PLT-001, PLT-003, PLT-011]` | `verify/gates/PLT-004.sh` |
 | `L1` | `[ ]` | `PLT-005` | Real Multi-Process Cluster, `dm-flakey`/Power-Cut Tear, NetNS Partition & Live Model Trace Harness | `3,500 / loc<4800` | `[PLT-000, PLT-001, PLT-002, PLT-003]` | `verify/gates/PLT-005.sh` |
-| `L1` | `[ ]` | `PLT-006` | Unified Cluster Core Types, Epoch-Rotatable Authenticated `FileHandle`, `PosixAuthEnforcer` & `VersionShadowHook` | `2,300 / loc<3500` | `[PLT-001, PLT-002, PLT-003]` | `verify/gates/PLT-006.sh` |
-| `L1` | `[ ]` | `PLT-011` | Dependency-Inversion Platform Ports, `BoundedQueueBudget`, Pre-Allocated `BufferPool` & `BackgroundSchedulerBudget` | `2,900 / loc<4200` | `[PLT-001, PLT-002, PLT-003, PLT-006]` | `verify/gates/PLT-011.sh` |
-| `L2` | `[ ]` | `PLT-008` | Harvested Minimal Live `hfsd` Server Binary Composition (Wave 2: mTLS + Raft + Disk Store + Repair) | `2,200 / loc<3500` | `[PLT-006, PLT-011, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-008]` | `verify/gates/PLT-008.sh` |
-| `L4` | `[ ]` | `PLT-009` | Harvested Complete `hfsd` Daemon & Distributed FUSE3 + Versioning Mount Composition (Wave 4) | `2,500 / loc<3800` | `[PLT-008, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-001, perf#PERF-002, perf#PERF-003, perf#PERF-004, perf#PERF-005, sec#SEC-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-006, ver#VER-008]` | `verify/gates/PLT-009.sh` |
-| `L4` | `[ ]` | `PLT-007` | Harvested Control-Plane Consolidation & Safe Subprocess/Device Orchestration | `2,600 / loc<3800` | `[PLT-006, PLT-009, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-005, sec#SEC-006, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-007.sh` |
-| `L4` | `[ ]` | `PLT-012` | Harvested Unified Operator CLI (`hfs`), Machine-Readable `--json` Agent Interface & README/Quickstart Truthfulness | `2,700 / loc<3800` | `[PLT-007, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-012.sh` |
+| `L1` | `[ ]` | `PLT-006` | Unified Cluster Core Types, 72-Byte Epoch-Rotatable `FileHandle` HMAC, `PosixAuthEnforcer` & `VersionShadowHook` | `2,300 / loc<3500` | `[PLT-001, PLT-002, PLT-003]` | `verify/gates/PLT-006.sh` |
+| `L1` | `[ ]` | `PLT-011` | Eight Cohesive Dependency-Inversion Platform Ports, `BoundedQueueBudget`, Pre-Allocated `BufferPool` & `BackgroundSchedulerBudget` | `2,700 / loc<4200` | `[PLT-001, PLT-002, PLT-003, PLT-006]` | `verify/gates/PLT-011.sh` |
+| `L2` | `[ ]` | `PLT-008` | Harvested Minimal Live `hfsd` Server Binary Composition (Wave 2: mTLS + Raft + Disk Store + Codec/Placement/Metrics + Repair) | `2,350 / loc<3600` | `[PLT-006, PLT-011, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, perf#PERF-004, perf#PERF-005, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-006, sec#SEC-008]` | `verify/gates/PLT-008.sh` |
+| `L4` | `[ ]` | `PLT-009` | Harvested Complete `hfsd` Daemon & Distributed FUSE3 + Versioning Mount Composition (Wave 4) | `2,500 / loc<3800` | `[PLT-008, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-001, perf#PERF-002, perf#PERF-003, sec#SEC-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-006, ver#VER-008]` | `verify/gates/PLT-009.sh` |
+| `L4` | `[ ]` | `PLT-007` | Harvested Control-Plane Consolidation & Safe Subprocess/Device Orchestration | `2,600 / loc<3800` | `[PLT-006, PLT-009, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-009, ha#HA-010, perf#PERF-005, sec#SEC-006, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-007.sh` |
+| `L4` | `[ ]` | `PLT-012` | Harvested Unified Operator CLI (`hfs`), Machine-Readable `hfs --json` Agent Interface & README/Quickstart Truthfulness | `2,700 / loc<3800` | `[PLT-007, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-012.sh` |
 
 ```mermaid
 flowchart LR

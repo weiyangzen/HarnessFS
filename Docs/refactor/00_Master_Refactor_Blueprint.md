@@ -66,9 +66,9 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | `src/edition/` | 558 | **refactor** | `plt#PLT-004` | Keep 2-4 Community boundary (`tests/cpp/edition/`); fix dropped `topology_epoch=0`, exact `struct_size ==`, remove UB `catch(...)`, verify signed extension |
 | `src/extensions/` | 2,028 | **refactor** | `plt#PLT-004` | Consolidate `HFS-C-0094..0096` into unified C11 ABI v2; invert `extension_control_spi` onto `PlacementResolver` (`PLT-011`); replace bit-equality check with invariant verifier + watchdog + Ed25519 `.so` loader |
 | `src/file/` | 2,658 | **rebuild** | `ver#VER-002` | Retire flat `'HFSM'` in-memory maps; wire COW `MutationCoordinator` & `DurabilityCoordinator` directly onto disk-backed `'HFMB'` v2 Merkle manifests via `StorageTarget` (`PLT-011`) |
-| `src/gc/` | 2,128 | **refactor** | `ha#HA-004`, `ver#VER-004` | Fix cleaner forget-before-retire crash brick + LRU FD eviction (`ha#HA-004`); upgrade `gc::proof` to BLAKE3 `'HFSGCP'` v2 with `file_versions` + `OpenVersionPin` fence + anti-resurrection (`ver#VER-004`) |
+| `src/gc/` | 2,128 | **refactor** | `ha#HA-004`, `ver#VER-004` | Fix cleaner forget-before-retire crash brick + LRU FD eviction (`ha#HA-004`); upgrade `gc::proof` to BLAKE3 `'HFGP'` v2 with `file_versions` + `OpenVersionPin` fence + anti-resurrection (`ver#VER-004`) |
 | `src/locator/` | 1,223 | **refactor** | `ha#HA-002` | Migrate onto `hfs_wal` (`PLT-002`), `shared_mutex` + group-commit, `O(R)` `collect_retired`, persist retired shards, add proof-gated `erase()`; implement `LocatorPort` (`PLT-011`) |
-| `src/manifest/` | 1,067 | **refactor** | `ver#VER-002` | Keep BLAKE3 Merkle model; switch to `hfs_crypto` SIMD BLAKE3; `HFMB` v2 height (`child.height < block.height <= 16`) + `created_raft_sequence` cross-inode COW sharing, `O(log B)` receipts, `O(changed*log N)` diff |
+| `src/manifest/` | 1,067 | **refactor** | `ver#VER-002` | Keep BLAKE3 Merkle model; switch to `hfs_crypto` SIMD BLAKE3; `HFMB` v2 strict height (`child.height < block.height <= 16`) cross-inode COW sharing, `O(log B)` receipts, `O(changed*log N)` diff |
 | `src/metrics/` | 669 | **rebuild** | `perf#PERF-005` | Replace global-mutex 16k-sample sort with lock-free per-thread time-windowed HDR histogram; break `metrics -> repair_flow` cycle via `PLT-011` `MetricsSink` |
 | `src/namespace/` | 5,578 | **rebuild** | `ver#VER-001`, `ver#VER-008`, `ver#VER-005` | Merge 4 split state machines onto Raft+RocksDB MVCC (`VER-001`) + lazy `OverlayDirInode`, epoch-rotatable `FileHandle`/`DirectoryCookie` HMAC & virtual xattrs (`VER-008`), inode/version-aware quota (`VER-005`) |
 | `src/one_host/` | 1,571 | **retire** | `ha#HA-003` | Fix A/B tear/over-read/durability bypasses as bounded read-only shim, add `HFS1HOSTSNAP0001` 1 MiB/129 MiB detection + `migrate-v01-to-v2` importer, then retire 128 MiB inline-RAM store |
@@ -88,16 +88,16 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | `src/upgrade/` | 634 | **refactor** | `ha#HA-007` | Real Ed25519 bundle signature check, archive `Phase::complete` for sequential minor upgrades, target capability feature gates & write-continuity policy |
 | `model/` | 7,601 | **keep + extend** | `plt#PLT-005`, `ver#VER-007` | Keep all 5 passing Rust model crates (72/72 tests); add File Version Control + lazy overlay transitions & live C++ `hfsd` trace-conformance replay harness |
 | `benchmarks/` | 4,996 | **rebuild** | `perf#PERF-006`, `perf#PERF-007` | Remove stray `.lib.rs.gdtp68cb`, fix `O(R^2)` journal & `R` fsyncs, align recipes with live `hfs` CLI + `O_DIRECT`, real workload execution (`git`/`cmake`/`tar`/`fio`) |
-| `packaging/` | 175 | **rebuild** | `sec#SEC-006` | Split `harnessfs.service` (non-root + udev `99-harnessfs-disks.rules` + `LimitNOFILE=65536`) vs `harnessfs-mount@.service`, complete `.deb` deps + maintainer scripts + real binary SPDX SBOM |
-| `tools/build/` | 813 | **refactor** | `plt#PLT-000`, `plt#PLT-010` | Add root `CMakeLists.txt`, pin OpenSSL3/RocksDB/libfuse3/libisal2/libblake3/liburing, fix `PUBLIC` linkage, ratchet `DEFER` allowlist, teardown legacy 5 `tools/harnessfs_*` scripts in `PLT-010` |
+| `packaging/` | 175 | **rebuild** | `sec#SEC-009` | Split `harnessfs.service` (non-root + udev `99-harnessfs-disks.rules` + `LimitNOFILE=65536`) vs `harnessfs-mount@.service`, valid `.deb` `Depends` (statically linked `libfuse 3.18.2`/`RocksDB`/`libblake3`) + maintainer scripts + build-generated binary SPDX SBOM |
+| `tools/build/` | 813 | **refactor** | `plt#PLT-000`, `plt#PLT-010` | Add root `CMakeLists.txt`, pin OpenSSL3/RocksDB/libfuse3.18.2/libisal2/libblake3/liburing, fix `PUBLIC` linkage, 9-path `DEFER` ratchet allowlist, teardown legacy 5 `tools/harnessfs_*` scripts in `PLT-010` |
 | `tools/release/` | 3,034 | **refactor** | `sec#SEC-007` | Fix seccomp `AUDIT_ARCH` + pre-fork BPF alloc, ELF normalizer `PT_LOAD`/`SHF_ALLOC` overlap check, `.deb` pre-extract path inspection, native OpenSSL verification |
-| `schemas/` | 581 | **keep + extend** | `plt#PLT-003` | Preserve v1.0 wire compatibility; add feature-gated v2 schemas (`HFSP` features, `HFSC` v2 commands, `HFMB` v2 height+raft_seq, canonical `'HFVR'` v2 excluding mutable counts, `HFSGCP` v2, Ed25519 `DurableReceipt`) |
+| `schemas/` | 581 | **keep + extend** | `plt#PLT-003` | Preserve v1.0 wire compatibility; add uniform little-endian v2 schemas (`HFSP` 124B, `HFSR` 224B Ed25519, `HFSC` v2 18 cmds, `HFMB` v2 height, `HFVR` 236B, `HFVH`, `HFGP` v2, 72B `EncodedHandle`, feature mask `0x0F`; see `specs/wire_and_ports_v2.md`) |
 
 ## 4. Quantitative Baseline -> Target SLO Table
 
 | Axis | Metric | v0.1.0 Baseline (Measured / Audited) | v2.0 Target Gate | Verification Oracle (Tier) |
 |---|---|---|---|---|
-| Architecture | Wired production C++ modules & boundary hygiene | 17/85 active (59 unlinked, 9 dead-linked), 35+ cross-leaf links, `ha<->perf` cycle | >=95% wired; `0` `leaf->leaf` & `0` `plt->leaf` (non-harvest) edges; `0` `HFS-C-00XX` dirs; `0` `DEFER` hacks | `verify/gates/M-020.sh` (`T0`) |
+| Architecture | Wired production C++ modules & boundary hygiene | 17/85 active (59 unlinked, 9 dead-linked), 35+ cross-leaf links, `ha<->perf` cycle, 9 `DEFER`s | `M-020`: `0` `leaf->leaf`/`plt->leaf`; `M-040`: `>=95%` wired, `0` `src/` `DEFER`s/`HFS-C-00XX`; `M-050`: `0` `DEFER`s repo-wide | `verify/gates/M-020.sh`, `M-040.sh` (`T1`), `M-050.sh` (`T2`) |
 | Performance | Max FS size & 4 KiB write amplification (64 MiB prefill) | 128 MiB hard cap; `O(TotalFS)` (~16,000x WA, 3 `fdatasync`s) | Device-capacity bound (>= 1 TiB, 10 GiB single file); `<= 4.0x` WA, `<= 2` `fdatasync`s, `<= 64 KiB` RA | `verify/gates/HA-002.sh`, `HA-003.sh` (`T1`) |
 | Performance | Single-core `crc32c` / `blake3_256` & ISA-L `pq_4_2_v1` | ~0.1 GB/s CRC32C / ~0.3 GB/s BLAKE3 / 3x EC waste | `>= 10 GB/s` CRC32C, `>= 3 GB/s` BLAKE3, `>= 8 GB/s` encode, `>= 15 GB/s` healthy decode (`0` GF ops) | `verify/gates/PLT-001.sh`, `PERF-004.sh` (`T0`) |
 | Performance | FUSE warm `stat` p99 / 8-thread `fio` / background p99 impact | Single-thread, 0 TTL, unthrottled background | Warm `stat` `p99 <= 10 us`; 8-thread read `>= 4x` 1-thread; `0` FUSE READs on Tier-B passthrough; `<= 15%` p99 impact under coldifier+cleaner | `verify/gates/PERF-001.sh`, `PERF-002.sh` (`T1`), `PERF-007.sh` (`T2`) |
@@ -105,7 +105,7 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | Security | Backdoors, env bypasses, transport & POSIX/ACL enforcement | `mount.cc:898` `::system()`, `fdatasync` skip, boolean TLS/CA, FUSE `uid=0` fail-open, no `fuse_req_getgroups` | `0` `system()`/`popen()`; `0` `fdatasync` skips; real OpenSSL 3 mTLS 1.3 (no 0-RTT/tickets); X.509+CRL; Ed25519 tokens; full POSIX+supplementary-group+ACL | `verify/gates/M-000.sh` (`T0`), `SEC-002..005` (`T0`/`T1`) |
 | HA | Multi-node Raft failover, crash tears & migration safety | 0 networked Raft; torn WAL/cleaner/A-B brick; silent `v0.1` 1 MiB wipe hazard | 3-node TCP `SIGKILL` failover `< 2s`; `PreVote` zero disruption; 100% WAL tear & `dm-flakey` pass; `v0.1` 1 MiB disk detected & migrated safely | `verify/gates/HA-001.sh`, `HA-003.sh`, `HA-008.sh` (`T1`) |
 | HA | Off-cluster DR restore, in-place quorum salvage & upgrade | `restore` discards bytes & blocks RPO>24h; no `recover-quorum`; 1-shot upgrade | Byte-exact offline restore after site wipe & RPO>24h; `recover-quorum` `MOUNT_RO_RECOVERY` + UUID/CA rotation; sequential `2.0->2.1->2.2` upgrades | `verify/gates/HA-006.sh`, `HA-010.sh`, `HA-007.sh` (`T1`) |
-| Versioning | History, rollback, 100k-file COW fork, Merkle diff & GC v2 | 0 per-file versioning; `HFMB` rejects cross-inode forks; GC deletes versions | O(1) monotonic rollback (`FILEWRITE` recall+CAS); 100k-file `cow_fork_tree` `< 5 ms` & `<= 1 KiB` Raft entry; cross-inode `HFMB` v2 pass; `O(changed*log N)` diff; `0` extent loss under `HFSGCP` v2 | `verify/gates/VER-002.sh`..`VER-007.sh` (`T0`/`T1`) |
+| Versioning | History, rollback, 100k-file COW fork, Merkle diff & GC v2 | 0 per-file versioning; `HFMB` rejects cross-inode forks; GC deletes versions | O(1) monotonic rollback (`FILEWRITE` recall+CAS); 100k-file `cow_fork_tree` `< 5 ms` & `<= 1 KiB` Raft entry; cross-inode `HFMB` v2 pass; `O(changed*log N)` diff; `0` extent loss under `'HFGP'` v2 | `verify/gates/VER-002.sh`..`VER-007.sh` (`T0`/`T1`) |
 | Verification | Fault/linearizability, A/B benchmarks & Enterprise handoff | Zero-header/Rust-toy fault tests; 0 real benchmark runs; uncertified `v0.1` base | Real multi-process Jepsen + 100% live model trace conformance; full §6.1 A/B matrix (`T2`); signed Community `v2.0 -> HFS-E-0001` Promotion Capsule | `verify/gates/M-050.sh` (`T0+T1+T2`) |
 
 ## 5. Checklist (Master Wave Closure Gates)
@@ -134,39 +134,39 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
   - canon: [HFS-SPEC, EXT-BLAKE3, EXT-ED25519, B3-V33]
   - resolves: [AUD-ARCH-05, AUD-ARCH-07, AUD-BUILD-02]
 
-- [ ] [M-020] Wave 2 Live Distributed Core, Networked Raft, Disk Storage, mTLS Security & Minimal `hfsd` Server Closure Gate
+- [ ] [M-020] Wave 2 Live Distributed Core, Networked Raft, Disk Storage, Accelerated Codec/Metrics, mTLS Security & Minimal `hfsd` Server Closure Gate
   - layer: L2
-  - depends_on: [M-010, plt#PLT-008, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-005, sec#SEC-008]
+  - depends_on: [M-010, plt#PLT-008, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, perf#PERF-004, perf#PERF-005, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-005, sec#SEC-006, sec#SEC-008]
   - owned_paths: Docs/refactor/waves/W2_gate.md, verify/gates/M-020.sh
   - oracle: verify/gates/M-020.sh
   - tier: T1
   - budget: loc<1800
   - est_loc: 1250
-  - estimate_basis: 3-node mTLS+Raft+disk-store live hfsd cluster integration & 32-module zero-leaf-cycle gate (~1250 non-blank LOC)
+  - estimate_basis: 3-node mTLS+Raft+disk-store live hfsd cluster integration & 32-module zero-leaf-cycle gate per specs/verification_and_handoff_v2.md (~1250 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-TLS13, EXT-POSIX]
   - resolves: [AUD-ARCH-01, AUD-ARCH-02, AUD-HA-01, AUD-SEC-02]
 
 - [ ] [M-030] Wave 3 High-Performance Fast Paths & First-Class File Version Control Closure Gate
   - layer: L3
-  - depends_on: [M-020, perf#PERF-001, perf#PERF-002, perf#PERF-003, perf#PERF-004, perf#PERF-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-008]
+  - depends_on: [M-020, perf#PERF-001, perf#PERF-002, perf#PERF-003, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-008]
   - owned_paths: Docs/refactor/waves/W3_gate.md, verify/gates/M-030.sh
   - oracle: verify/gates/M-030.sh
   - tier: T1
   - budget: loc<2000
   - est_loc: 1450
-  - estimate_basis: 3-tier FUSE MT/passthrough/io_uring + 100k-file lazy COW fork/HFMB v2/HFSGCP v2/quota combined gate (~1450 non-blank LOC)
+  - estimate_basis: 3-tier FUSE MT/passthrough/io_uring + 100k-file lazy COW fork/HFMB v2/HFGP v2/quota combined gate (~1450 non-blank LOC)
   - canon: [HFS-SPEC, EXT-FUSE, EXT-ISAL, EXT-BLAKE3]
   - resolves: [AUD-PERF-02, AUD-PERF-03, AUD-VER-01, AUD-VER-04]
 
 - [ ] [M-040] Wave 4 Full `hfsd`+`hfs` Integration, DR/Quorum-Salvage, Zero-Outage Upgrade, Agent Workflows & Hardened Packaging Gate
   - layer: L4
-  - depends_on: [M-030, plt#PLT-007, plt#PLT-009, plt#PLT-012, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-006, sec#SEC-006, ver#VER-006]
+  - depends_on: [M-030, plt#PLT-007, plt#PLT-009, plt#PLT-012, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-006, sec#SEC-009, ver#VER-006]
   - owned_paths: Docs/refactor/waves/W4_gate.md, verify/gates/M-040.sh
   - oracle: verify/gates/M-040.sh
   - tier: T1
   - budget: loc<2200
   - est_loc: 1550
-  - estimate_basis: full hfsd/hfs E2E operator workflow, clean Ubuntu 24.04 .deb install, DR/recover-quorum, upgrade, 0-DEFER & SWE-bench rollout gate (~1550 non-blank LOC)
+  - estimate_basis: full hfsd/hfs E2E operator workflow, clean Ubuntu 24.04 .deb install, DR/recover-quorum, upgrade, src/ 0-DEFER & SWE-bench gate (~1550 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, HFS-EBP]
   - resolves: [AUD-ARCH-04, AUD-HA-07, AUD-BUILD-01, AUD-AGENT-01, AUD-AGENT-02]
 
@@ -178,14 +178,14 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
   - tier: T2
   - budget: loc<2600
   - est_loc: 1900
-  - estimate_basis: T0+T1+T2 signed receipt aggregator, clean public-export rebuild, Community v2.0 -> HFS-E-0001 promotion capsule & HFS-E-0013 WORM C11 ABI v2 dry-run check (~1900 non-blank LOC)
+  - estimate_basis: T0+T1+T2 signed receipt aggregator (zero exit-77), 0-DEFER repo-wide check, Community v2.0 -> HFS-E-0001 promotion capsule per specs/verification_and_handoff_v2.md (~1900 non-blank LOC)
   - canon: [HFS-SPEC, HFS-CBP, HFS-EBP, B3-V33]
   - resolves: [AUD-VERIF-01, AUD-VERIF-02, AUD-VERIF-03]
 
 ## 6. Decisions
 
-- DECIDE architecture_topology=three_tier_stack_with_di_ports_and_harvest_binaries because 10 shared platform capabilities across 4 domain leaves yield k+M+N=16 < M*N=40, break all 35+ cross-leaf C++ links and the `ha<->perf` cycle via `PLT-011`, and compose `hfsd`/`hfs` legally via `harvest: true` (`PLT-007/008/009/012`); else fall back to a flat sequential blueprint if team size is 1.
-- DECIDE metadata_state_machine=pinned_rocksdb_column_families_under_networked_raft because Design Spec §2 explicitly names RocksDB for materialized MVCC metadata, eliminating `HA-001`/`VER-001` checkpoint-format drift and supporting O(1) prefix scans and cold version spill; else swap behind `MetadataStateMachine` (`PLT-011`) only if offline RocksDB packaging fails.
+- DECIDE architecture_topology=three_tier_stack_with_8_di_ports_and_harvest_binaries because 10 shared platform capabilities across 4 domain leaves yield k+M+N=16 < M*N=40, break all 35+ cross-leaf C++ links and the `ha<->perf` cycle via 8 cohesive ports in `PLT-011` (`specs/wire_and_ports_v2.md`), and compose `hfsd`/`hfs` legally via `harvest: true` (`PLT-007/008/009/012`); else fall back to a flat sequential blueprint if team size is 1.
+- DECIDE metadata_state_machine=pinned_rocksdb_9_cfs_under_networked_raft because Design Spec §2 names RocksDB for materialized MVCC metadata, giving one unified persistence law (`hfs_wal` for Raft/local storage + RocksDB 9 CFs for metadata, eliminating dual-persistence drift); else swap behind `MetadataStateMachinePort` (`PLT-011`) only if static RocksDB linking fails.
 - DECIDE legacy_harness_teardown=PLT-010_teardown_true_archive_boundary because deleting 37,820 lines of `v0.1` execution-harness scripts (`tools/harnessfs_*`) inside an ordinary product item breaches `<5000` `hand_written_changed_lines`; isolating archival into a `teardown: true` Wave-0 item with recorded git tree provenance preserves strict `<5000` accounting on all product code items.
-- DECIDE file_versioning_cow_model=lazy_overlay_dir_plus_hfmb_v2_height_raft_seq_plus_two_tier_history because eager 100k-file cloning blows the 1 MiB Raft command cap, `child.generation <= block.generation` rejects cross-inode forks, and 50M auto-versions bloat Raft RAM; `OverlayDirInode` (`<=512B` Raft entry), `HFMB` v2 (`child.height < block.height` + `created_raft_sequence`), and two-tier `VersionHistoryBlock` spill solve all three cleanly.
+- DECIDE file_versioning_cow_model=lazy_overlay_dir_plus_hfmb_v2_height_plus_two_tier_history because eager 100k-file cloning blows the 1 MiB Raft command cap, `child.generation <= block.generation` rejects cross-inode forks, `created_raft_sequence` has a pre-Raft chicken-and-egg flaw, and 50M auto-versions bloat Raft RAM; `OverlayDirInode` (`base_snapshot_id` + `<=512B` Raft entry), `HFMB` v2 (`child.height < block.height <= 16`), and two-tier `'HFVH'` spill solve all four cleanly (`specs/wire_and_ports_v2.md`).
 - DECIDE formal_verifier=B3_FORMAL_VERIFIER_off_on_host because `lean`/`lake` are absent on this macOS host (`instruments.tsv`); else run `bin/b3ehive verify-lean stack --cert` in Linux CI where Lean `v4.34.0` is installed.

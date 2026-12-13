@@ -1,3 +1,4 @@
 lineage	round	candidate_id	score	advantage	reason
 incremental_onehost_defer_shims	1	r1_bad_onehost_shims	21.0	0.0	preserves 128 MiB cap, static-constructor listener, DEFER sprawl, and >5000 LOC monoliths
 single_root_unit_eager_100k_clone	2	r2_bad_root_unit_eager_clone	32.0	0.0	GRILL-R2-05/08: NoNewPrivileges breaks setuid fusermount3 and eager 100k-file clone overflows 1 MiB Raft command
+microport_sprawl_preraft_seq_deb_wildcard	3	r3_bad_15_microports_created_raft_seq_and_wildcard_deb	28.0	0.0	GRILL-R3-01/06/09/11: pre-Raft created_raft_sequence is impossible at serialization time, SEC-006 binary SBOM preceded PLT-009/012 binaries, librocksdb* glob is invalid in Debian control, and dual RocksDB+hfs_wal/HFSJ drifts state

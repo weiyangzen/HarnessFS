@@ -1,22 +1,22 @@
 # 02_HA_Distributed_Storage — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: ad2fb6a2a1913deb`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: 6d022c3baf484f94`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **31,100**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
-| `L2` | `[ ]` | `HA-001` | Networked Multi-Voter Raft Consensus (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` Lease Bounds, Durable `C_old,new`, RocksDB Compaction & Throttled `InstallSnapshot`) | `4,100 / loc<4800` | `[plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-006, plt#PLT-011]` | `verify/gates/HA-001.sh` |
+| `L2` | `[ ]` | `HA-001` | Networked Multi-Voter Raft Consensus (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` Lease Bounds, Durable `C_old,new`, RocksDB Compaction & Throttled `InstallSnapshot`) | `4,100 / loc<4800` | `[plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-005, plt#PLT-006, plt#PLT-011]` | `verify/gates/HA-001.sh` |
 | `L2` | `[ ]` | `HA-002` | High-Throughput Disk Segment Store, Bounded-LRU `SegmentReader` (Cleaner FD Eviction), Single-Sync `SegmentWriter` & Concurrent `PgLocatorJournal` | `3,800 / loc<4800` | `[plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-011]` | `verify/gates/HA-002.sh` |
 | `L2` | `[ ]` | `HA-003` | Authenticated Distributed HOT/COLD Stores, Retirement of 128 MiB `one_host` Store & `v0.1 -> v2.0` Disk Migration/Safety Guard | `3,500 / loc<4600` | `[HA-001, HA-002, plt#PLT-003, plt#PLT-004, plt#PLT-006, plt#PLT-011]` | `verify/gates/HA-003.sh` |
 | `L2` | `[ ]` | `HA-004` | Crash-Safe `SegmentCleaner` (Forget-Before-Retire + FD Eviction) & Reserve-Bound `Rebalance` | `2,600 / loc<3800` | `[HA-002, plt#PLT-002, plt#PLT-011]` | `verify/gates/HA-004.sh` |
 | `L2` | `[ ]` | `HA-009` | Failure-Domain-Safe Repair Reconstruction, 0-Parity Priority Scheduler, Resumable Replacement, Persistent Scrub & Idle-Safe Throttle | `3,400 / loc<4600` | `[HA-002, plt#PLT-002, plt#PLT-004, plt#PLT-011]` | `verify/gates/HA-009.sh` |
 | `L4` | `[ ]` | `HA-005` | Hardened Streaming Backup Engine (Ed25519 Signed Roots, OOM-Safe Inventory Decoder, Atomic Sink & Structural Payload Verification) | `3,100 / loc<4200` | `[HA-002, HA-003, plt#PLT-001, plt#PLT-003, plt#PLT-011]` | `verify/gates/HA-005.sh` |
-| `L4` | `[ ]` | `HA-006` | Production Off-Cluster Disaster Recovery Restore Engine (Durable Disk Materialization, Offline Fencing & Telemetry-Only RPO) | `2,200 / loc<3500` | `[HA-001, HA-003, HA-005, plt#PLT-011]` | `verify/gates/HA-006.sh` |
-| `L4` | `[ ]` | `HA-010` | In-Place Quorum Salvage Engine (`force-new-cluster` & `recover-quorum` with `MOUNT_RO_RECOVERY` & Epoch Fencing) | `2,400 / loc<3600` | `[HA-001, HA-002, HA-003, plt#PLT-011]` | `verify/gates/HA-010.sh` |
-| `L4` | `[ ]` | `HA-007` | Zero-Write-Outage Sequential Rolling Upgrade & Signed Feature-Gate Coordinator | `2,100 / loc<3200` | `[HA-001, HA-003, plt#PLT-003, plt#PLT-011]` | `verify/gates/HA-007.sh` |
-| `L5` | `[ ]` | `HA-008` | Real Multi-Process HA Fault, Power-Cut (`dm-flakey`), Partition & Jepsen Linearizability Certification Suite | `3,900 / loc<4800` | `[HA-001, HA-002, HA-003, HA-004, HA-009, HA-006, HA-010, HA-007, plt#PLT-005]` | `verify/gates/HA-008.sh` |
+| `L4` | `[ ]` | `HA-006` | Production Off-Cluster Disaster Recovery Restore Engine (Durable Disk Materialization, Offline Fencing & Telemetry-Only RPO) | `2,200 / loc<3500` | `[HA-001, HA-003, HA-005, plt#PLT-005, plt#PLT-008, plt#PLT-011]` | `verify/gates/HA-006.sh` |
+| `L4` | `[ ]` | `HA-010` | In-Place Quorum Salvage Engine (`force-new-cluster` & `recover-quorum` with `MOUNT_RO_RECOVERY` & Epoch Fencing) | `2,400 / loc<3600` | `[HA-001, HA-002, HA-003, HA-006, plt#PLT-005, plt#PLT-008, plt#PLT-011]` | `verify/gates/HA-010.sh` |
+| `L4` | `[ ]` | `HA-007` | Zero-Write-Outage Sequential Rolling Upgrade & Signed Feature-Gate Coordinator | `2,100 / loc<3200` | `[HA-001, HA-003, plt#PLT-003, plt#PLT-005, plt#PLT-008, plt#PLT-011]` | `verify/gates/HA-007.sh` |
+| `L5` | `[ ]` | `HA-008` | Real Multi-Process HA Fault, Power-Cut (`dm-flakey`), Partition & Jepsen Linearizability Certification Suite | `3,900 / loc<4800` | `[HA-001, HA-002, HA-003, HA-004, HA-009, HA-006, HA-010, HA-007, plt#PLT-005, plt#PLT-009, plt#PLT-012]` | `verify/gates/HA-008.sh` |
 
 ```mermaid
 flowchart LR
@@ -42,6 +42,7 @@ flowchart LR
     HA_001 --> HA_010
     HA_002 --> HA_010
     HA_003 --> HA_010
+    HA_006 --> HA_010
     HA_001 --> HA_007
     HA_003 --> HA_007
     HA_001 --> HA_008
