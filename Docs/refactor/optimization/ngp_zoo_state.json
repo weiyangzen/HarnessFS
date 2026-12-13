@@ -16,76 +16,99 @@
     "catastrophe_tol": 0.4
   },
   "anchor_sha": "dd615a8d8fa084692b495fe4593b10abfce5b02b",
-  "round": 1,
-  "best_leader_id": "r1_good_three_tier_occam",
-  "best_score": 82.0,
-  "subprime_overtakes": 0,
+  "round": 2,
+  "best_leader_id": "r2_weird_lazy_overlay_rocksdb_twotier",
+  "best_score": 92.5,
+  "subprime_overtakes": 1,
   "pool": [
     {
-      "id": "r1_good_three_tier_occam",
+      "id": "r2_weird_lazy_overlay_rocksdb_twotier",
       "role": "good",
-      "lineage": "three_tier_occam_stack",
-      "mechanism": "three_tier_master_platform_4leaf_occam_factoring",
+      "lineage": "agent_native_cow_branching_materializer",
+      "mechanism": "lazy_overlay_dir_inode_plus_pinned_rocksdb_cfs_plus_twotier_cold_hfvh_spill",
       "tags": [
-        "architecture",
-        "occam",
-        "platform",
-        "dag_ordered"
+        "agent_ergonomics",
+        "versioning",
+        "rocksdb",
+        "lazy_overlay",
+        "two_tier_history"
       ],
-      "score": 82.0,
+      "score": 92.5,
       "oracle_passed": true,
       "regressed": false,
       "catastrophe": false,
-      "round_added": 1,
-      "origin_role": "good",
-      "grace_left": 0,
-      "advantage": 1.132277,
+      "grace_left": 2,
+      "round_added": 2,
+      "origin_role": "weird",
+      "advantage": 1.611559,
       "step_mult": 3.0,
-      "status": "good_accelerated_3x"
+      "status": "promoted_from_weird_3x"
     },
     {
-      "id": "r1_good_dual_key_versioning",
+      "id": "r2_good_cross_inode_hfmb_v2",
       "role": "good",
       "lineage": "dual_key_version_dag",
-      "mechanism": "monotonic_gen_plus_blake3_version_dag_hfmb_v2_hfsgcp_v2",
+      "mechanism": "hfmb_v2_height_raft_seq_plus_filewrite_recall_cas_open_pin",
       "tags": [
         "versioning",
-        "cow",
-        "gc",
-        "merkle"
+        "hfmb_v2",
+        "cas",
+        "gc_v2"
       ],
-      "score": 80.5,
+      "score": 90.0,
       "oracle_passed": true,
       "regressed": false,
       "catastrophe": false,
-      "round_added": 1,
+      "round_added": 2,
       "origin_role": "good",
       "grace_left": 0,
-      "advantage": 0.452911,
-      "step_mult": 3.0,
-      "status": "good_accelerated_3x"
+      "advantage": -0.084819,
+      "step_mult": 1.0,
+      "status": "good_retained"
     },
     {
-      "id": "r1_good_vertical_waves",
+      "id": "r2_good_di_ports_harvest",
+      "role": "good",
+      "lineage": "three_tier_occam_stack",
+      "mechanism": "di_ports_plt011_plus_harvest_hfsd_plt008_plt009_plus_32mod_gate",
+      "tags": [
+        "architecture",
+        "di_ports",
+        "harvest",
+        "occam"
+      ],
+      "score": 89.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 2,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": -0.424094,
+      "step_mult": 1.0,
+      "status": "good_retained"
+    },
+    {
+      "id": "r2_good_ha_sec_hardening",
       "role": "good",
       "lineage": "vertical_wave_slice",
-      "mechanism": "w0_stop_bleeding_to_w5_real_jepsen_vertical_waves",
+      "mechanism": "prevote_monotonic_lease_plus_recover_quorum_plus_privilege_split_mtls",
       "tags": [
         "ha",
         "security",
-        "wiring",
-        "waves"
+        "prevote",
+        "udev_split"
       ],
-      "score": 79.5,
+      "score": 88.5,
       "oracle_passed": true,
       "regressed": false,
       "catastrophe": false,
-      "round_added": 1,
+      "round_added": 2,
       "origin_role": "good",
       "grace_left": 0,
-      "advantage": 0.0,
-      "step_mult": 3.0,
-      "status": "good_accelerated_3x"
+      "advantage": -1.102646,
+      "step_mult": 1.0,
+      "status": "good_retained"
     },
     {
       "id": "r1_weird_agent_branching_rocksdb",
@@ -102,7 +125,7 @@
       "oracle_passed": true,
       "regressed": false,
       "catastrophe": false,
-      "grace_left": 2,
+      "grace_left": 1,
       "round_added": 1,
       "origin_role": "weird",
       "advantage": -1.585188,
@@ -117,16 +140,21 @@
       "score": 21.0,
       "advantage": 0.0,
       "reason": "preserves 128 MiB cap, static-constructor listener, DEFER sprawl, and >5000 LOC monoliths"
+    },
+    "single_root_unit_eager_100k_clone": {
+      "round": 2,
+      "candidate_id": "r2_bad_root_unit_eager_clone",
+      "score": 32.0,
+      "advantage": 0.0,
+      "reason": "GRILL-R2-05/08: NoNewPrivileges breaks setuid fusermount3 and eager 100k-file clone overflows 1 MiB Raft command"
     }
   },
   "last_contrastive_hint": {
     "push_toward": [
-      "monotonic_gen_plus_blake3_version_dag_hfmb_v2_hfsgcp_v2",
-      "three_tier_master_platform_4leaf_occam_factoring",
-      "w0_stop_bleeding_to_w5_real_jepsen_vertical_waves"
+      "lazy_overlay_dir_inode_plus_pinned_rocksdb_cfs_plus_twotier_cold_hfvh_spill"
     ],
     "push_away_from": [
-      "keep_onehost_128mb_defer_task_dirs_unsplit_monoliths"
+      "single_nonroot_unit_breaks_fusermount3_plus_eager_100k_raft_overflow"
     ]
   }
 }

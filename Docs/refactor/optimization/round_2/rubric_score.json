@@ -1,0 +1,127 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 2,
+  "rubric_sha256": "15ecfad3219949c2137b59f7d968dbf0fda8cb9d5e2a3d150fe93d1f067183b6",
+  "weighted_score": 79.3845,
+  "best_score_before": 55.559,
+  "delta": 23.8255,
+  "counts": {
+    "good": 6,
+    "mid": 2,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 50.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:ha": 100.0,
+    "axis0:performance": 100.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 100.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.verification",
+      "regret": 0.025,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": false
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.14,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_2/oracle_fast_receipt.json + PLT-011 DI ports + PLT-008/009/007/012 harvest binaries + PLT-010 teardown + 32-module DAG check (k+M+N=16 < 40)"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.14,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/03_Performance_FastPath_Blueprint.md: 3-tier Linux 6.8/6.9+/6.14+ matrix, max_pages=256/splice, BufferPool/MemoryBudget backpressure, BackgroundSchedulerBudget + NUMA/IRQ pinning, 12/12 AUD-PERF-*"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.16,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md: split server/mount systemd + UUID udev, fuse_req_getgroups(), mTLS no-0-RTT/no-ticket/cipher pin, emergency CA/issuer/FileHandle key-epoch rotation, bounded replay ledger, 12/12 AUD-SEC-*"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.16,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md: PreVote+CheckQuorum+CLOCK_MONOTONIC lease+bulk InstallSnapshot, pinned RocksDB, v0.1 1MiB/129MiB guard + migrator, HA-010 recover-quorum, LRU FD eviction, 9/9 AUD-HA-*"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.16,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md: cross-inode HFMB v2 (height+created_raft_sequence), O(1) lazy 100k-file OverlayDirInode, canonical HFVR v2 + two-tier HFVH spill, FILEWRITE recall + branch CAS + OpenVersionPin, HFSGCP v2, 6/6 AUD-VER-*"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.1,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.025,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/00_Master_Refactor_Blueprint.md#T0/T1/T2 + exit-77 anti-skip landed, but concrete 32-module boundary-audit specification & anti-gaming gate contract doc pending Round 3"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.07,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/round_2/oracle_fast_receipt.json: PLT-000 + PLT-010 + SEC-006 cover all AUD-BUILD-*, 3-tier libfuse3/RocksDB lock, DEFER ratchet, split systemd/udev, binary SBOM, 6 fresh *_Gantt.md"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md#VER-006/VER-007: SWE-bench/32-way rollout & HFS-E-0001/0013 dry-run mapped, but standalone schema/workflow spec docs & final non-author verification pending Round 3"
+    }
+  ],
+  "potential": 0.042499999999999996,
+  "linear_score": 91.5
+}

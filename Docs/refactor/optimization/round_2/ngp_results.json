@@ -1,0 +1,62 @@
+{
+  "round": 2,
+  "candidates": [
+    {
+      "id": "r2_good_di_ports_harvest",
+      "role": "good",
+      "lineage": "three_tier_occam_stack",
+      "mechanism": "di_ports_plt011_plus_harvest_hfsd_plt008_plt009_plus_32mod_gate",
+      "tags": ["architecture", "di_ports", "harvest", "occam"],
+      "score": 89.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r2_good_cross_inode_hfmb_v2",
+      "role": "good",
+      "lineage": "dual_key_version_dag",
+      "mechanism": "hfmb_v2_height_raft_seq_plus_filewrite_recall_cas_open_pin",
+      "tags": ["versioning", "hfmb_v2", "cas", "gc_v2"],
+      "score": 90.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r2_good_ha_sec_hardening",
+      "role": "good",
+      "lineage": "vertical_wave_slice",
+      "mechanism": "prevote_monotonic_lease_plus_recover_quorum_plus_privilege_split_mtls",
+      "tags": ["ha", "security", "prevote", "udev_split"],
+      "score": 88.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "r2_bad_root_unit_eager_clone",
+      "role": "bad",
+      "lineage": "single_root_unit_eager_100k_clone",
+      "mechanism": "single_nonroot_unit_breaks_fusermount3_plus_eager_100k_raft_overflow",
+      "tags": ["anti_pattern", "raft_1mib_overflow", "systemd_break"],
+      "score": 32.0,
+      "oracle_passed": false,
+      "regressed": false,
+      "catastrophe": true,
+      "reason": "GRILL-R2-05/08: NoNewPrivileges breaks setuid fusermount3 and eager 100k-file clone overflows 1 MiB Raft command"
+    },
+    {
+      "id": "r2_weird_lazy_overlay_rocksdb_twotier",
+      "role": "weird",
+      "lineage": "agent_native_cow_branching_materializer",
+      "mechanism": "lazy_overlay_dir_inode_plus_pinned_rocksdb_cfs_plus_twotier_cold_hfvh_spill",
+      "tags": ["agent_ergonomics", "versioning", "rocksdb", "lazy_overlay", "two_tier_history"],
+      "score": 92.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2
+    }
+  ]
+}

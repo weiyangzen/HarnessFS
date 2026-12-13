@@ -4,37 +4,37 @@
       "blueprint_id": "ha",
       "path": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md",
       "role": "leaf",
-      "sha256": "9034dd147be1efd01b873c2ed0f5f2f254e35b561f9ba0033684441806da6f84"
+      "sha256": "ad2fb6a2a1913deb2b422df62b5f99cb8de295b520e41e98b1018f674b405649"
     },
     {
       "blueprint_id": "perf",
       "path": "Docs/refactor/03_Performance_FastPath_Blueprint.md",
       "role": "leaf",
-      "sha256": "48ba8a89d1dc154dbc4b6ff9c329791a7c176914e94a4a88679297503027fe7c"
+      "sha256": "e4093cf3bba330d3c37f1b1061d9e4cf69af4b7096ac37da822c3897f240e33f"
     },
     {
       "blueprint_id": "plt",
       "path": "Docs/refactor/01_Platform_Foundation_Blueprint.md",
       "role": "platform",
-      "sha256": "a35d1d085bda18c7a0a541a98ed3935896c194a77a6877b150d0938397bcde66"
+      "sha256": "d722f900a0b8fe0401fa007646e252a04f94b0014edcdc2752986479def2581f"
     },
     {
       "blueprint_id": "sec",
       "path": "Docs/refactor/04_Security_Hardening_Blueprint.md",
       "role": "leaf",
-      "sha256": "9c4fe9cc12afae199a133914026b1300f76ebe4023c373d4825b26e1eb34c69a"
+      "sha256": "6c507fa690248d31b06043a397646d6b3d7c34c3577d17d092b383b5e9a07643"
     },
     {
       "blueprint_id": "top",
       "path": "Docs/refactor/00_Master_Refactor_Blueprint.md",
       "role": "master",
-      "sha256": "584933a4e8741548f27eae1f8540362b38479455e7e5d0fafa5e97c247232017"
+      "sha256": "67d9196819679a6b821227c8a44adaa46a3dbffe6503bf9759bb7a773e73587c"
     },
     {
       "blueprint_id": "ver",
       "path": "Docs/refactor/05_File_Version_Control_Blueprint.md",
       "role": "leaf",
-      "sha256": "924b04bf01f754da2f895b17422e371956f8ee5abbacc41ee43bf4407b56f08b"
+      "sha256": "d2e34060aaf97f55045c85ceefb518af65f45fdd5c15de5b44bd274ebbdca5b5"
     }
   ],
   "budget_enforcement": "empirical",
@@ -59,6 +59,16 @@
       "from": "ha#HA-001",
       "kind": "local",
       "to": "ha#HA-008"
+    },
+    {
+      "from": "ha#HA-001",
+      "kind": "local",
+      "to": "ha#HA-010"
+    },
+    {
+      "from": "ha#HA-001",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
     },
     {
       "from": "ha#HA-001",
@@ -87,6 +97,21 @@
     },
     {
       "from": "ha#HA-002",
+      "kind": "local",
+      "to": "ha#HA-009"
+    },
+    {
+      "from": "ha#HA-002",
+      "kind": "local",
+      "to": "ha#HA-010"
+    },
+    {
+      "from": "ha#HA-002",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "ha#HA-002",
       "kind": "cross",
       "to": "top#M-020"
     },
@@ -112,8 +137,13 @@
     },
     {
       "from": "ha#HA-003",
+      "kind": "local",
+      "to": "ha#HA-010"
+    },
+    {
+      "from": "ha#HA-003",
       "kind": "harvest",
-      "to": "plt#PLT-007"
+      "to": "plt#PLT-008"
     },
     {
       "from": "ha#HA-003",
@@ -128,7 +158,7 @@
     {
       "from": "ha#HA-004",
       "kind": "harvest",
-      "to": "plt#PLT-007"
+      "to": "plt#PLT-008"
     },
     {
       "from": "ha#HA-004",
@@ -147,6 +177,11 @@
     },
     {
       "from": "ha#HA-005",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ha#HA-005",
       "kind": "cross",
       "to": "top#M-040"
     },
@@ -162,6 +197,11 @@
     },
     {
       "from": "ha#HA-006",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ha#HA-006",
       "kind": "cross",
       "to": "top#M-040"
     },
@@ -174,6 +214,11 @@
       "from": "ha#HA-007",
       "kind": "harvest",
       "to": "plt#PLT-007"
+    },
+    {
+      "from": "ha#HA-007",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "ha#HA-007",
@@ -184,6 +229,41 @@
       "from": "ha#HA-008",
       "kind": "cross",
       "to": "top#M-050"
+    },
+    {
+      "from": "ha#HA-009",
+      "kind": "local",
+      "to": "ha#HA-008"
+    },
+    {
+      "from": "ha#HA-009",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "ha#HA-009",
+      "kind": "cross",
+      "to": "top#M-020"
+    },
+    {
+      "from": "ha#HA-010",
+      "kind": "local",
+      "to": "ha#HA-008"
+    },
+    {
+      "from": "ha#HA-010",
+      "kind": "harvest",
+      "to": "plt#PLT-007"
+    },
+    {
+      "from": "ha#HA-010",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ha#HA-010",
+      "kind": "cross",
+      "to": "top#M-040"
     },
     {
       "from": "perf#PERF-000",
@@ -213,7 +293,7 @@
     {
       "from": "perf#PERF-001",
       "kind": "harvest",
-      "to": "plt#PLT-007"
+      "to": "plt#PLT-009"
     },
     {
       "from": "perf#PERF-001",
@@ -227,6 +307,11 @@
     },
     {
       "from": "perf#PERF-002",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "perf#PERF-002",
       "kind": "cross",
       "to": "top#M-030"
     },
@@ -237,6 +322,11 @@
     },
     {
       "from": "perf#PERF-003",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "perf#PERF-003",
       "kind": "cross",
       "to": "top#M-030"
     },
@@ -244,6 +334,11 @@
       "from": "perf#PERF-004",
       "kind": "local",
       "to": "perf#PERF-006"
+    },
+    {
+      "from": "perf#PERF-004",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "perf#PERF-004",
@@ -259,6 +354,11 @@
       "from": "perf#PERF-005",
       "kind": "harvest",
       "to": "plt#PLT-007"
+    },
+    {
+      "from": "perf#PERF-005",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "perf#PERF-005",
@@ -324,6 +424,11 @@
       "from": "plt#PLT-000",
       "kind": "local",
       "to": "plt#PLT-005"
+    },
+    {
+      "from": "plt#PLT-000",
+      "kind": "local",
+      "to": "plt#PLT-010"
     },
     {
       "from": "plt#PLT-000",
@@ -412,6 +517,11 @@
     },
     {
       "from": "plt#PLT-001",
+      "kind": "local",
+      "to": "plt#PLT-011"
+    },
+    {
+      "from": "plt#PLT-001",
       "kind": "cross",
       "to": "sec#SEC-001"
     },
@@ -443,6 +553,11 @@
     {
       "from": "plt#PLT-001",
       "kind": "cross",
+      "to": "sec#SEC-008"
+    },
+    {
+      "from": "plt#PLT-001",
+      "kind": "cross",
       "to": "top#M-010"
     },
     {
@@ -466,6 +581,11 @@
       "to": "ver#VER-004"
     },
     {
+      "from": "plt#PLT-001",
+      "kind": "cross",
+      "to": "ver#VER-008"
+    },
+    {
       "from": "plt#PLT-002",
       "kind": "cross",
       "to": "ha#HA-001"
@@ -482,6 +602,11 @@
     },
     {
       "from": "plt#PLT-002",
+      "kind": "cross",
+      "to": "ha#HA-009"
+    },
+    {
+      "from": "plt#PLT-002",
       "kind": "local",
       "to": "plt#PLT-005"
     },
@@ -489,6 +614,11 @@
       "from": "plt#PLT-002",
       "kind": "local",
       "to": "plt#PLT-006"
+    },
+    {
+      "from": "plt#PLT-002",
+      "kind": "local",
+      "to": "plt#PLT-011"
     },
     {
       "from": "plt#PLT-002",
@@ -597,6 +727,11 @@
     },
     {
       "from": "plt#PLT-003",
+      "kind": "local",
+      "to": "plt#PLT-011"
+    },
+    {
+      "from": "plt#PLT-003",
       "kind": "cross",
       "to": "sec#SEC-001"
     },
@@ -614,6 +749,11 @@
       "from": "plt#PLT-003",
       "kind": "cross",
       "to": "sec#SEC-004"
+    },
+    {
+      "from": "plt#PLT-003",
+      "kind": "cross",
+      "to": "sec#SEC-008"
     },
     {
       "from": "plt#PLT-003",
@@ -648,7 +788,7 @@
     {
       "from": "plt#PLT-004",
       "kind": "cross",
-      "to": "ha#HA-004"
+      "to": "ha#HA-009"
     },
     {
       "from": "plt#PLT-004",
@@ -659,6 +799,11 @@
       "from": "plt#PLT-004",
       "kind": "cross",
       "to": "top#M-010"
+    },
+    {
+      "from": "plt#PLT-004",
+      "kind": "cross",
+      "to": "ver#VER-007"
     },
     {
       "from": "plt#PLT-005",
@@ -727,6 +872,16 @@
     },
     {
       "from": "plt#PLT-006",
+      "kind": "local",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "plt#PLT-006",
+      "kind": "local",
+      "to": "plt#PLT-011"
+    },
+    {
+      "from": "plt#PLT-006",
       "kind": "cross",
       "to": "sec#SEC-002"
     },
@@ -751,7 +906,207 @@
       "to": "ver#VER-006"
     },
     {
+      "from": "plt#PLT-006",
+      "kind": "cross",
+      "to": "ver#VER-008"
+    },
+    {
       "from": "plt#PLT-007",
+      "kind": "local",
+      "to": "plt#PLT-012"
+    },
+    {
+      "from": "plt#PLT-007",
+      "kind": "cross",
+      "to": "top#M-040"
+    },
+    {
+      "from": "plt#PLT-008",
+      "kind": "local",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "plt#PLT-008",
+      "kind": "cross",
+      "to": "top#M-020"
+    },
+    {
+      "from": "plt#PLT-009",
+      "kind": "local",
+      "to": "plt#PLT-007"
+    },
+    {
+      "from": "plt#PLT-009",
+      "kind": "cross",
+      "to": "top#M-040"
+    },
+    {
+      "from": "plt#PLT-010",
+      "kind": "cross",
+      "to": "top#M-000"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-001"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-002"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-003"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-004"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-005"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-006"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-007"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-009"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ha#HA-010"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-000"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-001"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-002"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-003"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-004"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "perf#PERF-005"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "local",
+      "to": "plt#PLT-004"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "local",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-001"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-002"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-003"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-004"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-005"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-006"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "sec#SEC-008"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "top#M-010"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-001"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-002"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-003"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-004"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-005"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-006"
+    },
+    {
+      "from": "plt#PLT-011",
+      "kind": "cross",
+      "to": "ver#VER-008"
+    },
+    {
+      "from": "plt#PLT-012",
       "kind": "cross",
       "to": "top#M-040"
     },
@@ -773,7 +1128,7 @@
     {
       "from": "sec#SEC-002",
       "kind": "harvest",
-      "to": "plt#PLT-007"
+      "to": "plt#PLT-008"
     },
     {
       "from": "sec#SEC-002",
@@ -797,8 +1152,18 @@
     },
     {
       "from": "sec#SEC-002",
+      "kind": "local",
+      "to": "sec#SEC-008"
+    },
+    {
+      "from": "sec#SEC-002",
       "kind": "cross",
       "to": "top#M-020"
+    },
+    {
+      "from": "sec#SEC-003",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
     },
     {
       "from": "sec#SEC-003",
@@ -817,6 +1182,11 @@
     },
     {
       "from": "sec#SEC-004",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "sec#SEC-004",
       "kind": "local",
       "to": "sec#SEC-007"
     },
@@ -824,6 +1194,11 @@
       "from": "sec#SEC-004",
       "kind": "cross",
       "to": "top#M-020"
+    },
+    {
+      "from": "sec#SEC-005",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "sec#SEC-005",
@@ -856,6 +1231,36 @@
       "to": "top#M-050"
     },
     {
+      "from": "sec#SEC-008",
+      "kind": "harvest",
+      "to": "plt#PLT-007"
+    },
+    {
+      "from": "sec#SEC-008",
+      "kind": "harvest",
+      "to": "plt#PLT-008"
+    },
+    {
+      "from": "sec#SEC-008",
+      "kind": "harvest",
+      "to": "plt#PLT-012"
+    },
+    {
+      "from": "sec#SEC-008",
+      "kind": "local",
+      "to": "sec#SEC-006"
+    },
+    {
+      "from": "sec#SEC-008",
+      "kind": "local",
+      "to": "sec#SEC-007"
+    },
+    {
+      "from": "sec#SEC-008",
+      "kind": "cross",
+      "to": "top#M-020"
+    },
+    {
       "from": "top#M-000",
       "kind": "local",
       "to": "top#M-010"
@@ -879,6 +1284,11 @@
       "from": "top#M-040",
       "kind": "local",
       "to": "top#M-050"
+    },
+    {
+      "from": "ver#VER-001",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "ver#VER-001",
@@ -906,6 +1316,16 @@
       "to": "ver#VER-006"
     },
     {
+      "from": "ver#VER-001",
+      "kind": "local",
+      "to": "ver#VER-008"
+    },
+    {
+      "from": "ver#VER-002",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
       "from": "ver#VER-002",
       "kind": "cross",
       "to": "top#M-030"
@@ -927,6 +1347,11 @@
     },
     {
       "from": "ver#VER-003",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ver#VER-003",
       "kind": "cross",
       "to": "top#M-030"
     },
@@ -952,6 +1377,11 @@
     },
     {
       "from": "ver#VER-004",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ver#VER-004",
       "kind": "cross",
       "to": "top#M-030"
     },
@@ -969,6 +1399,11 @@
       "from": "ver#VER-004",
       "kind": "local",
       "to": "ver#VER-007"
+    },
+    {
+      "from": "ver#VER-005",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
     },
     {
       "from": "ver#VER-005",
@@ -992,6 +1427,16 @@
     },
     {
       "from": "ver#VER-006",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ver#VER-006",
+      "kind": "harvest",
+      "to": "plt#PLT-012"
+    },
+    {
+      "from": "ver#VER-006",
       "kind": "cross",
       "to": "top#M-040"
     },
@@ -1004,6 +1449,21 @@
       "from": "ver#VER-007",
       "kind": "cross",
       "to": "top#M-050"
+    },
+    {
+      "from": "ver#VER-008",
+      "kind": "harvest",
+      "to": "plt#PLT-009"
+    },
+    {
+      "from": "ver#VER-008",
+      "kind": "cross",
+      "to": "top#M-030"
+    },
+    {
+      "from": "ver#VER-008",
+      "kind": "local",
+      "to": "ver#VER-006"
     }
   ],
   "layers": [
@@ -1017,7 +1477,8 @@
   "mandatory_leaf_deps": [
     "plt#PLT-000",
     "plt#PLT-001",
-    "plt#PLT-003"
+    "plt#PLT-003",
+    "plt#PLT-011"
   ],
   "min_loc_per_learn_file": 60,
   "nodes": [
@@ -1027,9 +1488,10 @@
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 3900,
+      "est_loc": 4100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1066,7 +1528,8 @@
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
       "est_loc": 3800,
       "harvest": false,
@@ -1115,24 +1578,21 @@
     },
     {
       "blueprint_id": "ha",
-      "budget_loc": 4800,
+      "budget_loc": 4600,
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 4100,
+      "est_loc": 3500,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
       "item_id": "HA-003",
       "layer": "L2",
       "owned_paths": [
-        [
-          "src",
-          "daemon"
-        ],
         [
           "src",
           "distributed"
@@ -1173,13 +1633,13 @@
     },
     {
       "blueprint_id": "ha",
-      "budget_loc": 4900,
+      "budget_loc": 3800,
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "ffi-abi-v2"
+        "platform-di-ports"
       ],
-      "est_loc": 4300,
+      "est_loc": 2600,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1199,15 +1659,6 @@
         ],
         [
           "src",
-          "repair"
-        ],
-        [
-          "include",
-          "harnessfs",
-          "repair"
-        ],
-        [
-          "src",
           "rebalance"
         ],
         [
@@ -1218,7 +1669,8 @@
         [
           "tests",
           "cpp",
-          "repair"
+          "gc",
+          "cleaner"
         ],
         [
           "tests",
@@ -1240,7 +1692,8 @@
       "budget_loc": 4200,
       "capabilities": [
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
       "est_loc": 3100,
       "harvest": false,
@@ -1285,9 +1738,10 @@
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 2300,
+      "est_loc": 2200,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1296,12 +1750,14 @@
       "owned_paths": [
         [
           "src",
-          "restore"
+          "restore",
+          "backup_restore"
         ],
         [
           "include",
           "harnessfs",
-          "restore"
+          "restore",
+          "backup_restore.hpp"
         ],
         [
           "tools",
@@ -1309,7 +1765,8 @@
         ],
         [
           "tests",
-          "disaster_recovery"
+          "disaster_recovery",
+          "restore"
         ],
         [
           "verify",
@@ -1326,7 +1783,8 @@
       "budget_loc": 3200,
       "capabilities": [
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
       "est_loc": 2100,
       "harvest": false,
@@ -1390,13 +1848,107 @@
       "state": "open"
     },
     {
+      "blueprint_id": "ha",
+      "budget_loc": 4600,
+      "capabilities": [
+        "crypto-primitives",
+        "durable-wal-engine",
+        "ffi-abi-v2",
+        "platform-di-ports"
+      ],
+      "est_loc": 3400,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "HA-009",
+      "layer": "L2",
+      "owned_paths": [
+        [
+          "src",
+          "repair"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "repair"
+        ],
+        [
+          "tests",
+          "cpp",
+          "repair"
+        ],
+        [
+          "verify",
+          "gates",
+          "HA-009.sh"
+        ]
+      ],
+      "role": "leaf",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "ha",
+      "budget_loc": 3600,
+      "capabilities": [
+        "crypto-primitives",
+        "durable-wal-engine",
+        "format-schema-v2",
+        "platform-di-ports"
+      ],
+      "est_loc": 2400,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "HA-010",
+      "layer": "L4",
+      "owned_paths": [
+        [
+          "src",
+          "restore",
+          "quorum_salvage"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "restore",
+          "quorum_salvage.hpp"
+        ],
+        [
+          "src",
+          "restore",
+          "restore.cc"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "restore",
+          "restore.hpp"
+        ],
+        [
+          "tests",
+          "disaster_recovery",
+          "quorum_salvage"
+        ],
+        [
+          "verify",
+          "gates",
+          "HA-010.sh"
+        ]
+      ],
+      "role": "leaf",
+      "source_files": null,
+      "state": "open"
+    },
+    {
       "blueprint_id": "perf",
       "budget_loc": 2500,
       "capabilities": [
         "locked-cpp-rust-build",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 1400,
+      "est_loc": 1500,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1437,7 +1989,8 @@
       "capabilities": [
         "crypto-primitives",
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
       "est_loc": 3800,
       "harvest": false,
@@ -1460,11 +2013,6 @@
           "src",
           "client",
           "namespace_ops"
-        ],
-        [
-          "src",
-          "client",
-          "namespace_backend"
         ],
         [
           "include",
@@ -1499,7 +2047,8 @@
       "budget_loc": 4500,
       "capabilities": [
         "format-schema-v2",
-        "ffi-abi-v2"
+        "ffi-abi-v2",
+        "platform-di-ports"
       ],
       "est_loc": 3300,
       "harvest": false,
@@ -1550,7 +2099,8 @@
       "budget_loc": 4500,
       "capabilities": [
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
       "est_loc": 3400,
       "harvest": false,
@@ -1609,13 +2159,14 @@
     },
     {
       "blueprint_id": "perf",
-      "budget_loc": 3500,
+      "budget_loc": 3600,
       "capabilities": [
         "locked-cpp-rust-build",
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 2300,
+      "est_loc": 2400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1671,7 +2222,8 @@
       "capabilities": [
         "crypto-primitives",
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
       "est_loc": 2600,
       "harvest": false,
@@ -1763,7 +2315,7 @@
       "capabilities": [
         "cluster-test-harness"
       ],
-      "est_loc": 1800,
+      "est_loc": 1850,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1792,11 +2344,11 @@
     },
     {
       "blueprint_id": "plt",
-      "budget_loc": 4500,
+      "budget_loc": 3200,
       "capabilities": [
         "locked-cpp-rust-build"
       ],
-      "est_loc": 2800,
+      "est_loc": 1800,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -1811,20 +2363,8 @@
           "build"
         ],
         [
-          "tools",
-          "harnessfs_execution_authority.py"
-        ],
-        [
-          "tools",
-          "harnessfs_execution_controller.py"
-        ],
-        [
-          "tools",
-          "harnessfs_execution_tick.sh"
-        ],
-        [
-          "tools",
-          "harnessfs_loc_auditor.py"
+          "src",
+          "build_smoke.cc"
         ],
         [
           "benchmarks",
@@ -1924,11 +2464,11 @@
     },
     {
       "blueprint_id": "plt",
-      "budget_loc": 4200,
+      "budget_loc": 4400,
       "capabilities": [
         "format-schema-v2"
       ],
-      "est_loc": 2800,
+      "est_loc": 3100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2052,7 +2592,7 @@
       "capabilities": [
         "cluster-core-types"
       ],
-      "est_loc": 2200,
+      "est_loc": 2300,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2088,11 +2628,11 @@
     },
     {
       "blueprint_id": "plt",
-      "budget_loc": 4900,
+      "budget_loc": 3800,
       "capabilities": [
         "unified-operator-cli"
       ],
-      "est_loc": 4200,
+      "est_loc": 2600,
       "harvest": true,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2101,16 +2641,216 @@
       "owned_paths": [
         [
           "src",
-          "cli"
-        ],
-        [
-          "src",
           "control"
         ],
         [
           "include",
           "harnessfs",
           "control"
+        ],
+        [
+          "tests",
+          "cpp",
+          "control"
+        ],
+        [
+          "verify",
+          "gates",
+          "PLT-007.sh"
+        ]
+      ],
+      "role": "platform",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "plt",
+      "budget_loc": 3500,
+      "capabilities": [
+        "hfsd-binary-composition"
+      ],
+      "est_loc": 2200,
+      "harvest": true,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "PLT-008",
+      "layer": "L2",
+      "owned_paths": [
+        [
+          "src",
+          "daemon",
+          "core"
+        ],
+        [
+          "tests",
+          "cpp",
+          "daemon",
+          "server"
+        ],
+        [
+          "verify",
+          "gates",
+          "PLT-008.sh"
+        ]
+      ],
+      "role": "platform",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "plt",
+      "budget_loc": 3800,
+      "capabilities": [
+        "hfsd-binary-composition"
+      ],
+      "est_loc": 2500,
+      "harvest": true,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "PLT-009",
+      "layer": "L4",
+      "owned_paths": [
+        [
+          "src",
+          "daemon",
+          "core",
+          "main.cc"
+        ],
+        [
+          "src",
+          "daemon",
+          "mount_assembly"
+        ],
+        [
+          "tests",
+          "cpp",
+          "daemon",
+          "mount"
+        ],
+        [
+          "verify",
+          "gates",
+          "PLT-009.sh"
+        ]
+      ],
+      "role": "platform",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "plt",
+      "budget_loc": 1200,
+      "capabilities": [
+        "locked-cpp-rust-build"
+      ],
+      "est_loc": 450,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "PLT-010",
+      "layer": "L0",
+      "owned_paths": [
+        [
+          "tools",
+          "harnessfs_execution_authority.py"
+        ],
+        [
+          "tools",
+          "harnessfs_execution_controller.py"
+        ],
+        [
+          "tools",
+          "harnessfs_execution_tick.sh"
+        ],
+        [
+          "tools",
+          "harnessfs_loc_auditor.py"
+        ],
+        [
+          "tools",
+          "harnessfs_task_finalize.py"
+        ],
+        [
+          "tests",
+          "test_harnessfs_execution_controller.py"
+        ],
+        [
+          "Docs",
+          "refactor",
+          "archive",
+          "legacy_v01_harness_provenance.md"
+        ],
+        [
+          "verify",
+          "gates",
+          "PLT-010.sh"
+        ]
+      ],
+      "role": "platform",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "plt",
+      "budget_loc": 4200,
+      "capabilities": [
+        "platform-di-ports"
+      ],
+      "est_loc": 2900,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "PLT-011",
+      "layer": "L1",
+      "owned_paths": [
+        [
+          "include",
+          "harnessfs",
+          "platform",
+          "ports"
+        ],
+        [
+          "src",
+          "platform",
+          "ports"
+        ],
+        [
+          "src",
+          "daemon",
+          "queues"
+        ],
+        [
+          "tests",
+          "cpp",
+          "platform",
+          "ports"
+        ],
+        [
+          "verify",
+          "gates",
+          "PLT-011.sh"
+        ]
+      ],
+      "role": "platform",
+      "source_files": null,
+      "state": "open"
+    },
+    {
+      "blueprint_id": "plt",
+      "budget_loc": 3800,
+      "capabilities": [
+        "unified-operator-cli"
+      ],
+      "est_loc": 2700,
+      "harvest": true,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "PLT-012",
+      "layer": "L4",
+      "owned_paths": [
+        [
+          "src",
+          "cli"
         ],
         [
           "tests",
@@ -2127,7 +2867,7 @@
         [
           "verify",
           "gates",
-          "PLT-007.sh"
+          "PLT-012.sh"
         ]
       ],
       "role": "platform",
@@ -2140,7 +2880,8 @@
       "capabilities": [
         "locked-cpp-rust-build",
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
       "est_loc": 900,
       "harvest": false,
@@ -2172,13 +2913,14 @@
     },
     {
       "blueprint_id": "sec",
-      "budget_loc": 4800,
+      "budget_loc": 4200,
       "capabilities": [
         "crypto-primitives",
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 3900,
+      "est_loc": 2800,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2193,18 +2935,6 @@
           "include",
           "harnessfs",
           "rpc"
-        ],
-        [
-          "src",
-          "control",
-          "extensions",
-          "HFS-C-0039"
-        ],
-        [
-          "src",
-          "cli",
-          "extensions",
-          "HFS-C-0039"
         ],
         [
           "tests",
@@ -2223,12 +2953,13 @@
     },
     {
       "blueprint_id": "sec",
-      "budget_loc": 3500,
+      "budget_loc": 3600,
       "capabilities": [
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 2300,
+      "est_loc": 2400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2261,13 +2992,14 @@
     },
     {
       "blueprint_id": "sec",
-      "budget_loc": 4500,
+      "budget_loc": 4600,
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 3300,
+      "est_loc": 3400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2316,9 +3048,10 @@
       "blueprint_id": "sec",
       "budget_loc": 3500,
       "capabilities": [
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 2200,
+      "est_loc": 2300,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2354,13 +3087,14 @@
     },
     {
       "blueprint_id": "sec",
-      "budget_loc": 4200,
+      "budget_loc": 4400,
       "capabilities": [
         "locked-cpp-rust-build",
         "crypto-primitives",
-        "durable-wal-engine"
+        "durable-wal-engine",
+        "platform-di-ports"
       ],
-      "est_loc": 2900,
+      "est_loc": 3100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2449,10 +3183,52 @@
       "state": "open"
     },
     {
+      "blueprint_id": "sec",
+      "budget_loc": 3500,
+      "capabilities": [
+        "crypto-primitives",
+        "format-schema-v2",
+        "platform-di-ports"
+      ],
+      "est_loc": 2100,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "SEC-008",
+      "layer": "L2",
+      "owned_paths": [
+        [
+          "src",
+          "control",
+          "extensions",
+          "HFS-C-0039"
+        ],
+        [
+          "src",
+          "cli",
+          "extensions",
+          "HFS-C-0039"
+        ],
+        [
+          "tests",
+          "cpp",
+          "bootstrap"
+        ],
+        [
+          "verify",
+          "gates",
+          "SEC-008.sh"
+        ]
+      ],
+      "role": "leaf",
+      "source_files": null,
+      "state": "open"
+    },
+    {
       "blueprint_id": "top",
       "budget_loc": 1200,
       "capabilities": [],
-      "est_loc": 800,
+      "est_loc": 850,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2477,9 +3253,9 @@
     },
     {
       "blueprint_id": "top",
-      "budget_loc": 1500,
+      "budget_loc": 1600,
       "capabilities": [],
-      "est_loc": 950,
+      "est_loc": 1100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2506,7 +3282,7 @@
       "blueprint_id": "top",
       "budget_loc": 1800,
       "capabilities": [],
-      "est_loc": 1200,
+      "est_loc": 1250,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2533,7 +3309,7 @@
       "blueprint_id": "top",
       "budget_loc": 2000,
       "capabilities": [],
-      "est_loc": 1400,
+      "est_loc": 1450,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2560,7 +3336,7 @@
       "blueprint_id": "top",
       "budget_loc": 2200,
       "capabilities": [],
-      "est_loc": 1500,
+      "est_loc": 1550,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2585,9 +3361,9 @@
     },
     {
       "blueprint_id": "top",
-      "budget_loc": 2500,
+      "budget_loc": 2600,
       "capabilities": [],
-      "est_loc": 1800,
+      "est_loc": 1900,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2618,14 +3394,15 @@
     },
     {
       "blueprint_id": "ver",
-      "budget_loc": 4900,
+      "budget_loc": 4600,
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
         "format-schema-v2",
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 4400,
+      "est_loc": 3400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2643,29 +3420,28 @@
           "topology"
         ],
         [
-          "src",
+          "include",
+          "harnessfs",
           "namespace",
-          "directory"
-        ],
-        [
-          "src",
-          "namespace",
-          "attributes"
-        ],
-        [
-          "src",
-          "namespace",
-          "handles"
+          "core"
         ],
         [
           "include",
           "harnessfs",
-          "namespace"
+          "namespace",
+          "topology"
         ],
         [
           "tests",
           "cpp",
-          "namespace"
+          "namespace",
+          "core"
+        ],
+        [
+          "tests",
+          "cpp",
+          "namespace",
+          "topology"
         ],
         [
           "verify",
@@ -2682,7 +3458,8 @@
       "budget_loc": 4800,
       "capabilities": [
         "crypto-primitives",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
       "est_loc": 3900,
       "harvest": false,
@@ -2735,9 +3512,10 @@
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 4100,
+      "est_loc": 4200,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2784,13 +3562,14 @@
     },
     {
       "blueprint_id": "ver",
-      "budget_loc": 3600,
+      "budget_loc": 3800,
       "capabilities": [
         "crypto-primitives",
         "durable-wal-engine",
-        "format-schema-v2"
+        "format-schema-v2",
+        "platform-di-ports"
       ],
-      "est_loc": 2400,
+      "est_loc": 2600,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2828,7 +3607,8 @@
       "blueprint_id": "ver",
       "budget_loc": 4200,
       "capabilities": [
-        "durable-wal-engine"
+        "durable-wal-engine",
+        "platform-di-ports"
       ],
       "est_loc": 3100,
       "harvest": false,
@@ -2875,9 +3655,10 @@
       "blueprint_id": "ver",
       "budget_loc": 4200,
       "capabilities": [
-        "cluster-core-types"
+        "cluster-core-types",
+        "platform-di-ports"
       ],
-      "est_loc": 3000,
+      "est_loc": 3100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2911,11 +3692,12 @@
     },
     {
       "blueprint_id": "ver",
-      "budget_loc": 3200,
+      "budget_loc": 3400,
       "capabilities": [
-        "cluster-test-harness"
+        "cluster-test-harness",
+        "ffi-abi-v2"
       ],
-      "est_loc": 2100,
+      "est_loc": 2300,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -2943,6 +3725,75 @@
       "role": "leaf",
       "source_files": null,
       "state": "open"
+    },
+    {
+      "blueprint_id": "ver",
+      "budget_loc": 3500,
+      "capabilities": [
+        "crypto-primitives",
+        "cluster-core-types",
+        "platform-di-ports"
+      ],
+      "est_loc": 2100,
+      "harvest": false,
+      "has_estimate_basis": true,
+      "has_oracle": true,
+      "item_id": "VER-008",
+      "layer": "L3",
+      "owned_paths": [
+        [
+          "src",
+          "namespace",
+          "directory"
+        ],
+        [
+          "src",
+          "namespace",
+          "attributes"
+        ],
+        [
+          "src",
+          "namespace",
+          "handles"
+        ],
+        [
+          "src",
+          "client",
+          "namespace_backend"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "namespace",
+          "directory"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "namespace",
+          "attributes"
+        ],
+        [
+          "include",
+          "harnessfs",
+          "namespace",
+          "handles"
+        ],
+        [
+          "tests",
+          "cpp",
+          "namespace",
+          "directory"
+        ],
+        [
+          "verify",
+          "gates",
+          "VER-008.sh"
+        ]
+      ],
+      "role": "leaf",
+      "source_files": null,
+      "state": "open"
     }
   ],
   "owned_paths_policy": "dag_ordered",
@@ -2953,7 +3804,9 @@
     "durable-wal-engine",
     "ffi-abi-v2",
     "format-schema-v2",
+    "hfsd-binary-composition",
     "locked-cpp-rust-build",
+    "platform-di-ports",
     "unified-operator-cli"
   ],
   "require_empirical_budget": true,
@@ -2962,46 +3815,55 @@
   "topo_witness": [
     "plt#PLT-000",
     "plt#PLT-001",
+    "plt#PLT-010",
     "plt#PLT-002",
     "plt#PLT-003",
-    "ha#HA-002",
-    "perf#PERF-004",
-    "plt#PLT-004",
     "plt#PLT-005",
     "plt#PLT-006",
-    "sec#SEC-001",
-    "ha#HA-004",
+    "plt#PLT-011",
     "ha#HA-001",
+    "ha#HA-002",
     "perf#PERF-000",
+    "perf#PERF-004",
     "perf#PERF-005",
+    "plt#PLT-004",
+    "sec#SEC-001",
     "sec#SEC-005",
     "ver#VER-001",
-    "sec#SEC-002",
-    "ha#HA-003",
+    "ha#HA-004",
     "perf#PERF-001",
+    "ha#HA-003",
+    "ha#HA-009",
+    "sec#SEC-002",
     "top#M-000",
     "ver#VER-002",
-    "sec#SEC-003",
-    "sec#SEC-006",
-    "ha#HA-005",
-    "ha#HA-007",
+    "ver#VER-008",
     "perf#PERF-002",
     "perf#PERF-003",
     "perf#PERF-006",
+    "ha#HA-005",
+    "ha#HA-007",
+    "ha#HA-010",
+    "sec#SEC-003",
+    "sec#SEC-008",
     "top#M-010",
     "ver#VER-003",
-    "sec#SEC-004",
-    "ha#HA-006",
     "perf#PERF-007",
+    "ha#HA-006",
+    "sec#SEC-004",
+    "sec#SEC-006",
     "ver#VER-004",
-    "sec#SEC-007",
-    "top#M-020",
     "ha#HA-008",
+    "plt#PLT-008",
+    "sec#SEC-007",
     "ver#VER-005",
-    "top#M-030",
+    "top#M-020",
     "ver#VER-006",
-    "plt#PLT-007",
+    "top#M-030",
+    "plt#PLT-009",
     "ver#VER-007",
+    "plt#PLT-007",
+    "plt#PLT-012",
     "top#M-040",
     "top#M-050"
   ]

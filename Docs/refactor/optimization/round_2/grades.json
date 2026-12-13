@@ -1,0 +1,15 @@
+{
+  "rubric_sha256": "15ecfad3219949c2137b59f7d968dbf0fda8cb9d5e2a3d150fe93d1f067183b6",
+  "guard_regressed": false,
+  "notes": "round_2 after hostile self-grill #1 (GRILL-R2-01..19): 6 blueprints, 53 items, 285 edges, 0 errors, genuine NGP subprime_overtake on lazy overlay + RocksDB + two-tier history; 6 dimensions upgraded to good, 2 remaining mid (verification anti-gaming gate spec, agent_ergonomics standalone specs) targeted for Round 3.",
+  "grades": [
+    {"id": "dim.architecture", "grade": "good", "evidence": "Docs/refactor/optimization/round_2/oracle_fast_receipt.json + PLT-011 DI ports + PLT-008/009/007/012 harvest binaries + PLT-010 teardown + 32-module DAG check (k+M+N=16 < 40)"},
+    {"id": "dim.performance", "grade": "good", "evidence": "Docs/refactor/03_Performance_FastPath_Blueprint.md: 3-tier Linux 6.8/6.9+/6.14+ matrix, max_pages=256/splice, BufferPool/MemoryBudget backpressure, BackgroundSchedulerBudget + NUMA/IRQ pinning, 12/12 AUD-PERF-*"},
+    {"id": "dim.security", "grade": "good", "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md: split server/mount systemd + UUID udev, fuse_req_getgroups(), mTLS no-0-RTT/no-ticket/cipher pin, emergency CA/issuer/FileHandle key-epoch rotation, bounded replay ledger, 12/12 AUD-SEC-*"},
+    {"id": "dim.ha", "grade": "good", "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md: PreVote+CheckQuorum+CLOCK_MONOTONIC lease+bulk InstallSnapshot, pinned RocksDB, v0.1 1MiB/129MiB guard + migrator, HA-010 recover-quorum, LRU FD eviction, 9/9 AUD-HA-*"},
+    {"id": "dim.versioning", "grade": "good", "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md: cross-inode HFMB v2 (height+created_raft_sequence), O(1) lazy 100k-file OverlayDirInode, canonical HFVR v2 + two-tier HFVH spill, FILEWRITE recall + branch CAS + OpenVersionPin, HFSGCP v2, 6/6 AUD-VER-*"},
+    {"id": "dim.verification", "grade": "mid", "evidence": "Docs/refactor/00_Master_Refactor_Blueprint.md#T0/T1/T2 + exit-77 anti-skip landed, but concrete 32-module boundary-audit specification & anti-gaming gate contract doc pending Round 3"},
+    {"id": "dim.build_ops", "grade": "good", "evidence": "Docs/refactor/optimization/round_2/oracle_fast_receipt.json: PLT-000 + PLT-010 + SEC-006 cover all AUD-BUILD-*, 3-tier libfuse3/RocksDB lock, DEFER ratchet, split systemd/udev, binary SBOM, 6 fresh *_Gantt.md"},
+    {"id": "dim.agent_ergonomics", "grade": "mid", "evidence": "Docs/refactor/05_File_Version_Control_Blueprint.md#VER-006/VER-007: SWE-bench/32-way rollout & HFS-E-0001/0013 dry-run mapped, but standalone schema/workflow spec docs & final non-author verification pending Round 3"}
+  ]
+}

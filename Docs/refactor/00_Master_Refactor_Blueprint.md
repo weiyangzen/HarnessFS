@@ -10,17 +10,25 @@ stable_id_pattern: "^M-\\d{3}$"
 > Single Master authority for the HarnessFS Major Revision (`v0.1.0 -> v2.0`) refactor stack.
 > States: `[ ]` open, `[_]` submitted with receipt, `[x]` Master-accepted after fresh oracle re-run.
 > Companion read-only schedule: `Docs/refactor/00_Master_Refactor_Gantt.md`.
-> Audit baseline: `121acedafe7e9ba12a1429b96cac19245306708d` (tree `dd615a8d8fa084692b495fe4593b10abfce5b02b`).
+> Audit baseline: `121acedafe7e9ba12a1429b96cac19245306708d` (tree `dd615a8d8fa084692b495fe4593b10abfce5b02b`, **54 findings: 32 blockers, 22 majors**, 208 verified `path:line` citations).
 
 ## 1. Goal & Architectural Philosophy
 
-Transform HarnessFS from `v0.1.0`—where 59 of 85 C++ modules are unlinked, `hfsd` server mode is an in-memory echo queue, `hfsd --mount` runs a 128 MiB in-RAM local snapshot prototype, TLS/CA verification is boolean-only, and zero per-file version control exists—into a **real, cryptographically authenticated, crash-consistent, high-performance, version-controlled distributed filesystem** preserving the small-architecture contract (`hfsd` + `hfs`, single metadata Raft group, PG-sharded locators, immutable EC/replica extents, C++20 data/control paths, zero external database fleet, strict `<5000` LOC per item).
+Transform HarnessFS from `v0.1.0`—where 59 of 85 C++ modules are unlinked, `hfsd` server mode is an in-memory echo queue, `hfsd --mount` runs a 128 MiB in-RAM local snapshot prototype, TLS/CA verification is boolean-only, and zero per-file version control exists—into a **real, cryptographically authenticated, crash-consistent, high-performance, version-controlled distributed filesystem** preserving the small-architecture contract (`hfsd` + `hfs`, single metadata Raft group backed by pinned RocksDB CFs, PG-sharded locators, immutable EC/replica extents, C++20 data/control paths, zero external database fleet, strict `<5000` `hand_written_changed_lines` per item).
 
 ### Occam / Kolmogorov Factoring Proof (`k + M + N < M * N`)
 
-- Shared platform capabilities promoted to `plt` (`M = 7` core capabilities: `locked-cpp-rust-build`, `crypto-primitives`, `durable-wal-engine`, `format-schema-v2`, `ffi-abi-v2`, `cluster-test-harness`, `cluster-core-types`) consumed across `N = 4` independent domain leaves (`ha`, `perf`, `sec`, `ver`).
-- Unfactored duplication cost in `v0.1.0`: `M * N = 28` cross-cutting re-implementations (empirically observed as 12 copy-pasted bit-by-bit `crc32c` loops, 10+ SHA-256 copies, 9 FNV-1a copies, 4 incompatible WAL engines, 4 inconsistent C FFI ABIs, and 4 split namespace state machines).
-- Factored three-tier stack cost: coordination overhead `k = 2` (`blueprint_stack.json` + wave gates) + `M = 7` + `N = 4` = **`13 < 28`**, yielding strict net Kolmogorov compression and zero sibling leaf-to-leaf coupling.
+- Shared platform capabilities promoted to `plt` (`M = 10`: `locked-cpp-rust-build`, `crypto-primitives`, `durable-wal-engine`, `format-schema-v2`, `ffi-abi-v2`, `cluster-test-harness`, `cluster-core-types`, `platform-di-ports`, `hfsd-binary-composition`, `unified-operator-cli`) consumed across `N = 4` independent domain leaves (`ha`, `perf`, `sec`, `ver`).
+- Unfactored duplication cost in `v0.1.0`: `M * N = 40` cross-cutting re-implementations (empirically observed as 12 copy-pasted bit-by-bit `crc32c` loops, 10+ SHA-256 copies, 9 FNV-1a copies, 4 incompatible WAL engines, 4 inconsistent C FFI ABIs, 4 split namespace state machines, and 35+ tangled cross-leaf C++ link edges including a `ha <-> perf` link cycle).
+- Factored three-tier stack cost: coordination overhead `k = 2` (`blueprint_stack.json` + wave gates) + `M = 10` + `N = 4` = **`16 < 40`**, delivering strict net Kolmogorov compression, zero sibling `leaf -> leaf` coupling (enforced by a full 32-module CMake/`#include` DAG check in `M-010`/`M-020`), and clean `harvest: true` binary composition (`PLT-008`, `PLT-009`, `PLT-007`, `PLT-012`).
+
+### Honest CI Hardware Tiering & Anti-Skip Contract (`T0` / `T1` / `T2`)
+
+| Tier | Execution Environment | Mandatory Coverage | Unqualified Host Rule |
+|---|---|---|---|
+| `T0` | macOS / Linux Docker (unprivileged, offline) | C++20 unit/property/ASan/UBSan/TSan tests, all 10 Rust crates (72+ tests), static anti-backdoor/anti-bypass lints, full 32-module CMake+`#include` boundary audit, `b3ehive validate --strict-budget` | Hard fail if any `T0` tool missing |
+| `T1` | Privileged Ubuntu 24.04 KVM (`Linux 6.8` baseline + HWE `6.14` kernel) | Multi-process `hfsd` TCP/netns Raft+mTLS+Jepsen linearizability, `dm-flakey` sector-tear power cuts, live `FUSE3` MT / `FUSE_DEV_IOC_BACKING_OPEN` passthrough / `FUSE_CAP_IO_URING`, `.deb` + `systemd-analyze security`, live `model/*` trace conformance, `v0.1 -> v2.0` migration | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, on non-Linux/unprivileged hosts |
+| `T2` | 4-node 25GbE + enterprise NVMe bare-metal lab | Complete Design Spec §6.1 preregistered A/B competitor matrix vs local NVMe, NFSv4.2, BeeGFS, CephFS; foreground p99 during repair/coldifier/cleaner; throughput & rebuild SLOs; `tools/benchmark_audit` | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, outside frozen lab; `M-050` requires signed receipts from `T0 + T1 + T2` |
 
 ## 2. Canon
 
@@ -32,13 +40,13 @@ Transform HarnessFS from `v0.1.0`—where 59 of 85 C++ modules are unlinked, `hf
 | HFS-EBP | `Docs/HarnessFS_Enterprise_Blueprint.md` | v0.1.0 | V | Sealed 67 Enterprise items & extension compatibility |
 | HFS-COMPAT | `compatibility/community-upgrade-v1.json` | v1.1 | V | Feature-bit gating & rolling minor compatibility |
 | B3-V33 | `/Users/mac/Github/b3ehive/VERSION` | 3.3.0 | V | Seven laws, empirical budgets, Mode 1/1.X/2(well-v1)/3 |
-| EXT-RAFT | `https://raft.github.io/raft.pdf` | 2014 | V | Networked Raft, C_old,new joint consensus, InstallSnapshot, ReadIndex |
-| EXT-TLS13 | `https://datatracker.ietf.org/doc/html/rfc8446` | RFC8446 | V | Mutual TLS 1.3 transport & X.509 certificate authentication |
+| EXT-RAFT | `https://raft.github.io/raft.pdf` | 2014 | V | Networked Raft, PreVote, C_old,new joint consensus, InstallSnapshot, ReadIndex |
+| EXT-TLS13 | `https://datatracker.ietf.org/doc/html/rfc8446` | RFC8446 | V | Mutual TLS 1.3 transport, no 0-RTT/tickets, X.509 certificate authentication |
 | EXT-ED25519 | `https://datatracker.ietf.org/doc/html/rfc8032` | RFC8032 | V | Asymmetric capability tokens, receipts, backup/upgrade/FFI signatures |
 | EXT-BLAKE3 | `https://c2sp.org/BLAKE3@v1.0.0` | 1.0.0 | V | SIMD BLAKE3-256 content addressing, Merkle trees, GC proofs |
 | EXT-ISAL | `https://github.com/intel/isa-l` | v2.x | V | Hardware-accelerated XOR/PQ Reed-Solomon & CRC32C |
-| EXT-FUSE | `https://docs.kernel.org/6.16/filesystems/fuse-passthrough.html` | Linux-6.14+/libfuse-3.18.2 | V | MT FUSE3, FUSE_DEV_IOC_BACKING_OPEN, FUSE-over-io_uring, FICLONE |
-| EXT-POSIX | `https://pubs.opengroup.org/onlinepubs/969919799/` | POSIX.1-2017 | V | POSIX mode/ACL/SUID/SGID, renameat2, O_NOFOLLOW, fsync+dir-fsync |
+| EXT-FUSE | `https://docs.kernel.org/6.16/filesystems/fuse-passthrough.html` | Linux-6.8/6.9/6.14+libfuse3 | V | 3-tier MT FUSE3, FUSE_DEV_IOC_BACKING_OPEN, FUSE-over-io_uring, FICLONE |
+| EXT-POSIX | `https://pubs.opengroup.org/onlinepubs/969919799/` | POSIX.1-2017 | V | POSIX mode/ACL/supplementary groups/SUID/SGID, renameat2, O_NOFOLLOW, fsync+dir-fsync |
 
 ## 3. Major Revision Keep vs. Rebuild Matrix (100% Module Coverage)
 
@@ -47,139 +55,137 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | Module / Root | Baseline Non-Blank LOC (src+inc) | Disposition | Owner Blueprint & Item | Rationale & Non-Regression Anchor |
 |---|---:|---|---|---|
 | `src/backup/` | 2,673 | **refactor** | `ha#HA-005` | Keep DAG/chain invariants (`tests/cpp/backup/`); add Ed25519 `RootSigner`, fix 384 MB OOM bomb, stage outside `objects/`, decode payloads on verify |
-| `src/capability/` | 1,287 | **rebuild** | `sec#SEC-004` | Replace symmetric shared verifier key with Ed25519 asymmetric verification, add replay/issuer revocation, bind live session & Raft `CommitProof` |
-| `src/cli/` | 1,199 | **refactor** | `plt#PLT-007`, `sec#SEC-002` | Consolidate 6 `HFS-C-00XX` DEFER folders; wire real RPCs for all commands; add `hfs version`/`snapshot`/`explain`/`disk`/`policy`; `--token-file` |
-| `src/client/` | 7,793 | **rebuild** | `perf#PERF-000..003`, `sec#SEC-005`, `ver#VER-006` | Excise `mount.cc:898` shell backdoor; rebuild MT FUSE3 + positive TTL + `readdirplus` + real `FUSE_DEV_IOC_BACKING_OPEN` passthrough + real `io_uring` + async hedged reads + live POSIX/ACL + `.hfs/` shadow tree |
-| `src/codec/` | 657 | **refactor** | `perf#PERF-004` | Keep matrix math & property tests (`tests/property/codec/`); compute parity-only `m` rows, cache ISA-L tables, zero-GF healthy `decode()`, SIMD `m=1` XOR |
-| `src/coldifier/` | 1,051 | **refactor** | `perf#PERF-004` | Keep resumable state-machine semantics; eliminate `(k+m+1)x` read/hash/EC amplification via single-pass encode + batched sync |
-| `src/control/` | 3,745 | **rebuild** | `sec#SEC-002`, `ha#HA-005`, `plt#PLT-007` | Eliminate `HFS-C-00XX` DEFER sprawl, pre-`main()` listener, fake `EndpointMutations`, hardcoded status policy, `HFS_HFSD`/`execlp` hijack, device TOCTOU |
-| `src/daemon/` | 391 | **rebuild** | `ha#HA-003` | Replace `echo_dispatcher()` and local `one_host` mount with real networked Raft + mTLS RPC + segmented storage server + distributed FUSE mount + `sd_notify` |
-| `src/distributed/` | 1,633 | **rebuild** | `ha#HA-003` | Wire `HotRecordStore` / `ColdRecordStore` over real mTLS RPC + disk segment store + authenticated receipts + `quota::reserve::Ledger` + multi-replica failover |
+| `src/capability/` | 1,287 | **rebuild** | `sec#SEC-004` | Replace symmetric shared verifier key with Ed25519 asymmetric verification, bounded replay/issuer revocation, live session & Raft `CommitProof` |
+| `src/cli/` | 1,199 | **refactor** | `plt#PLT-012`, `sec#SEC-008` | Consolidate 6 `HFS-C-00XX` DEFER folders; wire real RPCs for all commands; add `--json`, `version`/`snapshot`/`explain`/`disk`/`policy`/`recover-quorum`/`migrate-v01-to-v2`/`security rotate-*` |
+| `src/client/` | 7,793 | **rebuild** | `perf#PERF-000..003`, `sec#SEC-005`, `ver#VER-006`, `ver#VER-008` | Excise `mount.cc:898` shell backdoor; rebuild 3-tier MT FUSE3 + `max_pages=256`/splice + real `FUSE_DEV_IOC_BACKING_OPEN` passthrough + real `io_uring` + async hedged reads + live POSIX/ACL (`fuse_req_getgroups`) + `.hfs/` shadow tree |
+| `src/codec/` | 657 | **refactor** | `perf#PERF-004` | Keep matrix math & property tests (`tests/property/codec/`); parity-only `m` rows, cached ISA-L tables, zero-GF healthy `decode()`, SIMD `m=1` XOR; implement `ErasureCodecPort` (`PLT-011`) |
+| `src/coldifier/` | 1,051 | **refactor** | `perf#PERF-004` | Keep resumable state-machine semantics; single-pass encode + batched sync (`1x` read/hash/EC); consume `StorageTarget`/`LocatorPort`/`BackgroundSchedulerBudget` (`PLT-011`) |
+| `src/control/` | 3,745 | **rebuild** | `sec#SEC-008`, `ha#HA-005`, `plt#PLT-007` | Eliminate `HFS-C-00XX` DEFER sprawl, pre-`main()` listener, fake `EndpointMutations`, hardcoded status policy, `HFS_HFSD`/`execlp` hijack, device TOCTOU |
+| `src/daemon/` | 391 | **rebuild** | `plt#PLT-011`, `plt#PLT-008`, `plt#PLT-009` | Move `src/daemon/queues/` to `PLT-011`; compose minimal live server `hfsd` in `PLT-008` (L2 `harvest: true`) and full FUSE3+versioning `hfsd` in `PLT-009` (L4 `harvest: true`) |
+| `src/distributed/` | 1,633 | **rebuild** | `ha#HA-003` | Wire `HotRecordStore`/`ColdRecordStore` via `PLT-011` ports (`RpcTransport`, `ErasureCodecPort`, `PlacementResolver`, `QuotaReservePort`) + disk segments + Ed25519 receipts + multi-replica failover |
 | `src/edition/` | 558 | **refactor** | `plt#PLT-004` | Keep 2-4 Community boundary (`tests/cpp/edition/`); fix dropped `topology_epoch=0`, exact `struct_size ==`, remove UB `catch(...)`, verify signed extension |
-| `src/extensions/` | 2,028 | **refactor** | `plt#PLT-004` | Consolidate `HFS-C-0094..0096` into unified C11 ABI v2; replace bit-equality control check with invariant verifier + watchdog budget + Ed25519 `.so` loader |
-| `src/file/` | 2,658 | **rebuild** | `ver#VER-001`, `ver#VER-002` | Retire flat `'HFSM'` in-memory maps; wire COW `MutationCoordinator` & `DurabilityCoordinator` directly onto unified `'HFMB'` v2 Merkle manifests + disk store |
-| `src/gc/` | 2,128 | **refactor** | `ha#HA-004`, `ver#VER-004` | Fix cleaner forget-before-retire crash brick (`ha#HA-004`); upgrade `gc::proof` to BLAKE3 `'HFSGCP'` v2 with `file_versions` fence + anti-resurrection (`ver#VER-004`) |
-| `src/locator/` | 1,223 | **refactor** | `ha#HA-002` | Migrate onto `hfs_wal` (`PLT-002`), switch to `shared_mutex` + group-commit, `O(R)` `collect_retired`, persist retired shards, add proof-gated `erase()` |
-| `src/manifest/` | 1,067 | **refactor** | `ver#VER-002` | Keep BLAKE3 Merkle model; switch to `hfs_crypto` SIMD BLAKE3, persist blocks to disk store, allow `child.generation <= block.generation`, `O(log B)` receipts, `O(changed*log N)` diff |
-| `src/metrics/` | 669 | **rebuild** | `perf#PERF-005` | Replace global-mutex 16k-sample sort with lock-free per-thread HDR histogram + time-windowed expiry; wire live into `hfsd` + `hfs status` |
-| `src/namespace/` | 5,578 | **rebuild** | `ver#VER-001`, `ver#VER-005` | Merge 4 split state machines (`core`/`topology`/`directory`/`quota`) into one Raft-backed MVCC engine with `FileHandle` HMAC, `manifest_root`, `head_version_id`, and inode/version-aware quota |
-| `src/one_host/` | 1,571 | **retire** | `ha#HA-003` | Fix A/B tear/over-read/durability bypasses only as temporary shim, then retire 128 MiB inline-RAM prototype once single-node mode runs unified `store`+`raft`+`manifest` |
-| `src/placement/` | 915 | **refactor** | `perf#PERF-005` | Keep deterministic weighted-rendezvous outputs (`tests/cpp/placement/`); optimize to `O(D log D + Rows*W)` with `__uint128_t` and integer indices |
+| `src/extensions/` | 2,028 | **refactor** | `plt#PLT-004` | Consolidate `HFS-C-0094..0096` into unified C11 ABI v2; invert `extension_control_spi` onto `PlacementResolver` (`PLT-011`); replace bit-equality check with invariant verifier + watchdog + Ed25519 `.so` loader |
+| `src/file/` | 2,658 | **rebuild** | `ver#VER-002` | Retire flat `'HFSM'` in-memory maps; wire COW `MutationCoordinator` & `DurabilityCoordinator` directly onto disk-backed `'HFMB'` v2 Merkle manifests via `StorageTarget` (`PLT-011`) |
+| `src/gc/` | 2,128 | **refactor** | `ha#HA-004`, `ver#VER-004` | Fix cleaner forget-before-retire crash brick + LRU FD eviction (`ha#HA-004`); upgrade `gc::proof` to BLAKE3 `'HFSGCP'` v2 with `file_versions` + `OpenVersionPin` fence + anti-resurrection (`ver#VER-004`) |
+| `src/locator/` | 1,223 | **refactor** | `ha#HA-002` | Migrate onto `hfs_wal` (`PLT-002`), `shared_mutex` + group-commit, `O(R)` `collect_retired`, persist retired shards, add proof-gated `erase()`; implement `LocatorPort` (`PLT-011`) |
+| `src/manifest/` | 1,067 | **refactor** | `ver#VER-002` | Keep BLAKE3 Merkle model; switch to `hfs_crypto` SIMD BLAKE3; `HFMB` v2 height (`child.height < block.height <= 16`) + `created_raft_sequence` cross-inode COW sharing, `O(log B)` receipts, `O(changed*log N)` diff |
+| `src/metrics/` | 669 | **rebuild** | `perf#PERF-005` | Replace global-mutex 16k-sample sort with lock-free per-thread time-windowed HDR histogram; break `metrics -> repair_flow` cycle via `PLT-011` `MetricsSink` |
+| `src/namespace/` | 5,578 | **rebuild** | `ver#VER-001`, `ver#VER-008`, `ver#VER-005` | Merge 4 split state machines onto Raft+RocksDB MVCC (`VER-001`) + lazy `OverlayDirInode`, epoch-rotatable `FileHandle`/`DirectoryCookie` HMAC & virtual xattrs (`VER-008`), inode/version-aware quota (`VER-005`) |
+| `src/one_host/` | 1,571 | **retire** | `ha#HA-003` | Fix A/B tear/over-read/durability bypasses as bounded read-only shim, add `HFS1HOSTSNAP0001` 1 MiB/129 MiB detection + `migrate-v01-to-v2` importer, then retire 128 MiB inline-RAM store |
+| `src/placement/` | 915 | **refactor** | `perf#PERF-005` | Keep deterministic weighted-rendezvous outputs (`tests/cpp/placement/`); optimize to `O(D log D + Rows*W)` with `__uint128_t` + integer indices; implement `PlacementResolver` (`PLT-011`) |
 | `src/plan/` | 873 | **refactor** | `sec#SEC-006` | Keep content-addressed plan-first UX (`tests/cpp/plan/`); switch to `hfs_crypto`, add `O_NOFOLLOW`, bounded reads, CSPRNG temp names |
-| `src/quota/` | 962 | **refactor** | `ver#VER-005` | Keep repair-reserve 90% invariant (`tests/cpp/quota/`); persist reservations, prune completed maps, reconcile `replace_quota`, charge live + retained version bytes |
-| `src/raft/` | 2,102 | **rebuild** | `ha#HA-001` | Replace unwired 2-voter file SM with networked multi-voter Raft (2/2 CP, 3-voter/witness 2/3, 5-voter ready), durable `C_old,new` joint consensus, compaction + `InstallSnapshot`, ReadIndex/lease |
-| `src/rebalance/` | 1,095 | **refactor** | `ha#HA-004` | Bind capacity reservations to `quota::reserve::Ledger`, reject `parity_shards==0` upfront, sweep orphan target shards, clean `.state` files |
-| `src/repair/` | 4,937 | **refactor** | `ha#HA-004` | Fix all-surviving-shard domain check (`reconstruction`), fix idle-cluster throttle starvation, add 0-parity-first priority, resumable replacement across epoch changes, persistent scrub cursor, remove `HFS-C-0096` dir |
-| `src/restore/` | 791 | **rebuild** | `ha#HA-006` | Persist verified object bytes/manifests/Raft checkpoints to replacement disk, remove live-source requirement via UUID/credential rotation, make RPO breach telemetry/ack not hard failure |
-| `src/rpc/` | 1,921 | **rebuild** | `sec#SEC-002` | Replace boolean `HandshakeEvidence` and in-memory transport with real OpenSSL 3 mTLS 1.3 TCP sockets, passkey-gated `Server::dispatch`, `hfs_crypto` framing |
-| `src/security/` | 865 | **rebuild** | `sec#SEC-003` | Replace boolean `chain_verified` with real OpenSSL X.509 chain/fingerprint/EKU/CRL verification and Raft-replicated CA trust store |
-| `src/session/` | 804 | **refactor** | `sec#SEC-004` | Use CSPRNG fencing epochs, enforce session liveness & term monotonicity BEFORE idempotency cache replay, wire into Raft metadata state machine |
-| `src/snapshot/` | 1,194 | **rebuild** | `ver#VER-003` | Unify into Raft MVCC + `VersionCatalog`; fix tombstone leak, 128 MiB journal wedge, `O(K*V*B)` scan, `UINT64_MAX` wrap, hardcoded 2..4 cap; add `list`/`diff`/extent tracking |
-| `src/store/` | 2,235 | **refactor** | `ha#HA-002` | Add open `SegmentReader` FD cache (`<=2 pread`/read), eliminate `seal()` read-back, add `DurableIndex` lock + `O(seg_recs)` `forget_segment` + `hfs_wal` + orphan sweep |
-| `src/topology/` | 448 | **refactor** | `sec#SEC-006` | Keep stable serial/WWN device checks (`tests/cpp/topology/`); switch to open-once `O_NOFOLLOW` `fd` validation eliminating path TOCTOU |
-| `src/upgrade/` | 634 | **refactor** | `ha#HA-007` | Verify real Ed25519 bundle signatures, archive `Phase::complete` to allow sequential minor upgrades, enforce target capability feature gates & write-continuity policy |
-| `model/` | 7,601 | **keep + extend** | `plt#PLT-005`, `ver#VER-007` | Keep all 5 passing Rust model crates (72/72 tests); add File Version Control transitions & live C++ `hfsd` trace-conformance replay harness |
-| `benchmarks/` | 4,996 | **rebuild** | `perf#PERF-006`, `perf#PERF-007` | Remove stray `.lib.rs.gdtp68cb`, fix `O(R^2)` journal & `R` fsyncs, align recipes with live `hfs` CLI + `O_DIRECT`, implement real workload runner (`git`/`cmake`/`tar`/`fio`) |
-| `packaging/` | 175 | **rebuild** | `sec#SEC-006` | Add `fuse3`, `libfuse3-3`, `libisal2`, maintainer scripts, hardened `Type=notify` non-root `harnessfs.service`, build-generated binary SPDX SBOM |
-| `tools/build/` | 813 | **refactor** | `plt#PLT-000` | Add root `CMakeLists.txt`, register pinned C++ deps in `dependencies.v1.json`, fix `PUBLIC` transitive linkage, add `community-production` validation profile |
-| `tools/release/` | 3,034 | **refactor** | `sec#SEC-007` | Fix seccomp `AUDIT_ARCH` + async-signal-safe `pre_exec`, ELF normalizer `PT_LOAD` overlap check, `.deb` pre-extract path inspection, real OpenSSL API |
-| `schemas/` | 581 | **keep + extend** | `plt#PLT-003` | Preserve v1.0 wire compatibility; add feature-gated v2 schemas (`HFSP` features, `HFSC` v2 commands, `HFMB` v2, `HFSGCP` v2, `VersionRecord`, authenticated `DurableReceipt`) |
+| `src/quota/` | 962 | **refactor** | `ver#VER-005` | Keep repair-reserve 90% invariant (`tests/cpp/quota/`); persist via `hfs_wal`, prune completed maps, reconcile `replace_quota`, charge live + retained version delta bytes; implement `QuotaReservePort` (`PLT-011`) |
+| `src/raft/` | 2,102 | **rebuild** | `ha#HA-001` | Networked multi-voter Raft (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` lease bounds + `ReadIndex` fallback, durable `C_old,new`, RocksDB checkpoint compaction + throttled bulk-lane `InstallSnapshot`) |
+| `src/rebalance/` | 1,095 | **refactor** | `ha#HA-004` | Bind capacity reservations to `QuotaReservePort` (`PLT-011`) + `BackgroundSchedulerBudget`, reject `parity_shards==0` upfront, sweep orphan target shards, clean `.state` files |
+| `src/repair/` | 4,937 | **refactor** | `ha#HA-009` | Fix all-surviving-shard domain check (`reconstruction`), 0-parity-first priority scheduler, resumable replacement across epoch bumps, persistent scrub cursor, idle-safe `BackgroundSchedulerBudget` throttle |
+| `src/restore/` | 791 | **rebuild** | `ha#HA-006`, `ha#HA-010` | Persist verified bytes/manifests/Raft checkpoints to replacement disk (`HA-006`), remove live-source requirement, telemetry-only RPO breach + explicit in-place `force-new-cluster`/`recover-quorum` (`HA-010`) |
+| `src/rpc/` | 1,921 | **rebuild** | `sec#SEC-002`, `sec#SEC-008` | Real OpenSSL 3 mTLS 1.3 TCP sockets (`TLS_AES_256_GCM_SHA384:CHACHA20`, `max_early_data=0`, `SSL_OP_NO_TICKET`), passkey-gated `Server::dispatch` (`SEC-002`), hardened concurrent join bootstrap (`SEC-008`) |
+| `src/security/` | 865 | **rebuild** | `sec#SEC-003` | Real OpenSSL `X509_STORE_CTX` chain/fingerprint/EKU/CRL verification, Raft-replicated CA trust store, and emergency `rotate-ca --emergency` closing active compromised sockets |
+| `src/session/` | 804 | **refactor** | `sec#SEC-004` | CSPRNG fencing epochs, session liveness & term monotonicity enforced BEFORE idempotency cache replay, wired into Raft metadata state machine |
+| `src/snapshot/` | 1,194 | **rebuild** | `ver#VER-003` | Unify into Raft+RocksDB MVCC + `VersionCatalog` with two-tier cold `VersionHistoryBlock` spill; fix tombstone leak, 128 MiB wedge, `O(K*V*B)` scan, `UINT64_MAX` wrap, hardcoded 2..4 cap |
+| `src/store/` | 2,235 | **refactor** | `ha#HA-002` | Bounded `SegmentReader` FD LRU cache (`<=2 pread`/read, synchronous eviction on `forget_segment`), eliminate `seal()` read-back, `DurableIndex` lock + `O(seg_recs)` `forget_segment` + `hfs_wal` |
+| `src/topology/` | 448 | **refactor** | `sec#SEC-006` | Keep stable serial/WWN checks (`tests/cpp/topology/`); open-once `O_NOFOLLOW` `fd` validation + `HFS1HOSTSNAP0001` 1 MiB/129 MiB legacy signature probe |
+| `src/upgrade/` | 634 | **refactor** | `ha#HA-007` | Real Ed25519 bundle signature check, archive `Phase::complete` for sequential minor upgrades, target capability feature gates & write-continuity policy |
+| `model/` | 7,601 | **keep + extend** | `plt#PLT-005`, `ver#VER-007` | Keep all 5 passing Rust model crates (72/72 tests); add File Version Control + lazy overlay transitions & live C++ `hfsd` trace-conformance replay harness |
+| `benchmarks/` | 4,996 | **rebuild** | `perf#PERF-006`, `perf#PERF-007` | Remove stray `.lib.rs.gdtp68cb`, fix `O(R^2)` journal & `R` fsyncs, align recipes with live `hfs` CLI + `O_DIRECT`, real workload execution (`git`/`cmake`/`tar`/`fio`) |
+| `packaging/` | 175 | **rebuild** | `sec#SEC-006` | Split `harnessfs.service` (non-root + udev `99-harnessfs-disks.rules` + `LimitNOFILE=65536`) vs `harnessfs-mount@.service`, complete `.deb` deps + maintainer scripts + real binary SPDX SBOM |
+| `tools/build/` | 813 | **refactor** | `plt#PLT-000`, `plt#PLT-010` | Add root `CMakeLists.txt`, pin OpenSSL3/RocksDB/libfuse3/libisal2/libblake3/liburing, fix `PUBLIC` linkage, ratchet `DEFER` allowlist, teardown legacy 5 `tools/harnessfs_*` scripts in `PLT-010` |
+| `tools/release/` | 3,034 | **refactor** | `sec#SEC-007` | Fix seccomp `AUDIT_ARCH` + pre-fork BPF alloc, ELF normalizer `PT_LOAD`/`SHF_ALLOC` overlap check, `.deb` pre-extract path inspection, native OpenSSL verification |
+| `schemas/` | 581 | **keep + extend** | `plt#PLT-003` | Preserve v1.0 wire compatibility; add feature-gated v2 schemas (`HFSP` features, `HFSC` v2 commands, `HFMB` v2 height+raft_seq, canonical `'HFVR'` v2 excluding mutable counts, `HFSGCP` v2, Ed25519 `DurableReceipt`) |
 
 ## 4. Quantitative Baseline -> Target SLO Table
 
-| Axis | Metric | v0.1.0 Baseline (Measured / Audited) | v2.0 Target Gate | Verification Oracle |
+| Axis | Metric | v0.1.0 Baseline (Measured / Audited) | v2.0 Target Gate | Verification Oracle (Tier) |
 |---|---|---|---|---|
-| Architecture | Wired production C++ modules | 17/85 actively called (59 unlinked, 9 dead-linked) | >=95% production modules wired; 0 `HFS-C-00XX` dirs; 0 `DEFER` hacks | `verify/gates/M-020.sh` + link-graph audit |
-| Performance | Max single-host/cluster FS size | 128 MiB hard cap (`EFBIG` on 64 MiB `fio`) | Device-capacity bound (verified >= 1 TiB sparse/NVMe, 10 GiB single file) | `verify/gates/HA-003.sh` |
-| Performance | 4 KiB write+fsync write amplification (64 MiB prefill) | `O(TotalFS)` (~16,000x WA, 3 `fdatasync`s) | `<= 4.0x` WA, `<= 2` `fdatasync`s, `<= 64 KiB` read amplification | `verify/gates/HA-002.sh` |
-| Performance | Single-core `crc32c` / `blake3_256` throughput | ~0.1 GB/s (bit-by-bit) / ~0.3 GB/s (scalar) | `>= 10 GB/s` CRC32C / `>= 3 GB/s` BLAKE3 on 4 MiB buffers | `verify/gates/PLT-001.sh` |
-| Performance | FUSE warm `stat` p99 / 8-thread `fio` scaling | Single-thread, 0 TTL, global mutex | Warm `stat` `p99 <= 10 us`; 8-thread read `>= 4x` 1-thread; `0` FUSE READs on passthrough | `verify/gates/PERF-001.sh`, `PERF-002.sh` |
-| Performance | Coldifier `4+2` 4 MiB amplification | 7x read + 7x EC + 16 syncs | `1.0x` read, `1` EC call, `<= 2` syncs | `verify/gates/PERF-004.sh` |
-| Security | Shell backdoors / env durability bypasses | Active `mount.cc:898` `::system()` + `HFS_ALLOW_FILE_DEVICE` skip | `0` `system()`/`popen()` in `src/`; `0` `fdatasync` bypass flags | `verify/gates/M-000.sh` |
-| Security | Transport & AuthN/AuthZ cryptography | Boolean-only TLS/CA; client-clock PSK; FUSE `uid=0` fail-open | Real OpenSSL 3 mTLS 1.3; X.509 verification; Ed25519 tokens; full POSIX/ACL enforcement | `verify/gates/SEC-002.sh`..`SEC-005.sh` |
-| HA | Multi-node Raft failover & crash recovery | 0 networked Raft; torn WAL/cleaner/A-B slot brick node | 3-node TCP `SIGKILL` failover `< 2s`; 100% pass across byte-offset WAL tear & `dm-flakey` matrix | `verify/gates/HA-001.sh`, `HA-008.sh` |
-| HA | Disaster recovery & rolling upgrade | `restore` discards bytes & blocks on RPO>24h; 1-shot upgrade | Byte-exact offline restore after source wipe + RPO>24h; sequential `1.0->1.1->2.0` upgrades | `verify/gates/HA-006.sh`, `HA-007.sh` |
-| Versioning | File version history, rollback & COW fork | 0 per-file versioning; in-place overwrite; GC deletes versions | O(1) monotonic rollback & COW file/workspace fork; `O(changed*log N)` Merkle diff; 0 extent loss under `HFSGCP` v2 GC | `verify/gates/VER-001.sh`..`VER-007.sh` |
-| Verification | Fault/linearizability & A/B benchmarks | Synthetic zero-header/Rust-toy tests; 0 real benchmark runs | Real multi-process Jepsen linearizability + 100% live model trace conformance + real A/B matrix | `verify/gates/M-050.sh` |
+| Architecture | Wired production C++ modules & boundary hygiene | 17/85 active (59 unlinked, 9 dead-linked), 35+ cross-leaf links, `ha<->perf` cycle | >=95% wired; `0` `leaf->leaf` & `0` `plt->leaf` (non-harvest) edges; `0` `HFS-C-00XX` dirs; `0` `DEFER` hacks | `verify/gates/M-020.sh` (`T0`) |
+| Performance | Max FS size & 4 KiB write amplification (64 MiB prefill) | 128 MiB hard cap; `O(TotalFS)` (~16,000x WA, 3 `fdatasync`s) | Device-capacity bound (>= 1 TiB, 10 GiB single file); `<= 4.0x` WA, `<= 2` `fdatasync`s, `<= 64 KiB` RA | `verify/gates/HA-002.sh`, `HA-003.sh` (`T1`) |
+| Performance | Single-core `crc32c` / `blake3_256` & ISA-L `pq_4_2_v1` | ~0.1 GB/s CRC32C / ~0.3 GB/s BLAKE3 / 3x EC waste | `>= 10 GB/s` CRC32C, `>= 3 GB/s` BLAKE3, `>= 8 GB/s` encode, `>= 15 GB/s` healthy decode (`0` GF ops) | `verify/gates/PLT-001.sh`, `PERF-004.sh` (`T0`) |
+| Performance | FUSE warm `stat` p99 / 8-thread `fio` / background p99 impact | Single-thread, 0 TTL, unthrottled background | Warm `stat` `p99 <= 10 us`; 8-thread read `>= 4x` 1-thread; `0` FUSE READs on Tier-B passthrough; `<= 15%` p99 impact under coldifier+cleaner | `verify/gates/PERF-001.sh`, `PERF-002.sh` (`T1`), `PERF-007.sh` (`T2`) |
+| Performance | Coldifier `4+2` 4 MiB amplification & RSS backpressure | 7x read + 7x EC + 16 syncs; unbounded heap alloc | `1.0x` read, `1` EC call, `<= 2` syncs; zero OOM kills under cgroup memory cap (`ServiceErrc::overloaded`) | `verify/gates/PERF-004.sh` (`T0`), `PERF-003.sh` (`T1`) |
+| Security | Backdoors, env bypasses, transport & POSIX/ACL enforcement | `mount.cc:898` `::system()`, `fdatasync` skip, boolean TLS/CA, FUSE `uid=0` fail-open, no `fuse_req_getgroups` | `0` `system()`/`popen()`; `0` `fdatasync` skips; real OpenSSL 3 mTLS 1.3 (no 0-RTT/tickets); X.509+CRL; Ed25519 tokens; full POSIX+supplementary-group+ACL | `verify/gates/M-000.sh` (`T0`), `SEC-002..005` (`T0`/`T1`) |
+| HA | Multi-node Raft failover, crash tears & migration safety | 0 networked Raft; torn WAL/cleaner/A-B brick; silent `v0.1` 1 MiB wipe hazard | 3-node TCP `SIGKILL` failover `< 2s`; `PreVote` zero disruption; 100% WAL tear & `dm-flakey` pass; `v0.1` 1 MiB disk detected & migrated safely | `verify/gates/HA-001.sh`, `HA-003.sh`, `HA-008.sh` (`T1`) |
+| HA | Off-cluster DR restore, in-place quorum salvage & upgrade | `restore` discards bytes & blocks RPO>24h; no `recover-quorum`; 1-shot upgrade | Byte-exact offline restore after site wipe & RPO>24h; `recover-quorum` `MOUNT_RO_RECOVERY` + UUID/CA rotation; sequential `2.0->2.1->2.2` upgrades | `verify/gates/HA-006.sh`, `HA-010.sh`, `HA-007.sh` (`T1`) |
+| Versioning | History, rollback, 100k-file COW fork, Merkle diff & GC v2 | 0 per-file versioning; `HFMB` rejects cross-inode forks; GC deletes versions | O(1) monotonic rollback (`FILEWRITE` recall+CAS); 100k-file `cow_fork_tree` `< 5 ms` & `<= 1 KiB` Raft entry; cross-inode `HFMB` v2 pass; `O(changed*log N)` diff; `0` extent loss under `HFSGCP` v2 | `verify/gates/VER-002.sh`..`VER-007.sh` (`T0`/`T1`) |
+| Verification | Fault/linearizability, A/B benchmarks & Enterprise handoff | Zero-header/Rust-toy fault tests; 0 real benchmark runs; uncertified `v0.1` base | Real multi-process Jepsen + 100% live model trace conformance; full §6.1 A/B matrix (`T2`); signed Community `v2.0 -> HFS-E-0001` Promotion Capsule | `verify/gates/M-050.sh` (`T0+T1+T2`) |
 
 ## 5. Checklist (Master Wave Closure Gates)
 
-- [ ] [M-000] Wave 0 Stop-Bleeding Gate: Backdoor Removal, Durability Honesty, Leak Scrub & Frozen Rev2 Oracle
+- [ ] [M-000] Wave 0 Stop-Bleeding Gate: Backdoor Removal, Durability Honesty, Leak Scrub, Legacy Harness Teardown & Frozen Rev2 Oracle
   - layer: L0
-  - depends_on: [plt#PLT-000, perf#PERF-000, sec#SEC-001]
+  - depends_on: [plt#PLT-000, plt#PLT-010, perf#PERF-000, sec#SEC-001]
   - owned_paths: Docs/refactor/waves/W0_gate.md, verify/gates/M-000.sh
   - oracle: verify/gates/M-000.sh
-  - tier: T1
+  - tier: T0
   - budget: loc<1200
-  - est_loc: 800
-  - estimate_basis: wave gate script + static anti-backdoor/anti-bypass audit checks (~800 non-blank LOC)
+  - est_loc: 850
+  - estimate_basis: wave gate script + static anti-backdoor/anti-bypass/anti-PII/DEFER-ratchet checks (~850 non-blank LOC)
   - canon: [HFS-V01, HFS-SPEC, B3-V33]
   - resolves: [AUD-SEC-01, AUD-BUILD-03]
 
-- [ ] [M-010] Wave 1 Platform Foundation Closure Gate (Crypto, WAL, Schema v2, FFI v2, Test Harness, Core Types)
+- [ ] [M-010] Wave 1 Platform Foundation Closure Gate (Crypto, WAL, Schema v2, FFI v2, Test Harness, Core Types & 32-Module DI Ports)
   - layer: L1
-  - depends_on: [M-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-004, plt#PLT-005, plt#PLT-006]
+  - depends_on: [M-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-004, plt#PLT-005, plt#PLT-006, plt#PLT-011]
   - owned_paths: Docs/refactor/waves/W1_gate.md, verify/gates/M-010.sh
   - oracle: verify/gates/M-010.sh
-  - tier: T1
-  - budget: loc<1500
-  - est_loc: 950
-  - estimate_basis: cross-platform ABI/schema/crypto/WAL integration smoke gate (~950 non-blank LOC)
+  - tier: T0
+  - budget: loc<1600
+  - est_loc: 1100
+  - estimate_basis: cross-platform ABI/schema/crypto/WAL smoke + full 32-module CMake/#include DAG boundary verifier (~1100 non-blank LOC)
   - canon: [HFS-SPEC, EXT-BLAKE3, EXT-ED25519, B3-V33]
   - resolves: [AUD-ARCH-05, AUD-ARCH-07, AUD-BUILD-02]
 
-- [ ] [M-020] Wave 2 Distributed Core, Networked Raft, Disk Storage & mTLS Security Closure Gate
+- [ ] [M-020] Wave 2 Live Distributed Core, Networked Raft, Disk Storage, mTLS Security & Minimal `hfsd` Server Closure Gate
   - layer: L2
-  - depends_on: [M-010, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-005]
+  - depends_on: [M-010, plt#PLT-008, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-005, sec#SEC-008]
   - owned_paths: Docs/refactor/waves/W2_gate.md, verify/gates/M-020.sh
   - oracle: verify/gates/M-020.sh
   - tier: T1
   - budget: loc<1800
-  - est_loc: 1200
-  - estimate_basis: 3-node mTLS+Raft+disk-store live cluster integration & link-graph gate (~1200 non-blank LOC)
+  - est_loc: 1250
+  - estimate_basis: 3-node mTLS+Raft+disk-store live hfsd cluster integration & 32-module zero-leaf-cycle gate (~1250 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-TLS13, EXT-POSIX]
   - resolves: [AUD-ARCH-01, AUD-ARCH-02, AUD-HA-01, AUD-SEC-02]
 
 - [ ] [M-030] Wave 3 High-Performance Fast Paths & First-Class File Version Control Closure Gate
   - layer: L3
-  - depends_on: [M-020, perf#PERF-001, perf#PERF-002, perf#PERF-003, perf#PERF-004, perf#PERF-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005]
+  - depends_on: [M-020, perf#PERF-001, perf#PERF-002, perf#PERF-003, perf#PERF-004, perf#PERF-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-008]
   - owned_paths: Docs/refactor/waves/W3_gate.md, verify/gates/M-030.sh
   - oracle: verify/gates/M-030.sh
   - tier: T1
   - budget: loc<2000
-  - est_loc: 1400
-  - estimate_basis: FUSE MT/passthrough/io_uring + versioning DAG/GC/quota combined integration gate (~1400 non-blank LOC)
+  - est_loc: 1450
+  - estimate_basis: 3-tier FUSE MT/passthrough/io_uring + 100k-file lazy COW fork/HFMB v2/HFSGCP v2/quota combined gate (~1450 non-blank LOC)
   - canon: [HFS-SPEC, EXT-FUSE, EXT-ISAL, EXT-BLAKE3]
   - resolves: [AUD-PERF-02, AUD-PERF-03, AUD-VER-01, AUD-VER-04]
 
-- [ ] [M-040] Wave 4 DR, Zero-Outage Upgrade, Unified CLI, Agent-Harness Workflows & Packaging Closure Gate
+- [ ] [M-040] Wave 4 Full `hfsd`+`hfs` Integration, DR/Quorum-Salvage, Zero-Outage Upgrade, Agent Workflows & Hardened Packaging Gate
   - layer: L4
-  - depends_on: [M-030, plt#PLT-007, ha#HA-005, ha#HA-006, ha#HA-007, perf#PERF-006, sec#SEC-006, ver#VER-006]
+  - depends_on: [M-030, plt#PLT-007, plt#PLT-009, plt#PLT-012, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-006, sec#SEC-006, ver#VER-006]
   - owned_paths: Docs/refactor/waves/W4_gate.md, verify/gates/M-040.sh
   - oracle: verify/gates/M-040.sh
   - tier: T1
   - budget: loc<2200
-  - est_loc: 1500
-  - estimate_basis: end-to-end operator workflow, clean .deb install, DR restore, upgrade & agent-fork gate (~1500 non-blank LOC)
+  - est_loc: 1550
+  - estimate_basis: full hfsd/hfs E2E operator workflow, clean Ubuntu 24.04 .deb install, DR/recover-quorum, upgrade, 0-DEFER & SWE-bench rollout gate (~1550 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, HFS-EBP]
   - resolves: [AUD-ARCH-04, AUD-HA-07, AUD-BUILD-01, AUD-AGENT-01, AUD-AGENT-02]
 
-- [ ] [M-050] Wave 5 Real Multi-Process Fault/Jepsen, Executable A/B Matrix & Community v2.0 Release Certification Gate
+- [ ] [M-050] Wave 5 Real Multi-Process Fault/Jepsen, Executable A/B Matrix & Signed Community v2.0 -> Enterprise `HFS-E-0001` Promotion Capsule Gate
   - layer: L5
   - depends_on: [M-040, ha#HA-008, perf#PERF-007, sec#SEC-007, ver#VER-007]
   - owned_paths: Docs/refactor/waves/W5_release_gate.md, Docs/releases/community/v2.0-release.md, verify/gates/M-050.sh
   - oracle: verify/gates/M-050.sh
-  - tier: T1
-  - budget: loc<2500
-  - est_loc: 1800
-  - estimate_basis: full release certification harness, signed manifest, Enterprise base handoff check (~1800 non-blank LOC)
+  - tier: T2
+  - budget: loc<2600
+  - est_loc: 1900
+  - estimate_basis: T0+T1+T2 signed receipt aggregator, clean public-export rebuild, Community v2.0 -> HFS-E-0001 promotion capsule & HFS-E-0013 WORM C11 ABI v2 dry-run check (~1900 non-blank LOC)
   - canon: [HFS-SPEC, HFS-CBP, HFS-EBP, B3-V33]
   - resolves: [AUD-VERIF-01, AUD-VERIF-02, AUD-VERIF-03]
 
 ## 6. Decisions
 
-- DECIDE architecture_topology=three_tier_stack(top,plt,ha,perf,sec,ver) because 7 shared capabilities across 4 domain leaves yield k+M+N=13 < M*N=28 and eliminate 12x CRC32C / 10x SHA-256 / 4x WAL duplication; else fall back to a flat sequential blueprint if team size is 1.
-- DECIDE metadata_consensus=networked_cpp20_raft_on_hfs_wal because HarnessFS Design Spec §2 forbids external etcd/ZooKeeper and requires single-binary `hfsd` with joint consensus and `InstallSnapshot`; else embed pinned NuRaft behind the exact `src/raft/` interface if custom Raft fails Jepsen linearizability in Wave 2.
-- DECIDE metadata_storage=unified_raft_mvcc_plus_rocksdb_or_segmented_lsm because merging 4 split namespace state machines (`core`/`topology`/`directory`/`quota`) + `VersionCatalog` + `SnapshotCatalog` into one Raft-replicated MVCC KV eliminates cross-machine divergence and supports O(1) snapshots/forks; else pin RocksDB in `dependencies.v1.json` as the materialized state machine per Design Spec §2.
-- DECIDE file_versioning_lineage=monotonic_data_generation_plus_blake3_version_dag because rollback creating a new monotonic `data_generation` preserves FUSE `InodeCache` monotonicity (`ESTALE` fence) while `HFMB` v2 `child.generation <= block.generation` enables `O(log N)` COW sharing and `O(changed*log N)` Merkle diff; else restrict versioning to explicit checkpoints only if write-heavy workloads exceed retention budget.
+- DECIDE architecture_topology=three_tier_stack_with_di_ports_and_harvest_binaries because 10 shared platform capabilities across 4 domain leaves yield k+M+N=16 < M*N=40, break all 35+ cross-leaf C++ links and the `ha<->perf` cycle via `PLT-011`, and compose `hfsd`/`hfs` legally via `harvest: true` (`PLT-007/008/009/012`); else fall back to a flat sequential blueprint if team size is 1.
+- DECIDE metadata_state_machine=pinned_rocksdb_column_families_under_networked_raft because Design Spec §2 explicitly names RocksDB for materialized MVCC metadata, eliminating `HA-001`/`VER-001` checkpoint-format drift and supporting O(1) prefix scans and cold version spill; else swap behind `MetadataStateMachine` (`PLT-011`) only if offline RocksDB packaging fails.
+- DECIDE legacy_harness_teardown=PLT-010_teardown_true_archive_boundary because deleting 37,820 lines of `v0.1` execution-harness scripts (`tools/harnessfs_*`) inside an ordinary product item breaches `<5000` `hand_written_changed_lines`; isolating archival into a `teardown: true` Wave-0 item with recorded git tree provenance preserves strict `<5000` accounting on all product code items.
+- DECIDE file_versioning_cow_model=lazy_overlay_dir_plus_hfmb_v2_height_raft_seq_plus_two_tier_history because eager 100k-file cloning blows the 1 MiB Raft command cap, `child.generation <= block.generation` rejects cross-inode forks, and 50M auto-versions bloat Raft RAM; `OverlayDirInode` (`<=512B` Raft entry), `HFMB` v2 (`child.height < block.height` + `created_raft_sequence`), and two-tier `VersionHistoryBlock` spill solve all three cleanly.
 - DECIDE formal_verifier=B3_FORMAL_VERIFIER_off_on_host because `lean`/`lake` are absent on this macOS host (`instruments.tsv`); else run `bin/b3ehive verify-lean stack --cert` in Linux CI where Lean `v4.34.0` is installed.

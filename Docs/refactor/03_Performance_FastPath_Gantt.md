@@ -1,20 +1,20 @@
 # 03_Performance_FastPath — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/03_Performance_FastPath_Blueprint.md` (`blueprint_id: perf`, `sha256: 48ba8a89d1dc154d`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/03_Performance_FastPath_Blueprint.md` (`blueprint_id: perf`, `sha256: e4093cf3bba330d3`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **22,400**
+- Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **22,650**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
-| `L0` | `[ ]` | `PERF-000` | Wave 0 Stop-Bleeding: Excise `mount.cc:898` Shell Backdoor, Fix Null-Ctx Root Fail-Open, Remove `access()` Bypass & Replace Hand-Typed `libfuse3` ABI | `1,400 / loc<2500` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003, plt#PLT-006]` | `verify/gates/PERF-000.sh` |
-| `L3` | `[ ]` | `PERF-001` | Multi-Threaded FUSE3 Low-Level Client, Positive Capability-Bounded TTLs, Active `InodeCache`, `write_buf`, `readdirplus` & `O_DIRECT` | `3,800 / loc<4800` | `[PERF-000, plt#PLT-001, plt#PLT-003, plt#PLT-006]` | `verify/gates/PERF-001.sh` |
-| `L3` | `[ ]` | `PERF-002` | Real Kernel Local-NVMe Passthrough (`FUSE_DEV_IOC_BACKING_OPEN`) & Real FUSE-over-`io_uring` Transport (Wired into `hfsd`) | `3,300 / loc<4500` | `[PERF-001, plt#PLT-003, plt#PLT-004]` | `verify/gates/PERF-002.sh` |
-| `L3` | `[ ]` | `PERF-003` | Real Async Concurrent Adaptive Hedged Reads, Per-File `SessionLockManager`, Incremental `statfs` & `O(log N)` Capability Cache | `3,400 / loc<4500` | `[PERF-001, plt#PLT-003, plt#PLT-006]` | `verify/gates/PERF-003.sh` |
-| `L3` | `[ ]` | `PERF-004` | Zero-Waste Cached ISA-L Codec & Single-Pass Batched Coldifier (`1x` Read/BLAKE3/EC) | `2,300 / loc<3500` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003]` | `verify/gates/PERF-004.sh` |
-| `L3` | `[ ]` | `PERF-005` | `O(D log D + Rows*W)` Placement Compiler & Lock-Free Time-Windowed HDR `metrics::Registry` | `2,600 / loc<3800` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003, plt#PLT-006]` | `verify/gates/PERF-005.sh` |
+| `L0` | `[ ]` | `PERF-000` | Wave 0 Stop-Bleeding: Excise `mount.cc:898` Shell Backdoor, Fix Null-Ctx Root Fail-Open, Wire `fuse_req_getgroups()`, Remove `access()` Bypass & Replace Hand-Typed `libfuse3` ABI | `1,500 / loc<2500` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003, plt#PLT-006, plt#PLT-011]` | `verify/gates/PERF-000.sh` |
+| `L3` | `[ ]` | `PERF-001` | 3-Tier Multi-Threaded FUSE3 Low-Level Client (`max_pages=256`/Splice, Capability-Bounded TTLs, Active `InodeCache`, `write_buf`, `readdirplus`, `O_DIRECT` & Bounded Thread/Memory Backpressure) | `3,800 / loc<4800` | `[PERF-000, plt#PLT-001, plt#PLT-003, plt#PLT-006, plt#PLT-011]` | `verify/gates/PERF-001.sh` |
+| `L3` | `[ ]` | `PERF-002` | Tier-B Real Kernel Local-NVMe Passthrough (`FUSE_DEV_IOC_BACKING_OPEN`) & Tier-C Real FUSE-over-`io_uring` Transport (With Honest Fallback Status) | `3,300 / loc<4500` | `[PERF-001, plt#PLT-003, plt#PLT-004, plt#PLT-011]` | `verify/gates/PERF-002.sh` |
+| `L3` | `[ ]` | `PERF-003` | Real Async Concurrent Adaptive Hedged Reads, Per-File `SessionLockManager`, Incremental `statfs` & Cgroup Overload Backpressure | `3,400 / loc<4500` | `[PERF-001, plt#PLT-003, plt#PLT-006, plt#PLT-011]` | `verify/gates/PERF-003.sh` |
+| `L3` | `[ ]` | `PERF-004` | Zero-Waste Cached ISA-L Codec & Single-Pass `BackgroundSchedulerBudget`-Paced Coldifier (`1x` Read/BLAKE3/EC) | `2,400 / loc<3600` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003, plt#PLT-011]` | `verify/gates/PERF-004.sh` |
+| `L3` | `[ ]` | `PERF-005` | `O(D log D + Rows*W)` Placement Compiler & Lock-Free Time-Windowed HDR `metrics::Registry` (Zero `metrics -> repair` Cycle) | `2,600 / loc<3800` | `[plt#PLT-000, plt#PLT-001, plt#PLT-003, plt#PLT-006, plt#PLT-011]` | `verify/gates/PERF-005.sh` |
 | `L4` | `[ ]` | `PERF-006` | Real Executable A/B Benchmark Runner & `O(R)` Batched Rust Runner/Scheduler Journals | `3,800 / loc<4800` | `[PERF-001, PERF-004, PERF-005, plt#PLT-000, plt#PLT-005]` | `verify/gates/PERF-006.sh` |
-| `L5` | `[ ]` | `PERF-007` | Representative Harness A/B Competitor Matrix, Anti-Cherry-Picking Audit & Measured M4 Fast-Path Gate | `1,800 / loc<3000` | `[PERF-002, PERF-003, PERF-006, plt#PLT-005]` | `verify/gates/PERF-007.sh` |
+| `L5` | `[ ]` | `PERF-007` | Representative Harness A/B Competitor Matrix (`T2` 4-Node 25GbE Lab), Background-P99 Isolation & Measured M4 Fast-Path Gate | `1,850 / loc<3000` | `[PERF-002, PERF-003, PERF-006, plt#PLT-005]` | `verify/gates/PERF-007.sh` |
 
 ```mermaid
 flowchart LR
