@@ -7,151 +7,151 @@ same_name_gantt: 07_Hypercube_Product_RAID_Gantt.md
 stable_id_pattern: "^HRAID-\\d{3}$"
 ```
 
-> Strictly disjoint from all sibling leaves (`ha`, `perf`, `sec`, `ver`, `git`); consumes cross-domain capabilities exclusively via `plt#PLT-011` / `plt#PLT-013` DI ports (`0` sibling leaf links). Pre-harvest items (`HRAID-001..011`, `T0`) execute standalone non-shipped contract/property harnesses; live multi-node `hfsd`+`hfs` Product-RAID switching & fault qualification executes post-harvest in `PLT-016` and `HRAID-012` (`T2`/`T2+`).
+> Strictly disjoint from all sibling leaves (`ha`, `perf`, `sec`, `ver`, `git`); consumes cross-domain capabilities exclusively via `plt#PLT-011` / `plt#PLT-013` DI ports (`0` sibling leaf links). Pre-harvest items (`HRAID-001..011`, `T0`) execute standalone non-shipped contract/property harnesses; live `T1` KVM crash-cutpoint/upgrade acceptance runs in `PLT-016`; live `T2`/`T2+` bare-metal Product-RAID scale & fault qualification executes post-harvest in `HRAID-012`.
 > Normative mathematical, wire, switching, federation, and verification specification: `Docs/refactor/specs/hypercube_product_raid_v22.md` & `Docs/refactor/specs/wire_and_ports_v2.md`.
 > Mechanically derived Agentic Topology Advisor Truth Source: `Docs/refactor/Blueprint_Topology_Advisor_Truth.{md,json}` & `Docs/refactor/verify/advisor_query.py`.
 
 ## Checklist
 
-- [ ] [HRAID-001] Product Geometry Descriptor (`HFPR` 36 B), Canonical Tensor Indexing & Community 4-Node Plain RAID-5 vs Enterprise `2^K` Policy
+- [ ] [HRAID-001] Product Geometry Descriptor (`HFPR` 36 B), Disjoint Logical/Physical Indexing & Edition Policy
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: include/harnessfs/raid/geometry/, src/raid/geometry/, tests/cpp/raid/geometry/, verify/gates/HRAID-001.sh
   - oracle: verify/gates/HRAID-001.sh
   - tier: T0
-  - budget: loc<3200
-  - est_loc: 2150
-  - estimate_basis: HFPR 36 B codec/validator, checked wide arithmetic for D/N_c/d_min/R_repair, canonical axis-0-fastest v(x) indexing & Community 4-node plain RAID-5 (3+1) vs Enterprise 2^K policy tests (~2150 non-blank LOC)
+  - budget: loc<3300
+  - est_loc: 2200
+  - estimate_basis: HFPR 36 B codec/validator, disjoint data_index vs flat_index + B_shard naming, checked wide arithmetic for D/N_c/d_min/R_repair & edition boundary checks (~2200 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, EXT-ISAL]
   - capability: [format-schema-v2, platform-di-ports, product-raid-topology]
-  - deliverables: Implement `HFPR` v2.2 (`36 B` payload / `52 B` framed, `geometry_id = BLAKE3("HFPR-v2.2\0" || payload)`) encoding/validation and canonical flattened tensor index `v(x) = sum_{i=0}^{d-1} x_i * prod_{j<i} s_j` (`1 <= d <= 6`, `s_i = 2^{b_i} <= 256`, `p_i in {1, 2}`, `k_i = s_i - p_i >= 1`); reject `s_i = 2, p_i = 2` (`E_EMPTY_AXIS`) and label `s_i = 2, p_i = 1` explicitly as a replication axis; enforce Community `2..4`-node plain 1D RAID-5 default policy (`3+1` on 4 nodes, `2+1` on 3 nodes, `REP2` on 2 nodes) over `HFSP` v2.0 without invalidating existing v2.0 RAID-6 records; compute exact checked `eta = D/N_c`, `WA_cold = N_c/D`, `d_min = S_min = prod(p_i+1)`, `F_any = d_min - 1`, and `R_repair = min_i(s_i - p_i)`.
-  - verification: Standalone `T0` suite (`R-08`, `R-09`) validates golden positive/negative `HFPR` vectors, checked overflow rejection, Community `2..4`-node plain RAID-5 policy, and exact metrics for `4^6` (`5.619x`), `8^4` RAID-5 (`1.706x`), `8^4` RAID-6 (`3.160x`), and `16^3` RAID-6 (`1.493x`).
+  - deliverables: Implement `HFPR` v2.2 (`36 B` payload / `52 B` framed, `geometry_id = BLAKE3("HFPR-v2.2\0" || payload)`, admissible `B_shard in {4KiB..16MiB}`) and **strictly separate** logical systematic indexing `data_index(x) = sum_{i=0}^{d-1} x_i * prod_{j<i} k_j` (`0 <= x_i < k_i`) from physical tensor indexing `flat_index(y) = sum_{i=0}^{d-1} y_i * prod_{j<i} s_j` (`0 <= y_i < s_i`, resolving `V22-GRILL-R2-03`!); enforce `1 <= d <= 6`, `s_i = 2^{b_i} <= 256`, `p_i in {1, 2}`, **`k_i <= 255` for RAID-5 (`p=1`)** and **`k_i <= 254` for RAID-6 (`p=2`)** (`V22-GRILL-R2-01`), reject `s_i = 2, p_i = 2` (`E_EMPTY_AXIS`), label `s_i = 2, p_i = 1` as replication axis, and preserve Community `2..4`-node plain RAID-5 (`3+1`/`2+1`, default assigned pre-`M-050` in `PLT-004`/`PERF-005`/`HA-003`) + legacy `5..7`-node Enterprise 1D EC continuity; compute exact `eta = D/N_c`, `WA_cold = N_c/D`, `d_min = S_min = prod(p_i+1)`, `F_any = d_min - 1`, and `R_repair = min_i(s_i - p_i)`.
+  - verification: Standalone `T0` suite (`R-08`, `R-09`) validates golden positive/negative `HFPR` vectors, `(0,1) -> data_index=3, flat_index=4` on `4x4` RAID-5, `(256,1)` (`k=255`) & `(256,2)` (`k=254`), checked overflow rejection, and exact metrics for `4^6` (`5.619x`), `8^4` RAID-5 (`1.706x`), `8^4` RAID-6 (`3.160x`), and `16^3` RAID-6 (`1.493x`).
 
-- [ ] [HRAID-002] Commutative `GF(2^8)` (`0x11D`, `alpha=0x02`) Multi-D Systematic Tensor Encoder & Intel ISA-L SIMD Backend (Zero `GF(2^16)`)
+- [ ] [HRAID-002] Dedicated `uint16_t` `ProductAxisMatrixV22` Commutative `GF(2^8)` (`0x11D`, `alpha=0x02`) Tensor Encoder & ISA-L SIMD Backend
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-001]
   - owned_paths: include/harnessfs/raid/codec/, src/raid/codec/, tests/cpp/raid/codec/, verify/gates/HRAID-002.sh
   - oracle: verify/gates/HRAID-002.sh
   - tier: T0
-  - budget: loc<3800
-  - est_loc: 2600
-  - estimate_basis: GF(2^8) 0x11D systematic P/Q tensor encoder, pure SIMD XOR for p_i=1, cached ISA-L ec_init_tables/ec_encode_data for p_i=2, portable-vs-SIMD differential & 720-order 6D commutativity tests (~2600 non-blank LOC)
+  - budget: loc<3900
+  - est_loc: 2700
+  - estimate_basis: dedicated uint16_t ProductAxisMatrixV22 (prohibiting legacy uint8_t/36B codec ABI narrowing), pure SIMD XOR k<=255, cached ISA-L GF(2^8) k<=254, portable-vs-SIMD differential & 720-order 6D commutativity tests (~2700 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ISAL]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Implement the `ErasureCodecPort` (`PLT-013`) multi-dimensional systematic product-code encoder strictly over `GF(2^8)` (`0x11D`, `alpha = 0x02`, zero `GF(2^16)` required since `s_i <= 256` per axis!); use pure SIMD XOR for RAID-5 (`p_i = 1`) and Intel ISA-L `ec_init_tables`/`ec_encode_data` cached by `(field_id=1, k_i, p_i)` for RAID-6 (`p_i = 2`) without constructing a dense `N_c x D` matrix; encode axes `0..d-1` sequentially including mandatory parity-of-parity intersections (`PP/QP/PQ/QQ` and higher-order intersections) with deterministic zero-padding of tail `D*B - L`.
-  - verification: Standalone `T0` suite (`R-01`, `R-02`, `R-03`) proves `0x02` generates all 255 nonzero `GF(2^8)` elements, 100% byte-exact portable vs ISA-L equivalence across `k_i in [1..254]`, and identical outputs across all `6! = 720` axis encoding permutations on mixed 6D `4^6`.
+  - deliverables: Implement the `ErasureCodecPort` (`PLT-013`) multi-dimensional systematic product-code encoder strictly over `GF(2^8)` (`0x11D`, `alpha = 0x02`, zero `GF(2^16)` required!) using a dedicated Wave-6 `ProductAxisMatrixV22` with checked **`uint16_t`** dimensions (`<= 256`), dynamically sized aligned coefficient tables, and bounded decoding scratch space—explicitly prohibiting narrowing through legacy `include/harnessfs/codec/codec.hpp:68` (`uint8_t rows` wraps `256` to `0`, `V22-GRILL-R2-02`!); use pure SIMD XOR for RAID-5 (`1 <= k_i <= 255`) and Intel ISA-L `ec_init_tables`/`ec_encode_data` cached by `(field_id=1, k_i, p_i)` for RAID-6 (`2 <= k_i <= 254`); encode axes `0..d-1` sequentially including mandatory parity-of-parity intersections (`PP/QP/PQ/QQ` and higher-order intersections) with deterministic zero-padding of tail `D*B_shard - L`.
+  - verification: Standalone `T0` suite (`R-01`, `R-02`, `R-03`) proves `0x02` generates all 255 nonzero `GF(2^8)` elements, 100% byte-exact portable vs ISA-L equivalence across `(256,1)` (`k=255`) and `(256,2)` (`k=254`), and identical outputs across all `6! = 720` axis encoding permutations on mixed 6D tensors.
 
-- [ ] [HRAID-003] Iterative Line-Peeling Decoder, Bounded Residual-Rank Solver & Minimum-Read Local Repair Scheduler (`min_i(s_i - p_i)`)
+- [ ] [HRAID-003] Deployed-Decoder Peeling Engine, Full-Contract Residual-Rank Solver & Scoped Minimum-Read Repair Scheduler
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-001, HRAID-002]
   - owned_paths: include/harnessfs/raid/repair/, src/raid/repair/, tests/cpp/raid/repair/, verify/gates/HRAID-003.sh
   - oracle: verify/gates/HRAID-003.sh
   - tier: T0
-  - budget: loc<3700
-  - est_loc: 2550
-  - estimate_basis: iterative axis peeling decoder, bounded residual GF(2^8) rank solver (<=64 unknowns), locality-weighted min(s_i-p_i) single-disk repair planner & exhaustive stopping-set tests (~2550 non-blank LOC)
+  - budget: loc<3900
+  - est_loc: 2700
+  - estimate_basis: iterative axis peeling decoder, full-contract GF(2^8) residual rank solver (<=64 unknowns, consistency + digest verify), non-count read-cancellation certificate, scoped R_repair & T_repair_min scheduler (~2700 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ISAL]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Implement iterative multi-axis line peeling (decoding any axis line with `1 <= missing <= p_i` until convergence) plus an optional bounded residual Gaussian-elimination solver (`<= 64` stalled unknowns over `GF(2^8)`) for non-rank-deficient stalled patterns; implement minimum-read single-disk repair achieving `R_repair = min_i(s_i - p_i)` with locality-, bandwidth-, and queue-depth-aware axis selection; expose deterministic erasure-mask recoverability API used by placement and advisor verification.
-  - verification: Standalone `T0` suite (`R-04`, `R-05`) exhaustively checks all 196,860 nonempty erasure masks on `4x4` (5/5, 5/6, 6/6) & `2x2x2` verifying `S_min = d_min = prod(p_i+1)`, verifies randomized peeling on `4^6`/`8^4`/`16^3`, and confirms exact `min_i(s_i - p_i)` read counts.
+  - deliverables: Implement iterative multi-axis line peeling plus the full-contract bounded residual `GF(2^8)` linear solver (`max_unknowns <= 64`, constructing reduced parity-check system `H_res * u = s_res`, deterministic pivoted elimination, full-column-rank check, overdetermined consistency check, post-decode `shard_leaf` + `logical_content_digest` verification, and typed `RECOVERED | UNRECOVERABLE_RANK_DEFICIENT | SOLVER_LIMIT_EXCEEDED | DIGEST_MISMATCH` outcomes, `V22-GRILL-R2-04/05`); enforce non-count-based read cancellation (cancelling hedged reads ONLY on verified systematic reads, peeling completion, or full-rank decoding certificate — NEVER on shard count `== D`, `V22-GRILL-R2-06`); implement locality-aware single-symbol repair reporting `(R_theoretical_min, R_selected_axis, actual_io_reads)` separately (`V22-GRILL-R2-08`) and repair-time lower-bound telemetry `T_repair_min` (`V22-GRILL-R2-09`).
+  - verification: Standalone `T0` suite (`R-04`, `R-05`) exhaustively evaluates all `196,860` nonempty erasure masks on `4x4` (5/5, 5/6, 6/6) & `2x2x2`, proves `4x4` RAID-6/6 surviving `(0,0),(1,1),(2,3),(3,2)` (`det=0x05`) recovers ONLY when residual solver is enabled while diagonal `(0,0),(1,1),(2,2),(3,3)` (`det=0`) returns `UNRECOVERABLE_RANK_DEFICIENT`, and verifies exact `R_repair` & `T_repair_min`.
 
-- [ ] [HRAID-004] Immutable Product Stripe Layout (`HFPX` 312 B), Shard/Placement Merkle Proofs & Axis-Indexed Receipt Verifier (`HFWR` v2.2 260 B)
+- [ ] [HRAID-004] Immutable Product Stripe Layout (`HFPX` 368 B / `HFPC`), Merkle Trees & Freshness-Bound Receipts (`HFWR` v2.2 260 B)
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-001, HRAID-002]
   - owned_paths: include/harnessfs/raid/layout/, src/raid/layout/, tests/cpp/raid/layout/, verify/gates/HRAID-004.sh
   - oracle: verify/gates/HRAID-004.sh
   - tier: T0
-  - budget: loc<3600
-  - est_loc: 2450
-  - estimate_basis: HFPX 312 B layout builder/verifier, BLAKE3 shard & placement Merkle trees, HFWR v2.2 260 B axis-coordinate Ed25519 receipt verification & replay/degraded-mask tests (~2450 non-blank LOC)
+  - budget: loc<3800
+  - est_loc: 2600
+  - estimate_basis: HFPX 368 B (authority_epoch + allocation_gen + HFPC packed container index), canonical BLAKE3 Merkle/placement trees, complete N_c HFWR v2.2 260 B verification & root-only Raft publication (~2600 non-blank LOC)
   - canon: [HFS-SPEC, EXT-BLAKE3, EXT-ED25519]
   - capability: [crypto-primitives, format-schema-v2, platform-di-ports, product-raid-topology]
-  - deliverables: Implement `HFPX` v2.2 (`312 B` payload / `328 B` framed) with domain-separated BLAKE3-256 `layout_digest`, `logical_content_digest`, `shard_merkle_root`, `placement_root`, and certified `membership_root`; implement `HFWR` v2.2 (`260 B` payload / `276 B` framed) axis-indexed Ed25519 receipt validation enforcing exact `axis_coordinates <-> flat_index` agreement, zero unused coordinates, certified placement/incarnation/key-epoch match, distinct coordinate coverage, and explicit residual-mask failure-tolerance proof for policy-authorized degraded writes (normal publication requires all `N_c` durable receipts).
-  - verification: Standalone `T0` suite (`R-09`) validates all positive & single-field-mutation negative vectors, rejects duplicate-coordinate receipt inflation, cross-epoch/cross-layout receipt transplants, and unverified degraded writes.
+  - deliverables: Implement `HFPX` v2.2 (`368 B` payload / `384 B` framed) binding `container_kind` (`1=SINGLE_OBJECT | 2=PACKED_CONTAINER_HFPC`), `authority_epoch`, `allocation_gen` (`V22-GRILL-R2-29`), `packed_index_root` (`V22-GRILL-R2-12`), `logical_content_digest`, `shard_merkle_root`, `placement_root`, and certified `membership_root`; implement `HFWR` v2.2 (`260 B`, dispatched strictly on `major=2, minor=2, len=260`, rejecting legacy v2.1 `264 B` fail closed!) enforcing exact `axis_coordinates <-> flat_index` match, live `allocation_gen`/`authority_epoch` freshness via `layout_digest`, certified placement/incarnation/nonrevoked signer match, Merkle inclusion, and **mandatory complete `N_c` distinct receipts before publication** (`0` degraded publication, `V22-GRILL-R2-13`, committed via bounded `<= 1 KiB` `receipt_merkle_root` in Raft while full receipts persist in paged storage, `V22-GRILL-R2-35`).
+  - verification: Standalone `T0` suite (`R-09`) validates ordered-schema golden vectors, rejects duplicate-coordinate inflation, interrupted-staging stale `allocation_gen` replays, legacy v2.1 `HFWR` frames, and under-protected publication attempts.
 
-- [ ] [HRAID-005] Orthogonal Fault-Domain Axis Mapper & Exact Uneven Domain-Survival Verifier (`|A_i| <= p_i`, `sum c_j <= p_i`)
+- [ ] [HRAID-005] Orthogonal Fault-Domain Axis Mapper & Actual-Occupancy Survival Verifier (`|A_i| <= p_i`, `sum c_j <= p_i`)
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-001, HRAID-003, HRAID-004]
   - owned_paths: include/harnessfs/raid/placement/, src/raid/placement/, tests/cpp/raid/placement/, verify/gates/HRAID-005.sh
   - oracle: verify/gates/HRAID-005.sh
   - tier: T0
-  - budget: loc<3500
-  - est_loc: 2350
-  - estimate_basis: Cartesian axis-to-domain placement resolver, exact uneven slice bound sum_{j=1}^f c_j <= p_i verifier, nonseparable scenario mask evaluator, anti-colocation & Raft quorum check (~2350 non-blank LOC)
+  - budget: loc<3600
+  - est_loc: 2450
+  - estimate_basis: Cartesian axis-to-domain placement resolver, actual-occupancy uneven slice bound sum_{j=1}^f c_j <= p_i verifier (Community + Enterprise), deployed-decoder mask evaluator & voter-domain quorum check (~2450 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Implement the `PlacementResolverPort` (`PLT-013`) orthogonal fault-domain axis mapper binding logical coordinates `(x_0..x_{d-1})` to authenticated physical `(node_id, device_uuid, domain_path)` targets; enforce whole-domain survival (`|A_i| <= p_i` across all axes), exact uneven domain bound `sum_{j=1}^f c_j <= p_i` (rejecting `8` slices across `3` AZs = `3/3/2` with `E_DOMAIN_OVERLOAD` for both RAID-5 and RAID-6!), nonseparable layout scenario-mask rank/peeling evaluation, strict same-host anti-colocation (`E_NODE_COLOCATION`), correlated rack/ToR/PDU alias rejection (`E_DOMAIN_ALIAS`), and independent Raft metadata quorum survival checks (`E_QUORUM_UNAVAILABLE`).
-  - verification: Standalone `T0` suite (`R-07`) proves `4x4x4` (`5/6/5`) survives simultaneous 1 rack + 2 power + 1 AZ slice losses, rejects `3/3/2` AZ overload, rejects same-host multi-SSD colocation, and revalidates guarantees after simulated disk replacement.
+  - deliverables: Implement the `PlacementResolverPort` (`PLT-013`) orthogonal fault-domain axis mapper binding logical coordinates `(y_0..y_{d-1})` to authenticated physical `(node_id, device_uuid, domain_path_digest)` targets across BOTH Community and Enterprise (`V22-GRILL-R2-41`); enforce whole-domain survival (`|A_i| <= p_i`) and exact **actual-occupancy** uneven domain bound `sum_{j=1}^f c_j <= p_i` (`0 <= f <= q`, catching BOTH `8` across `3` AZs = `3/3/2` AND uneven `8` across `4` racks = `5/1/1/1`, never fabricating uniform distribution!, `V22-GRILL-R2-42`); evaluate nonseparable scenario masks strictly against the **deployed decoder profile** (`V22-GRILL-R2-04`); enforce same-host anti-colocation (`E_NODE_COLOCATION`), correlated rack/ToR alias rejection (`E_DOMAIN_ALIAS`), and actual Raft voter-group survival under every required domain outage (`E_QUORUM_UNAVAILABLE`, `V22-GRILL-R2-44`).
+  - verification: Standalone `T0` suite (`R-07`) proves `4x4x4` (`5/6/5`) survives simultaneous 1 rack + 2 power + 1 AZ slice losses, rejects `3/3/2` AZ overload, rejects uneven `5/1/1/1` rack overload, rejects Community `2`-AZ `1`-AZ-loss, rejects same-host multi-SSD colocation, and revalidates after disk replacement.
 
-- [ ] [HRAID-006] Hot-Log to Cold-Hypercube Full-Stripe Batching Pipeline & Honest HOT-vs-COLD Durability-Class Admission
+- [ ] [HRAID-006] Hot-Log to Cold-Hypercube Batching, `HFPC` Packed Container Liveness & 3-Layer Durability Honesty
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-002, HRAID-004, HRAID-005]
   - owned_paths: include/harnessfs/raid/coldify/, src/raid/coldify/, tests/cpp/raid/coldify/, verify/gates/HRAID-006.sh
   - oracle: verify/gates/HRAID-006.sh
   - tier: T0
-  - budget: loc<3600
-  - est_loc: 2450
-  - estimate_basis: Hot-Log coalescer to immutable COLD product stripes, full-stripe sequential direct-COLD bypass, lifecycle WA telemetry & HOT-vs-COLD durability SLA enforcement (~2450 non-blank LOC)
+  - budget: loc<3800
+  - est_loc: 2600
+  - estimate_basis: Hot-Log coalescer to single-object HFPX & authenticated HFPC packed containers, direct sequential bypass (w/ tail protection), disjoint-fraction WA_lifecycle telemetry & 3-layer durability enforcement (~2600 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ISAL]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Wire immutable HOT-Log coalescing and packing into full COLD `HFPX` product stripes (`D * B` logical bytes) with single-pass commutative encoding, parallel shard dispersal, full `HFWR` v2.2 receipt verification, atomic locator publication, and `HFGP` v2.1-gated HOT retirement—completely eliminating `d_min = prod(p_i+1)` in-place small-write amplification from the foreground write path; support direct full-stripe COLD bypass for aligned large sequential streams; emit exact `WA_lifecycle = r + c*(N_c/(u*D)) + WA_GC + WA_meta` telemetry; enforce honest HOT-vs-COLD durability classes (`E_HOT_WEAKER_THAN_SLA` whenever acknowledged HOT replication is weaker than a claimed unified SLA).
-  - verification: Standalone `T0` suite (`R-06`) proves 4 KiB random writes incur `0` product-code parity RMWs on foreground path, direct sequential full stripes bypass double staging, and `REP2`/`REP3` HOT cannot masquerade as `F_any >= 3` without separate classes or synchronous coded staging.
+  - deliverables: Wire immutable HOT-Log coalescing into single-object `HFPX` (`container_kind=1`) and authenticated **`HFPC` packed containers** (`container_kind=2`, binding `packed_index_root` with independent extent resolution, verification, and shared-stripe reference counting, `V22-GRILL-R2-12`) with complete `N_c`-receipt publication—eliminating `d_min = prod(p_i+1)` foreground product RMW; support direct full-stripe COLD bypass for aligned sequential writes while explicitly protecting unaligned tails (`V22-GRILL-R2-43`); emit exact disjoint-fraction `WA_lifecycle = h*r + (b/u_b + c/u_c)*(N_c/D) + WA_GC + WA_meta` telemetry (`V22-GRILL-R2-11`); enforce **3-layer durability honesty** separating `F_cold`, `F_e2e = min(F_cold, F_manifest_history, F_locator_metadata, F_hot_unflushed)`, and online availability (`V22-GRILL-R2-10`), rejecting `E_HOT_WEAKER_THAN_SLA` whenever HOT (including `r=0` without explicit synchronous coded staging!) is weaker than a claimed unified SLA.
+  - verification: Standalone `T0` suite (`R-06`) proves 4 KiB random writes incur `0` foreground product RMWs, `HFPC` packed extents resolve/retire cleanly without cross-object corruption, `WA_lifecycle` never double-counts bypassed bytes, and `F_e2e` accurately caps object durability at metadata/HOT tolerance.
 
-- [ ] [HRAID-007] Unlimited `2^K` Multi-Cell Federation Coordinator (`N = M * N_cell`) & `O(log_256 N)` Paged Hierarchical Roster
+- [ ] [HRAID-007] Unlimited `2^K` Multi-Cell Federation Coordinator (`N = M * N_cell`), Honest Paged Roster & Ownership-Scoped GC Barrier
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-004, HRAID-005]
   - owned_paths: include/harnessfs/raid/federation/, src/raid/federation/, tests/cpp/raid/federation/, verify/gates/HRAID-007.sh
   - oracle: verify/gates/HRAID-007.sh
   - tier: T0
-  - budget: loc<3900
-  - est_loc: 2700
-  - estimate_basis: <=64 KiB fanout-256 paged hierarchical roster, cell-scoped storage IDs, 3/5-voter Federation Directory + per-cell Placement Authority routing & single-owner range fencing (~2700 non-blank LOC)
+  - budget: loc<4000
+  - est_loc: 2800
+  - estimate_basis: <=64 KiB fanout-256 paged hierarchical roster (explicit cold vs warm hop bounds & u64 cell-scoped IDs), 3/5-voter Federation Directory + per-cell Placement Authorities & ownership-scoped / cross-cell vector GC barriers (~2800 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-BLAKE3]
   - capability: [platform-di-ports, certified-root-txn, product-raid-topology]
-  - deliverables: Implement the copy-on-write paged hierarchical roster (`Federation Root -> Cell Directory Pages -> Cell Roster Root -> Domain Pages -> Node Pages -> Device Records`, immutable `<= 64 KiB` pages, fanout `<= 256`, `O(log_256 N)` digest-cached lookup, cell-scoped storage IDs eliminating global flat ceilings); implement Multi-Cell Federation (`N = M * N_cell`, supporting strict `2^K = 2^{K-B} * 2^B` and generalized sums of qualified `2^B` cells) coordinating small 3/5-voter Federation Directory, Sharded Namespace Authorities, and per-cell Placement Authorities with strict single-canonical-owner fencing per mutable namespace range; explicitly prevent federation from claiming cross-cell failure durability without separate cross-cell replication/DR.
-  - verification: Standalone `T0` suite (`R-13`) benchmarks paged roster lookup & incremental COW updates across `1,024`, `4,096`, `65,536`, and `1,048,576` simulated devices (`<= 3` page hops at `1M` devices), verifies epoch-fenced cross-cell moves, and rejects dual-owner namespace ranges.
+  - deliverables: Implement the copy-on-write paged hierarchical roster (`Federation Root -> Cell Directory [depth ceil(log_256 M)] -> Cell Roster Root -> Domain Page -> Node Page -> Device Record`, immutable `<= 64 KiB` pages, fanout `<= 256`, `uint64_t` cell-scoped IDs) with honest cold (`4 + ceil(log_256 M)` hops) vs warm digest-cached (`<= 2` hops) lookup telemetry (`V22-GRILL-R2-25`); implement Multi-Cell Federation (`N = M * N_cell`, strict `2^K` and generalized sums of qualified `2^B` cells) coordinating small 3/5-voter Federation Directory, Sharded Namespace Authorities, and per-cell Placement Authorities with strict single-canonical-owner fencing and **ownership-scoped GC barriers** (plus certified cross-cell vector-watermark barriers for `CELL_MOVE`, never comparing Raft indices across independent groups!, `V22-GRILL-R2-22`); prevent federation from claiming cross-cell failure durability without separate cross-cell DR.
+  - verification: Standalone `T0` suite (`R-13`) benchmarks both cold (`5..6` hops) and warm (`<= 2` hops) paged roster lookups across `1,024` to `1,048,576` simulated devices, verifies single-owner fencing & cross-cell vector GC barriers, and rejects dual-owner namespace ranges.
 
-- [ ] [HRAID-008] Crash-Safe Online Geometry Transition Engine (`HFPT` 368 B 10-Phase CAS State Machine & Default Immutable `RESTRIPE`)
+- [ ] [HRAID-008] Crash-Safe Online Transition Engine (`HFPT` 400 B 9-Phase Transition Table, Range Reservations & Federation-Linearized `CELL_MOVE`)
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-004, HRAID-006, HRAID-007]
   - owned_paths: include/harnessfs/raid/transition/, src/raid/transition/, tests/cpp/raid/transition/, verify/gates/HRAID-008.sh
   - oracle: verify/gates/HRAID-008.sh
   - tier: T0
-  - budget: loc<4200
-  - est_loc: 2950
-  - estimate_basis: HFPT 368 B 10-phase (0..9) CAS state machine, bounded PG/range immutable RESTRIPE (d<->d' & RAID-5<->6), per-device headroom check, mixed-geometry reader & 9-cutpoint crash recovery (~2950 non-blank LOC)
+  - budget: loc<4400
+  - est_loc: 3150
+  - estimate_basis: HFPT 400 B 9-phase (0..8) explicit transition-graph engine, atomic S0+delta fence, replay-before-verify, range reservation_token, Federation-Directory 0x0323 CELL_MOVE linearization & physical-layout HFGP v2.1 retirement (~3150 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-BLAKE3]
   - capability: [format-schema-v2, platform-di-ports, certified-root-txn, product-raid-topology]
-  - deliverables: Implement `HFPT` v2.2 (`368 B` payload / `384 B` framed) and the 10-phase (`0=PLANNED .. 8=DONE, 9=ABORTED`) idempotent `(plan_uuid, revision, expected_phase)` CAS transition coordinator executing bounded PG/object-range immutable `RESTRIPE` (`d <-> d'`, axis width changes, `RAID-5 <-> RAID-6`, `CELL_MOVE`); enforce per-device/per-domain headroom `C_target >= ceil(L/(D_t*B_t))*N_t*B_t + reserves` (`E_MIGRATION_ENOSPC`), register source/target/staging/delta roots in `HFGP` v2.1 so zero source extents delete prior to commit, guarantee mixed-geometry reads decode via locator `HFPX -> HFPR` without breaking Forge `BlobCID`/`VersionID`/`TreeID`/`CommitID`, and handle all 9 crash cutpoints (post-commit rollback = new forward transition only!).
-  - verification: Standalone `T0` crash-matrix suite (`R-10`, `R-12`) injects crashes at all 9 cutpoints including uncertain Raft CAS and target disk replacement mid-copy, proving `0` silent corruption, `0` premature last-source deletion, and byte-identical Forge/snapshot reads throughout switching.
+  - deliverables: Implement `HFPT` v2.2 (`400 B` payload / `416 B` framed, binding `target_cell_uuid`, `reservation_token`, `directory_epoch`) and the 9-phase (`0:PLANNED -> 1:PINNED_AND_FENCED -> 2:COPYING -> 3:DRAIN_AND_REPLAY -> 4:VERIFIED_FINAL -> 5:COMMITTED -> 6:RETIRING -> 7:DONE | 8:ABORTED`) **explicit transition-table** engine (zero numeric `phase >= k` checks!, `V22-GRILL-R2-17..21`): serialize competing plans via non-overlapping Raft range reservations (`reservation_token`), atomically install `S0` pin + delta capture fence in one Raft commit (prohibiting log compaction past `S0`), stage unreferenced target stripes while live writes remain on authoritative source (so pre-commit `ABORTED` is 100% lossless!), fence writers & replay through `S1` **BEFORE** `VERIFIED_FINAL`, commit intra-cell cutover via `0x0304` and cross-cell `CELL_MOVE` strictly via **Federation Directory `0x0323 cell_move_commit`** (requiring `{9,10,11}` + `DestinationReadyCert`), enforce checked-integer per-device headroom `stripes_t = (L + D_t*B_shard - 1) // (D_t*B_shard)` (`V22-GRILL-R2-52`), and retire source physical layouts strictly via `HFGP` v2.1 `purpose_tag=6` (`GC_ERASE_V21_PHYSICAL_LAYOUT`, `V22-GRILL-R2-23`) preserving Forge `BlobCID`/`VersionID`/`TreeID`/`CommitID`.
+  - verification: Standalone `T0` crash-matrix suite (`R-10`, `R-12`) injects crashes at every phase `0..7` including competing-plan races, uncertain Raft CAS, mid-copy disk replacement, and `CELL_MOVE` directory cutover, proving `0` silent corruption, `0` write-loss windows, `0` premature source deletions, and byte-identical Forge/snapshot reads.
 
-- [ ] [HRAID-009] Strict 6-Condition `APPEND_Q` & `DROP_Q` Fast-Path Validator & Multi-Axis `Q`/`Q-Q` Intersection Builder
+- [ ] [HRAID-009] Compact-Stride & Relocation-Safe 6-Condition `APPEND_Q` / `DROP_Q` Validator & Multi-Axis `P`/`Q`/`Q-Q` Mapper
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-002, HRAID-008]
   - owned_paths: include/harnessfs/raid/append_q/, src/raid/append_q/, tests/cpp/raid/append_q/, verify/gates/HRAID-009.sh
   - oracle: verify/gates/HRAID-009.sh
   - tier: T0
-  - budget: loc<3200
-  - est_loc: 2100
-  - estimate_basis: 6-condition APPEND_Q/DROP_Q eligibility gate, prod_{j!=i} s_j & multi-axis Q-Q parity-intersection generator, fresh target-bound HFWR receipt issuance & 2000-case fuzz tests (~2100 non-blank LOC)
+  - budget: loc<3500
+  - est_loc: 2350
+  - estimate_basis: compact-stride logical-index equivalence checker (outermost axis vs interior shift), injective source->target shard relocation mapper (counting shifted P/PP + new Q/Q-Q + DROP_Q zero-shard synthesis), fresh HFWR receipts & differential tests (~2350 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ISAL]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Implement the strict 6-condition `APPEND_Q` eligibility validator (rejecting fixed-width RAID-5->6 with nonzero data in removed planes via `E_APPEND_Q_INELIGIBLE` and routing automatically to `RESTRIPE`, and rejecting silent non-power-of-two `s -> s+1` expansion); when all 6 conditions hold (zero-padded/reserved removed planes, coefficient-compatible `P`, verified retained shards, valid placement), compute all new `Q` planes (`prod_{j!=i} s_j` per upgraded axis) plus multi-axis `Q-Q` intersections and issue fresh target-bound `HFPX`/`HFWR` v2.2 receipts (never transplanting source signatures!); enforce symmetric zero-padding/certification guards for `DROP_Q`.
-  - verification: Standalone `T0` suite (`R-11`) passes `1,000/1,000` zero-padded/reserved `APPEND_Q` stripes producing byte-identical encodings to fresh full-stripe RAID-6 and rejects `1,000/1,000` nonzero-removed-plane stripes with `E_APPEND_Q_INELIGIBLE`.
+  - deliverables: Implement the strict compact-stride & relocation-safe 6-condition `APPEND_Q` / `DROP_Q` validator (`V22-GRILL-R2-14/15/16`): prove every live logical byte `[0..L)` maps to the identical `(x_0..x_{d-1})` systematic coordinate and byte offset (rejecting interior-axis stride shifts like `4x4` axis-0 `5/5 -> 6/5` and distinguishing unused padding from genuine zero user data!); derive the exact injective `source_flat -> target_flat` shard-relocation map budgeting physical allocation for ALL relocated `P`/`PP` shards AND newly generated `Q`/`Q-Q` planes (and for `DROP_Q`, budgeting `P` coordinate relocation + certified canonical zero-record representation rather than assuming zero allocation!); mint fresh index-bound `shard_leaf` Merkle trees, bumped `allocation_gen`, and all `N_c` target-bound `HFWR` v2.2 receipts; reject explicitly requested ineligible `APPEND_Q` or `DROP_Q` with `E_APPEND_Q_INELIGIBLE` (fallback `RESTRIPE`).
+  - verification: Standalone `T0` suite (`R-11`) verifies outermost-axis zero-padded `APPEND_Q` produces byte-identical outputs to fresh full-stripe RAID-6, rejects interior-axis compact-stride shifts and nonzero removed planes with `E_APPEND_Q_INELIGIBLE`, and verifies exact relocation shard budgets on `4x4` `5/5 -> 6/6` and `8` `6 -> 5` `DROP_Q`.
 
-- [ ] [HRAID-010] Deterministic Topology Advisor Engine (`hfs topology recommend/plan-switch --json`) & Mechanical Truth-Source Binding
+- [ ] [HRAID-010] Deterministic Topology Advisor Engine (`hfs topology --request-json`) & Mechanically Derived Blueprint Truth Source Maintenance
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HRAID-001, HRAID-005, HRAID-006, HRAID-007, HRAID-008, HRAID-009]
-  - owned_paths: include/harnessfs/raid/advisor/, src/raid/advisor/, tests/cpp/raid/advisor/, verify/gates/HRAID-010.sh
+  - owned_paths: include/harnessfs/raid/advisor/, src/raid/advisor/, tests/cpp/raid/advisor/, Docs/refactor/verify/advisor_query.py, Docs/refactor/Blueprint_Topology_Advisor_Truth.md, Docs/refactor/Blueprint_Topology_Advisor_Truth.json, verify/gates/HRAID-010.sh
   - oracle: verify/gates/HRAID-010.sh
   - tier: T0
-  - budget: loc<3900
-  - est_loc: 2650
-  - estimate_basis: C++ Pareto-frontier topology enumerator (binom(B-1,d-1)*2^d), non-2^K inventory planner, 14 rejection codes, NEEDS_INPUT handler, qualification profile binding & Python advisor_query.py parity tests (~2650 non-blank LOC)
+  - budget: loc<4300
+  - est_loc: 3000
+  - estimate_basis: C++ Pareto-frontier topology enumerator sharing versioned --request-json schema with owned Docs/refactor/verify/advisor_query.py & derived Blueprint_Topology_Advisor_Truth.{md,json} (V22-GRILL-R2-68), signed qualification verification, waterline unequal-capacity math, bounded DP non-2^K partitions & repair-time checks (~3000 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, B3-V33]
   - capability: [platform-di-ports, product-raid-topology]
-  - deliverables: Implement the deterministic C++20 topology advisor engine backing `hfs topology recommend --json`, `hfs topology explain --json`, and `hfs topology plan-switch --json` (`hfs.cli.v2.1`): exact enumeration of all `binom(B-1, d-1) * 2^d` ordered compositions & parity vectors per allowed cell exponent `B`, nondominated Pareto frontier construction preserving distinct axis-to-domain permutations, honest non-power-of-two inventory recommendations (`3`, `4`, `5..7`, `10`, `12`, `24`, `96`, `4 nodes x 24 SSDs`), exact enforcement of all 14 mandatory rejection codes (`E_EDITION_LIMIT`..`E_UNQUALIFIED_PROFILE`), `NEEDS_INPUT` return on missing mandatory constraints, all 11 agent anti-pattern guards, and binding to `M-055`'s signed `compatibility/w6/qualification_profiles.json`.
-  - verification: Standalone `T0` parity suite (`R-15`) proves byte-identical Pareto frontiers, rankings, rejection codes, and `NEEDS_INPUT` outputs between C++ `src/raid/advisor/` and the derived Python reference oracle `Docs/refactor/verify/advisor_query.py` across 50+ drive/node/domain/workload queries.
+  - deliverables: Implement the deterministic C++20 topology advisor engine sharing the exact versioned `--request-json` schema and outputs with `Docs/refactor/verify/advisor_query.py` and derived `Docs/refactor/Blueprint_Topology_Advisor_Truth.{md,json}` (`V22-GRILL-R2-37..55, 68`): strict pre-coercion input validation & `NEEDS_INPUT`; symmetry-reduced bounded enumeration for `B <= 16` + full quotient/remainder & bounded-DP heterogeneous non-`2^K` partitions (`1,025 = 128x8+1`, `96 = 64+32`, legacy `5..7` Enterprise path); waterline unequal-capacity fleet efficiency `usable_logical_tb / total_raw_tb`; actual-occupancy domain & voter-quorum verification across BOTH Community and Enterprise; repair-time lower bound `T_repair_min`; exact integer ceiling division for migration headroom; 6-condition `CONDITIONAL_NEEDS_STRIPE_PROOF` switch planner propagating rejections to top-level status; all 14+ mandatory rejection codes & 11 anti-pattern guards; fail-closed verification of signed `M-055` `compatibility/w6/qualification_profiles.json` (never fabricating `QUALIFIED_CANDIDATE` without a verified signed manifest!).
+  - verification: Standalone `T0` parity suite (`R-15`) proves byte-identical recommendations, full unpruned rankings, rejection codes, and derived Truth JSON/MD regeneration between C++ `src/raid/advisor/` and `Docs/refactor/verify/advisor_query.py` across 80+ adversarial queries.
 
 - [ ] [HRAID-011] Pre-Harvest Product-RAID Mathematical, Wire, Crash & Advisor-Parity Verification Gate (`R-01..R-15`)
   - layer: L6
@@ -159,30 +159,30 @@ stable_id_pattern: "^HRAID-\\d{3}$"
   - owned_paths: tests/w6/raid/unit/, verify/gates/HRAID-011.sh
   - oracle: verify/gates/HRAID-011.sh
   - tier: T0
-  - budget: loc<3200
-  - est_loc: 2100
-  - estimate_basis: consolidated T0 pre-harvest verification harness aggregating R-01..R-15 + model/w6 trace conformance + ASan/UBSan/TSan + derived advisor truth parity (~2100 non-blank LOC)
+  - budget: loc<3400
+  - est_loc: 2250
+  - estimate_basis: consolidated T0 pre-harvest verification harness executing actual R-01..R-15 oracles (196,860 masks, 720 6D orders, residual rank witnesses, compact-stride APPEND_Q/DROP_Q, sparse 65,536 opcodes, model_w6_certificate.json & advisor truth regeneration) under ASan/UBSan/TSan (~2250 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ISAL, B3-V33]
   - capability: [cluster-test-harness, product-raid-topology]
-  - deliverables: Consolidate standalone `T0` verification covering `R-01..R-15` (GF(2^8) 255-element check, portable-vs-ISA-L differential, 720-order 6D commutativity, 196,860 exhaustive small-geometry masks + randomized `4^6`/`8^4`/`16^3`, `R_repair`, Hot-Log bypass & `E_HOT_WEAKER_THAN_SLA`, orthogonal & `3/3/2` uneven domain bounds, 9-cutpoint `HFPT` crash matrix, `2,000` `APPEND_Q` positive/negative vectors, `1M`-device paged roster benchmark, C++/Python advisor parity, and `model/w6/` trace conformance) under ASan+UBSan+TSan before `PLT-016` harvest composition.
+  - deliverables: Consolidate standalone `T0` verification executing real mathematical, wire, crash, and advisor oracles covering `R-01..R-15` (GF(2^8) 255-element cycle, portable-vs-ISA-L `(256,1)` & `(256,2)`, all 720 6D encoding orders, all 196,860 exhaustive `4x4`/`2x2x2` masks + residual-rank `det=0x05`/`det=0` witnesses, `R_repair`/`T_repair_min`, `HFPC` packed liveness, `3/3/2` & `5/1/1/1` domain overload, 9-phase `HFPT` crash matrix + `CELL_MOVE`, compact-stride `APPEND_Q`/`DROP_Q`, cold/warm `1M`-device paged roster, sparse 65,536 opcode table, C++/Python advisor byte-exact regeneration, and `model_w6_certificate.json`) under ASan+UBSan+TSan before `PLT-016` harvest composition.
   - verification: `verify/gates/HRAID-011.sh` passes 100% (`T0`, offline, deterministic, `0` sanitizer errors) with zero sibling `leaf -> leaf` include/link edges.
 
-- [ ] [HRAID-012] Post-Harvest Live Multi-Node Product-RAID Cluster, Online Switching, Multi-Cell & `T2`/`T2+` Qualification Suite (`R-16`)
+- [ ] [HRAID-012] Post-Harvest Live Bare-Metal Product-RAID Scale, Online Switching, Multi-Cell & `T2`/`T2+` Qualification Suite (`R-16`)
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-015, plt#PLT-016, plt#PLT-018, HRAID-011]
   - owned_paths: tests/w6/raid/live/, verify/gates/HRAID-012.sh
   - oracle: verify/gates/HRAID-012.sh
   - tier: T2
-  - budget: loc<3800
-  - est_loc: 2650
-  - estimate_basis: live multi-node hfsd+hfs Community 4-node plain RAID-5 + Enterprise T2/T2+ 8/16/64/multi-cell online d-D & RAID-5<->6 switching under dm-flakey, correlated faults & Forge invariance (~2650 non-blank LOC)
+  - budget: loc<3900
+  - est_loc: 2700
+  - estimate_basis: live bare-metal hfsd+hfs Community 4-node plain RAID-5 + Enterprise T2/T2+ 8/16/64/multi-cell online d-D & RAID-5<->6 switching, v2.0->v2.2 upgrade & correlated domain faults (~2700 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, EXT-RAFT, EXT-ISAL, B3-V33]
   - capability: [cluster-test-harness, hfsd-binary-composition, unified-operator-cli, product-raid-topology]
-  - deliverables: Execute live shipped `hfsd`+`hfs` (`PLT-016`) qualification across: (1) Community 4-node plain 1D RAID-5 (`3+1`) single-node failure & rebuild non-regression; (2) Enterprise `T2`/`T2+` physical multi-node cells (`8` RAID-5 <-> RAID-6, `16` `4x4` 5/5 <-> 5/6 <-> 6/6, `64` `8x8` <-> `4x4x4`, and multi-cell federation) exercising live `hfs topology recommend --json` -> `hfs topology switch` (`RESTRIPE` + eligible `APPEND_Q` + `DROP_Q`) under `dm-flakey` power cuts, correlated rack/AZ slice outages, and concurrent Monorepo Forge commits & FUSE workspace reads; (3) Entitlement Continuity Law test proving expired licenses never disrupt existing writes, 1-for-1 disk replacement, or shrink; strictly exit `77` (`UNQUALIFIED_ENV`, never `0`) outside qualified `T2`/`T2+` hardware labs.
-  - verification: Signed `T2`/`T2+` receipts confirm `0` data loss, `0` silent corruption, `0` premature source deletions, byte-identical Forge `BlobCID`/`VersionID`/`CommitID` across live restripes, measured single-disk repair reads matching `min_i(s_i - p_i)`, and `0` exit-`0` skips outside qualified labs.
+  - deliverables: Execute live shipped `hfsd`+`hfs` (`PLT-016`) bare-metal qualification across: (1) Community 4-node plain 1D RAID-5 (`3+1`) single-node failure & rebuild non-regression; (2) live `v2.0 -> v2.2` rolling upgrade + monotonic `0x0083` feature activation; (3) Enterprise `T2`/`T2+` physical multi-node cells (`8` RAID-5 <-> RAID-6, `16` `4x4` 5/5 <-> 5/6 <-> 6/6, `64` `8x8` <-> `4x4x4`, and multi-cell federation + `CELL_MOVE`) exercising live `hfs topology recommend --request-json --json` -> `hfs topology switch` (`RESTRIPE` + proven `APPEND_Q` + `DROP_Q`) under `dm-flakey` power cuts, correlated rack/AZ slice outages, and concurrent Monorepo Forge commits & FUSE workspace reads; (4) Entitlement Continuity Law test proving expired licenses never disrupt existing writes, 1-for-1 disk replacement, or shrink; strictly exit `77` (`UNQUALIFIED_ENV`, never `0`) outside qualified `T2`/`T2+` hardware labs.
+  - verification: Signed `T2`/`T2+` receipts confirm `0` data loss, `0` silent corruption, `0` premature source deletions, byte-identical Forge `BlobCID`/`VersionID`/`CommitID` across live restripes, measured single-disk repair reads `(R_theoretical_min, R_selected_axis, actual_io_reads)`, and `0` exit-`0` skips outside qualified labs.
 
 ## Decisions
 
-- DECIDE product_raid_over_k_of_2k_bft=gf256_product_raid_plus_small_raft_plus_multi_cell_federation because separating data durability (commutative `GF(2^8)` `d`-D `{RAID-5, RAID-6}` product codes), metadata consensus (3/5-voter Raft groups), and unbounded `2^K` scale (Multi-Cell Federation `N = M * N_cell` with `O(log_256 N)` paged rosters) eliminates `O(2^K/K)` write amplification, `GF(2^16)` complexity, and FROST/BFT consensus overhead while delivering customer-configurable `1..6`D RAID-5/6 switching and mathematically exact `d_min = S_min = prod(p_i+1)` & `R_repair = min_i(s_i - p_i)` guarantees.
-- DECIDE online_switching_default=immutable_hfpt_restripe_with_strict_6cond_append_q because fixed-width RAID-5 (`s-1` data) to RAID-6 (`s-2` data) removes a systematic plane and is mathematically incompatible with blind Q-append whenever removed planes hold nonzero data; immutable 10-phase `HFPT` `RESTRIPE` with `HFGP` v2.1 root pinning guarantees zero in-place corruption across all 9 crash cutpoints, while `APPEND_Q` is admitted strictly when all 6 compatibility conditions are proven.
-- DECIDE derived_advisor_truth_source=mechanical_enumeration_with_pinned_source_sha256 because hand-maintained recommendation tables drift from normative specs and encourage agent hallucination; deriving `Blueprint_Topology_Advisor_Truth.{md,json}` deterministically via `verify/advisor_query.py` with pinned `derived_from_sha256` digests and matching C++ `HRAID-010` guarantees zero-drift, reproducible agentic recommendations for any drive count and workload.
+- DECIDE product_raid_over_k_of_2k_bft=gf256_product_raid_plus_small_raft_plus_multi_cell_federation because separating data durability (commutative `GF(2^8)` `d`-D `{RAID-5, RAID-6}` product codes with dedicated `uint16_t` `ProductAxisMatrixV22`), metadata consensus (3/5-voter Raft groups), and unbounded `2^K` scale (Multi-Cell Federation `N = M * N_cell` with paged rosters & ownership-scoped GC) eliminates `O(2^K/K)` write amplification, `GF(2^16)` complexity, and FROST/BFT consensus overhead while delivering customer-configurable `1..6`D RAID-5/6 switching and mathematically exact `d_min = S_min = prod(p_i+1)` & `R_repair = min_i(s_i - p_i)` guarantees.
+- DECIDE online_switching_default=immutable_hfpt_restripe_with_compact_stride_6cond_append_q because fixed-width RAID-5 (`s-1`) to RAID-6 (`s-2`) shifts compact strides on interior axes and moves P/PP coordinates on all upgraded axes; immutable 9-phase `HFPT` (`400 B`, range-reserved, replay-before-verify, Federation-Directory `CELL_MOVE`, physical-layout `HFGP` v2.1 retirement `purpose_tag=6`) guarantees zero corruption across all crash cutpoints, while `APPEND_Q`/`DROP_Q` are admitted strictly when compact-stride logical invariance, injective relocation budgets, and all 6 certified conditions are proven.
+- DECIDE derived_advisor_truth_source=byte_exact_mechanical_derivation_with_signed_manifest_gate because hand-maintained recommendation tables drift and fabricated qualification badges mislead operators; owning `advisor_query.py` and `Blueprint_Topology_Advisor_Truth.{md,json}` in `HRAID-010`, verifying byte-exact regeneration in `verify_v22_blueprint.py`, and failing closed without signed `M-055` qualification provenance guarantees zero-drift, reproducible agentic recommendations.

@@ -73,7 +73,7 @@ Eliminate every simulated/disconnected fast path and severe amplification bottle
   - canon: [HFS-SPEC, EXT-FUSE]
   - capability: [format-schema-v2, cluster-core-types, platform-di-ports]
   - resolves: [AUD-PERF-05, AUD-PERF-12]
-  - deliverables: Replace `hedged_read.cc`'s synchronous serial logical-time simulator with true concurrent non-blocking RPC racing via `RpcTransportPort` (`PLT-011`, `steady_clock` hedge timer + in-flight cancellation on first verified HOT replica or fastest `k` verified COLD shards); partition `SessionLockManager` lock/pending queues per inode eliminating cross-file head-of-line blocking and `O(L log L)` global re-sorts; make `statfs::CapacityTracker` maintain incremental cached waterfill endpoints outside hot allocation mutex and emit `CapacitySnapshot` (`PLT-006`); index `CapabilityCache` active uses by capability ID (`O(1)` expiry) and use `lower_bound` per inode (`O(log N + k_inode)`); verify `MetricsAndBudgetPort` (`MemoryBudget`/`BufferPool` in `PLT-011`) rejects overload cleanly before unbounded allocation.
+  - deliverables: Replace `hedged_read.cc`'s synchronous serial logical-time simulator with true concurrent non-blocking RPC racing via `RpcTransportPort` (`PLT-011`, `steady_clock` hedge timer + in-flight cancellation on first verified HOT replica or fastest `k` verified 1D-MDS COLD shards — explicitly NEVER cancelling Product-RAID stripes on raw shard count `== D`, cancelling only on verified systematic reads, peeling resolution, or full-rank certificate per `V22-GRILL-R2-06`!); partition `SessionLockManager` lock/pending queues per inode eliminating cross-file head-of-line blocking and `O(L log L)` global re-sorts; make `statfs::CapacityTracker` maintain incremental cached waterfill endpoints outside hot allocation mutex and emit `CapacitySnapshot` (`PLT-006`); index `CapabilityCache` active uses by capability ID (`O(1)` expiry) and use `lower_bound` per inode (`O(log N + k_inode)`); verify `MetricsAndBudgetPort` (`MemoryBudget`/`BufferPool` in `PLT-011`) rejects overload cleanly before unbounded allocation.
   - verification: Wall-clock fault test with 100 ms slow primary and 1 ms backup at 5 ms hedge delay completes `< 15 ms` (`steady_clock`); blocked exclusive waiter on file A delays unrelated file B lock `< 50 us`; cgroup memory-cap saturation test shows `0` OOM kills and clean `EAGAIN`/`overloaded` backpressure.
 
 - [ ] [PERF-004] Zero-Waste Cached ISA-L Codec & Single-Pass `BackgroundSchedulerBudget`-Paced Coldifier (`1x` Read/BLAKE3/EC)
@@ -97,9 +97,9 @@ Eliminate every simulated/disconnected fast path and severe amplification bottle
   - owned_paths: src/placement/, include/harnessfs/placement/, src/metrics/, include/harnessfs/metrics/, tools/placement_reference/, tests/cpp/placement/, tests/cpp/metrics/, verify/gates/PERF-005.sh
   - oracle: verify/gates/PERF-005.sh
   - tier: T0
-  - budget: loc<3800
-  - est_loc: 2600
-  - estimate_basis: src/placement+inc (915 nloc) + src/metrics+inc (669 nloc) implementing PLT-011 PlacementResolverPort/MetricsAndBudgetPort + placement_reference cleanup + lock-free HDR histogram & 1024-device scale bench (~2600 non-blank LOC)
+  - budget: loc<4600
+  - est_loc: 3550
+  - estimate_basis: src/placement+inc (915 nloc, incl. Community plain 1D RAID-5 3+1/2+1 omitted-policy default) + src/metrics+inc (669 nloc) + explicit 2x move-line accounting on tools/placement_reference/HFS-C-0097 cleanup (461 physical lines = 922 move lines, V22-GRILL-R2-69) + lock-free HDR histogram & 1024-device scale bench (~3550 cumulative changed LOC, strictly < 4600 < 5000)
   - canon: [HFS-SPEC, EXT-BLAKE3]
   - capability: [crypto-primitives, format-schema-v2, cluster-core-types, platform-di-ports]
   - resolves: [AUD-PERF-12, AUD-ARCH-06]

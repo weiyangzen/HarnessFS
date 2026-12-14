@@ -1,6 +1,6 @@
 # 06_Monorepo_GitLab — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: 732b389d398708cd`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: b948ba4f5f8ed36c`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **15** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **15** | Total Est LOC: **49,050**

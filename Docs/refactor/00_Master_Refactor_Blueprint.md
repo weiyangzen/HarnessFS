@@ -108,7 +108,7 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | Performance | Coldifier `4+2` 4 MiB amplification & RSS backpressure | 7x read + 7x EC + 16 syncs; unbounded heap alloc | `1.0x` read, `1` EC call, `<= 2` syncs; zero OOM kills under cgroup memory cap (`ServiceErrc::overloaded`) | `verify/gates/PERF-004.sh` (`T0`), `PERF-003.sh` (`T1`) |
 | Security | Backdoors, env bypasses, transport & POSIX/ACL enforcement | `mount.cc:898` `::system()`, `fdatasync` skip, boolean TLS/CA, FUSE `uid=0` fail-open, no `fuse_req_getgroups` | `0` `system()`/`popen()`; `0` `fdatasync` skips; real OpenSSL 3 mTLS 1.3 (no 0-RTT/tickets/cache); X.509+CRL; Ed25519 tokens; full POSIX+supplementary-group+ACL | `verify/gates/M-000.sh` (`T0`), `SEC-002..005` (`T0`/`T1`) |
 | HA | Multi-node Raft failover, crash tears & migration safety | 0 networked Raft; torn WAL/cleaner/A-B brick; silent `v0.1` 1 MiB wipe hazard | 3-node TCP `SIGKILL` failover `< 2s`; `PreVote` + `CLOCK_BOOTTIME` leases; 100% WAL tear & `dm-flakey` pass; `v0.1` 1 MiB disk detected & migrated safely | `verify/gates/HA-001.sh`, `HA-003.sh`, `HA-008.sh` (`T1`) |
-| HA | Off-cluster DR restore, in-place quorum salvage & upgrade | `restore` discards bytes & blocks RPO>24h; no `recover-quorum`; 1-shot upgrade | Byte-exact offline restore after site wipe & RPO>24h; `recover-quorum` `MOUNT_RO_RECOVERY` + UUID/CA rotation; sequential `2.0->2.1->2.2` upgrades | `verify/gates/HA-006.sh`, `HA-010.sh`, `HA-007.sh` (`T1`) |
+| HA | Off-cluster DR restore, in-place quorum salvage & upgrade | `restore` discards bytes & blocks RPO>24h; no `recover-quorum`; 1-shot upgrade | Byte-exact offline restore after site wipe & RPO>24h; `recover-quorum` `MOUNT_RO_RECOVERY` + UUID/CA rotation; `v0.1->v2.0` + synthetic minor negotiation at `M-040`/`HA-008`, live `v2.0->v2.2` rolling upgrade post-`PLT-016` (`HRAID-012`) | `verify/gates/HA-006.sh`, `HA-010.sh`, `HA-007.sh` (`T1`), `PLT-016.sh` (`T1`) |
 | Versioning | History, rollback, 100k-file COW fork, Merkle diff & GC v2 | 0 per-file versioning; `HFMB` rejects cross-inode forks; GC deletes versions | O(1) monotonic rollback (`FILEWRITE` recall+CAS); 100k-file `cow_fork_tree` `< 5 ms` (`<= 512 B` command body / `<= 1 KiB` framed Raft log entry); cross-inode `HFMB` v2 pass; `O(changed*log N)` diff; `0` extent loss under `'HFGP'` v2 | `verify/gates/VER-002.sh`..`VER-007.sh` (`T0`/`T1`) |
 | Monorepo Forge | 10M-file workspace, Git interop & collaboration (`v2.1/v2.2`) | None | 10M-file workspace create `p99 <= 20 ms`, `<= 512 B` cmd body, `0` cold-lookup Raft writes, `0` `st_ino` collisions; stock `git clone/push/fsck` clean; `G-01..G-16` pass (`0` external DB/daemon) | `verify/gates/GIT-015.sh` (`T2`), `M-060.sh` (`T2`) |
 | Hypercube Product RAID | Community 4-node RAID-5 + Unlimited `2^K` `d`-D RAID-5/6 Switching & Advisor (`v2.2`) | None | Community 4-node plain RAID-5 (`3+1`, `1.333x`); Enterprise `8..∞` `2^K` (`N=M*N_cell`) `1..6`D `{RAID-5,RAID-6}` over `GF(2^8)` (`0` `GF(2^16)`), `d_min=S_min=prod(p_i+1)`, `R_repair=min(s_i-p_i)`, Hot-Log->Cold-Hypercube batching (`0` foreground product RMW), 10-phase `HFPT` switching (`RESTRIPE`/`APPEND_Q`/`DROP_Q`), `R-01..R-16` + Derived Advisor Truth parity | `verify/gates/HRAID-011.sh` (`T0`), `HRAID-012.sh` (`T2`/`T2+`), `M-060.sh` (`T2`) |
@@ -202,12 +202,12 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 - [ ] [M-060] Wave 6 Signed Monorepo-Forge, Hypercube Product RAID (`d`-D RAID-5/6 Switching) & Agentic Topology Advisor Release Gate
   - layer: L6
   - depends_on: [M-055, plt#PLT-016, plt#PLT-018, git#GIT-015, raid#HRAID-012]
-  - owned_paths: Docs/refactor/waves/W6_gate.md, Docs/releases/w6/, tests/release/w6/, verify/gates/M-060.sh
+  - owned_paths: Docs/refactor/waves/W6_gate.md, Docs/releases/w6/, Artifacts/w6/, tests/release/w6/, verify/gates/M-060.sh
   - oracle: verify/gates/M-060.sh
   - tier: T2
   - budget: loc<3600
   - est_loc: 2300
-  - estimate_basis: unified Wave-6 v2.2 release gate closing 100% of stack, signed M-055 qualification_profiles.json receipt verification (T0+T1+T2+declared T2+), multilingual zero-leaf-cycle check, G-01..16 + R-01..16 + Derived Advisor Truth parity + 12 formal invariants (~2300 non-blank LOC)
+  - estimate_basis: unified Wave-6 v2.2 release gate closing 100% of stack, signed M-055 qualification_profiles.json + Artifacts/w6/ evidence & cumulative <5000 LOC receipts (T0+T1+T2+declared T2+), multilingual zero-leaf-cycle check, G-01..16 + R-01..16 + Derived Advisor Truth byte-exact parity + bounded model_w6_certificate.json (~2300 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, EXT-GIT, EXT-PRODUCT, B3-V33]
 
 ## 6. Decisions

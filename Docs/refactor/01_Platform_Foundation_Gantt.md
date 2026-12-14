@@ -1,9 +1,9 @@
 # 01_Platform_Foundation — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: 12685b60eb3dabaf`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: de94aad2a50c914f`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **18** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **18** | Total Est LOC: **47,190**
+- Items: **18** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **18** | Total Est LOC: **48,240**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -12,7 +12,7 @@
 | `L1` | `[ ]` | `PLT-001` | Unified Hardware-Accelerated Cryptography & Checksum Platform (`hfs_crypto` + Rust `hfs-hash`) | `2,900 / loc<4200` | `[PLT-000]` | `verify/gates/PLT-001.sh` |
 | `L1` | `[ ]` | `PLT-002` | Unified Crash-Safe WAL, Atomic Checkpoint & Dual-Slot Superblock Engine (`hfs_wal`) | `3,200 / loc<4500` | `[PLT-000, PLT-001]` | `verify/gates/PLT-002.sh` |
 | `L1` | `[ ]` | `PLT-003` | Frozen Format, Wire & Schema Contract v2 (Feature-Gated, Cross-Inode `HFMB` v2, Canonical `'HFVR'` v2, Authenticated Receipts) | `3,100 / loc<4400` | `[PLT-001]` | `verify/gates/PLT-003.sh` |
-| `L1` | `[ ]` | `PLT-004` | Unified C11 Extension ABI v2 & Signed Dynamic Loader (`edition` + `control`/`io`/`repair` Hooks) | `3,400 / loc<4500` | `[PLT-001, PLT-003, PLT-011]` | `verify/gates/PLT-004.sh` |
+| `L1` | `[ ]` | `PLT-004` | Unified C11 Extension ABI v2 & Signed Dynamic Loader (`edition` + `control`/`io`/`repair` Hooks) | `3,950 / loc<4850` | `[PLT-001, PLT-003, PLT-011]` | `verify/gates/PLT-004.sh` |
 | `L1` | `[ ]` | `PLT-005` | Real Multi-Process Cluster, `dm-flakey`/Power-Cut Tear, NetNS Partition & Live Model Trace Harness | `3,500 / loc<4800` | `[PLT-000, PLT-001, PLT-002, PLT-003]` | `verify/gates/PLT-005.sh` |
 | `L1` | `[ ]` | `PLT-006` | Unified Cluster Core Types, 72-Byte Epoch-Rotatable `FileHandle` HMAC, `PosixAuthEnforcer` & `VersionShadowHook` | `2,300 / loc<3500` | `[PLT-001, PLT-002, PLT-003]` | `verify/gates/PLT-006.sh` |
 | `L1` | `[ ]` | `PLT-011` | Eight Cohesive Dependency-Inversion Platform Ports, `BoundedQueueBudget`, Pre-Allocated `BufferPool` & `BackgroundSchedulerBudget` | `2,700 / loc<4200` | `[PLT-001, PLT-002, PLT-003, PLT-006]` | `verify/gates/PLT-011.sh` |
@@ -20,11 +20,11 @@
 | `L4` | `[ ]` | `PLT-009` | Harvested Complete `hfsd` Daemon & Distributed FUSE3 + Versioning Mount Composition (Wave 4) | `2,500 / loc<3800` | `[PLT-008, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-001, perf#PERF-002, perf#PERF-003, sec#SEC-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-006, ver#VER-008]` | `verify/gates/PLT-009.sh` |
 | `L4` | `[ ]` | `PLT-007` | Harvested Control-Plane Consolidation & Safe Subprocess/Device Orchestration | `2,600 / loc<3800` | `[PLT-006, PLT-009, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-009, ha#HA-010, perf#PERF-005, sec#SEC-006, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-007.sh` |
 | `L4` | `[ ]` | `PLT-012` | Harvested Unified Operator CLI (`hfs`), Machine-Readable `hfs --json` Agent Interface & README/Quickstart Truthfulness | `2,700 / loc<3800` | `[PLT-007, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-012.sh` |
-| `L6` | `[ ]` | `PLT-013` | Wave-6 Feature Registry (`bits 4..5, 9..11`, Mask `0x0E3F`), Canonical v2.2 Wire Schemas (`HFGP` v2.1 / `HFPR` / `HFPX` / `HFWR` v2.2 / `HFPT` / `HFDT` / `HFCM` / `HFEV`) & Product-RAID Ports | `2,950 / loc<4200` | `[top#M-055, PLT-003, PLT-011]` | `verify/gates/PLT-013.sh` |
+| `L6` | `[ ]` | `PLT-013` | Wave-6 Feature Registry (`bits 4..5, 9..11`, Mask `0x0E3F`), Canonical v2.2 Wire Schemas (`HFGP` v2.1 / `HFPR` / `HFPX` 368 B / `HFWR` v2.2 / `HFPT` 400 B / `HFDT` / `HFCM` / `HFEV`) & Product-RAID Ports | `3,050 / loc<4300` | `[top#M-055, PLT-003, PLT-011]` | `verify/gates/PLT-013.sh` |
 | `L6` | `[ ]` | `PLT-014` | Wave-6 Locked Build Dependencies, Multilingual Depfile/Cargo/AST Boundary Verifier & Qualification-Profile Validator | `2,450 / loc<3900` | `[top#M-055, PLT-000, PLT-003]` | `verify/gates/PLT-014.sh` |
-| `L6` | `[ ]` | `PLT-015` | Wave-6 Extended Rust Formal Model (12 Forge + Product-RAID Invariants) & Multi-Cell Fault Harness | `2,650 / loc<4100` | `[PLT-013, PLT-014, PLT-005]` | `verify/gates/PLT-015.sh` |
-| `L6` | `[ ]` | `PLT-018` | Wave-6 Community 4-Node Plain RAID-5 vs Enterprise Unlimited `2^K` Scale-Admission & Continuity-Preserving Paged Roster Adapter | `2,300 / loc<3600` | `[top#M-055, PLT-004, PLT-013, PLT-014]` | `verify/gates/PLT-018.sh` |
-| `L6` | `[ ]` | `PLT-016` | Harvested Wave-6 Unified Daemon (`hfsd --git-gateway`), Forge & Topology Advisor CLI (`hfs.cli.v2.1`) & Packaging | `3,250 / loc<4600` | `[PLT-014, PLT-015, PLT-018, PLT-008, PLT-009, PLT-012, ver#VER-010, ver#VER-011, ha#HA-012, ha#HA-013, sec#SEC-009, sec#SEC-010, git#GIT-014, raid#HRAID-011]` | `verify/gates/PLT-016.sh` |
+| `L6` | `[ ]` | `PLT-015` | Wave-6 Executable Bounded Rust Formal Model (`model_w6_certificate.json`, 12 Invariants) & Multi-Cell Fault Harness | `2,650 / loc<4100` | `[PLT-013, PLT-014, PLT-005]` | `verify/gates/PLT-015.sh` |
+| `L6` | `[ ]` | `PLT-018` | Wave-6 End-to-End `uint64_t` Paged Scale-Admission, Legacy `5..7`-Node Enterprise Continuity & Entitlement Continuity Adapter | `2,450 / loc<3800` | `[top#M-055, PLT-004, PLT-013, PLT-014]` | `verify/gates/PLT-018.sh` |
+| `L6` | `[ ]` | `PLT-016` | Harvested Wave-6 Unified Daemon (`hfsd --git-gateway`), CLI (`hfs.cli.v2.1`) & Live `T1` Switching/Upgrade Acceptance | `3,500 / loc<4750` | `[PLT-014, PLT-015, PLT-018, PLT-008, PLT-009, PLT-012, ver#VER-010, ver#VER-011, ha#HA-012, ha#HA-013, sec#SEC-009, sec#SEC-010, git#GIT-014, raid#HRAID-011]` | `verify/gates/PLT-016.sh` |
 
 ```mermaid
 flowchart LR

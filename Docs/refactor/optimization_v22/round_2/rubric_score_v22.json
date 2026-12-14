@@ -1,0 +1,143 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 2,
+  "rubric_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+  "weighted_score": 86.7712,
+  "best_score_before": null,
+  "delta": null,
+  "counts": {
+    "good": 9,
+    "mid": 1,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 100.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:ha": 100.0,
+    "axis0:hypercube_product_raid_and_advisor": 100.0,
+    "axis0:monorepo_gitlab": 100.0,
+    "axis0:performance": 100.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 100.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.verification",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": true
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_2/oracle_fast_receipt.json: 8 blueprints/7 layers/95 items/515 edges, exact 54-node Community M-050 lineage pinned, 100% L6 M-055 & M-060 closure, exact 5 harvest roots, 15/15 active governed files scanned with 0 retired tokens"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/hypercube_product_raid_v22.md §2-4 + PERF-003/HRAID-002/006: dedicated uint16_t ProductAxisMatrixV22 (k<=255 R5, k<=254 R6), disjoint-fraction WA_lifecycle, non-count-based product read cancellation, scoped R_repair + T_repair_min"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md SEC-010 + wire_and_ports_v2.md §2: 5-way key-role isolation, zero-trust purpose/epoch-bound QuorumCertV21, HFPX authority_epoch+allocation_gen freshness, cross-incarnation monotonic EncodedHandle"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/hypercube_product_raid_v22.md §5-6 + HRAID-005/008/009: actual-occupancy domain & voter-quorum checks (Community+Enterprise), 9-phase explicit transition-table HFPT (400 B) w/ atomic S0+delta fence, replay-before-verify, range reservation_token, Federation-Directory 0x0323 CELL_MOVE, compact-stride & relocation-safe APPEND_Q/DROP_Q"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_2/oracle_fast_receipt.json: 17/17 unique ordered-field typed schemas verified (HFPX 368 B w/ HFPC packed container, HFPT 400 B, HFWR v2.2 260 B), HFGP v2.1 logical (tag=2) vs physical-layout (tag=6) retirement + 6-slot root registry + neutral 0x0080..0x0083"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_2/oracle_fast_receipt.json: hardened fast oracle passes (repo_immutable_during_run=true, 196,860 exhaustive masks, 720 6D perms, 65,536 opcodes, byte-exact JSON/MD regen under python3 -O), pending Round-3 Gemini Pro re-audit and full clean-tree Rust 81/81 + Python 23/23 oracle.full"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §4 + PLT-004/016/018: exact 5-step HFS-C-0060 promotion order, pre-M-050 Community 4-node plain RAID-5 default, legacy 5..7 Enterprise continuity, uint64_t paged admission ABI, 2x move-line accounting, strict 0<est<budget<5000"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/verify/advisor_query.py + verification_and_handoff_v2.md §3.1: frozen hfs.cli.v2 + additive hfs.cli.v2.1 sharing strict versioned --request-json schema, fail-closed catalog verification, NEEDS_INPUT, and top-level switch rejection propagation"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.16,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/monorepo_gitlab_v21.md §3-5: zero-IO pre-certified subtree rebase, canonical ApplyBundle & request_digest, Step-0 atomic 5-key idempotency, cluster-bound HFEV + 8 payload codecs, accurate pack OID reconstruction, native 10 GiB vs 8 GiB pack limit"
+    },
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "weight": 0.22,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/Blueprint_Topology_Advisor_Truth.{md,json} + verify/advisor_query.py: byte-exact regenerated truth pinned to 13 sources, 196,860 masks + 720 6D perms + residual-rank det=0x05/0x00 + signed qualification gate + waterline unequal capacity + 1025 non-2^K DP + 14/14 mandatory rejection codes verified"
+    }
+  ],
+  "potential": 0.0175,
+  "linear_score": 96.5
+}
