@@ -4,49 +4,49 @@
       "blueprint_id": "git",
       "path": "Docs/refactor/06_Monorepo_GitLab_Blueprint.md",
       "role": "leaf",
-      "sha256": "6b398a9dcb6b6faa1dbdf31492cc27794ba1a3fa191908de572a1ab1ceea6deb"
+      "sha256": "f68b8edc8dccd8ef5ddaa1b8d75b9279bb1904727032baa5bd4095a770e53d79"
     },
     {
       "blueprint_id": "ha",
       "path": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md",
       "role": "leaf",
-      "sha256": "9d894bb4fe7c8f2b5fa118a2d4f78449c6fe8b73ed0c528ce7ca3ae0c6687bff"
+      "sha256": "34e8ef6c9198a0f259c52318addcb714efd25f6e3062e1bb8267e1ba0b6ab6a7"
     },
     {
       "blueprint_id": "mesh",
       "path": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
       "role": "leaf",
-      "sha256": "e2ddd2c3a1b9597b6f5ba77c543aa5649dbb5e43e1bc90649dcf3f8630a73785"
+      "sha256": "93922a28cc7dbff362ef1c6124ec983e2d64ef45ce605d35896986c0d915c13c"
     },
     {
       "blueprint_id": "perf",
       "path": "Docs/refactor/03_Performance_FastPath_Blueprint.md",
       "role": "leaf",
-      "sha256": "e2fd4165cb5533f4bdecb18801e19b60ce9ef546beedc7e87a454359f031c087"
+      "sha256": "654044d70b15747fed4e49a277793e7125bb39b0902a5fdfc80d39e2de174cf0"
     },
     {
       "blueprint_id": "plt",
       "path": "Docs/refactor/01_Platform_Foundation_Blueprint.md",
       "role": "platform",
-      "sha256": "f7b9911007522da4db76f3d46c44a3412efd4f88cec5da0cad2d3df0e5be0a30"
+      "sha256": "fc7d2cae9f94388053997d64a4f2acf837a160f387083d9a5eb323208daca14c"
     },
     {
       "blueprint_id": "sec",
       "path": "Docs/refactor/04_Security_Hardening_Blueprint.md",
       "role": "leaf",
-      "sha256": "7377f6c86dbe42afb24fe6a1dd1dc138a413036e31d476cce4b988408d2b8476"
+      "sha256": "1d9b756e57f306c3165c2dea8b9c19a45a0ba949dc1e52355394e8605db4a614"
     },
     {
       "blueprint_id": "top",
       "path": "Docs/refactor/00_Master_Refactor_Blueprint.md",
       "role": "master",
-      "sha256": "40a6ebb0bf5e32f27a9162d891948ed81697823d66feb9d420c8af9619e3da75"
+      "sha256": "b9c18894bd8e0b29750ed7640ee8b2005c8be6abb8009390b590e359e0eb962f"
     },
     {
       "blueprint_id": "ver",
       "path": "Docs/refactor/05_File_Version_Control_Blueprint.md",
       "role": "leaf",
-      "sha256": "76a20edc14033fe8686be135634de27568880170d500b659a5806c5102b90312"
+      "sha256": "7ff572a71fe21a83e7240dfa4f08b597171bf42bcf0d241f112497ea93d728f4"
     }
   ],
   "budget_enforcement": "empirical",
@@ -2120,6 +2120,11 @@
     {
       "from": "plt#PLT-014",
       "kind": "local",
+      "to": "plt#PLT-015"
+    },
+    {
+      "from": "plt#PLT-014",
+      "kind": "local",
       "to": "plt#PLT-016"
     },
     {
@@ -2459,6 +2464,11 @@
     },
     {
       "from": "top#M-060",
+      "kind": "cross",
+      "to": "plt#PLT-017"
+    },
+    {
+      "from": "top#M-060",
       "kind": "local",
       "to": "top#M-061"
     },
@@ -2750,13 +2760,13 @@
     },
     {
       "blueprint_id": "git",
-      "budget_loc": 4700,
+      "budget_loc": 4750,
       "capabilities": [
         "platform-di-ports",
         "certified-root-txn",
         "authority-scopes"
       ],
-      "est_loc": 3450,
+      "est_loc": 3500,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -3041,14 +3051,14 @@
     },
     {
       "blueprint_id": "git",
-      "budget_loc": 4300,
+      "budget_loc": 4350,
       "capabilities": [
         "crypto-primitives",
         "format-schema-v2",
         "platform-di-ports",
         "certified-root-txn"
       ],
-      "est_loc": 3050,
+      "est_loc": 3100,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4005,7 +4015,7 @@
         "format-schema-v2",
         "platform-di-ports"
       ],
-      "est_loc": 3200,
+      "est_loc": 3250,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4041,11 +4051,11 @@
     },
     {
       "blueprint_id": "mesh",
-      "budget_loc": 4150,
+      "budget_loc": 4200,
       "capabilities": [
         "platform-di-ports"
       ],
-      "est_loc": 2700,
+      "est_loc": 2750,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4081,12 +4091,12 @@
     },
     {
       "blueprint_id": "mesh",
-      "budget_loc": 4200,
+      "budget_loc": 4250,
       "capabilities": [
         "platform-di-ports",
         "authority-scopes"
       ],
-      "est_loc": 2850,
+      "est_loc": 2900,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4338,7 +4348,7 @@
         "certified-root-txn",
         "authority-scopes"
       ],
-      "est_loc": 3450,
+      "est_loc": 3500,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4379,7 +4389,7 @@
         "platform-di-ports",
         "authority-scopes"
       ],
-      "est_loc": 3350,
+      "est_loc": 3400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4464,7 +4474,7 @@
         "certified-root-txn",
         "authority-scopes"
       ],
-      "est_loc": 3350,
+      "est_loc": 3400,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -4530,13 +4540,13 @@
     },
     {
       "blueprint_id": "mesh",
-      "budget_loc": 3600,
+      "budget_loc": 3650,
       "capabilities": [
         "cluster-test-harness",
         "hfsd-binary-composition",
         "authority-scopes"
       ],
-      "est_loc": 2400,
+      "est_loc": 2450,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -5367,7 +5377,7 @@
       "capabilities": [
         "locked-cpp-rust-build"
       ],
-      "est_loc": 520,
+      "est_loc": 540,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -5377,6 +5387,10 @@
         [
           "tools",
           "harnessfs_execution_tick.sh"
+        ],
+        [
+          "tools",
+          "harnessfs_execution_controller.py"
         ],
         [
           "Docs",
@@ -5570,10 +5584,6 @@
           "w6"
         ],
         [
-          "compatibility",
-          "w6"
-        ],
-        [
           "verify",
           "gates",
           "PLT-014.sh"
@@ -5631,7 +5641,7 @@
         "certified-root-txn",
         "authority-scopes"
       ],
-      "est_loc": 3250,
+      "est_loc": 3300,
       "harvest": true,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -5720,13 +5730,13 @@
     },
     {
       "blueprint_id": "plt",
-      "budget_loc": 3400,
+      "budget_loc": 3600,
       "capabilities": [
         "ffi-abi-v2",
         "platform-di-ports",
         "authority-scopes"
       ],
-      "est_loc": 2200,
+      "est_loc": 2350,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -6358,7 +6368,7 @@
       "blueprint_id": "top",
       "budget_loc": 2300,
       "capabilities": [],
-      "est_loc": 1500,
+      "est_loc": 1550,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -6376,6 +6386,11 @@
           "refactor",
           "specs",
           "w6_profiles.md"
+        ],
+        [
+          "compatibility",
+          "w6",
+          "qualification_profiles.json"
         ],
         [
           "Docs",
@@ -6925,14 +6940,14 @@
     },
     {
       "blueprint_id": "ver",
-      "budget_loc": 4500,
+      "budget_loc": 4550,
       "capabilities": [
         "format-schema-v2",
         "platform-di-ports",
         "certified-root-txn",
         "authority-scopes"
       ],
-      "est_loc": 3100,
+      "est_loc": 3150,
       "harvest": false,
       "has_estimate_basis": true,
       "has_oracle": true,
@@ -7099,12 +7114,12 @@
     "top#M-055",
     "plt#PLT-013",
     "plt#PLT-014",
-    "plt#PLT-015",
     "git#GIT-001",
     "ha#HA-011",
     "ha#HA-013",
     "mesh#MESH-001",
     "mesh#MESH-002",
+    "plt#PLT-015",
     "plt#PLT-018",
     "sec#SEC-010",
     "ver#VER-009",
@@ -7139,8 +7154,8 @@
     "plt#PLT-016",
     "git#GIT-015",
     "mesh#MESH-015",
-    "plt#PLT-017",
     "top#M-060",
+    "plt#PLT-017",
     "mesh#MESH-016",
     "top#M-061"
   ]

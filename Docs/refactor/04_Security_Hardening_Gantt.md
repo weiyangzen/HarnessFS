@@ -1,6 +1,6 @@
 # 04_Security_Hardening — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: 7377f6c86dbe42af`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: 1d9b756e57f306c3`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **23,850**

@@ -8,7 +8,7 @@ stable_id_pattern: "^PLT-\\d{3}$"
 ```
 
 > Single-writer platform blueprint owning promoted shared contracts, cryptography, crash-safe WAL, schemas v2/v2.1, unified C11 FFI ABI v2, 8 cohesive dependency-inversion ports (`PLT-011`/`PLT-013`), neutral scale-admission adapter (`PLT-018`), real fault/trace harness, and `harvest: true` binary compositions (`PLT-008`, `PLT-009`, `PLT-007`, `PLT-012`, `PLT-016`, optional `PLT-017`).
-> Every product item strictly obeys `0 < est_loc <= budget <= 5000` (`additions + deletions` cumulative lineage-safe, zero deletion waivers!) grounded in measured `HarnessFS v0.1.0` LOC.
+> Every product item strictly obeys `0 < est_loc <= budget < 5000` (`additions + deletions` cumulative lineage-safe, max planned budget `4,999`, zero deletion waivers!) grounded in measured `HarnessFS v0.1.0` LOC.
 
 ## Goal
 
@@ -33,16 +33,16 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
 - [ ] [PLT-010] Legacy `v0.1` Execution-Harness Entry-Point Deactivation & Inert-Archive Quarantine (`< 600` Changed Lines, Zero 41k-Line Deletion Waiver)
   - layer: L0
   - depends_on: [PLT-000]
-  - owned_paths: tools/harnessfs_execution_tick.sh, Docs/refactor/archive/legacy_v01_harness_provenance.md, Docs/refactor/archive/inert_archive_manifest.json, verify/gates/PLT-010.sh
+  - owned_paths: tools/harnessfs_execution_tick.sh, tools/harnessfs_execution_controller.py, Docs/refactor/archive/legacy_v01_harness_provenance.md, Docs/refactor/archive/inert_archive_manifest.json, verify/gates/PLT-010.sh
   - oracle: verify/gates/PLT-010.sh
   - tier: T0
   - budget: loc<1200
-  - est_loc: 520
-  - estimate_basis: entry-point deactivation & build/packaging/CI exclusion manifest for the 5 inert legacy v0.1 tools/harnessfs_* scripts + controller test (~520 cumulative changed lines, strictly obeying Design Spec <5000 deletion-counting law without deleting 41,783 lines!)
+  - est_loc: 540
+  - estimate_basis: entry-point deactivation of both tick shell script and Python controller __main__ dispatch + SHA-256 blob-pinned inert-archive exclusion manifest (~540 cumulative changed lines, strictly <5000 without deleting 41,783 lines!)
   - canon: [HFS-V01, HFS-SPEC, B3-V33]
   - capability: [locked-cpp-rust-build]
   - resolves: [AUD-BUILD-03]
-  - deliverables: Strictly obey Design Spec §0's immutable `<5000` cumulative changed-line law (which counts deletions and forbids teardown waivers, `V21-GRILL-R2-86`): deactivate the `tools/harnessfs_execution_tick.sh` entry point, record immutable git-blob provenance and exact inert-archive exclusions in `Docs/refactor/archive/inert_archive_manifest.json` so all 5 historical `tools/harnessfs_*` scripts and `tests/test_harnessfs_execution_controller.py` are strictly excluded from CMake builds, `.deb` packaging, and active `SEC-001` scans without deleting 41,783 lines, while keeping `tools/hfs_plan.py` and `tests/test_hfs_plan.py` 100% green.
+  - deliverables: Strictly obey Design Spec §0's immutable `<5000` cumulative changed-line law (which counts deletions and forbids teardown waivers): deactivate BOTH `tools/harnessfs_execution_tick.sh` AND the executable `if __name__ == "__main__":` CLI dispatch of `tools/harnessfs_execution_controller.py` (failing closed immediately with exit `2` so zero direct execution entry point remains, `V21-GRILL-R3-C41`); record exact immutable git-blob SHA-256 hashes in `Docs/refactor/archive/inert_archive_manifest.json` so `SEC-001` verifies immutable blob identity BEFORE honoring archival exclusion of the 5 historical `tools/harnessfs_*` scripts and controller test from CMake builds, `.deb` packaging, and active scans, while keeping `tools/hfs_plan.py` and `tests/test_hfs_plan.py` 100% green.
 
 - [ ] [PLT-001] Unified Hardware-Accelerated Cryptography & Checksum Platform (`hfs_crypto` + Rust `hfs-hash`)
   - layer: L1
@@ -215,22 +215,22 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
   - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
   - deliverables: Extend the 8 cohesive `PLT-011` ports with versioned Wave-6 subinterfaces (`CertifiedAuthorityPort`, `CertifiedRootTxnV2` + `ApplyBundle` prepositioning, `AuthorityScope`, wide-layout descriptor, pack/merge/DKG budgets, and neutral Forge–Mesh reconciliation DTOs `RecoveryHead`, `VerifiedImportClosure`, `ImportDisposition`, `MergeProposal` per `specs/wire_and_ports_v2.md` §5); register Wave-6 feature implication lattice (`bits 4..8`, `supported`/`negotiated`/`committed`/`required` masks), exact `HFSC` opcodes (`0x0100..0x023F`, unassigned holes fail closed), and exact little-endian schemas for `HFGP` v2.1 (`320 B` + `QuorumCertV21`), `HFWR` (`264 B`), `HFMX` (`236 B`), `HFRC` (`272 B` unsigned body -> `fork_id`), `HFRE` (`344 B`), `HFSL` (`312 B`, unique magic!), `HFDT`, `HFCM`, and `HFEV` with positive & single-field-mutation negative golden vectors.
 
-- [ ] [PLT-014] Wave-6 Locked Build Dependencies, Multilingual Depfile/Cargo/AST Boundary Verifier & Signed Qualification Profiles
+- [ ] [PLT-014] Wave-6 Locked Build Dependencies, Multilingual Depfile/Cargo/AST Boundary Verifier & Qualification-Profile Validator
   - layer: L6
   - depends_on: [top#M-055, PLT-000, PLT-003]
-  - owned_paths: CMakeLists.txt, tools/build/verify_module_boundaries.py, tools/build/dependencies.v1.json, tools/build/w6/, tests/build/w6/, compatibility/w6/, verify/gates/PLT-014.sh
+  - owned_paths: CMakeLists.txt, tools/build/verify_module_boundaries.py, tools/build/dependencies.v1.json, tools/build/w6/, tests/build/w6/, verify/gates/PLT-014.sh
   - oracle: verify/gates/PLT-014.sh
   - tier: T0
   - budget: loc<3900
   - est_loc: 2550
-  - estimate_basis: locked Wave-6 deps (zlib/hardened SHA-1/FROST RFC 9591/GF16), multilingual C++/depfile/Cargo/Python AST boundary verifier with longest-prefix classification + signed qualification_profiles.json (~2550 non-blank LOC)
+  - estimate_basis: locked Wave-6 deps (zlib/hardened SHA-1/FROST RFC 9591/GF16), multilingual C++/depfile/Cargo/Python AST boundary verifier with longest-prefix classification + validator consuming M-055's frozen qualification_profiles.json (~2550 non-blank LOC)
   - canon: [HFS-SPEC, HFS-COMPAT, B3-V33]
   - capability: [locked-cpp-rust-build]
-  - deliverables: Lock Wave-6 third-party dependencies in `tools/build/dependencies.v1.json` (pinned reviewed FROST RFC 9591 library, collision-detecting hardened SHA-1, `zlib` for Git packs, rejecting `catid/leopard` for low-rate geometries); extend `tools/build/verify_module_boundaries.py` with longest-component-prefix architectural ownership (fixing the 10 legacy `HFS-C-0039`/`0035` role overlaps), resolved compiler depfiles (`-MD`/`-MF`), offline `cargo metadata`, and Python AST import auditing covering `src/git/*` & `src/mesh/*`; freeze signed machine-readable `compatibility/w6/qualification_profiles.json` (`V21-GRILL-R2-95`).
+  - deliverables: Lock Wave-6 third-party dependencies in `tools/build/dependencies.v1.json` (pinned reviewed FROST RFC 9591 library, collision-detecting hardened SHA-1, `zlib` for Git packs, rejecting `catid/leopard` for low-rate geometries); extend `tools/build/verify_module_boundaries.py` with longest-component-prefix architectural ownership, resolved compiler depfiles (`-MD`/`-MF`), offline `cargo metadata`, and Python AST import auditing covering `src/git/*` & `src/mesh/*`; validate signatures & schemas of `M-055`'s frozen `compatibility/w6/qualification_profiles.json` (`V21-GRILL-R3-C04`).
 
 - [ ] [PLT-015] Wave-6 Extended Rust Formal Model (13 Invariants + Finite Bounded `N=4, K=2` Dual-Island Model Check) & Multi-Island Fault Harness
   - layer: L6
-  - depends_on: [PLT-013, PLT-005]
+  - depends_on: [PLT-013, PLT-014, PLT-005]
   - owned_paths: model/w6/, tests/harness/w6/, tests/linearizability/w6/, verify/gates/PLT-015.sh
   - oracle: verify/gates/PLT-015.sh
   - tier: T0
@@ -241,20 +241,20 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
   - capability: [cluster-test-harness, certified-root-txn, authority-scopes]
   - deliverables: Model all 13 Wave-6 formal invariants (`specs/verification_and_handoff_v2.md` §2) in `model/w6/` over an explicit finite state space (`N=4, K=2` dual-island exploration with symmetry reduction, bounded step depth, visited-state coverage counters, and reproducible counterexample traces); extend `tests/harness/w6/` with multi-island TCP/netns partition & `dm-flakey` orchestrators enforcing exit `77` outside `T1`/`T2+`.
 
-- [ ] [PLT-018] Wave-6 Neutral Scale-Admission (`kMaximumNodes` Lift) & Paged Wide-Placement Roster Adapter (Strict Signed Edition Enforcement)
+- [ ] [PLT-018] Wave-6 Neutral Scale-Admission (`kMaximumNodes` Lift), Wide-Committee Entitlement & Continuity-Preserving Paged Roster Adapter
   - layer: L6
   - depends_on: [top#M-055, PLT-004, PLT-013, PLT-014]
   - owned_paths: include/harnessfs/edition/w6/, src/edition/w6/, tests/cpp/edition/w6/, verify/gates/PLT-018.sh
   - oracle: verify/gates/PLT-018.sh
   - tier: T0
-  - budget: loc<3400
-  - est_loc: 2200
-  - estimate_basis: lifts kMaximumNodes=256 and kMaximumPlacementEntries=1024 protocol ceilings via bounded paged device rosters while strictly enforcing signed Community 2-4 vs Enterprise 5..N_validated admission (~2200 non-blank LOC)
+  - budget: loc<3600
+  - est_loc: 2350
+  - estimate_basis: versioned Wave-6 representability validator bypassing legacy 256/1024 ceilings (tested at 257 nodes & 1,025 devices), wide-committee capability gate & continuity-vs-expansion admission (~2350 non-blank LOC)
   - canon: [HFS-SPEC, HFS-EBP, HFS-COMPAT]
   - capability: [ffi-abi-v2, platform-di-ports, authority-scopes]
-  - deliverables: Lift baseline `kMaximumNodes = 256` (`include/harnessfs/edition/decision.hpp:16`) and `kMaximumPlacementEntries = 1024` (`schemas.hpp:24`) protocol representability ceilings via versioned bounded paged device rosters (supporting `N <= 1,024` nodes x multi-NVMe drives, `V21-GRILL-R2-82/83`); strictly separate protocol representability from signed runtime edition admission so EVERY product storage mutation (including staging enrollment, rehydration, and 5-voter/wide-committee activation) enforces Community `2..4` vs signed Enterprise `5..N_validated` with zero research-flag bypass (`V21-GRILL-R2-81/84`).
+  - deliverables: Route Wave-6 paged device roster validation (`N <= 1,024` nodes x multi-NVMe drives) through a complete versioned Wave-6 representability adapter (`src/edition/w6/`, bypassing legacy `kMaximumNodes=256` / `kMaximumPlacementEntries=1024` hardcoded checks; unit-tested with 257 nodes and 1,025 devices, `V21-GRILL-R3-C39`); strictly distinguish **net expansion** (`> 4` storage nodes OR wide consensus committees `C_CFT > 3/5`, requiring active signed storage admission AND separately versioned wide-committee qualification + entitlement capabilities, zero research-flag bypass!) from **continuity operations** (existing-membership writes, 1-for-1 failed-node/disk replacement, catastrophic recovery, evacuation, shrinking, read/scrub/repair/backup, and key access — ALWAYS authorized from previously committed membership even after entitlement expiry, `V21-GRILL-R3-C35/C40`).
 
-- [ ] [PLT-016] Harvested Wave-6 CFT-First Daemon (`hfsd --git-gateway`), Unified Forge/Mesh CLI (`hfs.cli.v2.1`) & Packaging Composition
+- [ ] [PLT-016] Harvested Wave-6 CFT-First Daemon (`hfsd --git-gateway`), Unified Forge/Mesh CLI (`hfs.cli.v2.1`) & Opt-In BFT Factory Hook
   - layer: L6
   - harvest: true
   - depends_on: [PLT-014, PLT-015, PLT-018, PLT-008, PLT-009, PLT-012, ver#VER-010, ver#VER-011, ha#HA-012, ha#HA-013, sec#SEC-009, sec#SEC-010, git#GIT-014, mesh#MESH-013, mesh#MESH-014]
@@ -262,25 +262,25 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
   - oracle: verify/gates/PLT-016.sh
   - tier: T1
   - budget: loc<4650
-  - est_loc: 3250
-  - estimate_basis: CFT-first harvest composition wiring git & CFT mesh leaves + PLT-018 into hfsd (--git-gateway) and hfs CLI (preserving hfs.cli.v2 + additive hfs.cli.v2.1, stdio exemption) + disabled-feature equivalence (~3250 changed LOC)
+  - est_loc: 3300
+  - estimate_basis: CFT-first harvest composition wiring git & CFT mesh leaves + PLT-018 into hfsd (--git-gateway) and hfs CLI (exact frozen hfs.cli.v2 + additive hfs.cli.v2.1, stdio exemption) + opt-in non-DEFER HFS_ENABLE_BFT_AUTHORITY factory hook (~3300 changed LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-FROST, EXT-MDS]
   - capability: [hfsd-binary-composition, unified-operator-cli, certified-root-txn, authority-scopes]
-  - deliverables: Compose Wave-6 Forge (`git#GIT-001..014`), CFT-first Decentralized Recovery (`mesh#MESH-001..008, 011..014`, zero optional BFT dependency!), `PLT-018`, and Wave-6 leaf adapters (`VER-009..011`, `HA-011..013`, `SEC-010`) into the **same two shipped binaries (`hfsd` + `hfs`, zero external DB/daemon fleet)**; expose opt-in `hfsd --git-gateway`, preserve Community `hfs.cli.v2` verbatim when `0x0F`, add `hfs.cli.v2.1` (`path_b64`, decimal-string `u64`s), and exempt `hfs git serve --stdio` stdout from JSON (`V21-GRILL-R2-57/58/97`).
+  - deliverables: Compose Wave-6 Forge (`git#GIT-001..014`), CFT-first Decentralized Recovery (`mesh#MESH-001..008, 011..014`, zero optional BFT dependency!), `PLT-018`, and Wave-6 leaf adapters (`VER-009..011`, `HA-011..013`, `SEC-010`) into the **same two shipped binaries (`hfsd` + `hfs`, zero external DB/daemon fleet)**; expose opt-in `hfsd --git-gateway`, preserve exact frozen Community `hfs.cli.v2` verbatim when `0x0F` (`V21-GRILL-R3-C49`), add `hfs.cli.v2.1` (`path_b64`, decimal-string `u64`s, `elapsed_ms`), and exempt `hfs git serve --stdio` stdout from JSON; expose an explicit non-`DEFER` CMake option (`HFS_ENABLE_BFT_AUTHORITY=OFF` default) & link-time `register_bft_authority_factory()` hook so `PLT-017` composes optional BFT cleanly without modifying `main.cc` or using `cmake_language(DEFER)` (`V21-GRILL-R3-C06/R3-07`).
 
-- [ ] [PLT-017] [Optional BFT Profile] Harvested BFT Authority Binary Composition (`hfsd` + `kByzantineAuthorityFeature`)
+- [ ] [PLT-017] [Optional BFT Profile] Post-`M-060` Harvested BFT Authority Binary Composition (`hfsd` + `kByzantineAuthorityFeature`)
   - layer: L6
   - harvest: true
-  - depends_on: [PLT-016, mesh#MESH-010]
+  - depends_on: [top#M-060, PLT-016, mesh#MESH-010]
   - owned_paths: src/daemon/w6_bft/, tests/cpp/daemon/w6_bft/, packaging/w6_bft/, verify/gates/PLT-017.sh
   - oracle: verify/gates/PLT-017.sh
   - tier: T1
   - budget: loc<2900
   - est_loc: 1850
-  - estimate_basis: optional BFT harvest composition wiring MESH-009/010 into hfsd under kByzantineAuthorityFeature (strictly outside M-060 CFT closure) + live BFT binary smoke tests (~1850 non-blank LOC)
+  - estimate_basis: post-M-060 optional BFT harvest composition wiring MESH-009/010 into hfsd via PLT-016's non-DEFER HFS_ENABLE_BFT_AUTHORITY factory hook (strictly outside M-060 CFT closure) + live BFT binary smoke tests (~1850 non-blank LOC)
   - canon: [HFS-SPEC, EXT-BFT]
   - capability: [hfsd-binary-composition, authority-scopes]
-  - deliverables: Wire optional `mesh#MESH-009` & `mesh#MESH-010` into `hfsd` strictly behind `kByzantineAuthorityFeature` (`1ULL << 8`, zero change to CFT-only `M-060` binaries when disabled!), verifying real BFT `CertifiedAuthorityPort` activation, `>= f+1` `EncodingCert` validation, and `QuorumCertV21` (`BFT_QC`) handling in live `hfsd` processes (`V21-GRILL-R2-02`).
+  - deliverables: Strictly post-`M-060` (`top#M-060` prerequisite freezes CFT evidence first, `V21-GRILL-R3-C06`): wire optional `mesh#MESH-009` & `mesh#MESH-010` into `hfsd` via `PLT-016`'s non-`DEFER` `HFS_ENABLE_BFT_AUTHORITY` / `register_bft_authority_factory()` hook behind `kByzantineAuthorityFeature` (`1ULL << 8`, zero change to CFT-only `M-060` binaries when disabled!), verifying real BFT `CertifiedAuthorityPort` activation, `>= f+1` `EncodingCert` validation, and `QuorumCertV21` (`BFT_QC`) handling in live `hfsd` processes.
 
 ## Decisions
 

@@ -1,0 +1,134 @@
+{
+  "schema": "harnessfs.v21_extension_oracle_receipt.v3",
+  "mode": "fast",
+  "elapsed_seconds": 2.346,
+  "head_sha": "27c2da9eb399b413179994a755c7bbbdb0b1a768",
+  "tree_sha": "6538b34d3607fe85c9e19d6b7308bbfea8379087",
+  "working_tree_clean_before": false,
+  "working_tree_clean_after": false,
+  "passed": true,
+  "error_count": 0,
+  "errors": [],
+  "checks": {
+    "pre_run_hygiene_and_ir_parity": {
+      "passed": true,
+      "working_tree_clean_before": false,
+      "out_of_tree_ir_byte_equal": true,
+      "errors": []
+    },
+    "campaign1_non_regression": {
+      "passed": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "errors": [],
+      "item_count": 101,
+      "rust_ok_suites": null
+    },
+    "rubric_pin_and_campaign1_freeze": {
+      "passed": true,
+      "rubric_canonical_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+      "rubric_pin_matches": true,
+      "campaign1_optimization_untouched": true,
+      "errors": []
+    },
+    "w6_manifest_integrity": {
+      "passed": true,
+      "blueprints": [
+        "top",
+        "plt",
+        "ha",
+        "perf",
+        "sec",
+        "ver",
+        "git",
+        "mesh"
+      ],
+      "layers": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "errors": []
+    },
+    "w6_graph_and_budgets": {
+      "passed": true,
+      "total_nodes": 101,
+      "cft_profile_nodes": 96,
+      "optional_bft_nodes": [
+        "mesh#MESH-009",
+        "mesh#MESH-010",
+        "mesh#MESH-016",
+        "plt#PLT-017",
+        "top#M-061"
+      ],
+      "harvest_roots": [
+        "plt#PLT-007",
+        "plt#PLT-008",
+        "plt#PLT-009",
+        "plt#PLT-012",
+        "plt#PLT-016",
+        "plt#PLT-017"
+      ],
+      "total_edges": 530,
+      "git_items": 15,
+      "mesh_items": 16,
+      "cft_excludes_all_bft": true,
+      "m61_covers_all_nodes": true,
+      "errors": []
+    },
+    "w6_specs_wire_math_and_drift": {
+      "passed": true,
+      "monorepo_spec_bytes": 19567,
+      "mesh_spec_bytes": 16613,
+      "wire_math": {
+        "HFSP_v20": "HFSP_v20: typed contiguous [0..124) = 124 B verified (2 typed fields)",
+        "HFSR_v20": "HFSR_v20: typed contiguous [0..224) = 224 B verified (3 typed fields)",
+        "HFVR_v20": "HFVR_v20: typed contiguous [0..236) = 236 B verified (16 typed fields)",
+        "HFGP_v20": "HFGP_v20: typed contiguous [0..192) = 192 B verified (7 typed fields)",
+        "HFGP_v21": "HFGP_v21: typed contiguous [0..320) = 320 B verified (8 typed fields)",
+        "HFWR_v21": "HFWR_v21: typed contiguous [0..264) = 264 B verified (17 typed fields)",
+        "HFMX_v21": "HFMX_v21: typed contiguous [0..236) = 236 B verified (19 typed fields)",
+        "HFRC_v21_full_prefix": "HFRC_v21_full_prefix: typed contiguous [0..338) = 338 B verified (21 typed fields)",
+        "HFRE_v21": "HFRE_v21: typed contiguous [0..344) = 344 B verified (20 typed fields)",
+        "HFSL_v21": "HFSL_v21: typed contiguous [0..312) = 312 B verified (16 typed fields)",
+        "EncodedHandle_v20": "EncodedHandle_v20: typed contiguous [0..72) = 72 B verified (5 typed fields)",
+        "QuorumCertV21_header": "QuorumCertV21_header: typed contiguous [0..80) = 80 B verified (8 typed fields)",
+        "QuorumCertV21_entry": "QuorumCertV21_entry: typed contiguous [0..81) = 81 B verified (4 typed fields)",
+        "CertifiedRootTxnV2": "CertifiedRootTxnV2: typed contiguous [0..312) = 312 B verified (14 typed fields)",
+        "HFDT_header": "HFDT_header: typed contiguous [0..12) = 12 B verified (4 typed fields)",
+        "HFDT_branch": "HFDT_branch: typed contiguous [0..78) = 78 B verified (4 typed fields)",
+        "HFCM_prefix": "HFCM_prefix: typed contiguous [0..58) = 58 B verified (4 typed fields)",
+        "HFEV_prefix": "HFEV_prefix: typed contiguous [0..100) = 100 B verified (7 typed fields)"
+      },
+      "u128_admission_proof": {
+        "K6_545_pass": true,
+        "K6_546_reject": true,
+        "K8_163_pass": true,
+        "K8_164_reject": true,
+        "K10_49_pass": true,
+        "K10_50_reject": true
+      },
+      "errors": []
+    },
+    "w6_monorepo_gitlab_anchors": {
+      "passed": true,
+      "missing": []
+    },
+    "w6_decentralized_k_of_2k_anchors": {
+      "passed": true,
+      "missing": []
+    },
+    "w6_security_and_edition_polish": {
+      "passed": true,
+      "missing": []
+    },
+    "w6_no_runtime_bloat": {
+      "passed": true,
+      "hits": []
+    }
+  }
+}

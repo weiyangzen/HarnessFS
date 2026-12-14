@@ -1,6 +1,6 @@
 # Campaign 2 Round 2 Hostile Self-Grill Ledger (`V21-GRILL-R2-01..100`)
 
-Independent fresh read-only hostile reviewer (`codex --yolo -m gpt-6.3-astra`, `reasoning_effort="max"`, session `01a275ae`) audited Campaign 2 Round 1 (`4ff5d49`) against `stack_ir.json`, all 8 blueprints, all 4 specs, `Docs/HarnessFS_Design_Specification.md`, `Docs/HarnessFS_Enterprise_Blueprint.md`, and live baseline C++ headers, uncovering **100 concrete findings (26 blockers, 70 majors, 4 minors)**. Every single blocker, major, and minor is resolved cleanly in Round 2:
+Independent fresh read-only hostile reviewer (`codex --yolo -m gpt-6.3-astra`, `reasoning_effort="max"`, session `01a275ae`) audited Campaign 2 Round 1 (`4ff5d49`) against `stack_ir.json`, all 8 blueprints, all 4 specs, `Docs/HarnessFS_Design_Specification.md`, `Docs/HarnessFS_Enterprise_Blueprint.md`, and live baseline C++ headers, uncovering **100 concrete findings** (per-ID severity recount verified in Round 3: **31 blockers, 65 majors, 4 minors**; Round 2 closed 18 blockers cleanly and left 13 residual/partial items subsequently closed in Round 3 `round_3/self_grill_v21_r3.md`!). Cluster disposition:
 
 | Cluster | Findings | Severity Mix | Key Resolutions Applied in Round 2 |
 |---|---|---|---|

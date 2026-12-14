@@ -1,0 +1,136 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 3,
+  "rubric_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+  "weighted_score": 100.0,
+  "best_score_before": 86.7712,
+  "delta": 13.2288,
+  "counts": {
+    "good": 10,
+    "mid": 0,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 100.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:decentralized_k_of_2k": 100.0,
+    "axis0:ha": 100.0,
+    "axis0:monorepo_gitlab": 100.0,
+    "axis0:performance": 100.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 100.0,
+    "axis0:versioning": 100.0
+  },
+  "next_round_priority": [],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_3/oracle_full_receipt.json: 8 blueprints, 101 items (96 CFT-first with 0 BFT ancestry + 5 post-M-060 optional BFT), 530 edges, 6 harvest roots, 0 leaf->leaf, 0 L0->L1, exact 32-edge cross-leaf ratchet retiring at M-040, non-DEFER HFS_ENABLE_BFT_AUTHORITY hook, 2 binaries (hfsd+hfs)"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §4 + specs/monorepo_gitlab_v21.md §2-3: injective 01:20:42 overlay (0 cold-lookup Raft writes), Raft-embedded <=512 KiB ApplyBundle guaranteeing deterministic zero-IO follower apply, aligned BLAKE3 CV subtree incremental hashing / disclosed O(logical_bytes) cost, honest A/B benchmark separation"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §2 + specs/monorepo_gitlab_v21.md §3-4 + 04_Security_Hardening_Blueprint.md: HFRC binds participant_evidence_root, HFMX/HFWR layout_digest binds membership_root, canonical 80B+81N QuorumCertV21, HFEV binds sig_alg + SSHSIG hfs-event-v2.1, restricted OpenSSH DisableForwarding/PermitTTY no + -o hfs-expected-gen ABA push option, full pack checksum/OID/closure checks, disabled harnessfs_execution_controller.py __main__ + SHA-256 archive pins"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/decentralized_k_of_2k_v21.md §1-2 + 02_HA_Distributed_Storage_Blueprint.md + 07_Decentralized_Hypercube_Consensus_Blueprint.md: CLOCK_BOOTTIME leases everywhere (0 stale CLOCK_MONOTONIC), 4-state HFSL + all-N SovereignSealCert dissemination, predicate-complete 9-stage REHYDRATE (R5 N receipts, R6 delta S1, R7 QuorumCertV21 cutover, source preserved pre-R8) + migration-scoped grants + K=2 2->1 write fence"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §2,4 + 05_File_Version_Control_Blueprint.md: 18 typed wire schemas verified contiguous & width-checked, persisted checked monotonic non-zero EncodedHandle generation, HFGP v2.1 mandatory for ANY Wave-6 bit 4..8 + full typed root-inventory union + recursive dirty-root barrier before tombstone CAS, strict 5-element idempotency lookup key"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_3/oracle_full_receipt.json + round_3/self_grill_v21_r3.md: all 58 cross-family hostile findings (R3-01..07 + R3-C01..C51) resolved; pre/post clean-tree oracle.full passes Campaign 1 Python 23/23 + Docker Rust 72/72 + out-of-tree IR parity + 18 typed wire schemas + programmatic u128 proof + D-03-CFT/BFT split + scheduler wave barrier + M-055-owned signed qualification_profiles.json"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §4 + 01_Platform_Foundation_Blueprint.md#PLT-010/014/017/018: exact HFS-C-0060 paths (Artifacts/execution/final_loc/community.yaml & post_state_commit.yaml), M-055 terminal HFS-C-0060 predecessor lock, Entitlement Continuity Law (never bricking existing writes/replacement/recovery/shrink on expiry), 257-node/1,025-device PLT-018 representability adapter + wide-committee capability, strict budget < 5000"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §3 + PLT-012/016: exact frozen Community hfs.cli.v2 (error_code, byte-for-byte unchanged) + additive hfs.cli.v2.1 (authority_scope, elapsed_ms, path_b64, decimal-string u64s), git serve --stdio stdout JSON exemption, standalone Community VER-007 vs Wave-6 GIT-015 rollouts"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.19,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/06_Monorepo_GitLab_Blueprint.md + specs/monorepo_gitlab_v21.md: Raft-embedded ApplyBundle, canonical RefUpdateV2 + 10-step protocol, guarded subtree rebase (subtree(T_current,scope_path)==base_subtree), non-FILE executable==0, pack integrity/closure + versioned git_limits_v21 table, restricted OpenSSH + -o hfs-expected-gen, algorithm-bound HFEV v2.1, full root-union recursive GC barrier, G-01..G-16"
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "weight": 0.19,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md + specs/decentralized_k_of_2k_v21.md: checked-u128 planning 2*(1ULL<<K)*S+3*K*E<=4*K*(S+E) + actual padded-stripe live admission, frozen HFMX codec registry + 32*K-byte per-shard inclusion proofs + membership-bound layout_digest, 4-state HFSL + all-N SovereignSealCert, HFRC 402B evidence-bound FROST sig, D-03-CFT (M-060) vs D-03-BFT + T2/T2+ split (M-061), predicate-complete REHYDRATE & wide-committee entitlement"
+    }
+  ],
+  "potential": 0.0,
+  "linear_score": 100.0
+}

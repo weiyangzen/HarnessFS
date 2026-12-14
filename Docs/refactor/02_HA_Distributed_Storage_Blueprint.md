@@ -8,7 +8,7 @@ stable_id_pattern: "^HA-\\d{3}$"
 ```
 
 > Leaf blueprint owning networked multi-voter Raft consensus, disk-backed segmented storage & PG locators, distributed HOT/COLD storage engines & `v0.1 -> v2.0` migration shim, crash-safe cleaner/rebalance, failure-domain-safe repair/replacement/scrub, hardened backup, off-cluster DR restore, in-place quorum salvage (`force-new-cluster` / `recover-quorum`), zero-outage sequential rolling upgrade, and real multi-process HA fault certification.
-> Strictly disjoint from sibling leaves (`perf`, `sec`, `ver`); consumes cross-domain capabilities exclusively via `plt#PLT-011` dependency-inversion ports (`0` sibling leaf links).
+> Strictly disjoint from sibling leaves (`perf`, `sec`, `ver`, `git`, `mesh`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` dependency-inversion ports (`0` sibling leaf links).
 
 ## Goal
 
@@ -16,7 +16,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
 
 ## Checklist
 
-- [ ] [HA-001] Networked Multi-Voter Raft Consensus (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` Lease Bounds, Durable `C_old,new`, RocksDB Compaction & Throttled `InstallSnapshot`)
+- [ ] [HA-001] Networked Multi-Voter Raft Consensus (`PreVote`, `CheckQuorum`, `CLOCK_BOOTTIME` Lease Bounds, Durable `C_old,new`, RocksDB Compaction & Throttled `InstallSnapshot`)
   - layer: L2
   - depends_on: [plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-003, plt#PLT-005, plt#PLT-006, plt#PLT-011]
   - owned_paths: src/raft/, include/harnessfs/raft/, tests/cpp/raft/, verify/gates/HA-001.sh
@@ -24,7 +24,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - tier: T1
   - budget: loc<4800
   - est_loc: 4100
-  - estimate_basis: src/raft + include/harnessfs/raft (2102 nloc) + RpcTransportPort wiring, PreVote/CheckQuorum, CLOCK_MONOTONIC lease/ReadIndex, C_old,new WAL entries & throttled InstallSnapshot (~4100 non-blank LOC)
+  - estimate_basis: src/raft + include/harnessfs/raft (2102 nloc) + RpcTransportPort wiring, PreVote/CheckQuorum, CLOCK_BOOTTIME lease/ReadIndex, C_old,new WAL entries & throttled InstallSnapshot (~4100 non-blank LOC)
   - canon: [EXT-RAFT, HFS-SPEC, EXT-POSIX]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-01, AUD-HA-02]
@@ -59,7 +59,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, cluster-core-types, platform-di-ports]
   - resolves: [AUD-ARCH-01, AUD-ARCH-02, AUD-PERF-01, AUD-HA-03, AUD-HA-06, AUD-SEC-05, AUD-SEC-12]
   - deliverables: Wire `HotRecordStore` and `ColdRecordStore` exclusively via the 8 `PLT-011` ports (`RpcTransportPort`, `StorageTargetPort`, `ErasureCodecPort`, `PlacementResolverPort`, `CapabilityAuthPort`, `MetricsAndBudgetPort` + `ManifestReaderPort`) — breaking ALL 6 `distributed`/`one_host` cross-leaf edges to `codec`/`placement`/`manifest`/`client_core`/`namespace_core`/`file_core`; enforce Ed25519-signed `HFSR` v2 `DurableReceipt`s, verified `PlacementMap` signatures + `required_format_features`, multi-replica read failover, valid geometry transitions (4-node `3+1` -> 3-node `2+1`), and atomic repair-reserve charging; keep the read-only `one_host` v0.1 importer parsing raw `HFS1HOSTSNAP0001`/`HFSNS002` disk frames directly using ONLY `hfs_crypto` + `format` + `PLT-011` ports (fixing its heap over-read, A/B slot fallback, removing `HFS_ALLOW_FILE_DEVICE`/`HFS_DEFER_FILE_DURABILITY` `fdatasync` bypasses, atomic `setattr` rollback, `statfs` underflow, 64-bit lock wraparound); detect `HFS1HOSTSNAP0001` at offsets **`1 MiB` and `129 MiB`** failing closed with `legacy_v01_one_host_format_detected` and ship one-shot `migrate-v01-to-v2` importer; retire `one_host` write path.
-  - verification: Golden `v0.1.0` disk image with `HFS1HOSTSNAP0001` at 1 MiB and zeroed offset 0..4095 is rejected by `v2.0` init/boot and imported losslessly by `migrate-v01-to-v2`; 1 GiB file write succeeds without `EFBIG`; `strace` proves `fdatasync > 0` per durable boundary; ASan/UBSan passes crafted snapshot & lock-overflow inputs.
+  - verification: Standalone `one_host` library/importer harness (`tests/cpp/one_host/`, pre-`PLT-008/012`; live `hfs` CLI certified post-`PLT-012`): golden `v0.1.0` disk image with `HFS1HOSTSNAP0001` at 1 MiB and zeroed offset 0..4095 is rejected by standalone `one_host::open_model/init` shim and imported losslessly by standalone `migrate-v01-to-v2` library tests; 1 GiB file write succeeds without `EFBIG`; `strace` proves `fdatasync > 0` per durable boundary; ASan/UBSan passes crafted snapshot & lock-overflow inputs.
 
 - [ ] [HA-004] Crash-Safe `SegmentCleaner` (Forget-Before-Retire + FD Eviction) & Reserve-Bound `Rebalance`
   - layer: L2
@@ -149,7 +149,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - capability: [crypto-primitives, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-09, AUD-SEC-06]
   - deliverables: Implement real `upgrade::ClusterPort` and Raft-persisted `upgrade::RecordStore` replacing hardcoded boolean `signed_package` with actual Ed25519 package-manifest verification; archive `Phase::complete` records so sequential minor upgrades (`2.0 -> 2.1 -> 2.2`) never wedge; check `commit_format_features()` against negotiated target-version capabilities; explicitly enforce write-continuity policy (spare-domain placement or explicit operator-acknowledged read-only drain window on zero-spare 2/3/4-node layouts).
-  - verification: 3-node live `PLT-008` cluster performs sequential rolling upgrades `v2.0 -> v2.1 -> v2.2` with continuous read/write load; unsigned/tampered package rejected; un-upgraded node refuses records tagged with an uncommitted `required_format_features` bit.
+  - verification: Standalone upgrade-coordinator contract harness (`tests/upgrade/`, pre-`PLT-009` over mocked `PLT-011` `ClusterPort`/`RecordStore`; live multi-node `hfsd` rolling upgrades `v2.0 -> v2.1 -> v2.2` certified post-`PLT-009` in `M-040`/`HA-008` per `V21-GRILL-R3-C03`): sequential upgrade state-machine archives `Phase::complete` cleanly; unsigned/tampered package rejected; un-upgraded node refuses records tagged with an uncommitted `required_format_features` bit.
 
 - [ ] [HA-008] Real Multi-Process HA Fault, Power-Cut (`dm-flakey`), Partition & Jepsen Linearizability Certification Suite
   - layer: L5
@@ -166,7 +166,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - deliverables: Replace synthetic zero-header `failover_history_matrix_test.cc`, standalone Rust `tests/fault/publication/` simulator, and no-`Node` `raft_fault_matrix_test.cc` with real 3-node & 4-node `hfsd` binaries over TCP/netns + real FUSE/RPC clients under random `SIGKILL`, asymmetric network partitions, clock skew, and `dm-flakey` sector-tear power cuts; verify every recorded history with `tests/linearizability/` and live trace replay against `model/*`; certify real 4-host HarnessFS RAID5/RAID6 with zero NFSv4.2/`losetup`/`mdadm` substitution and `fdatasync` strictly enabled (exits `77` on unqualified non-KVM hosts, never `0`).
   - verification: 100% pass across 5 distinct failure identities x 5 repetitions each; zero linearizability violations, zero lost acknowledged writes, zero split-brain publications, zero `mdadm`/`NFS` substitution.
 
-- [ ] [HA-011] Wave-6 Immutable Staging Closures (`ApplyBundle`), Wide `HFMX` Layout & `HFWR` (264 B) Wide-Receipt Storage/Locator Engine
+- [ ] [HA-011] Wave-6 Immutable Staging Closures, Wide `HFMX` (236 B) Layout & `HFWR` (264 B) Wide-Receipt Storage/Locator Engine
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-002, HA-003]
   - owned_paths: src/store/w6/, include/harnessfs/store/w6/, src/locator/w6/, tests/cpp/store/w6/, verify/gates/HA-011.sh
@@ -174,11 +174,11 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - tier: T0
   - budget: loc<4700
   - est_loc: 3400
-  - estimate_basis: Wave-6 StorageTargetPort subinterface + public factory header for bounded ApplyBundle staging closures, wide uint32 HFMX/HFWR (264 B) receipt persistence & standalone contract tests (~3400 non-blank LOC)
+  - estimate_basis: Wave-6 StorageTargetPort subinterface + public factory header for immutable staged closures, wide uint32 HFMX (236 B) / membership-bound HFWR (264 B) receipt persistence & standalone contract tests (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-BLAKE3]
   - capability: [durable-wal-engine, format-schema-v2, platform-di-ports]
-  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`, exposing narrow public factory header under `include/harnessfs/store/w6/` and self-registering `hfs-module.cmake`, `V21-GRILL-R2-10`) supporting prepositioned immutable `ApplyBundle` staging closures (`<= 512 KiB`, voter readiness cert before Raft log commit) and wide-layout `HFMX` (`236 B`) + **`HFWR` (`264 B` `u32` wide durable receipts)** physical storage & PG locator generation indexing without altering v2.0 `HFSP`/`HFSR` headers; persist full signed `HFWR` receipts across restarts (`V21-GRILL-R2-23/24`) and verify shard Merkle inclusion before signing.
-  - verification: Standalone contract suite (`T0`; live binary E2E in `MESH-015`) verifies wide `HFWR` receipt put/get/restart integrity for `K=2..10` (`shard_index` up to `1023`), `ApplyBundle` staging persistence, and rejection of invalid Merkle proofs.
+  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`, exposing narrow public factory header under `include/harnessfs/store/w6/` and self-registering `hfs-module.cmake`) supporting immutable staged data/tree/commit closures (while bounded `ApplyBundle` `<= 512 KiB` is embedded directly inside Raft log entries for zero-IO follower apply, `V21-GRILL-R3-C17`!) and wide-layout `HFMX` (`236 B`) + **`HFWR` (`264 B` `u32` wide durable receipts with `membership_root`-bound `layout_digest`, `V21-GRILL-R3-C10`)** physical storage & PG locator generation indexing without altering v2.0 `HFSP`/`HFSR` headers; persist full signed `HFWR` receipts across restarts and verify `32*K`-byte shard Merkle inclusion proofs before signing.
+  - verification: Standalone contract suite (`T0`; live binary E2E in `MESH-015`) verifies wide `HFWR` receipt put/get/restart integrity for `K=2..10` (`shard_index` up to `1023`), `membership_root`-bound `layout_digest` mismatch rejection, staged closure persistence, and rejection of invalid Merkle proofs.
 
 - [ ] [HA-012] Wave-6 Scoped Backup, Exact Recovery Inventory (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) & Scoped Restore Adapter
   - layer: L6
@@ -205,11 +205,11 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - estimate_basis: versioned CertifiedAuthorityPort Raft adapter binding authority_scope/authority_epoch/suspend-safe certified barriers & standalone loopback contract tests (~2650 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT]
   - capability: [platform-di-ports, authority-scopes]
-  - deliverables: Implement the CFT Raft concrete adapter (`include/harnessfs/raft/w6/`) for `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/suspend-aware lease barrier to `(cluster_id, authority_scope, authority_epoch)`, supporting edition-admitted normal `C_CFT = 2K - 1` committees (learner catch-up + `C_old,new`) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
-  - verification: Standalone multi-node loopback contract suite (`T0`; live binary E2E in `MESH-015`) verifies obsolete authority epoch, stale lease, and recovery-to-canonical write attempts fail deterministically.
+  - deliverables: Implement the CFT Raft concrete adapter (`include/harnessfs/raft/w6/`) for `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/suspend-aware `CLOCK_BOOTTIME` lease barrier to `(cluster_id, authority_scope, authority_epoch)`, supporting normal `C_CFT = 2K - 1` committees (strictly gated on BOTH signed storage admission AND separately versioned wide-committee qualification + entitlement capabilities in `PLT-018`, `V21-GRILL-R3-C35`!) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
+  - verification: Standalone multi-node loopback contract suite (`T0`; live binary E2E in `MESH-015`) verifies obsolete authority epoch, stale lease, unentitled wide-committee activation, and recovery-to-canonical write attempts fail deterministically.
 
 ## Decisions
 
-- DECIDE raft_liveness_and_lease=prevote_plus_checkquorum_plus_monotonic_lease because minority-partition term inflation disrupts healthy leaders without `PreVote`, wall-clock leases break on NTP jumps, and unthrottled `InstallSnapshot` triggers election storms unless isolated to the bulk lane.
+- DECIDE raft_liveness_and_lease=prevote_plus_checkquorum_plus_boottime_lease because minority-partition term inflation disrupts healthy leaders without `PreVote`, wall-clock and suspend-pausing monotonic leases break on NTP jumps or VM/host suspend, and unthrottled `InstallSnapshot` triggers election storms unless isolated to the bulk lane.
 - DECIDE v01_disk_protection=probe_1mib_129mib_and_explicit_migrator because `v0.1.0` `one_host` leaves offset `0..4095` all zeros and writes `HFS1HOSTSNAP0001` at 1 MiB/129 MiB; failing closed prevents silent user data destruction.
 - DECIDE cleaner_crash_order=forget_and_evict_fd_before_retire because renaming `segment-<src>.hfsseg` before `DurableIndex::forget_segment()` bricks `RestartStore::open()`, and leaving an unlinked segment open in `SegmentReader` LRU causes phantom `ENOSPC`.

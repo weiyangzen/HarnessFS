@@ -7,7 +7,7 @@ same_name_gantt: 07_Decentralized_Hypercube_Consensus_Gantt.md
 stable_id_pattern: "^MESH-\\d{3}$"
 ```
 
-> Leaf blueprint owning the mathematically honest decentralized `N = 2^K` Hypercube & Any-`K` Sovereign Recovery layer: `Q_K` Boolean Hypercube routing overlay + independent signed-roster survivor discovery, systematic Vandermonde/Cauchy MDS over `GF(2^8)` (all 256 points) & `GF(2^16)` (rejecting `catid/leopard` rate violations), exact-padded `HFMX` v2.1 (`236 B`) + wide `HFWR` v2.1 (`264 B`) verifiable dispersal (`EncodingCert`: CFT honest-encoder vs BFT `>= f+1` validator recomputation), exact rational durability tiering (`sovereign-strict` `K=2..5` vs `sovereign-control` `K=6..10` respecting `A_min = 2^K / K`), deterministic `Θ(K)` committees (`C_CFT = 2K-1` / `C_BFT = 3K-2`), dealerless DKG (1-based nonzero participant IDs) + RFC 9591 FROST (durable-before-use nonce state machine) + refresh-vs-revocation, strictly decoupled optional BFT profile (`MESH-009/010/016` -> `PLT-017` -> `M-061`, **0% ancestry in CFT gate `M-060`**!), 3-state `HFSL` v2.1 (`312 B`) sealing (`SEAL_PREPARED -> BOOTSTRAP_DURABLE -> SEALED`), `RECOVERY_FORK_ONLY` `HFRC` v2.1 (`272 B` unsigned body -> unique `fork_id`), neutral `PLT-013` set-union reconciliation & Path A/B fenced promotion, and failure-complete 9-stage CAS-guarded `HFRE` v2.1 (`344 B`) `REHYDRATE` / `RESIZE`.
+> Leaf blueprint owning the mathematically honest decentralized `N = 2^K` Hypercube & Any-`K` Sovereign Recovery layer: `Q_K` Boolean Hypercube routing overlay + independent signed-roster survivor discovery, frozen-registry systematic Vandermonde/Cauchy MDS over `GF(2^8)` (all 256 points) & `GF(2^16)` (rejecting `catid/leopard` rate violations), exact-padded `HFMX` v2.1 (`236 B`) + membership-bound wide `HFWR` v2.1 (`264 B`) verifiable dispersal (`32*K`-byte per-shard inclusion proofs + honest `D-03-CFT` vs `D-03-BFT` `>= f+1` validator `EncodingCert`), exact denominator-cleared planning + actual padded-stripe capacity admission (`sovereign-strict` `K=2..5` vs `sovereign-control` `K=6..10` respecting `A_min = 2^K / K`), deterministic `Θ(K)` committees (`C_CFT = 2K-1` / `C_BFT = 3K-2`), dealerless DKG (1-based nonzero participant IDs) + RFC 9591 FROST (durable-before-use nonce state machine) + refresh-vs-revocation, strictly decoupled post-`M-060` optional BFT profile (`MESH-009/010` -> `PLT-017` -> `MESH-016` -> `M-061`, **0% ancestry in CFT gate `M-060`**!), 4-state `HFSL` v2.1 (`312 B`) sealing + all-`N` `SovereignSealCert` dissemination, `RECOVERY_FORK_ONLY` `HFRC` v2.1 (`338 + sig_len` B = `402 B` payload, signing `body || fork_id || participant_evidence_root`), neutral `PLT-013` set-union reconciliation & Path A/B fenced promotion, and predicate-complete 9-stage CAS-guarded `HFRE` v2.1 (`344 B`) `REHYDRATE` / `RESIZE`.
 > Strictly disjoint from all sibling leaves (`ha`, `perf`, `sec`, `ver`, `git`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` DI ports (`0` sibling leaf links). Pre-harvest items (`MESH-001..014`, `T0`) execute standalone non-shipped contract/loopback harnesses; live `hfsd`+`hfs` multi-node recovery executes post-harvest in `PLT-016`/`MESH-015` (CFT, `T2`) and `PLT-017`/`MESH-016` (optional BFT, `T2`).
 > Normative contract: `Docs/refactor/specs/decentralized_k_of_2k_v21.md` & `Docs/refactor/specs/wire_and_ports_v2.md`.
 
@@ -42,50 +42,50 @@ Deliver the strongest mathematically achievable `K`-of-`2^K` decentralized resil
   - estimate_basis: systematic RS(K, 2^K) over GF(2^8) (poly 0x11D, all 256 points incl. 0) & GF(2^16) (poly 0x1100B), exact non-divisible symbol padding, vectorized SIMD mul & exhaustive K<=5 rank verification (~2950 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-ISAL]
   - capability: [platform-di-ports]
-  - deliverables: Implement Wave-6 `ErasureCodecPort` wide-field systematic MDS coding `G = V * V_0^{-1}` over `GF(2^8)` (`0x11D`, `w=1`, `K=2..7` and extended `K=8` using ALL 256 distinct field elements including `0`) and `GF(2^16)` (`0x1100B`, `w=2`, `K=9..16`), rejecting `catid/leopard` (`recovery_count <= original_count` breaks `K=10, N=1024`); enforce exact non-divisible byte padding `shard_bytes = w * ceil(logical_bytes / (K * w))`, `padding_bytes = K * shard_bytes - logical_bytes`, little-endian symbol packing, and deterministic zero tail padding/truncation (`V21-GRILL-R2-68`).
-  - verification: `D-01`/`D-02`: exhaustive rank & decode check passes all `203,258` `K`-subsets through `K=5` plus randomized/boundary subsets for `K=6..10` across non-divisible `logical_bytes` matching differential reference byte-for-byte (`T0`).
+  - deliverables: Implement Wave-6 `ErasureCodecPort` wide-field systematic MDS coding per the frozen **`HFMX` Codec Registry** (`specs/wire_and_ports_v2.md` §2, `V21-GRILL-R3-C15`: `field_id=1` `GF(2^8)` `0x11D`/`g=0x02`/`w=1`, `K=2..8` using ALL 256 elements incl. `0`; `field_id=2` `GF(2^16)` `0x1100B`/`g=0x0002`/`w=2`, `K=9..16`; `matrix_id=1` systematic Vandermonde `G = V*V_0^{-1}`, `alpha_0=0, alpha_i=g^{i-1}`, systematic rows `0..K-1 = I_K`), rejecting `catid/leopard` (`recovery_count <= original_count` breaks `K=10, N=1024`); enforce exact non-divisible byte padding `shard_bytes = w * ceil(logical_bytes / (K * w))`, `padding_bytes = K * shard_bytes - logical_bytes`, little-endian symbol packing, and deterministic zero tail padding/truncation.
+  - verification: `D-01`/`D-02`: exhaustive rank & decode check passes all `203,258` `K`-subsets through `K=5` plus randomized/boundary subsets for `K=6..10` across non-divisible `logical_bytes` matching cross-implementation codec-registry golden vectors byte-for-byte (`T0`).
 
-- [ ] [MESH-003] Verifiable Wide Dispersal (`HFMX` 236 B + `HFWR` 264 B), `32K`-Byte Shard Merkle Proofs & Honest CFT/BFT `EncodingCert`
+- [ ] [MESH-003] Verifiable Wide Dispersal (`HFMX` 236 B + Membership-Bound `HFWR` 264 B), `32*K`-Byte Shard Inclusion Proofs & `D-03-CFT`/`D-03-BFT` `EncodingCert`
   - layer: L6
   - depends_on: [MESH-002, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/dispersal/, include/harnessfs/mesh/dispersal/, tests/cpp/mesh/dispersal/, verify/gates/MESH-003.sh
   - oracle: verify/gates/MESH-003.sh
   - tier: T0
   - budget: loc<4600
-  - est_loc: 3200
-  - estimate_basis: HFMXFullV21 (236B) & HFWR (264B) codecs, 32K-byte shard Merkle proofs, CFT honest-encoder vs BFT >=f+1 validator EncodingCert & separate K+b withholding verification (~3200 non-blank LOC)
+  - est_loc: 3250
+  - estimate_basis: HFMXFullV21 (236B) & membership-bound HFWR (264B) codecs, 32*K-byte per-shard inclusion proofs, D-03-CFT honest-encoder vs D-03-BFT >=f+1 validator EncodingCert & K+b withholding verification (~3250 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-BLAKE3]
   - capability: [crypto-primitives, format-schema-v2, platform-di-ports]
-  - deliverables: Implement `HFMX` v2.1 (`236 B`) & wide `HFWR` v2.1 (`264 B` `u32` indices) dispersal (`specs/decentralized_k_of_2k_v21.md` §2 Layer II) with domain-separated `32K`-byte shard Merkle trees AND honest **`EncodingCert`** modes: CFT assumes non-malicious encoder (verifying bit-rot/corruption via Merkle proofs + post-decode `logical_content_root`, with optional full re-encode check), while BFT requires **`>= f + 1` distinct committee validator recomputation attestations** (guaranteeing `>= 1` honest validator verified the RS codeword!); explicitly enforce the separate storage-withholding bound (`s - b >= r`: exact-`K` detects 100% of tampered shares fail-closed without fabricating zeros; tolerating `b` withholding survivors requires `K + b` available shares, `V21-GRILL-R2-69..71`).
-  - verification: `D-03`/`D-04`/`D-05`: valid Merkle commitment over malformed codeword rejected by `>= f+1` BFT `EncodingCert`; single tampered share at exact `K` detected fail-closed; duplicate shard index rejected (`T0`).
+  - deliverables: Implement `HFMX` v2.1 (`236 B`) & wide `HFWR` v2.1 (`264 B` `u32` indices, with `layout_digest = BLAKE3("HFMX-LAYOUT-v2.1\0" || canonical_HFMX[0..236] || membership_root[32])` authenticating roster membership with zero wire growth, `V21-GRILL-R3-C10`) dispersal (`specs/decentralized_k_of_2k_v21.md` §2 Layer II) with **`32 * K`-byte per-shard Merkle inclusion proofs** (sibling path of depth `K` with positional level/index binding, `V21-GRILL-R3-C34`) AND profile-split **`EncodingCert`** modes (`V21-GRILL-R3-C05`): `D-03-CFT` (non-malicious encoder; detects bit-rot/corruption via inclusion proofs + post-decode `logical_content_root`), while `D-03-BFT` requires **`>= f + 1` distinct committee validator recomputation attestations**; enforce separate storage-withholding bound (`s - b >= r`: exact-`K` detects 100% of tampered shares fail-closed without fabricating zeros; tolerating `b` withholding survivors requires `K + b` shares).
+  - verification: `D-03-CFT`/`D-03-BFT`/`D-04`/`D-05`: bit-rot & wrong `membership_root` rejected in `D-03-CFT`; valid Merkle tree over malformed codeword rejected by `>= f+1` `D-03-BFT` `EncodingCert`; single tampered share at exact `K` detected fail-closed; duplicate shard index rejected (`T0`).
 
-- [ ] [MESH-004] Exact Rational Durability Tiering Engine (`sovereign-strict` `K=2..5`, `sovereign-control` `K=6..10` & `A_min = 2^K / K` Admission)
+- [ ] [MESH-004] Exact Padded-Allocation & Rational Durability Tiering Engine (`sovereign-strict` `K=2..5`, `sovereign-control` `K=6..10` & `A_min = 2^K / K`)
   - layer: L6
   - depends_on: [MESH-003, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/tiering/, include/harnessfs/mesh/tiering/, tests/cpp/mesh/tiering/, verify/gates/MESH-004.sh
   - oracle: verify/gates/MESH-004.sh
   - tier: T0
-  - budget: loc<4150
-  - est_loc: 2700
-  - estimate_basis: exact integer/rational A_min=2^K/K & mixed-profile p_max admission engine (downward display 5.45%/1.63%/0.49%), sovereign-strict/control/economical routing & reserve tests (~2700 non-blank LOC)
+  - budget: loc<4200
+  - est_loc: 2750
+  - estimate_basis: exact denominator-cleared u128 planning envelope 2*(1<<K)*S+3*K*E<=4*K*(S+E) + actual padded-stripe/metadata/staging/repair live capacity admission + sovereign-strict/control/economical routing (~2750 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS]
   - capability: [platform-di-ports]
-  - deliverables: Implement explicit durability policy routing (`specs/decentralized_k_of_2k_v21.md` §3): Tier-0 control/metadata/commit-DAG/keys + self-contained bootstrap envelope always protected by full `(K, 2^K)` MDS; Tier-1A `sovereign-strict` for `K=2..5` (`2.0x`/`2.667x`/`4.0x`/`6.4x`); Tier-1B `sovereign-control` default for `K=6..10` (strict Tier-0+source + `4+2` `1.5x` bulk); enforce **exact integer/rational capacity admission** (`2*(strict*(N/K) + econ*1.5) <= 2*total`, never rounded floats; safe downward display `p_max <= 5.45%` / `1.63%` / `0.49%`, `V21-GRILL-R2-67`) without ever claiming hierarchical EC or RaptorQ beats `2^K / K`.
-  - verification: Exact rational admission rejects over-budget strict claims at exact boundary (`5.46%` at `K=6` rejected while `5.45%` accepted); `D-16`/`D-18` verify fail-closed reserve exhaustion and `EIO`/`DATA_UNAVAILABLE` economical reporting (`T0`).
+  - deliverables: Implement explicit durability policy routing (`specs/decentralized_k_of_2k_v21.md` §3): Tier-0 control/metadata/commit-DAG/keys + self-contained bootstrap envelope always protected by full `(K, 2^K)` MDS; Tier-1A `sovereign-strict` for `K=2..5` (`2.0x`/`2.667x`/`4.0x`/`6.4x`); Tier-1B `sovereign-control` default for `K=6..10` (strict Tier-0+source + `4+2` `1.5x` bulk); enforce **exact denominator-cleared checked `u128` macro planning (`2 * (1ULL << K) * S + 3 * K * E <= 4 * K * (S + E)` for `<= 2.0x`, safe downward display `p_max <= 5.45%` / `1.63%` / `0.49%`)** AND **actual padded-stripe live capacity admission (`sum(N * shard_bytes_strict) + sum(6 * shard_bytes_4p2) + metadata + staging + repair_reserve <= total_usable_physical_bytes`)** (`V21-GRILL-R3-C28/C29`) without ever claiming hierarchical EC or RaptorQ beats `2^K / K`.
+  - verification: Checked `u128` planning rejects `5.46%` at `K=6` (`240,060 > 240,000`) while accepting `5.45%` (`239,950 <= 240,000`); live padded admission rejects 1-byte strict stripe exceeding physical budget (`64 B` physical at `K=6`); `D-16`/`D-18` verify reserve exhaustion and `EIO`/`DATA_UNAVAILABLE` reporting (`T0`).
 
-- [ ] [MESH-005] Certified Membership Roster, Deterministic `Θ(K)` Committee Sizing (`C_CFT = 2K-1` / `C_BFT = 3K-2`) & Activation Law
+- [ ] [MESH-005] Certified Membership Roster, Deterministic `Θ(K)` Committee Sizing (`C_CFT = 2K-1` / `C_BFT = 3K-2`) & Wide-Committee Activation Law
   - layer: L6
   - depends_on: [MESH-001, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/committee/, include/harnessfs/mesh/committee/, tests/cpp/mesh/committee/, verify/gates/MESH-005.sh
   - oracle: verify/gates/MESH-005.sh
   - tier: T0
-  - budget: loc<4200
-  - est_loc: 2850
-  - estimate_basis: permissioned Sybil-resistant roster, deterministic committee sizing C_CFT=2K-1 & C_BFT=3K-2, exact conservative quorum q=n-f, certified handoff rules & hypergeometric risk calculator (~2850 non-blank LOC)
+  - budget: loc<4250
+  - est_loc: 2900
+  - estimate_basis: permissioned Sybil-resistant roster, deterministic committee sizing C_CFT=2K-1 & C_BFT=3K-2, exact conservative quorum q=n-f, wide-committee entitlement gate & certified handoff rules (~2900 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT, EXT-BFT]
   - capability: [platform-di-ports, authority-scopes]
-  - deliverables: Implement certified failure-domain-isolated membership roster and deterministic `Θ(K)` committee selection (`C_CFT = 2K - 1` for Raft default, `C_BFT = 3K - 2` with conservative `q = n - f` for optional BFT under `F <= K - 1`); enforce strict certified reconfiguration activation (prior canonical authority MUST commit next committee + readiness proof; timers or VRFs alone NEVER activate a competing committee!); reject obsolete committee votes (`D-13`).
-  - verification: `D-13`: quorum intersection checked across all `K=2..10`; uncertified timer/VRF committee switch rejected; obsolete committee votes rejected post-activation (`T0`).
+  - deliverables: Implement certified failure-domain-isolated membership roster and deterministic `Θ(K)` committee selection (`C_CFT = 2K - 1` for Raft default, `C_BFT = 3K - 2` with conservative `q = n - f` for optional BFT under `F <= K - 1`); enforce BOTH signed storage admission AND separately versioned **wide-committee qualification & entitlement capabilities** (`PLT-018`) before activating any committee `> 3/5` voters (`V21-GRILL-R3-C35`); enforce strict certified reconfiguration activation via canonical `QuorumCertV21` (prior canonical authority commits next committee + readiness proof; timers or VRFs alone NEVER activate a competing committee!); reject obsolete committee votes (`D-13`).
+  - verification: `D-13`: quorum intersection checked across `K=2..10`; wide-committee activation without entitlement rejected; uncertified timer/VRF committee switch rejected; obsolete committee votes rejected post-activation (`T0`).
 
 - [ ] [MESH-006] Reviewed Dealerless `(K, 2^K)` DKG Integration, 1-Based Signer IDs & All-`N` Common-Transcript Verifier
   - layer: L6
@@ -157,33 +157,33 @@ Deliver the strongest mathematically achievable `K`-of-`2^K` decentralized resil
   - deliverables: Implement the optional BFT pacemaker with bounded exponential backoff, timeout certificates (TCs), and certified committee reconfiguration (finalizing reconfig block under old authority -> transferring verified checkpoint -> requiring new-committee readiness evidence -> activating at uniquely certified boundary -> rejecting obsolete configuration votes); wired into live binaries ONLY via optional `PLT-017` (`M-061`).
   - verification: Standalone BFT pacemaker harness (`T0`; live `hfsd` E2E in `PLT-017` & `MESH-016`): repeated crashed/Byzantine leaders & asymmetric network partitions recover liveness after GST without safety violations; obsolete-epoch votes rejected (`T0`).
 
-- [ ] [MESH-011] Three-State Sovereign Sealer (`HFSL` 312 B: `SEAL_PREPARED -> BOOTSTRAP_DURABLE -> SEALED`), `|W| = N` Receipts & Strict Reuse
+- [ ] [MESH-011] Four-State Sovereign Sealer (`HFSL` 312 B: `SEAL_PREPARED -> BOOTSTRAP_DURABLE -> SEAL_COMMITTED -> SEALED`), `SovereignSealCert` & Strict Reuse
   - layer: L6
   - depends_on: [MESH-003, MESH-004, MESH-005, MESH-007, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/seal/, include/harnessfs/mesh/seal/, tests/cpp/mesh/seal/, verify/gates/MESH-011.sh
   - oracle: verify/gates/MESH-011.sh
   - tier: T0
   - budget: loc<4750
-  - est_loc: 3450
-  - estimate_basis: HFSL (312B, unique magic) 3-state checkpoint sealer (SEAL_PREPARED->BOOTSTRAP_DURABLE->SEALED), strict 6-field receipt reuse validation, telemetry & crash-cutpoint harness (~3450 non-blank LOC)
+  - est_loc: 3500
+  - estimate_basis: HFSL (312B, unique magic) 4-state checkpoint sealer + all-N SovereignSealCert (QuorumCertV21) dissemination, strict 6-field receipt reuse validation, telemetry & crash-cutpoint harness (~3500 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-FROST]
   - capability: [platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement the continuous checkpoint sealer (`HFSL` v2.1, `312 B`, unique magic `'HFSL'`) enforcing the `|W| = N` dissemination law across three explicit committed states (`V21-GRILL-R2-25/93`): `SEAL_PREPARED` (all `N` distinct `HFWR` shard receipts collected) -> `BOOTSTRAP_DURABLE` (all `N` enrolled nodes durably acknowledge the self-contained bootstrap envelope!) -> `SEALED` (`SOVEREIGN_SEALED`); validate receipt reuse strictly on exact `(layout_digest, placement_epoch, signer_node_id, device_incarnation, signer_key_epoch, membership_root)` (`V21-GRILL-R2-94`); expose independent `COMMITTED` / `SOVEREIGN_SEALED` / `UNAVAILABLE` telemetry axes.
-  - verification: `D-06` standalone contract harness (`T0`; live `hfsd` E2E in `MESH-015`): missing Nth shard receipt OR missing Nth bootstrap ack NEVER advances `SEALED`; disk replacement/key rotation invalidates receipt reuse (`T0`).
+  - deliverables: Implement the continuous checkpoint sealer (`HFSL` v2.1, `312 B`, unique magic `'HFSL'`) enforcing the `|W| = N` dissemination law across **four explicit committed states** (`V21-GRILL-R3-C30`): `1=SEAL_PREPARED` (all `N` distinct `HFWR` shard receipts collected) -> `2=BOOTSTRAP_DURABLE` (all `N` enrolled nodes durably ack the self-contained bootstrap envelope) -> `3=SEAL_COMMITTED` (canonical authority commits `HFSL` and mints `SovereignSealCert` [`QuorumCertV21`]) -> **`4=SEALED` (`SOVEREIGN_SEALED`) ONLY after all `N` nodes durably persist `SovereignSealCert`** so any `K` survivors hold cryptographic proof that finalization committed; validate receipt reuse strictly on exact `(layout_digest, placement_epoch, signer_node_id, device_incarnation, signer_key_epoch, membership_root)`; expose independent `COMMITTED` / `SOVEREIGN_SEALED` / `UNAVAILABLE` telemetry axes.
+  - verification: `D-06` standalone contract harness (`T0`; live `hfsd` E2E in `MESH-015`): missing Nth shard receipt, missing Nth bootstrap ack, OR missing Nth `SovereignSealCert` ack NEVER advertises `SEALED`; disk replacement/key rotation invalidates receipt reuse (`T0`).
 
-- [ ] [MESH-012] Catastrophic `K`-of-`2^K` Island Reconstruction & `RECOVERY_FORK_ONLY` (`HFRC` 272 B) Local Bootstrap (Pure CFT-First)
+- [ ] [MESH-012] Catastrophic `K`-of-`2^K` Island Reconstruction & `RECOVERY_FORK_ONLY` (`HFRC` 402 B) Local Bootstrap (Pure CFT-First)
   - layer: L6
   - depends_on: [MESH-001, MESH-005, MESH-011, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/island/, include/harnessfs/mesh/island/, tests/cpp/mesh/island/, verify/gates/MESH-012.sh
   - oracle: verify/gates/MESH-012.sh
   - tier: T0
   - budget: loc<4750
-  - est_loc: 3350
-  - estimate_basis: R0..R5 catastrophic K-survivor ceremony, HFRC (272B unsigned body->fork_id), K=2 read-only fence, local Raft genesis over CertifiedAuthorityPort (0 BFT deps!) & dual-island harness (~3350 non-blank LOC)
+  - est_loc: 3400
+  - estimate_basis: R0..R5 catastrophic K-survivor ceremony, HFRC (338+sig_len=402B payload signing body||fork_id||participant_evidence_root), K=2 2->1 write fence, local Raft genesis over CertifiedAuthorityPort (0 BFT deps!) & dual-island harness (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-FROST, EXT-RAFT]
   - capability: [platform-di-ports, authority-scopes]
-  - deliverables: Implement the `R0..R5` catastrophic recovery ceremony (`specs/decentralized_k_of_2k_v21.md` §2 Layer V) consuming ONLY generic `CertifiedAuthorityPort` (`PLT-013`, **zero dependency on optional BFT `MESH-009/010`**!): discover `>= K` survivors via signed roster, select highest `SEALED` checkpoint, decode `K` verified shards per strict stripe (`COMPLETE|DEGRADED|UNAVAILABLE|UNVERIFIED`, returning `EIO`+`DATA_UNAVAILABLE` for missing economical blobs), threshold-sign `HFRC` v2.1 (`272 B` unsigned `RecoveryEpochBodyV2` -> deterministic unique `fork_id`, `RECOVERY_FORK_ONLY`), rotate local credentials/leases, bootstrap local `K`-node consensus (`floor(K/2)+1` Raft default; at `K=2`, losing a 2nd survivor enters explicit read-only/blocked state without weakening `2/2`!), and publish read-only `refs/heads/main` + writable `refs/recovery/<fork_id>/...` (forbidding canonical `main` writes and parent-extent GC).
-  - verification: `D-08`/`D-09`/`D-10`/`D-17` standalone multi-island harness (`T0`; live `hfsd` E2E in `MESH-015`): exact `K` survivors (`K=2..5`) reconstruct 100% strict data; two disjoint `K`-islands produce distinct `fork_id`s with `0` canonical `main` writes and `0` parent-extent GC; `K=2` 2nd-node loss fences read-only (`T0`).
+  - deliverables: Implement the `R0..R5` catastrophic recovery ceremony (`specs/decentralized_k_of_2k_v21.md` §2 Layer V) consuming ONLY generic `CertifiedAuthorityPort` (`PLT-013`, **zero dependency on optional BFT `MESH-009/010`**!): discover `>= K` survivors via signed roster, select highest `SEALED` checkpoint verifying `SovereignSealCert`, decode `K` verified shards per strict stripe (`COMPLETE|DEGRADED|UNAVAILABLE|UNVERIFIED`, returning `EIO`+`DATA_UNAVAILABLE` for missing economical blobs), threshold-sign `HFRC` v2.1 (`338 + sig_len` B = `402 B` payload / `418 B` framed for 64 B FROST sig; signing `body[0..272] || fork_id[32] || participant_evidence_root[32]` so evidence substitution invalidates the signature, `V21-GRILL-R3-C09/C14`), rotate local credentials/leases, bootstrap local `K`-node consensus (`floor(K/2)+1` Raft default; **at `K=2`, losing 1 of the 2 survivors (`2 -> 1`) immediately fences all writes** without weakening `2/2` quorum and allows only locally verifiable read-only access to complete stripes, `V21-GRILL-R3-C33`!), and publish read-only `refs/heads/main` + writable `refs/recovery/<fork_id>/...` (forbidding canonical `main` writes and parent-extent GC).
+  - verification: `D-08`/`D-09`/`D-10`/`D-17` standalone multi-island harness (`T0`; live `hfsd` E2E in `MESH-015`): exact `K` survivors (`K=2..5`) reconstruct 100% strict data; `participant_evidence_root` tampering invalidates FROST sig; two disjoint `K`-islands produce distinct `fork_id`s with `0` canonical `main` writes and `0` parent-extent GC; `K=2` `2->1` survivor loss fences writes cleanly (`T0`).
 
 - [ ] [MESH-013] Multi-Island Set-Union Reconciliation (`PLT-013` Neutral DTOs) & Path A / Path B Externally-Fenced Promotion
   - layer: L6
@@ -199,21 +199,21 @@ Deliver the strongest mathematically achievable `K`-of-`2^K` decentralized resil
   - deliverables: Implement partition-heal reconciliation via associative/commutative/idempotent verified object set-union (`O_merged = U O_i`), emitting ONLY **`PLT-013` neutral reconciliation DTOs** (`RecoveryHead`, `VerifiedImportClosure`, `ImportDisposition`, `MergeProposal` — zero `git` leaf import!) so the Forge layer merges & generates Conflict MRs cleanly; enforce strict Path A (original authority survives -> normal import/MR) vs Path B (original authority lost -> independently enforceable external credential fencing + signed recovery plan + fresh UUID/CA/keys + explicit `recovery-commit`) and persist a durable **`AuthorityResolution`** record consumed by `MESH-014` `R1`.
   - verification: `D-10`/`D-15`/`D-17` standalone harness (`T0`; live `hfsd` E2E in `MESH-015`): canonical `main` + two simultaneous recovery islands reconnect -> 100% verified lineages retained; Path B without enforceable external fencing fails closed (`T0`).
 
-- [ ] [MESH-014] Failure-Complete Nine-Stage CAS-Guarded `REHYDRATE` (`HFRE` 344 B) & Bidirectional `RESIZE` (`K <-> K±1`) Engine
+- [ ] [MESH-014] Predicate-Complete Nine-Stage CAS-Guarded `REHYDRATE` (`HFRE` 344 B) & Bidirectional `RESIZE` (`K <-> K±1`) Engine
   - layer: L6
   - depends_on: [MESH-008, MESH-011, MESH-012, MESH-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/mesh/resize/, include/harnessfs/mesh/resize/, tests/cpp/mesh/resize/, verify/gates/MESH-014.sh
   - oracle: verify/gates/MESH-014.sh
   - tier: T0
   - budget: loc<4750
-  - est_loc: 3350
-  - estimate_basis: HFRE (344B) CAS-guarded R0..R8 REHYDRATE (N-retained_count staging, mid-R5 node death, R6 storm cap, R4..R8 GC pins, R7..R8 power cut) + RESIZE_UP/RESIZE_DOWN crash matrix (~3350 non-blank LOC)
+  - est_loc: 3400
+  - estimate_basis: HFRE (344B) CAS-guarded R0..R8 REHYDRATE restoring all 4 mandatory predicates (N receipts at R5, delta replay S1 at R6, QuorumCertV21 cutover at R7, source preserved pre-R8) + migration-scoped enrollment grants + RESIZE crash matrix (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-FROST, EXT-RAFT]
   - capability: [durable-wal-engine, platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement `HFRE` v2.1 (`344 B`) CAS-guarded 9-stage `REHYDRATE` (`R0 RECOVERY_LOCAL` -> `R1 AUTHORITY_RESOLVED` [consuming `MESH-013` `AuthorityResolution`!] -> `R2 TARGET_ENROLLED` [persisting `retained_count >= K` and enrolling **`N - retained_count`** blank non-voter staging nodes] -> `R3 KEYS_READY` [fresh dealerless DKG + all `N` acks] -> `R4 BASE_PINNED` [`S_0` pin] -> `R5 REENCODING` [mid-`R5` node death fences failed node, enrolls replacement, reruns DKG & invalidates affected proofs!] -> `R6 CAUGHT_UP` [delta-journal cap + throttling + bounded authority-fenced `S_1`] -> `R7 AUTHORITY_ACTIVATED` [keeping `R7` distinct from `R8` on power cut & revalidating external fencing on every CAS] -> `R8 SOVEREIGN_SEALED`) plus explicit `R4..R8` `HFGP` v2.1 GC pins and separate `RESIZE_UP` / `RESIZE_DOWN` (`K -> K-1`) plans (`V21-GRILL-R2-14/76`).
-  - verification: `D-14` standalone crash-matrix harness (`T0`; live `hfsd` E2E in `MESH-015`): crashes at every boundary `R0..R8`, mid-`R5` staging-node death, `R6` write storm, `R7..R8` power cut, and `K -> K±1` prove `0` data loss and prior generation recoverability pre-`R7` (`T0`).
+  - deliverables: Implement `HFRE` v2.1 (`344 B`) CAS-guarded 9-stage `REHYDRATE` (`R0 RECOVERY_LOCAL` -> `R1 AUTHORITY_RESOLVED` [consuming `MESH-013` `AuthorityResolution`] -> `R2 TARGET_ENROLLED` [persisting `retained_count >= K` and enrolling **`N - retained_count`** blank non-voter staging nodes via migration-scoped enrollment grants integrated with `SEC-008` consumed-token records, `V21-GRILL-R3-C32`] -> `R3 KEYS_READY` [fresh dealerless DKG + all `N` acks] -> `R4 BASE_PINNED` [`S_0` pin] -> **`R5 REENCODING`** [**MUST collect all `N` verified `HFWR` receipts per strict stripe + `>= ((N-K)/K)*B` reserve**; mid-`R5` blank-node death atomically invalidates the failed node's grant, enrolls replacement, reruns DKG & invalidates affected proofs!] -> **`R6 CAUGHT_UP`** [**MUST durably replay delta journal through bounded authority-fenced final sequence `S_1`** under write-storm cap & throttling, binding `S_1` & target coverage into `migration_progress_root`] -> **`R7 AUTHORITY_ACTIVATED`** [**MUST commit verified `QuorumCertV21` authority-cutover cert** revalidating external fencing on every CAS] -> **`R8 SOVEREIGN_SEALED`** [**MUST complete 4-state `HFSL` + all-`N` `SovereignSealCert` dissemination**; **ZERO deletion of last verified source before `R8`**, `V21-GRILL-R3-C31`!]) plus explicit `R4..R8` `HFGP` v2.1 GC pins and separate `RESIZE_UP` / `RESIZE_DOWN` (`K -> K-1`) plans.
+  - verification: `D-14` standalone crash-matrix harness (`T0`; live `hfsd` E2E in `MESH-015`): crashes at every boundary `R0..R8`, mid-`R5` staging-node death + revoked grant reuse, `R6` write storm, `R7..R8` power cut, and `K -> K±1` prove `0` data loss and prior generation recoverability pre-`R8` (`T0`).
 
-- [ ] [MESH-015] Live CFT-First Distributed Catastrophic Recovery, Dual-Island & Signed `T2+` Scale Qualification Campaign (`D-01..D-18`)
+- [ ] [MESH-015] Live CFT-First Distributed Catastrophic Recovery, Dual-Island & Signed `T2+` Scale Qualification Campaign (`D-01..D-18`, `D-03-CFT`)
   - layer: L6
   - depends_on: [MESH-013, MESH-014, plt#PLT-000, plt#PLT-013, plt#PLT-014, plt#PLT-015, plt#PLT-016, plt#PLT-018]
   - owned_paths: tests/w6/mesh/, verify/gates/MESH-015.sh
@@ -221,29 +221,29 @@ Deliver the strongest mathematically achievable `K`-of-`2^K` decentralized resil
   - tier: T2
   - budget: loc<4800
   - est_loc: 3450
-  - estimate_basis: live PLT-016 CFT hfsd+hfs D-01..D-18 catastrophic recovery campaign (K=2..5 physical + K=6..10 signed qualification_profiles.json & PLT-018 edition-gate checks, exit-77 guard) (~3450 non-blank LOC)
+  - estimate_basis: live PLT-016 CFT hfsd+hfs D-01..D-18 (D-03-CFT) catastrophic recovery campaign (K=2..5 physical + K=6..10 signed M-055 qualification_profiles.json & PLT-018 continuity/expansion checks, exit-77 guard) (~3450 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-FROST, EXT-RAFT, B3-V33]
   - capability: [cluster-test-harness, hfsd-binary-composition, unified-operator-cli]
-  - deliverables: Execute complete CFT-first `D-01..D-18` adversarial suite against **live `PLT-016` binaries (`hfsd` + `hfs`, zero optional BFT dependency!)**: real multi-node `K=2 (N=4)`, `K=3 (N=8)`, `K=4 (N=16)`, and `K=5 (N=32)` catastrophic node destruction + exact-`K` reconstruction + simultaneous dual-island forks + partition heal + Conflict MR convergence + 9-stage `REHYDRATE` back to `SEALED`; verify `PLT-018` signed edition admission (rejecting unauthorized 5th-node mutations with zero research bypass); evaluate `K=6..10` `sovereign-control` mixed-profile & algorithmic scaling against signed `compatibility/w6/qualification_profiles.json` (exiting `77` outside qualified lab, never `0`).
-  - verification: All CFT `D-01..D-18` checks & all 13 `model/w6/` formal invariants pass on live `PLT-016` binaries with `0` canonical double-authorizations, `0` silent data discard, and `0` undetected corrupt shards (`T2`/`T2+`).
+  - deliverables: Execute complete CFT-first `D-01..D-18` (`D-03-CFT`) adversarial suite against **live `PLT-016` binaries (`hfsd` + `hfs`, zero optional BFT dependency!)**: real multi-node `K=2 (N=4)`, `K=3 (N=8)`, `K=4 (N=16)`, and `K=5 (N=32)` catastrophic node destruction + exact-`K` reconstruction + simultaneous dual-island forks + partition heal + Conflict MR convergence + 9-stage `REHYDRATE` back to `SEALED`; verify `PLT-018` net-expansion vs continuity enforcement (rejecting unauthorized 5th-node expansion while permitting continuity writes/replacement/recovery on expired entitlement!); evaluate `K=6..10` `sovereign-control` mixed-profile & algorithmic scaling against `M-055`'s frozen `compatibility/w6/qualification_profiles.json` (exiting `77` outside qualified lab, never `0`).
+  - verification: All CFT `D-01..D-18` (`D-03-CFT`) checks & all 13 `model/w6/` formal invariants pass on live `PLT-016` binaries with `0` canonical double-authorizations, `0` silent data discard, and `0` undetected corrupt shards (`T2`/`T2+`).
 
-- [ ] [MESH-016] [Optional BFT Profile] Live Byzantine Authority (`kByzantineAuthorityFeature`), `>= f+1` `EncodingCert` & Post-Recovery BFT Qualification Suite
+- [ ] [MESH-016] [Optional BFT Profile] Live Byzantine Authority (`kByzantineAuthorityFeature`), `D-03-BFT` `EncodingCert` & `T2`/`T2+` BFT Qualification Suite
   - layer: L6
   - depends_on: [MESH-010, MESH-015, plt#PLT-000, plt#PLT-013, plt#PLT-014, plt#PLT-015, plt#PLT-017]
   - owned_paths: tests/w6/mesh_bft/, verify/gates/MESH-016.sh
   - oracle: verify/gates/MESH-016.sh
   - tier: T2
-  - budget: loc<3600
-  - est_loc: 2400
-  - estimate_basis: live PLT-017 BFT hfsd fault campaign verifying HotStuff/Simplex f-Byzantine safety, >=f+1 validator EncodingCert, BFT_QC HFGP v2.1, pacemaker view-change & K=4 f=1 post-recovery BFT (~2400 non-blank LOC)
+  - budget: loc<3650
+  - est_loc: 2450
+  - estimate_basis: live PLT-017 BFT hfsd fault campaign splitting T2 (4-node physical K=4 f=1 post-recovery BFT) vs T2+ (10-voter C_BFT=10 / 16-node cluster) with distinct mandatory receipts + D-03-BFT EncodingCert (~2450 non-blank LOC)
   - canon: [HFS-SPEC, EXT-BFT, EXT-MDS, EXT-FROST, B3-V33]
   - capability: [cluster-test-harness, hfsd-binary-composition, authority-scopes]
-  - deliverables: Execute live adversarial Byzantine qualification against **`PLT-017` BFT-harvested `hfsd` binaries** (strictly outside CFT `M-060`, gated by `M-061`!): inject `f` equivocating/stalling committee nodes (`C_BFT = 3K-2`), malicious non-codeword encoder defeated by `>= f+1` validator `EncodingCert`, `K + b` withholding recovery vs fail-closed exact-`K` tamper detection, `QuorumCertV21` (`BFT_QC`) `HFGP` v2.1 GC verification, pacemaker recovery post-GST, and `K=4` post-recovery `f=1` BFT island liveness (`V21-GRILL-R2-02/03`).
-  - verification: Live `PLT-017` BFT fault suite achieves 100% safety/liveness post-GST with `0` conflicting commits and `0` accepted non-codeword commits (`T2`).
+  - deliverables: Execute live adversarial Byzantine qualification against **post-`M-060` `PLT-017` BFT-harvested `hfsd` binaries** (gated by `M-061`!), explicitly separating **`T2` (4-node physical)** tests (`K=4` 4-survivor `f=1` post-recovery BFT island, `D-03-BFT` `>= f+1` validator `EncodingCert`, `K+b` withholding vs exact-`K` fail-closed tamper detection, `QuorumCertV21` `BFT_QC` `HFGP` v2.1, pacemaker recovery post-GST) from **`T2+` (10-voter `C_BFT=10` / 16-node physical cluster)** scale qualification with distinct mandatory receipts in `M-055`'s `compatibility/w6/qualification_profiles.json` (`V21-GRILL-R3-C05/C08`, exiting `77` outside qualified lab).
+  - verification: Live `PLT-017` BFT fault suite achieves 100% safety/liveness post-GST with `0` conflicting commits, `0` accepted non-codeword commits (`D-03-BFT`), and separate signed `T2` & `T2+` receipts (`T2`/`T2+`).
 
 ## Decisions
 
-- DECIDE recovery_authority_class=recovery_fork_only_separate_register because `2^K >= 2K` proves arbitrary `K`-of-`2^K` canonical write consensus violates CAP/quorum intersection (`C2-D16`); confining `HFRC` v2.1 (`272 B` unsigned body -> unique `fork_id`) to `refs/recovery/<fork_id>/...` changes the write register so disjoint islands never corrupt `main` and converge cleanly via DAG set-union + `PLT-013` neutral DTOs + 3-way Merkle merge (`C2-D08`).
-- DECIDE wide_mds_coding=systematic_gf256_all256_and_gf65536_with_honest_cft_bft_encoding_cert because `catid/leopard` forbids `recovery_count > original_count`, RFC 5510's 255-point GF256 misses `N=256`, non-divisible `logical_bytes` requires exact `w*ceil(L/(K*w))` padding (`HFMX` 236 B + `HFWR` 264 B), and BFT malformed-codeword defense requires `>= f+1` distinct validator recomputations (explicitly separated from CFT non-malicious encoder assumptions and `K+b` withholding bounds).
-- DECIDE durability_tiering_and_sealing=three_state_hfsl_312b_plus_exact_rational_p_max because universal any-`K` recovery requires `|W| = N` durable shard receipts AND `N` durable bootstrap-envelope acks (`SEAL_PREPARED -> BOOTSTRAP_DURABLE -> SEALED`, unique magic `'HFSL'`), and `2^K / K` cut-set amplification requires exact integer/rational admission (`K=2..5` strict vs `K=6..10` sovereign-control with downward-rounded display `5.45%`/`1.63%`/`0.49%`).
-- DECIDE cft_first_bft_decoupling=zero_bft_ancestry_in_m060_separate_plt017_mesh016_m061 because default permissioned deployments run Raft `C_CFT = 2K-1` (`M-060`, 96 items = 54 v2.0 + 42 CFT Wave-6, **0 BFT ancestry!**), while optional BFT (`MESH-009/010` -> `PLT-017` -> `MESH-016` -> `M-061`, +5 items = 101 total) ships and qualifies independently without blocking CFT release (`C2-D06`, `V21-GRILL-R2-01..03`).
+- DECIDE recovery_authority_class=recovery_fork_only_separate_register because `2^K >= 2K` proves arbitrary `K`-of-`2^K` canonical write consensus violates CAP/quorum intersection (`C2-D16`); confining `HFRC` v2.1 (`338 + sig_len` B = `402 B` payload, signing `body || fork_id || participant_evidence_root`) to `refs/recovery/<fork_id>/...` changes the write register so disjoint islands never corrupt `main` and converge cleanly via DAG set-union + `PLT-013` neutral DTOs + 3-way Merkle merge (`C2-D08`).
+- DECIDE wide_mds_coding=frozen_codec_registry_gf256_gf65536_with_profile_split_d03 because `catid/leopard` forbids `recovery_count > original_count`, RFC 5510's 255-point GF256 misses `N=256`, non-divisible `logical_bytes` requires exact `w*ceil(L/(K*w))` padding (`HFMX` 236 B + membership-bound `HFWR` 264 B), and splitting `D-03-CFT` vs `D-03-BFT` (`>= f+1` validator recomputation) keeps CFT and BFT acceptance matrices cleanly decoupled.
+- DECIDE durability_tiering_and_sealing=four_state_hfsl_312b_plus_padded_admission_and_u128_planning because universal any-`K` recovery requires `|W| = N` durable shard receipts, `N` bootstrap-envelope acks, AND all-`N` `SovereignSealCert` dissemination (`SEAL_PREPARED -> BOOTSTRAP_DURABLE -> SEAL_COMMITTED -> SEALED`, unique magic `'HFSL'`), and `2^K / K` cut-set amplification requires exact checked-`u128` planning (`2*(1ULL<<K)*S + 3*K*E <= 4*K*(S+E)`, safe downward display `5.45%`/`1.63%`/`0.49%`) plus actual padded-stripe physical admission.
+- DECIDE cft_first_bft_decoupling=zero_bft_ancestry_in_m060_post_m060_plt017_mesh016_m061 because default permissioned deployments run Raft `C_CFT = 2K-1` (`M-060`, 96 items = 54 v2.0 + 42 CFT Wave-6, **0 BFT ancestry!**), while optional BFT (`MESH-009/010` -> `PLT-017` [post-`M-060` via `PLT-016`'s non-`DEFER` factory hook] -> `MESH-016` -> `M-061`, +5 items = 101 total) ships and qualifies independently without blocking CFT release (`C2-D06`, `V21-GRILL-R3-C06/C50`).
