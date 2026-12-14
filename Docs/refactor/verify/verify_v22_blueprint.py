@@ -360,14 +360,17 @@ def main() -> int:
             errors.append(f"unexpected edits in baseline product paths: {out_diff.splitlines()}")
 
         rc_py, _, err_py = run_cmd([PYTHON_BIN, "-m", "unittest", "tests/test_hfs_plan.py"], repo_root, timeout=120)
-        py_ok = (rc_py == 0)
+        m_py = re.search(r"Ran\s+(\d+)\s+tests?", err_py)
+        py_tests_passed = int(m_py.group(1)) if m_py else 0
+        py_ok = (rc_py == 0 and py_tests_passed >= 23)
         checks["baseline_python_hfs_plan"] = {
             "passed": py_ok,
             "exit_code": rc_py,
+            "tests_passed": py_tests_passed,
             "summary": err_py.strip().splitlines()[-1] if err_py.strip() else "",
         }
         if not py_ok:
-            errors.append("baseline test_hfs_plan.py failed")
+            errors.append(f"baseline test_hfs_plan.py failed (rc={rc_py}, tests_passed={py_tests_passed})")
 
         rust_crates = [
             "model/core", "model/namespace", "model/publication", "model/replay", "model/session",
@@ -831,6 +834,64 @@ def main() -> int:
                 cli_smoke["malformed_request_json_fails_closed"] = ok_b1
                 if not ok_b1:
                     adv_errs.append(f"CLI smoke malformed --request-json failed to exit 2 with E_INVALID_INPUT (rc={rc_b1})")
+
+                # Post-blind-review Codex findings CLI smoke tests:
+                req_mc = pathlib.Path(td_cli) / "mc_77774.json"
+                req_mc.write_text(
+                    json.dumps({
+                        "edition": "enterprise",
+                        "storage_nodes": 32,
+                        "workload": "mixed",
+                        "rack_occupancy": [7, 7, 7, 7, 4],
+                        "required_rack_failures": 1,
+                        "requested_dimensions": 2,
+                        "requested_axis_parity": 1,
+                        "requested_max_axis_width": 4,
+                    }),
+                    encoding="utf-8",
+                )
+                rc_mc, out_mc, _ = run_cmd(
+                    [PYTHON_BIN, str(advisor_py), "--query", "--request-json", str(req_mc), "--json", "--truth-json", str(advisor_json)],
+                    repo_root,
+                    timeout=60,
+                )
+                ok_mc = False
+                if rc_mc == 2:
+                    try:
+                        mc_j = json.loads(out_mc)
+                        ok_mc = (mc_j.get("status") == "REJECTED" and any(r.get("code") == "E_DOMAIN_OVERLOAD" for r in mc_j.get("rejections", [])))
+                    except Exception:
+                        ok_mc = False
+                cli_smoke["multicell_77774_rejects_2x4x4_r5"] = ok_mc
+                if not ok_mc:
+                    adv_errs.append(f"CLI smoke multi-cell [7,7,7,7,4] 2x(4x4) R5 failed to reject E_DOMAIN_OVERLOAD (rc={rc_mc})")
+
+                req_sb = pathlib.Path(td_cli) / "switch_str_bool.json"
+                req_sb.write_text(
+                    json.dumps({
+                        "from_sides": [8], "from_parities": [1],
+                        "to_sides": [8], "to_parities": [2],
+                        "logical_bytes": 4 * 1024 * 1024,
+                        "all_six_stripe_proofs_certified": "false",
+                        "requested_fast_path": "APPEND_Q",
+                    }),
+                    encoding="utf-8",
+                )
+                rc_sb, out_sb, _ = run_cmd(
+                    [PYTHON_BIN, str(advisor_py), "--plan-switch", "--request-json", str(req_sb), "--json", "--truth-json", str(advisor_json)],
+                    repo_root,
+                    timeout=60,
+                )
+                ok_sb = False
+                if rc_sb == 2:
+                    try:
+                        sb_j = json.loads(out_sb)
+                        ok_sb = (sb_j.get("status") == "REJECTED" and any(r.get("code") == "E_INVALID_INPUT" for r in sb_j.get("rejections", [])))
+                    except Exception:
+                        ok_sb = False
+                cli_smoke["switch_string_bool_fails_closed"] = ok_sb
+                if not ok_sb:
+                    adv_errs.append(f"CLI smoke string-valued proof bool failed to exit 2 with E_INVALID_INPUT (rc={rc_sb})")
 
             rc_s1, out_s1, err_s1 = run_cmd(
                 [

@@ -397,7 +397,7 @@ def check_signed_qualification(
             p_par = tuple(prof.get("parities", []))
             p_cells = int(prof.get("max_qualified_cells", 1))
             p_dom = str(prof.get("domain_layout", "any"))
-            p_fault = bool(prof.get("fault_cells_verified", False))
+            p_fault = prof.get("fault_cells_verified", False) is True
             if (
                 canonical_geom_key(p_sides, p_par) == ckey
                 and int(prof.get("shard_bytes", 0)) == shard_bytes
@@ -704,6 +704,204 @@ def _trim_spares_waterlevel(occ_pos: List[int], spares: int) -> List[int]:
     return [v for v in active if v > 0]
 
 
+def _can_pack_multicell_exact(
+    items_desc: List[int],
+    cells: int,
+    num_slices: int,
+    slice_cap: int,
+    max_slices_per_cell: int,
+) -> bool:
+    """100% sound constructive verifier for placing `items_desc` into `cells` x `num_slices` bins of capacity `slice_cap`,
+    allowing each domain to occupy at most `max_slices_per_cell` (1 or 2) slices per cell.
+    Returns True ONLY when an explicit valid assignment is constructed; fails closed otherwise.
+    """
+    if not items_desc:
+        return True
+    if max_slices_per_cell < 1 or cells < 1 or num_slices < 1 or slice_cap < 1:
+        return False
+    if items_desc[0] > cells * max_slices_per_cell * slice_cap:
+        return False
+    if sum(items_desc) > cells * num_slices * slice_cap:
+        return False
+    if cells == 1 and max_slices_per_cell == 1:
+        return _can_pack_no_split(items_desc, num_slices, slice_cap)
+
+    def _take_from_cell(cell_bins: List[int], need: int) -> Optional[List[Tuple[int, int]]]:
+        """Try to allocate `need` inside one cell using <= max_slices_per_cell bins; returns [(bin_idx, take), ...]."""
+        if need <= 0:
+            return []
+        if max_slices_per_cell == 1:
+            # Best-fit single bin
+            best_i = -1
+            best_rem = slice_cap + 1
+            for i, rc in enumerate(cell_bins):
+                if rc >= need and rc < best_rem:
+                    best_rem = rc
+                    best_i = i
+            return [(best_i, need)] if best_i >= 0 else None
+        # max_slices_per_cell == 2: prefer exact single bin, else two largest bins covering `need`
+        best_i = -1
+        best_rem = slice_cap + 1
+        for i, rc in enumerate(cell_bins):
+            if rc >= need and rc < best_rem:
+                best_rem = rc
+                best_i = i
+        if best_i >= 0:
+            return [(best_i, need)]
+        ranked = sorted(((rc, i) for i, rc in enumerate(cell_bins) if rc > 0), reverse=True)
+        if len(ranked) < 2 or ranked[0][0] + ranked[1][0] < need:
+            return None
+        t0 = min(need, ranked[0][0])
+        t1 = need - t0
+        return [(ranked[0][1], t0), (ranked[1][1], t1)]
+
+    def _cell_max_take(cell_bins: List[int]) -> int:
+        if max_slices_per_cell == 1:
+            return max(cell_bins) if cell_bins else 0
+        top1 = top2 = 0
+        for rc in cell_bins:
+            if rc >= top1:
+                top2 = top1
+                top1 = rc
+            elif rc > top2:
+                top2 = rc
+        return top1 + top2
+
+    def _try_greedy(balanced: bool) -> bool:
+        rem = [[slice_cap] * num_slices for _ in range(cells)]
+        for sz in items_desc:
+            need = sz
+            order = sorted(range(cells), key=lambda m: (_cell_max_take(rem[m]), sum(rem[m])), reverse=True)
+            if balanced:
+                active_cells = [m for m in order if _cell_max_take(rem[m]) > 0]
+                for idx_c, m in enumerate(active_cells):
+                    if need <= 0:
+                        break
+                    cap_m = _cell_max_take(rem[m])
+                    rem_after = sum(_cell_max_take(rem[m2]) for m2 in active_cells[idx_c + 1 :])
+                    min_here = max(0, need - rem_after)
+                    share = ceil_div(need, len(active_cells) - idx_c)
+                    take = min(cap_m, max(min_here, share), need)
+                    if take <= 0:
+                        continue
+                    plan = _take_from_cell(rem[m], take)
+                    if plan is None:
+                        return False
+                    for bi, amt in plan:
+                        rem[m][bi] -= amt
+                    need -= take
+            else:
+                for m in order:
+                    if need <= 0:
+                        break
+                    cap_m = _cell_max_take(rem[m])
+                    take = min(cap_m, need)
+                    if take <= 0:
+                        continue
+                    plan = _take_from_cell(rem[m], take)
+                    if plan is None:
+                        return False
+                    for bi, amt in plan:
+                        rem[m][bi] -= amt
+                    need -= take
+            if need != 0:
+                return False
+        return True
+
+    if _try_greedy(True) or _try_greedy(False):
+        return True
+
+    # Phase 2: Exact bounded DFS backtracking with cell-state & bin-capacity symmetry pruning (fails closed on budget)
+    rem = [[slice_cap] * num_slices for _ in range(cells)]
+    steps = [0]
+    n_items = len(items_desc)
+
+    def place_item_across_cells(item_idx: int, cell_idx: int, need: int) -> bool:
+        steps[0] += 1
+        if steps[0] > 200000:
+            return False
+        if need == 0:
+            return dfs_item(item_idx + 1)
+        if cell_idx == cells:
+            return False
+        # Prune using remaining cell capacities
+        max_rem_total = 0
+        for m in range(cell_idx, cells):
+            max_rem_total += _cell_max_take(rem[m])
+        if max_rem_total < need:
+            return False
+
+        cap_here = _cell_max_take(rem[cell_idx])
+        max_after = max_rem_total - cap_here
+        lo = max(0, need - max_after)
+        hi = min(need, cap_here)
+
+        # Try largest feasible allocation in cell_idx first down to lo
+        bins_m = rem[cell_idx]
+        if max_slices_per_cell == 1:
+            # Try distinct bin capacities in bins_m
+            for take in range(hi, lo - 1, -1):
+                if take == 0:
+                    if place_item_across_cells(item_idx, cell_idx + 1, need):
+                        return True
+                    continue
+                seen_rc: set = set()
+                for b in range(num_slices):
+                    rc = bins_m[b]
+                    if rc >= take and rc not in seen_rc:
+                        seen_rc.add(rc)
+                        bins_m[b] -= take
+                        if place_item_across_cells(item_idx, cell_idx + 1, need - take):
+                            return True
+                        bins_m[b] += take
+        else:
+            # max_slices_per_cell == 2: allocate `take` in 1 bin or 2 bins
+            for take in range(hi, lo - 1, -1):
+                if take == 0:
+                    if place_item_across_cells(item_idx, cell_idx + 1, need):
+                        return True
+                    continue
+                # 1-bin placements
+                seen_rc1: set = set()
+                for b in range(num_slices):
+                    rc = bins_m[b]
+                    if rc >= take and rc not in seen_rc1:
+                        seen_rc1.add(rc)
+                        bins_m[b] -= take
+                        if place_item_across_cells(item_idx, cell_idx + 1, need - take):
+                            return True
+                        bins_m[b] += take
+                # 2-bin placements (split take = a + (take - a) across distinct bins b1 < b2)
+                seen_pairs: set = set()
+                for b1 in range(num_slices):
+                    if bins_m[b1] <= 0:
+                        continue
+                    for b2 in range(b1 + 1, num_slices):
+                        if bins_m[b2] <= 0 or bins_m[b1] + bins_m[b2] < take:
+                            continue
+                        pair_sig = (min(bins_m[b1], bins_m[b2]), max(bins_m[b1], bins_m[b2]))
+                        if pair_sig in seen_pairs:
+                            continue
+                        seen_pairs.add(pair_sig)
+                        a = min(take, bins_m[b1])
+                        b_amt = take - a
+                        if b_amt > 0 and b_amt <= bins_m[b2]:
+                            bins_m[b1] -= a
+                            bins_m[b2] -= b_amt
+                            if place_item_across_cells(item_idx, cell_idx + 1, need - take):
+                                return True
+                            bins_m[b1] += a
+                            bins_m[b2] += b_amt
+        return False
+
+    def dfs_item(item_idx: int) -> bool:
+        if item_idx == n_items:
+            return True
+        return place_item_across_cells(item_idx, 0, items_desc[item_idx])
+
+    return dfs_item(0)
+
+
 def _evaluate_axis_actual_occupancy(
     occ: List[int],
     s_ax: int,
@@ -713,84 +911,43 @@ def _evaluate_axis_actual_occupancy(
     cells: int,
     spare_nodes: int,
 ) -> Tuple[bool, int, Any]:
-    """Exact sound evaluation of actual occupancy across single-cell (bin-packed!) and multi-cell/spare topologies."""
+    """100% sound constructive evaluation of actual occupancy across single-cell AND multi-cell/spare topologies."""
     occ_pos = sorted([v for v in occ if v > 0], reverse=True)
     nodes_per_slice = max(1, cell_nodes // s_ax)
 
-    # Trim spares from active fleet via optimal water-leveling, then project worst-case cell occupancy
+    # Trim spares from active fleet via optimal water-leveling
     active_occ = _trim_spares_waterlevel(occ_pos, spare_nodes) if spare_nodes > 0 else occ_pos
-    if cells > 1:
-        # Balanced round-robin across M cells: domain j holds at most ceil_div(active_occ[j], cells) nodes in a cell,
-        # bounded by cell_nodes total per cell!
-        per_cell = [ceil_div(c, cells) for c in active_occ]
-        # Check whether balanced per-cell distribution is strictly uniform (sum(per_cell) == cell_nodes)
-        per_cell_exact = (sum(per_cell) == cell_nodes)
-    else:
-        per_cell = active_occ
-        per_cell_exact = (sum(per_cell) == cell_nodes)
+    per_cell_proj = [ceil_div(c, cells) for c in active_occ] if cells > 1 else active_occ
 
     if f <= 0:
-        return True, 0, per_cell
+        return True, 0, per_cell_proj
     if f > len(occ_pos):
-        return False, s_ax, per_cell
+        return False, s_ax, per_cell_proj
 
-    # Lower bound from total nodes lost in f largest domains
-    if per_cell_exact:
-        # Exact bin-packing theorems for p_ax in {1, 2} (V22-GRILL-R3-02!):
-        if p_ax == 1:
-            if f >= 2:
-                # 2+ domains in <= 1 slice impossible whenever s_ax >= 2 and >= 2 occupied domains
-                return False, min(s_ax, max(2, ceil_div(sum(per_cell[:f]), nodes_per_slice))), per_cell
-            # f == 1, p_ax == 1: survivable IFF exact no-split bin packing into s_ax bins of size nodes_per_slice exists!
-            ok_pack = _can_pack_no_split(per_cell, s_ax, nodes_per_slice)
-            return ok_pack, (1 if ok_pack else max(2, ceil_div(per_cell[0], nodes_per_slice))), per_cell
-        else:
-            # p_ax == 2 (RAID-6)
-            if f == 1:
-                # Every domain must touch <= 2 slices -> necessary: max(per_cell) <= 2*nodes_per_slice;
-                # Check if packing with <= 2-slice split is feasible (split items > nodes_per_slice into <=2 pieces <= cap)
-                if per_cell[0] > 2 * nodes_per_slice:
-                    return False, min(s_ax, ceil_div(per_cell[0], nodes_per_slice)), per_cell
-                # Every item <= 2*cap can be split into 2 pieces <= cap; greedy sequential bin fill splits each item into at most 2 bins
-                # EXCEPT if an item of size c > cap hits a bin with tiny remaining space < c - cap.
-                # Sorting items with size > cap first (placed into fresh adjacent bin pairs) guarantees <= 2 bins per item!
-                # Wait: verify exact bound: items with size == 2*cap take 2 full bins; items in (cap, 2*cap) take 1 full bin + 1 partial.
-                # Always achievable when sum(per_cell) == s_ax * cap and max(per_cell) <= 2 * cap? Let's verify:
-                # Fill bins greedily placing largest items first: if item > cap, put `cap` in an empty bin and `item - cap` in a bin;
-                # if item <= cap, put up to `rc` in current partially filled bin and remainder in next bin -> ALWAYS touches <= 2 bins!
-                return True, min(2, max(1, ceil_div(per_cell[0], nodes_per_slice))), per_cell
-            elif f == 2:
-                if s_ax <= 2:
-                    return True, s_ax, per_cell
-                # Proven theorem (V22-GRILL-R3-02): for s_ax >= 3, |S(u) U S(v)| <= 2 for all pairs u != v
-                # holds IFF every domain touches <= 1 slice -> exact no-split bin packing into s_ax bins of cap!
-                ok_pack = _can_pack_no_split(per_cell, s_ax, nodes_per_slice)
-                return ok_pack, (2 if ok_pack else min(s_ax, max(3, ceil_div(sum(per_cell[:2]), nodes_per_slice)))), per_cell
-            else:
-                # f >= 3, p_ax == 2: impossible whenever s_ax >= 3 and len(per_cell) >= 3
-                if s_ax <= 2:
-                    return True, s_ax, per_cell
-                return False, min(s_ax, max(3, ceil_div(sum(per_cell[:f]), nodes_per_slice))), per_cell
+    if p_ax == 1:
+        if f >= 2:
+            if s_ax >= 2 and len(active_occ) >= 2:
+                return False, min(s_ax, max(2, ceil_div(sum(per_cell_proj[:f]), nodes_per_slice))), per_cell_proj
+            return True, min(s_ax, f), per_cell_proj
+        # f == 1, p_ax == 1: each domain may touch AT MOST 1 slice in every cell!
+        ok_pack = _can_pack_multicell_exact(active_occ, cells, s_ax, nodes_per_slice, max_slices_per_cell=1)
+        return ok_pack, (1 if ok_pack else min(s_ax, max(2, ceil_div(per_cell_proj[0], nodes_per_slice)))), per_cell_proj
     else:
-        # Non-exact multi-cell (ceil_div sum > cell_nodes): sound pigeonhole worst-case cell concentration check
-        # Each cell can concentrate at most min(cell_nodes, sum(per_cell[:f])) nodes from f largest domains,
-        # spanning at least ceil_div(lost_nodes, nodes_per_slice) slices; plus if max per-cell domain > p_ax*nodes_per_slice fail!
-        lost_nodes = min(cell_nodes, sum(per_cell[:f]))
-        # Tight lower bound on slices touched by f domains in a worst-case cell
-        min_slices_each = sum(ceil_div(c, nodes_per_slice) for c in per_cell[:f])
-        # If multiple domains share a slice (when c < nodes_per_slice), worst case is ceil_div(lost_nodes, nodes_per_slice)
-        # unless packing forces splitting (check when f==1 or p_ax==1):
-        if p_ax == 1 and f == 1:
-            survives = per_cell[0] <= nodes_per_slice
-            return survives, (1 if survives else ceil_div(per_cell[0], nodes_per_slice)), per_cell
-        lost_slices = min(s_ax, max(ceil_div(lost_nodes, nodes_per_slice), ceil_div(per_cell[0], nodes_per_slice)))
-        if p_ax == 1 and f >= 2 and s_ax >= 2:
-            return False, min(s_ax, max(2, lost_slices)), per_cell
-        if p_ax == 2 and f >= 3 and s_ax >= 3:
-            return False, min(s_ax, max(3, lost_slices)), per_cell
-        if p_ax == 2 and f == 2 and s_ax >= 3 and per_cell[0] > nodes_per_slice:
-            return False, min(s_ax, max(3, min_slices_each)), per_cell
-        return (lost_slices <= p_ax), lost_slices, per_cell
+        # p_ax == 2 (RAID-6)
+        if f == 1:
+            # Each domain may touch AT MOST 2 slices in every cell!
+            ok_pack = _can_pack_multicell_exact(active_occ, cells, s_ax, nodes_per_slice, max_slices_per_cell=2)
+            return ok_pack, (min(2, max(1, ceil_div(per_cell_proj[0], nodes_per_slice))) if ok_pack else min(s_ax, max(3, ceil_div(per_cell_proj[0], nodes_per_slice)))), per_cell_proj
+        elif f == 2:
+            if s_ax <= 2:
+                return True, s_ax, per_cell_proj
+            # Proven theorem: for s_ax >= 3, |S(u) U S(v)| <= 2 in every cell holds IFF every domain touches <= 1 slice per cell!
+            ok_pack = _can_pack_multicell_exact(active_occ, cells, s_ax, nodes_per_slice, max_slices_per_cell=1)
+            return ok_pack, (2 if ok_pack else min(s_ax, max(3, ceil_div(sum(per_cell_proj[:2]), nodes_per_slice)))), per_cell_proj
+        else:
+            if s_ax <= 2:
+                return True, s_ax, per_cell_proj
+            return False, min(s_ax, max(3, ceil_div(sum(per_cell_proj[:f]), nodes_per_slice))), per_cell_proj
 
 
 def check_domain_survival(
@@ -1082,15 +1239,30 @@ def query_advisor(req: Dict[str, Any], truth_json_sha256: str = "", catalog_veri
     req_any = int(req.get("required_any_failures", 1))
     hot_rep = int(req["hot_replication"]) if req.get("hot_replication") is not None else int(wp["hot_replication"])
     meta_rep = int(req.get("metadata_replication", 3))
-    unified_sla = bool(req.get("unified_sla", False))
-    sync_coded = bool(req.get("sync_coded_staging", False))
-    strict_p2 = bool(req.get("strict_power_of_two", False))
-    allow_unqualified = bool(req.get("allow_unqualified", False))
-    require_signed_qual = bool(req.get("require_signed_qualification", False))
-    allow_colocation = bool(req.get("allow_node_colocation", False))
-    shared_rack_tor = bool(req.get("shared_rack_tor_alias", False))
-    force_single_cell = bool(req.get("force_single_cell", False))
-    allow_legacy_1d = bool(req.get("allow_legacy_1d", False))
+    # Strict boolean validation (reject JSON strings like "false" that bool() would coerce to True!)
+    bool_specs = (
+        ("unified_sla", False), ("sync_coded_staging", False), ("strict_power_of_two", False),
+        ("allow_unqualified", False), ("require_signed_qualification", False), ("allow_node_colocation", False),
+        ("shared_rack_tor_alias", False), ("force_single_cell", False), ("allow_legacy_1d", False),
+        ("node_failure_profile", True), ("removed_planes_zero_padded", False), ("all_six_stripe_proofs_certified", False),
+    )
+    bvals: Dict[str, bool] = {}
+    for bk, bdef in bool_specs:
+        if bk not in req or req[bk] is None:
+            bvals[bk] = bdef
+        elif isinstance(req[bk], bool):
+            bvals[bk] = req[bk]
+        else:
+            return {"schema_version": SPEC_VERSION, "input_digest": input_digest, "truth_json_sha256": truth_json_sha256, "catalog_verified": catalog_verified, "status": "REJECTED", "rejections": [{"code": "E_INVALID_INPUT", "detail": f"Field '{bk}' must be a boolean (true/false), got {type(req[bk]).__name__}."}]}
+    unified_sla = bvals["unified_sla"]
+    sync_coded = bvals["sync_coded_staging"]
+    strict_p2 = bvals["strict_power_of_two"]
+    allow_unqualified = bvals["allow_unqualified"]
+    require_signed_qual = bvals["require_signed_qualification"]
+    allow_colocation = bvals["allow_node_colocation"]
+    shared_rack_tor = bvals["shared_rack_tor_alias"]
+    force_single_cell = bvals["force_single_cell"]
+    allow_legacy_1d = bvals["allow_legacy_1d"]
     has_switch = req.get("switch_from_sides") is not None or req.get("switch_from_parities") is not None
     req_dim = req.get("requested_dimensions")
     req_max_w = req.get("requested_max_axis_width")
@@ -1381,8 +1553,8 @@ def query_advisor(req: Dict[str, Any], truth_json_sha256: str = "", catalog_veri
             shard_bytes=shard_bytes,
             free_target_bytes=req.get("free_target_bytes"),
             per_device_free_bytes=req.get("per_device_free_bytes"),
-            removed_planes_zero_padded=bool(req.get("removed_planes_zero_padded", False)),
-            all_six_stripe_proofs_certified=bool(req.get("all_six_stripe_proofs_certified", False)),
+            removed_planes_zero_padded=bvals["removed_planes_zero_padded"],
+            all_six_stripe_proofs_certified=bvals["all_six_stripe_proofs_certified"],
             requested_fast_path=req.get("requested_fast_path"),
             allow_legacy_src=True,
         )
@@ -1961,6 +2133,14 @@ def run_self_test(truth_json_path: pathlib.Path, repo_root: pathlib.Path) -> Dic
     require(c4_uneq["status"] == "OK" and c4_uneq["recommended"]["waterline_usable_logical_tb"] == 3.0, "Waterline error")
     e1025 = query_advisor({"edition": "enterprise", "storage_nodes": 1025, "workload": "archive"}, truth_sha, True)
     require(e1025["status"] == "OK" and e1025["recommended"]["total_active_nodes"] == 1024 and e1025["recommended"]["spare_nodes"] == 1, "1025 non-p2 error")
+    # Post-blind-review Codex counterexample: 32 nodes [7,7,7,7,4] on 2x(4x4) R5 f=1 MUST REJECT, while 2x(4x4) R6 f=1 MUST PASS!
+    mc_r5_bad = query_advisor({"edition": "enterprise", "storage_nodes": 32, "workload": "mixed", "rack_occupancy": [7, 7, 7, 7, 4], "required_rack_failures": 1, "requested_dimensions": 2, "requested_axis_parity": 1, "requested_max_axis_width": 4}, truth_sha, True)
+    mc_r6_ok = query_advisor({"edition": "enterprise", "storage_nodes": 32, "workload": "mixed", "rack_occupancy": [7, 7, 7, 7, 4], "required_rack_failures": 1, "requested_dimensions": 2, "requested_axis_parity": 2, "requested_max_axis_width": 4}, truth_sha, True)
+    require(mc_r5_bad["status"] == "REJECTED" and any(r["code"] == "E_DOMAIN_OVERLOAD" for r in mc_r5_bad["rejections"]), f"Multi-cell [7,7,7,7,4] 2x(4x4) R5 failed: {mc_r5_bad}")
+    require(mc_r6_ok["status"] == "OK" and mc_r6_ok["recommended"]["cells"] == 2 and mc_r6_ok["recommended"]["sides"] == [4, 4] and mc_r6_ok["recommended"]["parities"] == [2, 2], f"Multi-cell [7,7,7,7,4] 2x(4x4) R6 failed: {mc_r6_ok}")
+    # Strict boolean check on string-valued flags ("false" MUST NOT coerce to True!)
+    str_bool = query_advisor({"edition": "enterprise", "storage_nodes": 8, "workload": "mixed", "unified_sla": "false"}, truth_sha, True)
+    require(str_bool["status"] == "REJECTED" and any(r["code"] == "E_INVALID_INPUT" for r in str_bool["rejections"]), f"Strict bool check failed: {str_bool}")
     passed.append("r2_and_r3_regression_suite_verified")
 
     require(len(truth["derived_from_sha256"]) == len(TRUTH_SOURCE_FILES), "Catalog pin count mismatch")
@@ -2073,6 +2253,10 @@ def main() -> int:
             if err or rj is None:
                 sys.stdout.write(json.dumps({"schema_version": SPEC_VERSION, "status": "REJECTED", "rejections": [{"code": "E_INVALID_INPUT", "detail": err}]}, indent=2) + "\n")
                 return 2
+            for bk in ("removed_planes_zero_padded", "all_six_stripe_proofs_certified"):
+                if bk in rj and rj[bk] is not None and not isinstance(rj[bk], bool):
+                    sys.stdout.write(json.dumps({"schema_version": SPEC_VERSION, "status": "REJECTED", "rejections": [{"code": "E_INVALID_INPUT", "detail": f"Field '{bk}' must be a JSON boolean (true/false), got {type(rj[bk]).__name__}."}]} , indent=2) + "\n")
+                    return 2
             res = evaluate_switch_plan(
                 src_sides=rj.get("from_sides", []),
                 src_parities=rj.get("from_parities", []),
@@ -2082,8 +2266,8 @@ def main() -> int:
                 shard_bytes=rj.get("shard_bytes", 4 * 1024 * 1024),
                 free_target_bytes=rj.get("free_target_bytes"),
                 per_device_free_bytes=rj.get("per_device_free_bytes"),
-                removed_planes_zero_padded=bool(rj.get("removed_planes_zero_padded", False)),
-                all_six_stripe_proofs_certified=bool(rj.get("all_six_stripe_proofs_certified", False)),
+                removed_planes_zero_padded=rj.get("removed_planes_zero_padded", False) is True,
+                all_six_stripe_proofs_certified=rj.get("all_six_stripe_proofs_certified", False) is True,
                 requested_fast_path=rj.get("requested_fast_path"),
             )
         else:
