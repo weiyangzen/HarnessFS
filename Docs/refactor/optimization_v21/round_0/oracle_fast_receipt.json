@@ -1,0 +1,134 @@
+{
+  "schema": "harnessfs.v21_extension_oracle_receipt.v1",
+  "mode": "fast",
+  "elapsed_seconds": 1.872,
+  "head_sha": "a6ef63290792e3ea7df74658668c85a66aed1a57",
+  "tree_sha": "1658b865d2afcc916647b88d5b0cc581ccceb780",
+  "working_tree_clean": false,
+  "passed": false,
+  "error_count": 19,
+  "errors": [
+    "missing blueprint 'git'",
+    "missing blueprint 'mesh'",
+    "expected layers L0..L6, got ['L0', 'L1', 'L2', 'L3', 'L4', 'L5']",
+    "missing promoted capability 'certified-root-txn'",
+    "missing promoted capability 'authority-scopes'",
+    "boundaries.code_extensions missing '.cc'",
+    "boundaries.code_extensions missing '.hpp'",
+    "boundaries.code_extensions missing '.cmake'",
+    "boundaries.leaf_roots missing 'git'",
+    "boundaries.leaf_roots missing 'mesh'",
+    "missing M-050/M-055/M-060 chain (m50=True, m55=False, m60=False, m55_after_m50=False)",
+    "nodes unreachable from M-060 (1): ['top#M-060 missing']",
+    "missing or undersized file: Docs/refactor/specs/monorepo_gitlab_v21.md",
+    "missing or undersized file: Docs/refactor/specs/decentralized_k_of_2k_v21.md",
+    "missing or undersized file: Docs/refactor/06_Monorepo_GitLab_Blueprint.md",
+    "missing or undersized file: Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
+    "missing v2.0/v2.1 wire/verif spec fixes: ['HFVR_reserved_zero_28', 'HFSC_range_10_27', 'overlay_injective_01_20_42', 'HFGP_v2_1_128B', 'feature_bits_4_to_8', 'dynamic_module_checker']",
+    "monorepo_gitlab missing anchors: ['BlobCID', 'HFDT_9bit_radix_trie', 'HFCM_commit', 'CertifiedRootTxn', 'GitObjectBinding_SHA1_SHA256', 'git_upload_receive_pack', 'partial_clone_filters', 'HFEventV2_MR', 'trusted_CODEOWNERS', 'Merkle_3way_merge', 'Merge_Train', 'G01_G16_matrix']",
+    "decentralized_k_of_2k missing anchors: ['pigeonhole_impossibility', 'cut_set_lower_bound', 'dissemination_W_eq_N', 'hypercube_Q_K_plus_roster_discovery', 'systematic_MDS_GF8_GF16', 'leopard_rate_rejection', 'HFMX_verifiable_coding', 'FROST_DKG_reshare', 'RecoveryEpochCert_fork_only', 'REHYDRATE_9_stages', 'sweet_spot_K2_5_vs_K6_10', 'D01_D18_matrix']"
+  ],
+  "checks": {
+    "campaign1_non_regression": {
+      "passed": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "errors": [],
+      "item_count": 54,
+      "rust_ok_suites": null
+    },
+    "w6_manifest_integrity": {
+      "passed": false,
+      "blueprints": [
+        "top",
+        "plt",
+        "ha",
+        "perf",
+        "sec",
+        "ver"
+      ],
+      "layers": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "errors": [
+        "missing blueprint 'git'",
+        "missing blueprint 'mesh'",
+        "expected layers L0..L6, got ['L0', 'L1', 'L2', 'L3', 'L4', 'L5']",
+        "missing promoted capability 'certified-root-txn'",
+        "missing promoted capability 'authority-scopes'",
+        "boundaries.code_extensions missing '.cc'",
+        "boundaries.code_extensions missing '.hpp'",
+        "boundaries.code_extensions missing '.cmake'",
+        "boundaries.leaf_roots missing 'git'",
+        "boundaries.leaf_roots missing 'mesh'"
+      ]
+    },
+    "w6_graph_and_budgets": {
+      "passed": false,
+      "total_nodes": 54,
+      "total_edges": 303,
+      "git_items": 0,
+      "mesh_items": 0,
+      "cft_bft_decoupled": true,
+      "errors": [
+        "missing M-050/M-055/M-060 chain (m50=True, m55=False, m60=False, m55_after_m50=False)",
+        "nodes unreachable from M-060 (1): ['top#M-060 missing']"
+      ]
+    },
+    "w6_specs_and_wire_fixes": {
+      "passed": false,
+      "monorepo_spec_bytes": 0,
+      "mesh_spec_bytes": 0,
+      "errors": [
+        "missing or undersized file: Docs/refactor/specs/monorepo_gitlab_v21.md",
+        "missing or undersized file: Docs/refactor/specs/decentralized_k_of_2k_v21.md",
+        "missing or undersized file: Docs/refactor/06_Monorepo_GitLab_Blueprint.md",
+        "missing or undersized file: Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
+        "missing v2.0/v2.1 wire/verif spec fixes: ['HFVR_reserved_zero_28', 'HFSC_range_10_27', 'overlay_injective_01_20_42', 'HFGP_v2_1_128B', 'feature_bits_4_to_8', 'dynamic_module_checker']"
+      ]
+    },
+    "w6_monorepo_gitlab_anchors": {
+      "passed": false,
+      "missing": [
+        "BlobCID",
+        "HFDT_9bit_radix_trie",
+        "HFCM_commit",
+        "CertifiedRootTxn",
+        "GitObjectBinding_SHA1_SHA256",
+        "git_upload_receive_pack",
+        "partial_clone_filters",
+        "HFEventV2_MR",
+        "trusted_CODEOWNERS",
+        "Merkle_3way_merge",
+        "Merge_Train",
+        "G01_G16_matrix"
+      ]
+    },
+    "w6_decentralized_k_of_2k_anchors": {
+      "passed": false,
+      "missing": [
+        "pigeonhole_impossibility",
+        "cut_set_lower_bound",
+        "dissemination_W_eq_N",
+        "hypercube_Q_K_plus_roster_discovery",
+        "systematic_MDS_GF8_GF16",
+        "leopard_rate_rejection",
+        "HFMX_verifiable_coding",
+        "FROST_DKG_reshare",
+        "RecoveryEpochCert_fork_only",
+        "REHYDRATE_9_stages",
+        "sweet_spot_K2_5_vs_K6_10",
+        "D01_D18_matrix"
+      ]
+    },
+    "w6_no_runtime_bloat": {
+      "passed": true,
+      "hits": []
+    }
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "schema": "b3ehive.rubric.v1",
+  "scoring": "well-v1",
+  "title": "HarnessFS v2.1 Extension Optimization Rubric (Monorepo-GitLab + Decentralized K-of-2^K Consensus & Recovery)",
+  "axes": [
+    {
+      "name": "Dimension",
+      "values": [
+        "architecture",
+        "performance",
+        "security",
+        "ha",
+        "versioning",
+        "verification",
+        "build_ops",
+        "agent_ergonomics",
+        "monorepo_gitlab",
+        "decentralized_k_of_2k"
+      ]
+    }
+  ],
+  "excluded_cells": [],
+  "grade_scale": {
+    "good": 1.0,
+    "mid": 0.5,
+    "poor": 0.0
+  },
+  "target_score": 92.0,
+  "criteria": [
+    {
+      "id": "dim.architecture",
+      "title": "Core Architecture, Occam Factoring & Zero Cross-Leaf Coupling (8 Blueprints / 7 Layers)",
+      "axis_tuple": ["architecture"],
+      "weight": 0.08,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + b3ehive validate stack/boundaries --strict-budget (k+M+N=20 < M*N=72)",
+      "veto": true,
+      "anchors": {
+        "good": "All 54 v2.0 items preserved intact behind M-050; 8 blueprints / 7 layers (L0..L6) pass b3ehive validate stack & boundaries --strict-budget with 0 leaf->leaf links, 0 L0->L1 inversions, <=8 owned_paths per item, <5000 empirical LOC budgets, 8 cohesive DI ports extended cleanly, and small-architecture two-binary footprint (hfsd + hfs, zero external DB/daemon fleet).",
+        "mid": "Stack validates and M-050 is intact, but minor port alignment, adapter ownership, or Wave-6 closure wiring remains rough.",
+        "poor": "Stack validation fails, sibling leaf coupling appears, M-050 Community boundary is weakened, or external DB/daemon fleet is added."
+      }
+    },
+    {
+      "id": "dim.performance",
+      "title": "Performance, Zero-Write-On-Read Injective Overlay Identity & Benchmark Honesty",
+      "axis_tuple": ["performance"],
+      "weight": 0.08,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + wire_and_ports_v2.md injective 01:20:42 overlay identity & monorepo benchmark separation",
+      "veto": true,
+      "anchors": {
+        "good": "All 12 v2.0 AUD-PERF-* gates preserved; OverlayDirInode uses deterministic injective 01:20:42 st_ino packing (0 Raft writes on read-only lookup/stat/readdir, 0% collision across 10M files x 1000 overlays, mutation-only copy-up); monorepo benchmarks explicitly separate cold/warm, native vs Git serialization, descriptor creation vs enumeration, and committed vs sovereign-sealed latency.",
+        "mid": "v2.0 performance intact, but overlay cold-lookup Raft write amplification or Git vs native serialization costs are only partially addressed.",
+        "poor": "v2.0 performance regresses or claims O(1) enumeration / probabilistic hash-only overlay inode identity."
+      }
+    },
+    {
+      "id": "dim.security",
+      "title": "Security, Cryptographic Domain Separation, Scope Isolation & Supply Chain",
+      "axis_tuple": ["security"],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + SEC-010 scope-bound auth + threshold key isolation & Git OID authorization rules",
+      "veto": true,
+      "anchors": {
+        "good": "All 12 v2.0 AUD-SEC-* controls preserved; SEC-010 enforces scope-bound credentials (CANONICAL vs RECOVERY_FORK_ONLY); K-of-N recovery signing/encryption keys are strictly separated from canonical consensus keys; Git OIDs are never treated as authorization tokens; signed Git commits are never misrepresented across SHA-1/SHA-256 projections; FROST nonce single-use & dealerless DKG safeguards enforced.",
+        "mid": "Major security controls present, but cross-scope replay, FROST nonce durability, or Git signature preservation has minor gaps.",
+        "poor": "Recovery key reused as canonical consensus key, unauthenticated Git OID fetch allowed, or v2.0 security regresses."
+      }
+    },
+    {
+      "id": "dim.ha",
+      "title": "High Availability, Crash Consistency, Scoped Recovery & Re-Expansion Safety",
+      "axis_tuple": ["ha"],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + HA-011..013 + MESH-014 9-stage REHYDRATE crash/rollback law",
+      "veto": true,
+      "anchors": {
+        "good": "All 9 v2.0 AUD-HA-* guarantees preserved; HA-011..013 wire wide-layout staging closures, scoped restore inventories (COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED), and certified authority barriers; MESH-014 defines explicit 9-stage CAS-guarded REHYDRATE (R0..R8) separate from RESIZE with strict crash/rollback law and Path A vs Path B external-fencing canonical promotion.",
+        "mid": "Core HA and recovery staging present, but crash cutpoints during re-expansion or unavailable-object error semantics (EIO/DATA_UNAVAILABLE vs ENOENT) need sharpening.",
+        "poor": "Silent zero-fill of unavailable blobs, auto-takeover of canonical main without fencing, or v2.0 HA regression."
+      }
+    },
+    {
+      "id": "dim.versioning",
+      "title": "File Versioning, Wire Schema Integrity (HFVR 236B / HFSC 10..27) & HFGP v2.1 Anti-Resurrection GC",
+      "axis_tuple": ["versioning"],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + wire_and_ports_v2.md + VER-009..011 + HFGP v2.1 (+128B)",
+      "veto": true,
+      "anchors": {
+        "good": "Fixes v2.0 wire bugs before freeze (HFVR reserved_zero[28] = exact 236B, HFSC 10..27 = 18 commands); preserves 9 RocksDB CFs using binary typed prefixes; cleanly separates BlobCID from VersionID; upgrades GC to HFGP v2.1 (+128B fixed payload, 6 typed fences, strict feature-mask equality, rejecting v2.0 deletion proofs once Wave-6 activates and prohibiting recovery-island deletion of parent-owned extents).",
+        "mid": "Core versioning and GC v2.1 specified, but cross-scope GC fencing or feature-activation intent revalidation has minor gaps.",
+        "poor": "HFVR/HFSC wire inconsistencies remain, BlobCID conflated with HFVR VersionID, or GC can delete reachable commits/recovery forks."
+      }
+    },
+    {
+      "id": "dim.verification",
+      "title": "Verification Truthfulness, Formal Invariants, Adversarial Matrices & Hardware Tiers (T0/T1/T2/T2+)",
+      "axis_tuple": ["verification"],
+      "weight": 0.07,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + PLT-015 + G-01..16 + D-01..18 + 13 formal invariants + T2+ scale honesty",
+      "veto": true,
+      "anchors": {
+        "good": "All v2.0 anti-gaming rules & Python/Rust non-regression suites intact; dynamic CMake/#include/Tarjan boundary checker covers all modules incl. git & mesh (code_extensions includes .cc/.hpp/.cmake); PLT-015 models all 13 formal invariants (starting with exhaustive N=4, K=2 dual-island state space); full G-01..16 & D-01..18 adversarial matrices; T2+ scale lab explicitly separated from simulation with exit-77 anti-skip.",
+        "mid": "Adversarial matrices present, but formal model properties, dynamic boundary enumeration, or T2+ honesty needs refinement.",
+        "poor": "Simulation marketed as 1024-node production readiness, .cc/.hpp omitted from boundary checks, or v2.0 tests regress."
+      }
+    },
+    {
+      "id": "dim.build_ops",
+      "title": "Build Dependency Lock, Wave-6 Packaging, Feature-Bit Gating & Synchronized Gantts",
+      "axis_tuple": ["build_ops"],
+      "weight": 0.06,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + PLT-013/014/016 + feature bits 4..8 + 8 fresh *_Gantt.md",
+      "veto": false,
+      "anchors": {
+        "good": "Community v2.0 (0x0F, 2-4 nodes, M-050) preserved as immutable base; Wave-6 feature bits 4..8 (0x01FF) fail closed when disabled; PLT-014 locks Wave-6 deps & extends boundary verification; PLT-016 harvests complete hfsd (--git-gateway optional mode) + hfs CLI; all 8 *_Gantt.md projections fresh and synchronized.",
+        "mid": "Build/feature gating defined, but command-range reservations or disabled-feature equivalence checks are partial.",
+        "poor": "Breaks Community v2.0 0x0F boundary, introduces undocumented deps, or Gantts out of sync."
+      }
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "title": "Agent-Harness & Developer Ergonomics (Zero-Clone Workspaces, Native MR/CLI & Edition Governance)",
+      "axis_tuple": ["agent_ergonomics"],
+      "weight": 0.06,
+      "check_type": "review",
+      "oracle": "review:non-author-agent-monorepo-ergonomics-and-edition-governance",
+      "veto": false,
+      "anchors": {
+        "good": "Unified hfs workspace/repo/mr/recovery --json CLI (hfs.cli.v2 envelope) & bit-63 .hfs/repository/* views deliver CitC/EdenFS-like zero-clone 32-agent workflows over 100k–10M files; strict Community (2-4) vs Enterprise (5..N_validated) vs opt-in decentralized research qualification profile cleanly governed without abusing witness loopholes.",
+        "mid": "Agent CLI and edition boundaries described, but concrete developer/agent workflows or recovery telemetry UX are light.",
+        "poor": "Violates Design Spec edition boundary or lacks coherent CLI/FUSE ergonomics."
+      }
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "title": "Monorepo GitLab Parity (HFDT/HFCM DAG, Atomic Root Txn, Bidirectional Git Protocol, MR/CODEOWNERS/Merge Train)",
+      "axis_tuple": ["monorepo_gitlab"],
+      "weight": 0.19,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + 06_Monorepo_GitLab_Blueprint.md + specs/monorepo_gitlab_v21.md",
+      "veto": true,
+      "anchors": {
+        "good": "Complete, minimal-bloat repository-native design: canonical compressed 9-bit binary radix trie HFDT v2 + whole-repo/subtree HFCM v2 + BlobCID over existing HFMB extents (zero second blob store); atomic CertifiedRootTxnV2 within 1 MiB Raft cap; full Git protocol v0/v1/v2 fetch/partial-clone (blob:none, tree:<depth>) & atomic receive-pack quarantine with honest SHA-1/SHA-256 projection boundaries; signed event-sourced HFEventV2 MR/inline-review/trusted-CODEOWNERS/deterministic-Merkle-merge/speculative-Merge-Train/CI-outbox plane via hfsd --git-gateway & hfs git serve --stdio; all GIT-001..015 items strictly budgeted & verified.",
+        "mid": "Core HFDT/HFCM and Git transport designed, but partial clone, SHA-1/SHA-256 signed-object projection, trusted-target CODEOWNERS, or merge-train invalidation has minor gaps.",
+        "poor": "Uses flat directory vectors, duplicates bare Git object store, adds Postgres/Redis fleet, or lacks atomic push / MR / merge-train."
+      }
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "title": "Decentralized N=2^K Machines with Any-K Consensus & Recovery (Mathematical Honesty, MDS, Threshold Crypto & Fork-Join Convergence)",
+      "axis_tuple": ["decentralized_k_of_2k"],
+      "weight": 0.19,
+      "check_type": "gate",
+      "oracle": "verify_v21_extension.py + 07_Decentralized_Hypercube_Consensus_Blueprint.md + specs/decentralized_k_of_2k_v21.md",
+      "veto": true,
+      "anchors": {
+        "good": "Formally proves Pigeonhole Quorum Intersection (2^K >= 2K => impossible for arbitrary K to hold single canonical write authority), cut-set lower bound A_min = 2^K/K (rejecting fountain/hierarchical claims to beat N/K), and |W|=N dissemination bound (COMMITTED vs SOVEREIGN_SEALED); Q_K hypercube normal overlay + independent signed-roster survivor discovery; systematic GF(2^8)/GF(2^16) MDS (rejecting catid/leopard rate violation, handling N=256 boundary) + HFMXLayoutV2 + verifiable encoding cert; dealerless DKG + RFC 9591 FROST (nonce safety) + proactive resharing; deterministic O(K) committee CFT-first consensus with cleanly decoupled optional BFT (MESH-009/010); RECOVERY_FORK_ONLY RecoveryEpochCertV2 + refs/recovery/<fork_id>/... + set-union DAG anti-entropy & Conflict-MR convergence; K=2..5 strict vs K=6..10 sovereign-control deployment matrix + honest telemetry; all MESH-001..015 items strictly budgeted & verified.",
+        "mid": "Sound mathematical honesty and recovery-fork model, but dissemination watermarks, disconnected-cube discovery, BFT/CFT decoupling, or K=6..10 capacity math has minor gaps.",
+        "poor": "Claims arbitrary K-of-2^K achieves split-brain-free canonical writes, claims fountain/hierarchical EC beats N/K, prescribes catid/leopard for K=10, or conflates Merkle proofs with verifiable coding."
+      }
+    }
+  ]
+}

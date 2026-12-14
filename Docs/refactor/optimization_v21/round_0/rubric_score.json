@@ -1,0 +1,182 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 0,
+  "rubric_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+  "weighted_score": 31.0798,
+  "best_score_before": null,
+  "delta": null,
+  "counts": {
+    "good": 3,
+    "mid": 5,
+    "poor": 2
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": true,
+  "veto_failures": [
+    "dim.monorepo_gitlab",
+    "dim.decentralized_k_of_2k"
+  ],
+  "guard_regressed": false,
+  "decision": "veto_rejected",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 50.0,
+    "axis0:architecture": 50.0,
+    "axis0:build_ops": 100.0,
+    "axis0:decentralized_k_of_2k": 0.0,
+    "axis0:ha": 100.0,
+    "axis0:monorepo_gitlab": 0.0,
+    "axis0:performance": 50.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 50.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.monorepo_gitlab",
+      "regret": 0.19,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "regret": 0.19,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.versioning",
+      "regret": 0.0225,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.architecture",
+      "regret": 0.02,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.performance",
+      "regret": 0.02,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "regret": 0.015,
+      "grade": "mid",
+      "veto": false
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.02,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 6 blueprints/54 items valid, missing git & mesh leaves and M-055/M-060"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.02,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §4 still specifies first-lookup cf_overlays persistence instead of zero-write-on-read injective 01:20:42 overlay identity"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 security controls intact (Wave-6 SEC-010 scope-bound credentials not yet added)"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 HA controls intact (Wave-6 HA-011..013 & REHYDRATE not yet added)"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0225,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md:29-32 has HFVR 208B vs 236B mismatch & HFSC 10..26 off-by-one; HFGP v2.1 not yet frozen"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/blueprint_stack.json lacks boundaries.code_extensions (.cc/.hpp/.cmake); Wave-6 formal invariants & G-01..16/D-01..18 absent"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 build/packaging & 6 Gantts fresh"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.015,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "v2.0 32-agent workflow defined, but Monorepo-GitLab CLI (hfs workspace/repo/mr) & recovery telemetry not yet added"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.19,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.19,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 06_Monorepo_GitLab_Blueprint.md and specs/monorepo_gitlab_v21.md missing"
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "weight": 0.19,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.19,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 07_Decentralized_Hypercube_Consensus_Blueprint.md and specs/decentralized_k_of_2k_v21.md missing"
+    }
+  ],
+  "potential": 0.47500000000000014,
+  "linear_score": 43.0
+}

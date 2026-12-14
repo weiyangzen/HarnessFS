@@ -1,0 +1,17 @@
+{
+  "rubric_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+  "guard_regressed": false,
+  "notes": "Campaign 2 Round 0 baseline (a6ef632): Campaign 1 non-regression passes (54 items), but Monorepo-GitLab & Decentralized K-of-2^K Wave-6 blueprints/specs do not exist yet (veto_rejected), and 3 pre-freeze v2.0 wire/overlay/boundary defects discovered during Codex co-research remain open.",
+  "grades": [
+    {"id": "dim.architecture", "grade": "mid", "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 6 blueprints/54 items valid, missing git & mesh leaves and M-055/M-060"},
+    {"id": "dim.performance", "grade": "mid", "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §4 still specifies first-lookup cf_overlays persistence instead of zero-write-on-read injective 01:20:42 overlay identity"},
+    {"id": "dim.security", "grade": "good", "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 security controls intact (Wave-6 SEC-010 scope-bound credentials not yet added)"},
+    {"id": "dim.ha", "grade": "good", "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 HA controls intact (Wave-6 HA-011..013 & REHYDRATE not yet added)"},
+    {"id": "dim.versioning", "grade": "mid", "evidence": "Docs/refactor/specs/wire_and_ports_v2.md:29-32 has HFVR 208B vs 236B mismatch & HFSC 10..26 off-by-one; HFGP v2.1 not yet frozen"},
+    {"id": "dim.verification", "grade": "mid", "evidence": "Docs/refactor/blueprint_stack.json lacks boundaries.code_extensions (.cc/.hpp/.cmake); Wave-6 formal invariants & G-01..16/D-01..18 absent"},
+    {"id": "dim.build_ops", "grade": "good", "evidence": "Docs/refactor/optimization/master_final_receipt.json: v2.0 build/packaging & 6 Gantts fresh"},
+    {"id": "dim.agent_ergonomics", "grade": "mid", "evidence": "v2.0 32-agent workflow defined, but Monorepo-GitLab CLI (hfs workspace/repo/mr) & recovery telemetry not yet added"},
+    {"id": "dim.monorepo_gitlab", "grade": "poor", "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 06_Monorepo_GitLab_Blueprint.md and specs/monorepo_gitlab_v21.md missing"},
+    {"id": "dim.decentralized_k_of_2k", "grade": "poor", "evidence": "Docs/refactor/optimization_v21/round_0/oracle_fast_receipt.json: 07_Decentralized_Hypercube_Consensus_Blueprint.md and specs/decentralized_k_of_2k_v21.md missing"}
+  ]
+}
