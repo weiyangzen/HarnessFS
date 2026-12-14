@@ -4615,6 +4615,10 @@ class Controller:
 
 
 def main(argv: list[str] | None = None) -> int:
+    sys.stderr.write(
+        "ERROR: tools/harnessfs_execution_controller.py is deactivated (PLT-010 inert v0.1 archive; use hfs/hfsd v2).\n"
+    )
+    return 2
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     sub = parser.add_subparsers(dest="command", required=True)
@@ -5066,4 +5070,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.stderr.write(
+        "ERROR: tools/harnessfs_execution_controller.py __main__ CLI dispatch is deactivated (PLT-010 inert v0.1 archive; use hfs/hfsd v2).\n"
+    )
+    raise SystemExit(2)

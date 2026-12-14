@@ -1,0 +1,102 @@
+{
+  "schema_version": "harnessfs.inert_archive_manifest.v1",
+  "item_id": "PLT-010",
+  "baseline_commit": "b77e652f879656d6b5a0b46bb07d191aa91e90fc",
+  "git_object_format": "sha1",
+  "quarantine_policy": {
+    "exclude_from_cmake_builds": true,
+    "exclude_from_deb_packaging": true,
+    "exclude_from_active_pii_secret_scan": true,
+    "require_blob_hash_verification_before_exclusion": true,
+    "require_entry_point_deactivation_before_exclusion": true,
+    "preserved_active_tools": [
+      "tools/hfs_plan.py",
+      "tests/test_hfs_plan.py"
+    ]
+  },
+  "hash_algorithms": {
+    "git_blob_sha256": "sha256(b'blob ' + str(len(data)).encode('ascii') + b'\\0' + data)",
+    "raw_sha256": "sha256(data)",
+    "git_blob_sha1": "sha1(b'blob ' + str(len(data)).encode('ascii') + b'\\0' + data)  # matches git hash-object"
+  },
+  "archived_files": [
+    {
+      "path": "tools/harnessfs_execution_tick.sh",
+      "role": "legacy_v01_cron_tick_wrapper",
+      "owned_by_plt010": true,
+      "deactivation_mode": "shell_stub_exit_2",
+      "direct_exec_expected_rc": 2,
+      "has_python_main_guard": false,
+      "byte_size": 160,
+      "line_count": 5,
+      "git_blob_sha256": "b2d009a15564c093d048e10045c083a767ed859b62604fe30d93175cd3d31693",
+      "raw_sha256": "1e195ca0470a45d782f659112a3943b24a5e14a916e3f42683d55937f4424603",
+      "git_blob_sha1": "eb4e4334cdefe1d0682d4c52034e3ba904a2d4f2"
+    },
+    {
+      "path": "tools/harnessfs_execution_controller.py",
+      "role": "legacy_v01_execution_controller",
+      "owned_by_plt010": true,
+      "deactivation_mode": "python_main_disabled_exit_2",
+      "direct_exec_expected_rc": 2,
+      "has_python_main_guard": true,
+      "byte_size": 270788,
+      "line_count": 5076,
+      "git_blob_sha256": "d4353f43337e6c5ee35027463647c8decf2344ba9fd1bd814c6ff24a474a6c47",
+      "raw_sha256": "60e896151afc95c15d0b188a7a9608a5ef7548e4cc64170cf0521eb6b6fecadb",
+      "git_blob_sha1": "f094f567a852978b4b72a0883355c382cfa4a82f"
+    },
+    {
+      "path": "tools/harnessfs_execution_authority.py",
+      "role": "legacy_v01_execution_authority_library",
+      "owned_by_plt010": false,
+      "deactivation_mode": "quarantined_immutable_library_no_main",
+      "direct_exec_expected_rc": null,
+      "has_python_main_guard": false,
+      "byte_size": 2074318,
+      "line_count": 31757,
+      "git_blob_sha256": "2c9d958d336225b3aefd0af696977a1b04b72bef300600f63d01ed81cdbd16e0",
+      "raw_sha256": "51987d1e1d71ce66934221fa1ebae69b96f4840737fd7e864e8e0e11f77982a1",
+      "git_blob_sha1": "8c558ecc8413c318ab59c0df550218701dd2a037"
+    },
+    {
+      "path": "tools/harnessfs_loc_auditor.py",
+      "role": "legacy_v01_loc_auditor",
+      "owned_by_plt010": false,
+      "deactivation_mode": "quarantined_immutable_historical_tool",
+      "direct_exec_expected_rc": null,
+      "has_python_main_guard": true,
+      "byte_size": 33205,
+      "line_count": 699,
+      "git_blob_sha256": "319f5bac92f0ea04d5cf87eee0220a7c107fd96d43d9971bc2fb1296d96a2080",
+      "raw_sha256": "8943bc239671c832057266987e28401025f17f5ae6436a3a8e0752f2aa7f1d18",
+      "git_blob_sha1": "b137350f5ccca09d904fe40c658b4fc1f1d34494"
+    },
+    {
+      "path": "tools/harnessfs_task_finalize.py",
+      "role": "legacy_v01_task_finalize_template",
+      "owned_by_plt010": false,
+      "deactivation_mode": "quarantined_immutable_historical_template",
+      "direct_exec_expected_rc": null,
+      "has_python_main_guard": false,
+      "byte_size": 11524,
+      "line_count": 286,
+      "git_blob_sha256": "4304fddd5c0e83197fed52b71d979477723e61c429f06c074716c3108cc01e3b",
+      "raw_sha256": "dc2373d3b7a029b4a2c2e793f3430f15ed1a8c603d9df6c55c24472a1b1427e3",
+      "git_blob_sha1": "2d2e3d28a41546f2b183f57a4a4ea4bd9dacd92a"
+    },
+    {
+      "path": "tests/test_harnessfs_execution_controller.py",
+      "role": "legacy_v01_controller_unit_test",
+      "owned_by_plt010": false,
+      "deactivation_mode": "quarantined_immutable_historical_test",
+      "direct_exec_expected_rc": null,
+      "has_python_main_guard": true,
+      "byte_size": 203005,
+      "line_count": 3963,
+      "git_blob_sha256": "049729599b1e83e45b3df5873ad7ebd6298e4d61314bd44f8d51b1a4ba3d9f60",
+      "raw_sha256": "878c33a50134717a4c027fd4087bb440136f9ad58b4d14338128db8a0eb2228f",
+      "git_blob_sha1": "a90c35966388c42d3605ddff600dd2de2cc5de90"
+    }
+  ]
+}
