@@ -1,6 +1,6 @@
 # 01_Platform_Foundation — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: de94aad2a50c914f`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: 778ee1203b889c5f`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **18** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **18** | Total Est LOC: **48,240**

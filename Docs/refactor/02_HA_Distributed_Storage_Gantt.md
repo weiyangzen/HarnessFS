@@ -1,6 +1,6 @@
 # 02_HA_Distributed_Storage — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: 67e7af2fb443377e`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: 29c4ba5da9b9d975`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **13** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **13** | Total Est LOC: **40,050**

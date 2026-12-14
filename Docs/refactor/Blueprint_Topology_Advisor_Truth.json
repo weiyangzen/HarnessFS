@@ -1,20 +1,20 @@
 {
-  "schema_version": "harnessfs.v2.2.topology_advisor.v2",
+  "schema_version": "harnessfs.v2.2.topology_advisor.v3",
   "generator_path": "Docs/refactor/verify/advisor_query.py",
   "derived_from_sha256": {
     "Docs/refactor/blueprint_stack.json": "e5c05240f44b9abce2207905822fce7fb68ff7db665ad0107fe223727290d80f",
-    "Docs/refactor/00_Master_Refactor_Blueprint.md": "91f420a987a8ab6d3e1b5947764b3687f0f372b6fe42ce222db66040041e3447",
-    "Docs/refactor/01_Platform_Foundation_Blueprint.md": "de94aad2a50c914f725664193786b02c5e0f3108d06bba69471c39ec949fbe47",
-    "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md": "67e7af2fb443377edb10974b8bbe8059d677b00ced6d58eaf1ce749bf04a4adb",
+    "Docs/refactor/00_Master_Refactor_Blueprint.md": "0d4379741256dfcaf11f6de51d811897197713ca42b14a349df33b733fc0b495",
+    "Docs/refactor/01_Platform_Foundation_Blueprint.md": "778ee1203b889c5f42dcc564f6a2783796195f26d7412f69db8ac2920c1a5c06",
+    "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md": "29c4ba5da9b9d975fc18225d47c4b521f0090bb1356d5aa7f0da7cb130841719",
     "Docs/refactor/03_Performance_FastPath_Blueprint.md": "ba885f1ef154e675d43dde951b935b64963d8e0e10508f56434974919436fc0c",
-    "Docs/refactor/04_Security_Hardening_Blueprint.md": "a3b10912fb53f38ab88963d10d38650bdf6e5696e5be5633422b99545cf7ec24",
-    "Docs/refactor/05_File_Version_Control_Blueprint.md": "bcca6ee74166e164d61d882efb92b8cd8af3ca0204a033b02226c9987c5eb360",
+    "Docs/refactor/04_Security_Hardening_Blueprint.md": "80e46af71fa6f042fbce3597f591b7416a5123392a56977db06c3ebe7403a668",
+    "Docs/refactor/05_File_Version_Control_Blueprint.md": "68188a7c31fd1d50c55b11cadfee970466e155339e78d9ac91e4a6a6616b150a",
     "Docs/refactor/06_Monorepo_GitLab_Blueprint.md": "b948ba4f5f8ed36c1c76b3acd3cec547bf7289e13cc32d34ce262c58d9ebe620",
     "Docs/refactor/07_Hypercube_Product_RAID_Blueprint.md": "e3c62de119a9434e9f4ba53eb0f310f332e029287c01d450cf98f01c800fc217",
-    "Docs/refactor/specs/wire_and_ports_v2.md": "a259f8b9cb67cce1dc79c3a043883e234783371b65d71739a823e373e00f42f2",
-    "Docs/refactor/specs/monorepo_gitlab_v21.md": "45dcc3aba402b5657033a5db5f40fdd7c9eb97d6f11f5d6d032a1e5c4bbae546",
+    "Docs/refactor/specs/wire_and_ports_v2.md": "ef8d85d228a847b7f847a4f7494bf74e0a15775a6960a1dc81fe0c957e614c04",
+    "Docs/refactor/specs/monorepo_gitlab_v21.md": "bf41fbbc94ff4035740597910001452b8b67fe1e1007c8a66dcb77d38a6d0d6e",
     "Docs/refactor/specs/verification_and_handoff_v2.md": "fc665389d56459b8d7f300e180511275e74e0bb7f108d377cea626fec4e58d23",
-    "Docs/refactor/specs/hypercube_product_raid_v22.md": "340bdf6ef490202f6f2bc7bdfe1ac91049014440e8525c27a8d5e209b8fdadfa"
+    "Docs/refactor/specs/hypercube_product_raid_v22.md": "929d3c1004307d83bf68c8c035da307914ee27138c3b6a5aa9da2b838332e3db"
   },
   "mathematical_laws": {
     "finite_field": "GF(2^8) polynomial 0x11D, primitive alpha=0x02 (k_i <= 255 for RAID-5 pure XOR; k_i <= 254 for RAID-6 P/Q; zero GF(2^16) needed)",
@@ -28,7 +28,7 @@
     "repair_time_lower_bound": "T_repair_min = max(R_sel*S/BW_read, S/BW_write, Bytes_cut/BW_cut, S/BW_decode) / bg_share",
     "w_inplace_eliminated_by_hot_log": "prod_{i=1}^d (p_i + 1) = d_min",
     "wa_lifecycle_disjoint": "h*r + (b/u_b + c/u_c)*(N_c/D) + WA_GC + WA_meta (h+b=1, c<=h)",
-    "orthogonal_and_actual_domain_bound": "Recoverable iff |A_i| <= p_i and sum_{j=1}^f c_j <= p_i on ACTUAL supplied domain occupancy",
+    "orthogonal_and_actual_domain_bound": "Recoverable iff |A_i| <= p_i and capacity-bounded bin-packing + sum_{j=1}^f c_j <= p_i holds on ACTUAL domain occupancy",
     "multi_cell_federation": "N = M * N_cell (cold roster hops = 4 + ceil(log_256 M), warm cached <= 2; horizontal scale only, not cross-cell redundancy)",
     "migration_min_target_bytes": "C_target = ceil_div(L, D_t * B_shard) * N_t * B_shard (exact integer ceil, enforced per device + reserves)"
   },
@@ -48,7 +48,7 @@
         6,
         7
       ],
-      "protection": "legacy 1D EC (HFSP v2.0 4+1/4+2)",
+      "protection": "legacy 1D EC (HFSP v2.0 4+1/4+2 via allow_legacy_1d=true)",
       "feature_mask": "0x000F..0x003F"
     },
     "enterprise_product_raid": {
@@ -60,8 +60,9 @@
       ],
       "feature_masks": {
         "product_only": "0x020F",
-        "product_plus_switch": "0x060F",
-        "product_plus_federation": "0x0A0F",
+        "product_forge": "0x023F",
+        "product_switch": "0x060F",
+        "product_federation": "0x0A0F",
         "full_v22": "0x0E3F"
       }
     }
@@ -147,36 +148,37 @@
   },
   "mandatory_rejection_codes": {
     "E_EDITION_LIMIT": "Community edition exceeds 4 storage nodes (2..4 storage nodes only; use Enterprise for legacy 5..7 1D EC or 8..unlimited 2^K Product RAID).",
-    "E_NOT_POWER_OF_TWO": "Requested Enterprise Product-RAID cell node count does not factor into valid 2^{b_i} power-of-two axes (minimum 8 = 2^3).",
+    "E_NOT_POWER_OF_TWO": "Requested Enterprise Product-RAID cell node count does not factor into valid 2^{b_i} power-of-two axes (minimum 8 = 2^3; use allow_legacy_1d=true for 5..7 legacy Enterprise 1D EC continuity).",
     "E_EMPTY_AXIS": "Axis parity p_i >= axis width s_i yields zero systematic data symbols (e.g., s_i=2, p_i=2).",
     "E_GF_WIDTH": "Axis width exceeds GF(2^8) component limit (s_i > 256, b_i > 8; valid k_i <= 255 for RAID-5, k_i <= 254 for RAID-6).",
     "E_DIMENSION_LIMIT": "Requested hypercube dimensions exceed v2.2 maximum (d > 6).",
     "E_DOMAIN_ALIAS": "Declared orthogonal failure domains share correlated physical infrastructure (e.g., rack + exclusive ToR switch).",
-    "E_DOMAIN_OVERLOAD": "Required domain failure removes sum_{j=1}^f c_j > p_i coordinate slices under actual supplied domain occupancy (e.g., 3/3/2 AZs or 5/1/1/1 racks).",
+    "E_DOMAIN_OVERLOAD": "Required domain failure removes > p_i slices under capacity-bounded bin-packing & actual domain occupancy (e.g., 3/3/2 AZs, 5/1/1/1 racks, or [3,3,3,3,2,2] packing contention).",
     "E_NODE_COLOCATION": "Multiple positions of the same stripe would co-locate on the same physical host under node-failure SLA.",
     "E_HOT_WEAKER_THAN_SLA": "Acknowledged HOT tier (including unaligned tails when r=0 without synchronous coded staging) cannot satisfy the claimed unified arbitrary-failure SLA.",
-    "E_QUORUM_UNAVAILABLE": "Required node or domain outage destroys Raft metadata quorum (surviving voters < floor(V/2) + 1) or uses an unsupported voter group size.",
+    "E_QUORUM_UNAVAILABLE": "Required node or occupied-domain outage destroys Raft metadata quorum (surviving voters < floor(V/2) + 1) or uses an unsupported voter group size.",
     "E_STRIPE_TOO_LARGE": "Single-cell stripe width exceeds maximum mathematical/buffering limits; federate across multiple cells (N = M * N_cell).",
-    "E_MIGRATION_ENOSPC": "Per-device/per-domain free capacity is below exact integer C_target = ceil(L/(D_t*B_shard))*N_t*B_shard plus HOT/repair/delta reserves.",
-    "E_APPEND_Q_INELIGIBLE": "Requested APPEND_Q or DROP_Q violates compact-stride logical-index equivalence, nonzero removed-plane checks, or one of the 6 compatibility conditions; use immutable RESTRIPE.",
-    "E_UNQUALIFIED_PROFILE": "Geometry is mathematically valid over GF(2^8) but lacks a verified signed M-055 qualification manifest matching the exact deployment tuple."
+    "E_MIGRATION_ENOSPC": "Per-device/per-domain free capacity is below exact integer C_target = ceil_div(L, D_t*B_shard)*N_t*B_shard plus HOT/repair/delta reserves.",
+    "E_APPEND_Q_INELIGIBLE": "Requested APPEND_Q or DROP_Q violates compact-stride logical-index equivalence (L <= min(D_s,D_t)*B_shard), nonzero removed-plane checks, or one of the 6 compatibility conditions; use immutable RESTRIPE.",
+    "E_UNQUALIFIED_PROFILE": "Geometry is mathematically valid over GF(2^8) but lacks a cryptographically verified signed M-055 qualification manifest matching the exact deployment tuple."
   },
   "extra_validation_codes": {
-    "E_INVALID_INPUT": "Request violates strict schema validation (unknown enum, invalid integer/boolean, out-of-range shard_bytes, or malformed occupancy vector).",
-    "E_REPAIR_WINDOW_EXCEEDED": "Physical repair-time lower bound T_repair_min exceeds requested repair_window_sec."
+    "E_INVALID_INPUT": "Request violates strict schema validation (unknown enum, non-int/boolean/NaN/non-positive numeric field, malformed JSON, conflicting domain count/occupancy, or invalid shard_bytes).",
+    "E_REPAIR_WINDOW_EXCEEDED": "Physical repair-time lower bound T_repair_min exceeds requested repair_window_sec.",
+    "SLA_UNSATISFIABLE": "No valid geometry at the requested scale can satisfy the requested arbitrary failure tolerance F_any."
   },
   "agent_antipatterns": [
     "Never recommend the maximum number of dimensions (d=6) simply because nodes allow it.",
     "Never call a width-2 parity-1 axis (s_i=2, p_i=1) plain RAID-5 without labeling it a replication axis (1+1).",
     "Never claim total parity count P = N_c - D equals arbitrary simultaneous failure tolerance (true guarantee is F_any = prod(p_i+1) - 1).",
     "Never treat drives, physical hosts, and Raft voters as interchangeable (e.g., 4 hosts x 24 NVMe = 4 host domains, not 96 hosts).",
-    "Never infer physical fault-domain independence or uniform occupancy from coordinate names without actual topology incidence data.",
+    "Never infer physical fault-domain independence or uniform occupancy from coordinate names without actual topology incidence & bin-packing proof.",
     "Never recommend GF(2^16) merely because total cluster or stripe size exceeds 256 drives (GF(2^8) suffices whenever every axis s_i <= 256).",
-    "Never claim fixed-width RAID-5 -> RAID-6 or DROP_Q is always metadata-only, zero-allocation, or Append-Q eligible (interior-axis stride shifts & P relocation must be proven!).",
+    "Never claim fixed-width RAID-5 -> RAID-6 or DROP_Q is always metadata-only, zero-allocation, or Append-Q eligible (interior-axis stride shifts, multi-stripe DROP_Q & P relocation must be proven!).",
     "Never promise zero migration headroom or zero lifecycle write amplification (always quote disjoint WA_lifecycle and exact integer per-device C_target).",
     "Never treat Multi-Cell Federation (N = M * N_cell) as protection against complete cell loss.",
     "Never equate COLD shard tolerance with end-to-end object durability when metadata/manifests/HOT use lower replication (always report F_cold, F_hot, F_metadata, and F_e2e separately!).",
-    "Never present an unsigned or mathematical-only geometry as production-qualified without verifying a signed M-055 compatibility/w6/qualification_profiles.json manifest."
+    "Never present an unsigned or unverified-signature manifest as production-qualified without cryptographically verifying M-055 compatibility/w6/qualification_profiles.json."
   ],
   "non_power_of_two_playbook": [
     {
@@ -189,7 +191,7 @@
     },
     {
       "inventory": "5..7 nodes",
-      "advice": "Below Product-RAID 8-node minimum; supported via legacy Enterprise 1D EC (HFSP v2.0 4+1/4+2) with online migration to >=8-node Product RAID, or Community 4-node + spares"
+      "advice": "Below Product-RAID 8-node minimum; supported via legacy Enterprise 1D EC (`allow_legacy_1d=true`, HFSP v2.0 4+1/4+2) with online RESTRIPE migration to >=8-node Product RAID"
     },
     {
       "inventory": "10 nodes",
@@ -274,7 +276,7 @@
         "objective_score": 48.5
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "pareto_frontier": [
         {
@@ -384,7 +386,7 @@
         "objective_score": 62.5
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "pareto_frontier": [
         {
@@ -494,7 +496,7 @@
         "objective_score": 65.5
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "pareto_frontier": [
         {
@@ -717,7 +719,7 @@
         "objective_score": 87.4237
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 1,
       "pareto_frontier": [
@@ -947,7 +949,7 @@
         "objective_score": 121.5974
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 4,
       "pareto_frontier": [
@@ -1330,7 +1332,7 @@
         "objective_score": 121.5974
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 5,
       "pareto_frontier": [
@@ -1767,7 +1769,7 @@
         "objective_score": 134.4599
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 9,
       "pareto_frontier": [
@@ -2411,7 +2413,7 @@
         "objective_score": 134.4599
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 10,
       "pareto_frontier": [
@@ -3106,7 +3108,7 @@
         "objective_score": 141.2005
       },
       "residual_risks": [
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 13,
       "pareto_frontier": [
@@ -3958,7 +3960,7 @@
       },
       "residual_risks": [
         "Multi-cell federation (2x256) isolates blast radius and scales to 2^K, but does NOT protect against complete cell loss without explicit cross-cell DR.",
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 15,
       "pareto_frontier": [
@@ -4918,7 +4920,7 @@
       },
       "residual_risks": [
         "Multi-cell federation (4x256) isolates blast radius and scales to 2^K, but does NOT protect against complete cell loss without explicit cross-cell DR.",
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 15,
       "pareto_frontier": [
@@ -5878,7 +5880,7 @@
       },
       "residual_risks": [
         "Multi-cell federation (16x256) isolates blast radius and scales to 2^K, but does NOT protect against complete cell loss without explicit cross-cell DR.",
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 15,
       "pareto_frontier": [
@@ -7067,7 +7069,7 @@
       },
       "residual_risks": [
         "Multi-cell federation (256x256) isolates blast radius and scales to 2^K, but does NOT protect against complete cell loss without explicit cross-cell DR.",
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 15,
       "pareto_frontier": [
@@ -8027,7 +8029,7 @@
       },
       "residual_risks": [
         "Multi-cell federation (4096x256) isolates blast radius and scales to 2^K, but does NOT protect against complete cell loss without explicit cross-cell DR.",
-        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
+        "Qualification status is 'UNVERIFIED_INITIAL_CANDIDATE' (no cryptographically verified signed M-055 manifest supplied; signed T2/T2+ qualification required before production SLA claim)."
       ],
       "total_pareto_count": 15,
       "pareto_frontier": [

@@ -1,10 +1,10 @@
 # HarnessFS v2.2 Blueprint Derived Truth Source: Agentic Topology Advisor
 
 > **Mechanically Derived Truth Document (Byte-Exact Zero-Drift Guarantee)**
-> - Schema Version: `harnessfs.v2.2.topology_advisor.v2`
+> - Schema Version: `harnessfs.v2.2.topology_advisor.v3`
 > - Machine-Readable Catalog: `Docs/refactor/Blueprint_Topology_Advisor_Truth.json`
-> - **Pinned Catalog SHA-256**: `2c44a246f91e2aecde2f3b1f4312f2719264e99f28976fbfccdb4fe910ee91bf`
-> - Deterministic Query CLI (sharing versioned `--request-json` schema with C++ `HRAID-010`): `python3 Docs/refactor/verify/advisor_query.py`
+> - **Pinned Catalog SHA-256**: `ac06db1bb1737ce80a9ae8afaf3d6186fd2c1a4b9ee8a434bc17601b965b550a`
+> - Deterministic Query CLI (Python 3.8+ stdlib, sharing versioned `--request-json` schema with C++ `HRAID-010`): `python3 Docs/refactor/verify/advisor_query.py`
 > - Authority Rule: **NEVER edit this file by hand.** Regenerate via `python3 Docs/refactor/verify/advisor_query.py --generate-truth --repo-root .`. `verify_v22_blueprint.py` regenerates BOTH `.json` and `.md` in memory and fails closed on ANY 1-byte mismatch against disk or the 13 pinned normative sources.
 
 ---
@@ -13,7 +13,7 @@
 
 1. **Strict Input Gate (`NEEDS_INPUT`)**: Require `edition` (`community | enterprise`), `storage_nodes` (independent hosts, NEVER total drives), and `workload` (plus actual domain count/occupancy whenever domain failure tolerance is requested, and exact `logical_bytes` when planning a switch). Missing inputs MUST return `NEEDS_INPUT`.
 2. **Deterministic Solver Execution**: Run `python3 Docs/refactor/verify/advisor_query.py --query --request-json <file> --json` (or `hfs topology recommend --request-json <file> --json`). The solver validates its pinned catalog digests before answering (fail closed on missing/stale catalog!).
-3. **3-Layer Durability & Signed Qualification Honesty**: Always report `cold_shard_f_any`, `hot_tier_f_any`, `metadata_manifest_f_any`, and `end_to_end_object_f_any = min(...)` separately, quote `R_repair` + `T_repair_min`, report exact `required_feature_mask` (`0x000F`, `0x020F`, `0x0A0F`, `0x0E3F`), and NEVER report `QUALIFIED_SIGNED` without a verified signed `M-055` manifest!
+3. **3-Layer Durability & Cryptographic Qualification Honesty**: Always report `cold_shard_f_any`, `hot_tier_f_any`, `metadata_manifest_f_any`, and `end_to_end_object_f_any = min(...)` separately, quote `R_repair` + `T_repair_min`, report exact `required_feature_mask` (`0x000F`, `0x020F`, `0x023F`, `0x060F`, `0x0A0F`, `0x0E3F`), and NEVER award `QUALIFIED_SIGNED` without cryptographically verifying a signed `M-055` manifest!
 
 ---
 
@@ -30,7 +30,7 @@
 - **`repair_time_lower_bound`**: `T_repair_min = max(R_sel*S/BW_read, S/BW_write, Bytes_cut/BW_cut, S/BW_decode) / bg_share`
 - **`w_inplace_eliminated_by_hot_log`**: `prod_{i=1}^d (p_i + 1) = d_min`
 - **`wa_lifecycle_disjoint`**: `h*r + (b/u_b + c/u_c)*(N_c/D) + WA_GC + WA_meta (h+b=1, c<=h)`
-- **`orthogonal_and_actual_domain_bound`**: `Recoverable iff |A_i| <= p_i and sum_{j=1}^f c_j <= p_i on ACTUAL supplied domain occupancy`
+- **`orthogonal_and_actual_domain_bound`**: `Recoverable iff |A_i| <= p_i and capacity-bounded bin-packing + sum_{j=1}^f c_j <= p_i holds on ACTUAL domain occupancy`
 - **`multi_cell_federation`**: `N = M * N_cell (cold roster hops = 4 + ceil(log_256 M), warm cached <= 2; horizontal scale only, not cross-cell redundancy)`
 - **`migration_min_target_bytes`**: `C_target = ceil_div(L, D_t * B_shard) * N_t * B_shard (exact integer ceil, enforced per device + reserves)`
 
@@ -72,7 +72,7 @@
 |---|---|
 | `3 nodes` | Community plain 1D RAID-5 (2+1), 66.67% efficiency, F_any=1, R_repair=2 |
 | `4 nodes` | Community plain 1D RAID-5 (3+1), 75.00% efficiency, F_any=1, R_repair=3 |
-| `5..7 nodes` | Below Product-RAID 8-node minimum; supported via legacy Enterprise 1D EC (HFSP v2.0 4+1/4+2) with online migration to >=8-node Product RAID, or Community 4-node + spares |
+| `5..7 nodes` | Below Product-RAID 8-node minimum; supported via legacy Enterprise 1D EC (`allow_legacy_1d=true`, HFSP v2.0 4+1/4+2) with online RESTRIPE migration to >=8-node Product RAID |
 | `10 nodes` | 1 Enterprise 8-node cell (RAID-6 75% cell / 60% fleet or RAID-5 87.5% cell / 70% fleet) + 2 hot-spare nodes |
 | `12 nodes` | 1 Enterprise 8-node cell + 4 spare/staging nodes |
 | `24 nodes` | Generalized federation: 3 independent 8-node cells (3x8, 0 spares, 75% fleet efficiency @ RAID-6); strict 2^K: 16-node 4x4 cell + 8 spares |
@@ -98,31 +98,32 @@
 
 ## 6. Online Geometry Switching (`HFPT` v2.2 400 B: `RESTRIPE` vs. Compact-Stride `APPEND_Q` / `DROP_Q`)
 
-- **Default (`RESTRIPE`)**: Safe for ALL `d <-> d'`, axis width changes, interior-axis RAID-5<->6, and `CELL_MOVE` (linearized by Federation Directory `0x0323`). Uses exact integer `C_target = ceil_div(L, D_t * B_shard) * N_t * B_shard` per affected device (`E_MIGRATION_ENOSPC`), 9-phase explicit transition table (`0:PLANNED..7:DONE | 8:ABORTED`), replay-before-verify, physical-layout `HFGP` v2.1 retirement (`purpose_tag=6`), and keeps Forge `BlobCID`/`VersionID`/`TreeID`/`CommitID` 100% invariant.
-- **Strict 6-Condition `APPEND_Q` / `DROP_Q`**: Requires compact-stride logical-index equivalence (interior-axis parity changes shift strides and are rejected!), explicit injective shard relocation budgeting ALL shifted `P`/`PP` + new `Q`/`Q-Q` or certified zero records (`DROP_Q` is NEVER zero-allocation!), and returns `CONDITIONAL_NEEDS_STRIPE_PROOF` until all 6 per-stripe proofs are certified; otherwise rejects with **`E_APPEND_Q_INELIGIBLE`** -> `RESTRIPE`.
+- **Default (`RESTRIPE`)**: Safe for ALL `d <-> d'`, Community/Legacy->Enterprise upgrades, axis width changes, interior-axis RAID-5<->6, and `CELL_MOVE` (linearized by Federation Directory `0x0323`). Uses exact integer `C_target = ceil_div(L, D_t * B_shard) * N_t * B_shard` per affected device (`E_MIGRATION_ENOSPC`), 9-phase explicit transition table (`0:PLANNED..7:DONE | 8:ABORTED`), replay-before-verify, physical-layout `HFGP` v2.1 retirement (`purpose_tag=6`), and keeps Forge `BlobCID`/`VersionID`/`TreeID`/`CommitID` 100% invariant.
+- **Strict 6-Condition `APPEND_Q` / `DROP_Q`**: Requires compact-stride logical-index equivalence (`L <= min(D_s, D_t) * B_shard`; interior-axis parity changes and multi-stripe `DROP_Q` are rejected!), explicit injective shard relocation budgeting ALL shifted `P`/`PP` + new `Q`/`Q-Q` or certified zero records (`DROP_Q` is NEVER zero-allocation!), and returns `CONDITIONAL_NEEDS_STRIPE_PROOF` until all 6 per-stripe proofs are certified; otherwise rejects with **`E_APPEND_Q_INELIGIBLE`** -> `RESTRIPE`.
 
 ---
 
-## 7. All 14 Mandatory Rejection Codes (+ 2 Schema/Repair-Window Codes)
+## 7. All 14 Mandatory Rejection Codes (+ 3 Schema/Repair-Window/SLA Codes)
 
 | Rejection Code | Mandatory Trigger Condition |
 |---|---|
 | `E_EDITION_LIMIT` | Community edition exceeds 4 storage nodes (2..4 storage nodes only; use Enterprise for legacy 5..7 1D EC or 8..unlimited 2^K Product RAID). |
-| `E_NOT_POWER_OF_TWO` | Requested Enterprise Product-RAID cell node count does not factor into valid 2^{b_i} power-of-two axes (minimum 8 = 2^3). |
+| `E_NOT_POWER_OF_TWO` | Requested Enterprise Product-RAID cell node count does not factor into valid 2^{b_i} power-of-two axes (minimum 8 = 2^3; use allow_legacy_1d=true for 5..7 legacy Enterprise 1D EC continuity). |
 | `E_EMPTY_AXIS` | Axis parity p_i >= axis width s_i yields zero systematic data symbols (e.g., s_i=2, p_i=2). |
 | `E_GF_WIDTH` | Axis width exceeds GF(2^8) component limit (s_i > 256, b_i > 8; valid k_i <= 255 for RAID-5, k_i <= 254 for RAID-6). |
 | `E_DIMENSION_LIMIT` | Requested hypercube dimensions exceed v2.2 maximum (d > 6). |
 | `E_DOMAIN_ALIAS` | Declared orthogonal failure domains share correlated physical infrastructure (e.g., rack + exclusive ToR switch). |
-| `E_DOMAIN_OVERLOAD` | Required domain failure removes sum_{j=1}^f c_j > p_i coordinate slices under actual supplied domain occupancy (e.g., 3/3/2 AZs or 5/1/1/1 racks). |
+| `E_DOMAIN_OVERLOAD` | Required domain failure removes > p_i slices under capacity-bounded bin-packing & actual domain occupancy (e.g., 3/3/2 AZs, 5/1/1/1 racks, or [3,3,3,3,2,2] packing contention). |
 | `E_NODE_COLOCATION` | Multiple positions of the same stripe would co-locate on the same physical host under node-failure SLA. |
 | `E_HOT_WEAKER_THAN_SLA` | Acknowledged HOT tier (including unaligned tails when r=0 without synchronous coded staging) cannot satisfy the claimed unified arbitrary-failure SLA. |
-| `E_QUORUM_UNAVAILABLE` | Required node or domain outage destroys Raft metadata quorum (surviving voters < floor(V/2) + 1) or uses an unsupported voter group size. |
+| `E_QUORUM_UNAVAILABLE` | Required node or occupied-domain outage destroys Raft metadata quorum (surviving voters < floor(V/2) + 1) or uses an unsupported voter group size. |
 | `E_STRIPE_TOO_LARGE` | Single-cell stripe width exceeds maximum mathematical/buffering limits; federate across multiple cells (N = M * N_cell). |
-| `E_MIGRATION_ENOSPC` | Per-device/per-domain free capacity is below exact integer C_target = ceil(L/(D_t*B_shard))*N_t*B_shard plus HOT/repair/delta reserves. |
-| `E_APPEND_Q_INELIGIBLE` | Requested APPEND_Q or DROP_Q violates compact-stride logical-index equivalence, nonzero removed-plane checks, or one of the 6 compatibility conditions; use immutable RESTRIPE. |
-| `E_UNQUALIFIED_PROFILE` | Geometry is mathematically valid over GF(2^8) but lacks a verified signed M-055 qualification manifest matching the exact deployment tuple. |
-| `E_INVALID_INPUT` | Request violates strict schema validation (unknown enum, invalid integer/boolean, out-of-range shard_bytes, or malformed occupancy vector). |
+| `E_MIGRATION_ENOSPC` | Per-device/per-domain free capacity is below exact integer C_target = ceil_div(L, D_t*B_shard)*N_t*B_shard plus HOT/repair/delta reserves. |
+| `E_APPEND_Q_INELIGIBLE` | Requested APPEND_Q or DROP_Q violates compact-stride logical-index equivalence (L <= min(D_s,D_t)*B_shard), nonzero removed-plane checks, or one of the 6 compatibility conditions; use immutable RESTRIPE. |
+| `E_UNQUALIFIED_PROFILE` | Geometry is mathematically valid over GF(2^8) but lacks a cryptographically verified signed M-055 qualification manifest matching the exact deployment tuple. |
+| `E_INVALID_INPUT` | Request violates strict schema validation (unknown enum, non-int/boolean/NaN/non-positive numeric field, malformed JSON, conflicting domain count/occupancy, or invalid shard_bytes). |
 | `E_REPAIR_WINDOW_EXCEEDED` | Physical repair-time lower bound T_repair_min exceeds requested repair_window_sec. |
+| `SLA_UNSATISFIABLE` | No valid geometry at the requested scale can satisfy the requested arbitrary failure tolerance F_any. |
 
 ---
 
@@ -132,13 +133,13 @@
 2. Never call a width-2 parity-1 axis (s_i=2, p_i=1) plain RAID-5 without labeling it a replication axis (1+1).
 3. Never claim total parity count P = N_c - D equals arbitrary simultaneous failure tolerance (true guarantee is F_any = prod(p_i+1) - 1).
 4. Never treat drives, physical hosts, and Raft voters as interchangeable (e.g., 4 hosts x 24 NVMe = 4 host domains, not 96 hosts).
-5. Never infer physical fault-domain independence or uniform occupancy from coordinate names without actual topology incidence data.
+5. Never infer physical fault-domain independence or uniform occupancy from coordinate names without actual topology incidence & bin-packing proof.
 6. Never recommend GF(2^16) merely because total cluster or stripe size exceeds 256 drives (GF(2^8) suffices whenever every axis s_i <= 256).
-7. Never claim fixed-width RAID-5 -> RAID-6 or DROP_Q is always metadata-only, zero-allocation, or Append-Q eligible (interior-axis stride shifts & P relocation must be proven!).
+7. Never claim fixed-width RAID-5 -> RAID-6 or DROP_Q is always metadata-only, zero-allocation, or Append-Q eligible (interior-axis stride shifts, multi-stripe DROP_Q & P relocation must be proven!).
 8. Never promise zero migration headroom or zero lifecycle write amplification (always quote disjoint WA_lifecycle and exact integer per-device C_target).
 9. Never treat Multi-Cell Federation (N = M * N_cell) as protection against complete cell loss.
 10. Never equate COLD shard tolerance with end-to-end object durability when metadata/manifests/HOT use lower replication (always report F_cold, F_hot, F_metadata, and F_e2e separately!).
-11. Never present an unsigned or mathematical-only geometry as production-qualified without verifying a signed M-055 compatibility/w6/qualification_profiles.json manifest.
+11. Never present an unsigned or unverified-signature manifest as production-qualified without cryptographically verifying M-055 compatibility/w6/qualification_profiles.json.
 
 ---
 
@@ -154,11 +155,11 @@ python3 Docs/refactor/verify/advisor_query.py --query --edition enterprise --nod
 # 3. Enterprise 1,025-node non-power-of-two fleet (128x8 + 1 spare or 16x64 + 1 spare):
 python3 Docs/refactor/verify/advisor_query.py --query --edition enterprise --nodes 1025 --workload archive --objective capacity --json
 
-# 4. Actual uneven rack occupancy trap (8 nodes across 4 racks = [5,1,1,1] -> E_DOMAIN_OVERLOAD):
-echo '{"edition":"enterprise","storage_nodes":8,"workload":"mixed","rack_occupancy":[5,1,1,1],"required_rack_failures":1}' | python3 Docs/refactor/verify/advisor_query.py --query --request-json - --json
+# 4. Single-cell bin-packing contention trap (16 nodes, 4x4, racks [3,3,3,3,2,2] -> E_DOMAIN_OVERLOAD):
+echo '{"edition":"enterprise","storage_nodes":16,"workload":"mixed","rack_occupancy":[3,3,3,3,2,2],"required_rack_failures":2,"requested_dimensions":2}' | python3 Docs/refactor/verify/advisor_query.py --query --request-json - --json
 
-# 5. Verify interior-axis APPEND_Q compact-stride rejection (4x4 5/5 -> 6/5 -> E_APPEND_Q_INELIGIBLE):
-python3 Docs/refactor/verify/advisor_query.py --plan-switch --from-sides 4,4 --from-parities 1,1 --to-sides 4,4 --to-parities 2,1 --requested-fast-path APPEND_Q --logical-bytes 16777216 --json
+# 5. Verify multi-stripe DROP_Q rejection (8 RAID-6 -> 8 RAID-5 with 7*4 MiB > 6*4 MiB -> E_APPEND_Q_INELIGIBLE):
+python3 Docs/refactor/verify/advisor_query.py --plan-switch --from-sides 8 --from-parities 2 --to-sides 8 --to-parities 1 --requested-fast-path DROP_Q --logical-bytes 29360128 --json
 ```
 
 ---
@@ -168,15 +169,15 @@ python3 Docs/refactor/verify/advisor_query.py --plan-switch --from-sides 4,4 --f
 | Normative Source File | SHA-256 Digest |
 |---|---|
 | `Docs/refactor/blueprint_stack.json` | `e5c05240f44b9abce2207905822fce7fb68ff7db665ad0107fe223727290d80f` |
-| `Docs/refactor/00_Master_Refactor_Blueprint.md` | `91f420a987a8ab6d3e1b5947764b3687f0f372b6fe42ce222db66040041e3447` |
-| `Docs/refactor/01_Platform_Foundation_Blueprint.md` | `de94aad2a50c914f725664193786b02c5e0f3108d06bba69471c39ec949fbe47` |
-| `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` | `67e7af2fb443377edb10974b8bbe8059d677b00ced6d58eaf1ce749bf04a4adb` |
+| `Docs/refactor/00_Master_Refactor_Blueprint.md` | `0d4379741256dfcaf11f6de51d811897197713ca42b14a349df33b733fc0b495` |
+| `Docs/refactor/01_Platform_Foundation_Blueprint.md` | `778ee1203b889c5f42dcc564f6a2783796195f26d7412f69db8ac2920c1a5c06` |
+| `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` | `29c4ba5da9b9d975fc18225d47c4b521f0090bb1356d5aa7f0da7cb130841719` |
 | `Docs/refactor/03_Performance_FastPath_Blueprint.md` | `ba885f1ef154e675d43dde951b935b64963d8e0e10508f56434974919436fc0c` |
-| `Docs/refactor/04_Security_Hardening_Blueprint.md` | `a3b10912fb53f38ab88963d10d38650bdf6e5696e5be5633422b99545cf7ec24` |
-| `Docs/refactor/05_File_Version_Control_Blueprint.md` | `bcca6ee74166e164d61d882efb92b8cd8af3ca0204a033b02226c9987c5eb360` |
+| `Docs/refactor/04_Security_Hardening_Blueprint.md` | `80e46af71fa6f042fbce3597f591b7416a5123392a56977db06c3ebe7403a668` |
+| `Docs/refactor/05_File_Version_Control_Blueprint.md` | `68188a7c31fd1d50c55b11cadfee970466e155339e78d9ac91e4a6a6616b150a` |
 | `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` | `b948ba4f5f8ed36c1c76b3acd3cec547bf7289e13cc32d34ce262c58d9ebe620` |
 | `Docs/refactor/07_Hypercube_Product_RAID_Blueprint.md` | `e3c62de119a9434e9f4ba53eb0f310f332e029287c01d450cf98f01c800fc217` |
-| `Docs/refactor/specs/wire_and_ports_v2.md` | `a259f8b9cb67cce1dc79c3a043883e234783371b65d71739a823e373e00f42f2` |
-| `Docs/refactor/specs/monorepo_gitlab_v21.md` | `45dcc3aba402b5657033a5db5f40fdd7c9eb97d6f11f5d6d032a1e5c4bbae546` |
+| `Docs/refactor/specs/wire_and_ports_v2.md` | `ef8d85d228a847b7f847a4f7494bf74e0a15775a6960a1dc81fe0c957e614c04` |
+| `Docs/refactor/specs/monorepo_gitlab_v21.md` | `bf41fbbc94ff4035740597910001452b8b67fe1e1007c8a66dcb77d38a6d0d6e` |
 | `Docs/refactor/specs/verification_and_handoff_v2.md` | `fc665389d56459b8d7f300e180511275e74e0bb7f108d377cea626fec4e58d23` |
-| `Docs/refactor/specs/hypercube_product_raid_v22.md` | `340bdf6ef490202f6f2bc7bdfe1ac91049014440e8525c27a8d5e209b8fdadfa` |
+| `Docs/refactor/specs/hypercube_product_raid_v22.md` | `929d3c1004307d83bf68c8c035da307914ee27138c3b6a5aa9da2b838332e3db` |

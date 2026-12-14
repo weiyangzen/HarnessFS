@@ -1,6 +1,6 @@
 # 00_Master_Refactor — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/00_Master_Refactor_Blueprint.md` (`blueprint_id: top`, `sha256: 91f420a987a8ab6d`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/00_Master_Refactor_Blueprint.md` (`blueprint_id: top`, `sha256: 0d4379741256dfca`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **11,950**

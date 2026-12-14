@@ -8,7 +8,7 @@ stable_id_pattern: "^SEC-\\d{3}$"
 ```
 
 > Leaf blueprint owning real OpenSSL 3 mutual TLS 1.3 RPC transport (no 0-RTT/tickets), hardened concurrent join bootstrap, real X.509 CA + emergency compromise rotation, asymmetric Ed25519 capability tokens + bounded replay/clock-skew ledger, live POSIX/ACL/supplementary-group/SUID enforcement, device-FD TOCTOU elimination, privilege-split hardened Debian packaging/systemd/udev/SBOM, and release seccomp/ELF supply-chain security.
-> Strictly disjoint from sibling leaves (`ha`, `perf`, `ver`, `git`, `mesh`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` dependency-inversion ports (`0` sibling leaf links).
+> Strictly disjoint from sibling leaves (`ha`, `perf`, `ver`, `git`, `raid`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` dependency-inversion ports (`0` sibling leaf links).
 
 ## Goal
 
@@ -162,7 +162,7 @@ Replace every simulated/boolean-only security control (`rpc::tls`, `security::ca
   - tier: T0
   - budget: loc<4100
   - est_loc: 2750
-  - estimate_basis: Wave-6 CapabilityAuthPort subinterface + public factory header for cell/epoch/scope binding, strict 4-way key isolation, HFWR v2.2/QuorumCertV21 verification & replay tests (~2750 non-blank LOC)
+  - estimate_basis: Wave-6 CapabilityAuthPort subinterface + public factory header for cell/epoch/scope binding, strict 5-way key isolation, HFWR v2.2/QuorumCertV21 verification & replay tests (~2750 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ED25519, EXT-PRODUCT]
   - capability: [crypto-primitives, platform-di-ports, product-raid-topology]
   - deliverables: Extend `CapabilityAuthPort` (`PLT-013`, exposing narrow factory header `include/harnessfs/capability/w6/`) and `cf_cluster_security` to bind every capability token, session fence, CI runner token, `HFWR` v2.2 receipt (`authority_epoch` + `allocation_gen` via `HFPX` `layout_digest`, `V22-GRILL-R2-29`), and Wave-6 scoped `EncodedHandle` (`"HFS-FH-v2.2"` with cross-incarnation monotonic `exposed_generation`, `V22-GRILL-R2-36`) to `(cluster_id, cell_uuid, authority_scope, authority_epoch)`; enforce strict **5-way cryptographic domain separation** (dedicated consensus-voter signing key != capability issuer != node receipt != mTLS != developer/CI keys, `V22-GRILL-R2-27`) and **zero-trust `QuorumCertV21` verification** (independently recomputing old/new quorum thresholds & signer roles from certified voter configs and binding `purpose_tag`, `cluster_uuid`, `cell_uuid`, `authority_scope_id`, `authority_epoch`, `raft_term`, `committed_index`, `V22-GRILL-R2-26/27`); reject cross-cell, cross-layout receipt transplants, stale-epoch, and revoked-signer replays deterministically.

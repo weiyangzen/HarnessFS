@@ -1,6 +1,6 @@
 # 05_File_Version_Control — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/05_File_Version_Control_Blueprint.md` (`blueprint_id: ver`, `sha256: bcca6ee74166e164`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/05_File_Version_Control_Blueprint.md` (`blueprint_id: ver`, `sha256: 68188a7c31fd1d50`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **11** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **11** | Total Est LOC: **34,150**

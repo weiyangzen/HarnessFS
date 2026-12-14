@@ -8,7 +8,7 @@ stable_id_pattern: "^HA-\\d{3}$"
 ```
 
 > Leaf blueprint owning networked multi-voter Raft consensus, disk-backed segmented storage & PG locators, distributed HOT/COLD storage engines & `v0.1 -> v2.0` migration shim, crash-safe cleaner/rebalance, failure-domain-safe repair/replacement/scrub, hardened backup, off-cluster DR restore, in-place quorum salvage (`force-new-cluster` / `recover-quorum`), zero-outage sequential rolling upgrade, and real multi-process HA fault certification.
-> Strictly disjoint from sibling leaves (`perf`, `sec`, `ver`, `git`, `mesh`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` dependency-inversion ports (`0` sibling leaf links).
+> Strictly disjoint from sibling leaves (`perf`, `sec`, `ver`, `git`, `raid`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` dependency-inversion ports (`0` sibling leaf links).
 
 ## Goal
 

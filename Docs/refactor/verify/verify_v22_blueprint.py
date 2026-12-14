@@ -13,14 +13,14 @@ Hardened against V22-GRILL-R2-70..82:
    `0 < est_loc < budget_loc < 5000`, `<= 8` owned_paths, 0 `leaf->leaf`, 0 `L0` inversions, exact 5 harvest roots
    (`PLT-007, PLT-008, PLT-009, PLT-012, PLT-016`), exact pinned 54-node Community `M-050` lineage, 100% L6 `M-055`
    ancestry, 100% single-gate `M-060` closure, and post-harvest `PLT-016` ancestry for shipped-binary gates.
-5. Unique-row ordered-field-name & contiguous typed-width wire audit across all 17 binary schemas (incl. v2.2
-   `HFPR` 36 B, `HFPX` 368 B, `HFWR` v2.2 260 B, `HFPT` 400 B, `HFGP` v2.1 320 B, `QuorumCertV21` 80+81 B) +
-   programmatic 65,536-opcode sparse dispatch & feature-lattice audit.
+5. Unique-row ordered-field-name & contiguous typed-width wire audit across all 18 binary schemas (incl. v2.2
+   `HFPR` 36 B, `HFPX` 368 B, `HFWR` v2.2 260 B, `HFPT` 400 B, `HFGP` v2.1 320 B + `PhysicalLayoutRetireExt` 56 B,
+   self-contained `QuorumCertV21` 200+81 B, `HFEV` 116 B typed prefix) + programmatic 65,536-opcode sparse dispatch &
+   feature-lattice audit (GC mask `0x0E30` strictly disjoint from retired bits `6..8`).
 6. Byte-exact in-memory regeneration parity of `Blueprint_Topology_Advisor_Truth.{json,md}` against the exact 13
-   normative truth sources + unconditional `advisor_query.py --self-test` verifying 196,860 exhaustive masks,
-   720 6D permutations, residual-rank witnesses, and all 14 mandatory rejection codes.
+   normative truth sources + unconditional `advisor_query.py -O --self-test` + end-to-end CLI smoke tests.
 7. Corrected `repo_root`-relative anti-drift & anti-retired-bloat scan across ALL 8 active blueprints, 4 specs,
-   both Truth artifacts, and `advisor_query.py` (failing closed on any missing file!).
+   Dossier §6, both Truth artifacts, and `advisor_query.py` (failing closed on any missing file!).
 """
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def verify_sparse_opcode_and_feature_lattice() -> Tuple[bool, Dict[str, Any]]:
         if op == 22:
             return "v20_joint", 0x0005
         if 0x0080 <= op <= 0x0082:
-            return "w6_gc_neutral", 0x0FF0  # any Wave-6 bit active
+            return "w6_gc_neutral", 0x0E30  # any active v2.2 Wave-6 bit (strictly disjoint from retired bits 6..8!)
         if op == 0x0083:
             return "w6_activation_cas", 0x0001
         if 0x0100 <= op <= 0x0105:
@@ -205,15 +205,15 @@ def verify_sparse_opcode_and_feature_lattice() -> Tuple[bool, Dict[str, Any]]:
         cat, _ = classify_opcode(op)
         counts[cat] = counts.get(cat, 0) + 1
 
-    # Verify standalone Product-only 0x020F can execute 0x0080 GC barrier without Forge bit 4
+    # Verify standalone Product-only 0x020F can execute 0x0080 GC barrier without Forge bit 4, AND mask_gc excludes retired bits 6..8!
     cat_gc, mask_gc = classify_opcode(0x0080)
-    ok_prod_gc = (cat_gc == "w6_gc_neutral") and ((0x020F & mask_gc) != 0)
+    ok_prod_gc = (cat_gc == "w6_gc_neutral") and ((0x020F & mask_gc) != 0) and ((mask_gc & retired_bits) == 0)
     # Verify CELL_MOVE commit 0x0323 fails under 0x060F and 0x0A0F, passes ONLY under 0x0E0F+
     _, mask_cm = classify_opcode(0x0323)
     ok_cm_guard = ((0x060F & mask_cm) != mask_cm) and ((0x0A0F & mask_cm) != mask_cm) and ((0x0E0F & mask_cm) == mask_cm)
     ok_retired = counts.get("retired_v21_fail_closed", 0) == 64 and counts.get("unassigned_unknown", 0) == (65536 - 27 - 4 - 6 - 6 - 64 - 2 - 4 - 3 - 1)
     ok = ok_prod_gc and ok_cm_guard and ok_retired
-    return ok, {"opcodes_enumerated": 65536, "category_counts": counts, "product_only_gc_ok": ok_prod_gc, "cell_move_bits_9_10_11_ok": ok_cm_guard}
+    return ok, {"opcodes_enumerated": 65536, "gc_neutral_mask": f"0x{mask_gc:04X}", "gc_mask_disjoint_from_retired": ((mask_gc & retired_bits) == 0), "category_counts": counts, "product_only_gc_ok": ok_prod_gc, "cell_move_bits_9_10_11_ok": ok_cm_guard}
 
 
 def run_isolated_campaign1_check(repo_root: pathlib.Path, tracked_ir_bytes: bytes) -> Tuple[bool, Dict[str, Any]]:
@@ -412,7 +412,7 @@ def main() -> int:
 
         passed_lines = [ln for ln in out_rs.splitlines() if "test result: ok." in ln]
         tests_passed = sum(int(m.group(1)) for ln in passed_lines for m in [re.search(r"ok\.\s+(\d+)\s+passed", ln)] if m)
-        rs_ok = (rc_rs == 0 and len(passed_lines) >= 10 and tests_passed >= 72)
+        rs_ok = (rc_rs == 0 and len(passed_lines) >= 10 and tests_passed >= 81)
         checks["baseline_rust_crates"] = {
             "passed": rs_ok,
             "runner": rust_runner,
@@ -638,11 +638,23 @@ def main() -> int:
             if not ok:
                 spec_errs.append(msg)
 
-    qc_hdr = [ln for ln in wire_lines if "Fixed 80 B header:" in ln]
+    qc_hdr = [ln for ln in wire_lines if "Fixed 200 B header:" in ln]
     qc_ent = [ln for ln in wire_lines if "Variable entries (`signer_count * 81 B`" in ln]
+    qc_ext = [ln for ln in wire_lines if "Optional `PhysicalLayoutRetireExt` (`56 B`" in ln]
     for lbl, rows, exp_end, exp_f in [
-        ("QuorumCertV21_header", qc_hdr, 80, ("cert_kind", "purpose_tag", "old_quorum_min", "new_quorum_min", "signer_count", "config_epoch", "old_config_digest", "new_config_digest")),
+        (
+            "QuorumCertV21_header",
+            qc_hdr,
+            200,
+            (
+                "cert_kind", "purpose_tag", "old_quorum_min", "new_quorum_min", "signer_count",
+                "cluster_uuid", "cell_uuid", "authority_scope_id", "authority_epoch",
+                "raft_term", "committed_index", "config_epoch",
+                "old_config_digest", "new_config_digest", "target_digest",
+            ),
+        ),
         ("QuorumCertV21_entry", qc_ent, 81, ("node_id", "key_epoch", "config_role_mask", "ed25519_sig")),
+        ("PhysicalLayoutRetireExt", qc_ext, 56, ("layout_digest", "layout_epoch", "device_incarnation")),
     ]:
         if len(rows) != 1:
             spec_errs.append(f"wire_math expected unique row for {lbl}, found {len(rows)}")
@@ -654,19 +666,25 @@ def main() -> int:
                 spec_errs.append(msg)
 
     git_lines = git_spec_txt.splitlines()
-    for lbl, needle, st_off, exp_end in [
-        ("CertifiedRootTxnV2", "Exact `312 B` fixed header:", 0, 312),
-        ("HFDT_header", "Common 12 B header:", 0, 12),
-        ("HFDT_branch", "`BRANCH` (`78 B`):", 0, 78),
-        ("HFCM_prefix", "Exact payload (`<= 64 KiB`):", 0, 58),
-        ("HFEV_prefix", "Unsigned body (`213 B` or `245 B`):", 0, 100),
+    for lbl, needle, st_off, exp_end, exp_f in [
+        ("CertifiedRootTxnV2", "Exact `312 B` fixed header:", 0, 312, None),
+        ("HFDT_header", "Common 12 B header:", 0, 12, None),
+        ("HFDT_branch", "`BRANCH` (`78 B`):", 0, 78, None),
+        ("HFCM_prefix", "Exact payload (`<= 64 KiB`):", 0, 58, None),
+        (
+            "HFEV_prefix",
+            "Unsigned body (`229 B` or `261 B`",
+            0,
+            116,
+            ("event_kind", "schema_version", "origin_cluster_uuid", "repository_id", "authority_scope", "authority_epoch", "stream_id", "stream_sequence"),
+        ),
     ]:
         rows = [ln for ln in git_lines if needle in ln]
         if len(rows) != 1:
             spec_errs.append(f"wire_math expected unique row for {lbl}, found {len(rows)}")
             wire_math[lbl] = f"ROW_COUNT={len(rows)}"
         else:
-            ok, msg = verify_typed_contiguous_ranges(rows[0], st_off, exp_end, lbl)
+            ok, msg = verify_typed_contiguous_ranges(rows[0], st_off, exp_end, lbl, exp_f)
             wire_math[lbl] = msg
             if not ok:
                 spec_errs.append(msg)
@@ -746,6 +764,100 @@ def main() -> int:
                     adv_errs.append(f"expected 720 6D permutations, got {adv_meta.get('commutativity_6d_permutations_checked')}")
                 if len(adv_meta.get("rejection_codes_verified", [])) != 14:
                     adv_errs.append(f"expected 14 rejection codes verified, got {len(adv_meta.get('rejection_codes_verified', []))}")
+
+            # End-to-end CLI smoke tests (V22-GRILL-R3-12)
+            cli_smoke: Dict[str, Any] = {}
+            rc_q1, out_q1, err_q1 = run_cmd(
+                [PYTHON_BIN, str(advisor_py), "--query", "--edition", "community", "--nodes", "4", "--workload", "mixed", "--objective", "balanced", "--json", "--truth-json", str(advisor_json)],
+                repo_root,
+                timeout=60,
+            )
+            if rc_q1 != 0:
+                adv_errs.append(f"CLI smoke community 4-node failed (rc={rc_q1}): {err_q1[:120]}")
+            else:
+                q1 = json.loads(out_q1)
+                rec1 = q1.get("recommended") or {}
+                ok_q1 = (q1.get("status") == "OK" and rec1.get("sides") == [4] and rec1.get("parities") == [1] and rec1.get("cells") == 1)
+                cli_smoke["community_4node"] = ok_q1
+                if not ok_q1:
+                    adv_errs.append(f"CLI smoke community 4-node unexpected result: status={q1.get('status')} rec={rec1.get('geometry_label')}")
+
+            with tempfile.TemporaryDirectory() as td_cli:
+                req_uneven = pathlib.Path(td_cli) / "uneven_16.json"
+                req_uneven.write_text(
+                    json.dumps({
+                        "edition": "enterprise",
+                        "storage_nodes": 16,
+                        "workload": "mixed",
+                        "objective": "balanced",
+                        "rack_occupancy": [3, 3, 3, 3, 2, 2],
+                        "required_rack_failures": 1,
+                    }),
+                    encoding="utf-8",
+                )
+                rc_q2, out_q2, err_q2 = run_cmd(
+                    [PYTHON_BIN, str(advisor_py), "--query", "--request-json", str(req_uneven), "--json", "--truth-json", str(advisor_json)],
+                    repo_root,
+                    timeout=60,
+                )
+                if rc_q2 != 0:
+                    adv_errs.append(f"CLI smoke 16-node uneven [3,3,3,3,2,2] failed (rc={rc_q2}): {err_q2[:120]}")
+                else:
+                    q2 = json.loads(out_q2)
+                    cands2 = [c for c in ([q2.get("recommended")] + q2.get("alternatives", [])) if isinstance(c, dict)]
+                    falsely_admitted = any(
+                        c.get("sides") == [4, 4] and c.get("parities") == [1, 1] and c.get("cells") == 1
+                        for c in cands2
+                    )
+                    ok_q2 = (q2.get("status") == "OK" and not falsely_admitted)
+                    cli_smoke["binpack_16node_rejects_4x4_55"] = ok_q2
+                    if not ok_q2:
+                        adv_errs.append(f"CLI smoke 16-node [3,3,3,3,2,2] failed bin-packing check (status={q2.get('status')}, falsely_admitted={falsely_admitted})")
+
+                req_bad = pathlib.Path(td_cli) / "malformed.json"
+                req_bad.write_text("{malformed", encoding="utf-8")
+                rc_b1, out_b1, _ = run_cmd(
+                    [PYTHON_BIN, str(advisor_py), "--query", "--request-json", str(req_bad), "--json", "--truth-json", str(advisor_json)],
+                    repo_root,
+                    timeout=60,
+                )
+                ok_b1 = False
+                if rc_b1 == 2:
+                    try:
+                        b1 = json.loads(out_b1)
+                        ok_b1 = (b1.get("status") == "REJECTED" and any(r.get("code") == "E_INVALID_INPUT" for r in b1.get("rejections", [])))
+                    except Exception:
+                        ok_b1 = False
+                cli_smoke["malformed_request_json_fails_closed"] = ok_b1
+                if not ok_b1:
+                    adv_errs.append(f"CLI smoke malformed --request-json failed to exit 2 with E_INVALID_INPUT (rc={rc_b1})")
+
+            rc_s1, out_s1, err_s1 = run_cmd(
+                [
+                    PYTHON_BIN, str(advisor_py), "--plan-switch",
+                    "--from-sides", "8", "--from-parities", "2",
+                    "--to-sides", "8", "--to-parities", "1",
+                    "--logical-bytes", str(7 * 4 * 1024 * 1024),
+                    "--free-target-bytes", str(100 * 1024 * 1024),
+                    "--requested-fast-path", "DROP_Q",
+                    "--json", "--truth-json", str(advisor_json),
+                ],
+                repo_root,
+                timeout=60,
+            )
+            if rc_s1 not in (0, 2):
+                adv_errs.append(f"CLI smoke multi-stripe DROP_Q failed (rc={rc_s1}): {err_s1[:120]}")
+            else:
+                s1 = json.loads(out_s1)
+                ok_s1 = (
+                    s1.get("status") == "REJECTED"
+                    and s1.get("fallback_operation") == "RESTRIPE"
+                    and any(r.get("code") == "E_APPEND_Q_INELIGIBLE" for r in s1.get("rejections", []))
+                )
+                cli_smoke["multistripe_drop_q_forces_restripe"] = ok_s1
+                if not ok_s1:
+                    adv_errs.append(f"CLI smoke multi-stripe DROP_Q returned unexpected result: {s1}")
+            adv_meta["cli_smoke"] = cli_smoke
         except Exception as exc:
             adv_errs.append(f"advisor verification exception: {exc}")
     else:
@@ -792,7 +904,7 @@ def main() -> int:
     ):
         if (repo_root / retired_rel).exists():
             drift_errs.append(f"retired v2.1 file still exists: {retired_rel}")
-    retired_pattern = re.compile(r"\b(HFRC|HFSL|HFRE|HFMX|MESH-0\d\d|M-061|PLT-017|RECOVERY_FORK_ONLY|SovereignSealCert|NONCE_RESERVED)\b")
+    retired_pattern = re.compile(r"\b(HFRC|HFSL|HFRE|HFMX|MESH-0\d\d|M-061|PLT-017|RECOVERY_FORK_ONLY|SovereignSealCert|NONCE_RESERVED|10-phase|mesh)\b")
     active_governed = all_bps + [wire_spec, verif_spec, git_spec, raid_spec, advisor_md, advisor_json, advisor_py]
     scanned_count = 0
     for gf in active_governed:
@@ -808,7 +920,24 @@ def main() -> int:
             drift_errs.append(f"{rel}: wrong HFS-C-0060 filename")
         rm = retired_pattern.search(gtxt)
         if rm:
-            drift_errs.append(f"{rel}: retired v2.1 token '{rm.group(0)}' still present in active v2.2 doc")
+            drift_errs.append(f"{rel}: retired/stale token '{rm.group(0)}' still present in active v2.2 doc")
+
+    dossier_path = ref_dir / "Architecture_Optimization_Dossier.md"
+    if dossier_path.is_file():
+        d_txt = dossier_path.read_text(encoding="utf-8")
+        idx6 = d_txt.find("## 6. Campaign 3")
+        if idx6 < 0:
+            drift_errs.append("Architecture_Optimization_Dossier.md missing '## 6. Campaign 3' section")
+        else:
+            s6 = d_txt[idx6:]
+            scanned_count += 1
+            rm6 = retired_pattern.search(s6)
+            if rm6:
+                drift_errs.append(f"Architecture_Optimization_Dossier.md §6: retired/stale token '{rm6.group(0)}'")
+            if re.search(r"0x0*FF0", s6):
+                drift_errs.append("Architecture_Optimization_Dossier.md §6: stale 0x0FF0 mask")
+    else:
+        drift_errs.append("missing Docs/refactor/Architecture_Optimization_Dossier.md")
 
     for bp in (git_bp, raid_bp):
         if bp.is_file():
@@ -825,7 +954,7 @@ def main() -> int:
             ("hfs_cli_v2_1_topology_recommend", r"hfs\.cli\.v2\.1[\s\S]{0,600}topology"),
             ("entitlement_continuity_law", r"Continuity Operations[\s\S]{0,250}previously committed membership"),
             ("v22_feature_mask_0E3F", r"0x0*E3F"),
-            ("HFGP_v21_any_w6_bit_0FF0", r"0x0*FF0ULL"),
+            ("HFGP_v21_any_w6_bit_0E30", r"0x0*E30ULL"),
             ("disjoint_v22_opcodes_0x0300", r"0x0300.*0x0305[\s\S]{0,400}0x0320.*0x0323"),
             ("neutral_gc_opcodes_0x0080", r"0x0080.*0x0083"),
         ],
