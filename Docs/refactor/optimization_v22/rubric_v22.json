@@ -1,0 +1,191 @@
+{
+  "schema": "b3ehive.rubric.v1",
+  "scoring": "well-v1",
+  "title": "HarnessFS v2.2 Pragmatic Blueprint Optimization Rubric (Community 4-Node RAID-5 + Unlimited 2^K Multi-D Hypercube RAID-5/6 Switching + Monorepo GitLab + Agentic Topology Advisor Truth)",
+  "axes": [
+    {
+      "name": "Dimension",
+      "values": [
+        "architecture",
+        "performance",
+        "security",
+        "ha",
+        "versioning",
+        "verification",
+        "build_ops",
+        "agent_ergonomics",
+        "monorepo_gitlab",
+        "hypercube_product_raid_and_advisor"
+      ]
+    }
+  ],
+  "excluded_cells": [],
+  "grade_scale": {
+    "good": 1.0,
+    "mid": 0.5,
+    "poor": 0.0
+  },
+  "target_score": 92.0,
+  "criteria": [
+    {
+      "id": "dim.architecture",
+      "title": "Clean Occam 8-Blueprint / 7-Layer Stack, Zero Cross-Leaf Coupling, Two Shipped Binaries & Removal of Over-Engineered K-of-2^K FROST/BFT Bloat",
+      "axis_tuple": [
+        "architecture"
+      ],
+      "weight": 0.08,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + b3ehive validate stack/boundaries",
+      "veto": true,
+      "anchors": {
+        "good": "8 blueprints / 7 layers (L0..L6), 0 leaf->leaf edges, 0 L0 inversions, 0 SCCs, 100% covered by single clean M-060 (zero tangled BFT subgraph), 2 binaries (hfsd+hfs), 0 external DB/daemon fleet, k+M+N < M*N.",
+        "mid": "Valid stack but minor stale references to retired K-of-2^K FROST/BFT artifacts or unclear cell/control-plane separation.",
+        "poor": "Leaf-to-leaf coupling, broken M-050 preservation, third daemon/DB fleet, or unfactored monoliths."
+      }
+    },
+    {
+      "id": "dim.performance",
+      "title": "Hot-Log to Cold-Hypercube Full-Stripe Batching, Pure XOR / ISA-L GF(2^8) SIMD & Minimum-Read Local Repair",
+      "axis_tuple": [
+        "performance"
+      ],
+      "weight": 0.08,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + specs/hypercube_product_raid_v22.md",
+      "veto": true,
+      "anchors": {
+        "good": "Two-tier Hot-Log (REP2/REP3) -> Cold-Hypercube full-stripe batching eliminates prod(p_i+1) in-place small-write amplification; pure XOR RAID-5 & ISA-L GF(2^8) RAID-6 SIMD (zero GF(2^16) needed); single-disk repair reads min(s_i - p_i); injective 01:20:42 overlay.",
+        "mid": "Product RAID specified without resolving in-place small-write amplification or repair read bounds.",
+        "poor": "Exposes 64x/81x in-place random-write amplification on hot path or regresses v2.0 FUSE/codec targets."
+      }
+    },
+    {
+      "id": "dim.security",
+      "title": "Authenticated Storage Receipts (HFWR), mTLS 1.3 Hardening, Git Ingress Auth & Zero-Trust Boundaries",
+      "axis_tuple": [
+        "security"
+      ],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + 04_Security_Hardening_Blueprint.md",
+      "veto": true,
+      "anchors": {
+        "good": "OpenSSL 3 mTLS 1.3 (no 0-RTT/tickets/cache), Ed25519 HFSR/HFWR axis-indexed wide receipts + canonical QuorumCertV21, restricted OpenSSH + hardened SHA-1 + pack integrity + openat2 + algorithm-bound HFEV, disabled PLT-010 controller + SHA-256 archive pins.",
+        "mid": "Core security present with minor gaps in receipt binding or ingress auth.",
+        "poor": "Unauthenticated receipts, broken TLS/SSH isolation, or missing replay/tamper checks."
+      }
+    },
+    {
+      "id": "dim.ha",
+      "title": "Orthogonal Fault-Domain Axis Survival, Crash-Safe Online d-D & RAID-5/6 Switching & CLOCK_BOOTTIME Raft",
+      "axis_tuple": [
+        "ha"
+      ],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + specs/hypercube_product_raid_v22.md",
+      "veto": true,
+      "anchors": {
+        "good": "Orthogonal fault-domain axis mapping survives correlated whole-rack/switch/power/AZ outages; crash-safe resumable HFPT immutable restriping (+ optional Append-Q fast path) switches d <-> d' and RAID-5 <-> RAID-6 with zero in-place corruption & zero premature source deletion; CLOCK_BOOTTIME Raft + decoupled metadata voters.",
+        "mid": "Online switching or fault-domain alignment described conceptually without crash-cutpoint or non-divisible domain guards.",
+        "poor": "In-place restripe corruption risk, puts thousands of SSDs in one Raft group, or stale CLOCK_MONOTONIC leases."
+      }
+    },
+    {
+      "id": "dim.versioning",
+      "title": "Immutable HFMB v2 Extents, Injective 01:20:42 Overlay, HFGP v2.1 Anti-Resurrection & Restripe Pins",
+      "axis_tuple": [
+        "versioning"
+      ],
+      "weight": 0.09,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + specs/wire_and_ports_v2.md",
+      "veto": true,
+      "anchors": {
+        "good": "Typed contiguous wire schemas verified across all records (HFVR 236B, HFGP v2.0/v2.1 192B/320B + QuorumCertV21, HFPR, HFPX, HFWR, HFPT, EncodedHandle 72B monotonic gen, CertifiedRootTxnV2 312B); HFGP v2.1 full root-union recursive barrier pins active restripes & prevents resurrection.",
+        "mid": "Core schemas present with minor field-width or GC restripe-pin omissions.",
+        "poor": "Wire arithmetic errors, magic collisions, or GC deleting active restripe/version extents."
+      }
+    },
+    {
+      "id": "dim.verification",
+      "title": "Hardened Mechanical Oracle, Typed Wire Checks, Derived Truth Parity & Baseline Non-Regression",
+      "axis_tuple": [
+        "verification"
+      ],
+      "weight": 0.07,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py --mode full --require-clean",
+      "veto": true,
+      "anchors": {
+        "good": "verify_v22_blueprint.py enforces pre/post cleanliness, out-of-tree IR parity, typed wire schemas, exact Product-RAID & Advisor Truth derivation SHA-256 parity + solver self-tests, Campaign 1 & 2 freeze immutability, Python 23/23 + Rust 81/81 + model/w6/ formal invariants.",
+        "mid": "Fast checks pass but missing typed wire checks, advisor derivation verification, or full clean-tree receipt.",
+        "poor": "Broken verifier, false-pass regex shortcuts, or regressed baseline tests."
+      }
+    },
+    {
+      "id": "dim.build_ops",
+      "title": "Community 4-Node Plain RAID-5 vs Enterprise 8..Unlimited 2^K Continuity Law, HFS-C-0060 Handoff & <5000 LOC",
+      "axis_tuple": [
+        "build_ops"
+      ],
+      "weight": 0.06,
+      "check_type": "review",
+      "oracle": "verify_v22_blueprint.py + specs/verification_and_handoff_v2.md",
+      "veto": false,
+      "anchors": {
+        "good": "Exact Community 2..4-node plain 1D RAID-5 (3+1 on 4 nodes, 2+1 on 3 nodes) -> authoritative M-050/HFS-C-0060 (community.yaml, post_state_commit.yaml) -> HFS-E-0001; Enterprise 8..unlimited 2^K via paged multi-cell roster with strict Entitlement Continuity Law; all budgets < 5000, 0 DEFERs.",
+        "mid": "Minor edition boundary or handoff path inconsistencies.",
+        "poor": "Breaks Community 4-node gate, caps scale at 256/1024, or violates <5000 LOC law."
+      }
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "title": "Frozen hfs.cli.v2 + Additive hfs.cli.v2.1 (`hfs topology recommend --json`) & Agentic Operability",
+      "axis_tuple": [
+        "agent_ergonomics"
+      ],
+      "weight": 0.06,
+      "check_type": "review",
+      "oracle": "verify_v22_blueprint.py + advisor_query.py",
+      "veto": false,
+      "anchors": {
+        "good": "Verbatim frozen Community hfs.cli.v2 (error_code) + additive hfs.cli.v2.1 (path_b64, decimal-string u64s, hfs topology recommend/switch --json, git serve --stdio exemption) + deterministic Agentic Advisor query interface.",
+        "mid": "CLI defined but missing topology recommendation schema or lossless path/u64 encoding.",
+        "poor": "Breaks hfs.cli.v2 compatibility or lacks machine-readable agent output."
+      }
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "title": "Filesystem-Native Monorepo Forge (GitLab Parity) Preserved Intact & Cleanly Integrated",
+      "axis_tuple": [
+        "monorepo_gitlab"
+      ],
+      "weight": 0.16,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + 06_Monorepo_GitLab_Blueprint.md",
+      "veto": true,
+      "anchors": {
+        "good": "Complete 06_Monorepo_GitLab_Blueprint.md (GIT-001..015, G-01..G-16): BlobCID/HFDT/HFCM, Raft-embedded ApplyBundle, RefUpdateV2 + 10-step publication, guarded subtree rebase, hardened SHA-1 + pack integrity + git_limits_v21, restricted OpenSSH + ABA push option, HFEV/CODEOWNERS/3-way merge/Merge Train/CI/Outbox cleanly decoupled from retired K-of-2^K recovery forks.",
+        "mid": "Forge intact but retains stale K-of-2^K recovery-fork references.",
+        "poor": "Regresses Monorepo GitLab capabilities or introduces external DB/daemon bloat."
+      }
+    },
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "title": "Community 4-Node Plain RAID-5 + Unlimited 2^K Customer-Configurable d-D RAID-5/6 Switching & Derived Agentic Topology Advisor Truth Source",
+      "axis_tuple": [
+        "hypercube_product_raid_and_advisor"
+      ],
+      "weight": 0.22,
+      "check_type": "gate",
+      "oracle": "verify_v22_blueprint.py + 07_Hypercube_Product_RAID_Blueprint.md + Blueprint_Topology_Advisor_Truth.md",
+      "veto": true,
+      "anchors": {
+        "good": "Complete 07_Hypercube_Product_RAID_Blueprint.md (HRAID-001..012, R-01..R-16) & specs/hypercube_product_raid_v22.md: Community 4-node plain RAID-5 + Enterprise 8..unlimited 2^K arbitrary d-D x {RAID-5, RAID-6} (uniform & heterogeneous per-axis, commutative GF(2^8) parity-of-parities, exact d_min=min_stopping_set=prod(p_i+1), multi-cell federation N=M*N_cell, online d<->d' & RAID-5<->RAID-6 switching) + mechanically derived Blueprint_Topology_Advisor_Truth.{md,json} & advisor_query.py answering optimal config for ANY drive/node count & workload with pinned source SHA-256 parity.",
+        "mid": "Product RAID or Advisor doc exists but lacks exact math, online switching mechanics, unlimited 2^K multi-cell federation, or mechanical source-truth derivation.",
+        "poor": "Still ships old over-engineered K-of-2^K FROST/BFT design, lacks RAID-5/6 switching, or lacks derived Agentic Advisor truth source."
+      }
+    }
+  ]
+}

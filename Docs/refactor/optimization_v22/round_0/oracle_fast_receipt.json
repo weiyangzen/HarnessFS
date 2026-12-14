@@ -1,0 +1,186 @@
+{
+  "schema": "harnessfs.v22_blueprint_oracle_receipt.v1",
+  "mode": "fast",
+  "elapsed_seconds": 2.509,
+  "head_sha": "aa5637e732166f479bb4cff1144ee05ac7964a75",
+  "tree_sha": "0f1aae4e224c5afddc9f3bc1608c7d2646e0414d",
+  "working_tree_clean_before": false,
+  "working_tree_clean_after": false,
+  "passed": false,
+  "error_count": 25,
+  "errors": [
+    "missing blueprint 'raid'",
+    "retired blueprint 'mesh' must be replaced by 'raid'",
+    "missing promoted capability 'product-raid-topology'",
+    "boundaries.leaf_roots missing 'raid'",
+    "retired K-of-2^K/BFT nodes still present: ['mesh#MESH-001', 'mesh#MESH-002', 'mesh#MESH-003', 'mesh#MESH-004', 'mesh#MESH-005', 'mesh#MESH-006', 'mesh#MESH-007', 'mesh#MESH-008', 'mesh#MESH-009', 'mesh#MESH-010', 'mesh#MESH-011', 'mesh#MESH-012', 'mesh#MESH-013', 'mesh#MESH-014', 'mesh#MESH-015', 'mesh#MESH-016', 'plt#PLT-017', 'top#M-061']",
+    "harvest roots mismatch: actual=['plt#PLT-007', 'plt#PLT-008', 'plt#PLT-009', 'plt#PLT-012', 'plt#PLT-016', 'plt#PLT-017'] expected=['plt#PLT-007', 'plt#PLT-008', 'plt#PLT-009', 'plt#PLT-012', 'plt#PLT-016']",
+    "nodes unreachable from M-060 (5): ['mesh#MESH-009', 'mesh#MESH-010', 'mesh#MESH-016', 'plt#PLT-017', 'top#M-061']",
+    "missing mandatory edges: ['plt#PLT-018 -> raid#HRAID-012', 'raid#HRAID-011 -> plt#PLT-016', 'raid#HRAID-012 -> top#M-060']",
+    "missing or undersized file: Docs/refactor/specs/hypercube_product_raid_v22.md",
+    "missing or undersized file: Docs/refactor/07_Hypercube_Product_RAID_Blueprint.md",
+    "missing or undersized file: Docs/refactor/Blueprint_Topology_Advisor_Truth.md",
+    "missing or undersized file: Docs/refactor/Blueprint_Topology_Advisor_Truth.json",
+    "missing or undersized file: Docs/refactor/verify/advisor_query.py",
+    "wire_math missing table row for HFPR_v22",
+    "wire_math missing table row for HFPX_v22",
+    "wire_math missing table row for HFWR_v22",
+    "wire_math missing table row for HFPT_v22",
+    "product_raid missing anchors: ['community_4node_plain_raid5', 'unlimited_2k_multi_cell', 'gf256_commutativity_zero_gf16', 'exact_dmin_and_stopping_set', 'min_repair_reads', 'hot_log_cold_hypercube_wa', 'orthogonal_domain_and_uneven_bound', 'online_switch_hfpt_restripe_and_append_q', 'profile_4_6_wa_5619', 'profile_8_4_wa_1706', 'profile_16_3_wa_1493', 'R01_verification_anchor', 'R16_verification_anchor']",
+    "missing Blueprint_Topology_Advisor_Truth.{md,json} or verify/advisor_query.py",
+    "retired v2.1 file still exists: Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
+    "retired v2.1 file still exists: Docs/refactor/07_Decentralized_Hypercube_Consensus_Gantt.md",
+    "retired v2.1 file still exists: Docs/refactor/specs/decentralized_k_of_2k_v21.md",
+    "Docs/refactor/specs/wire_and_ports_v2.md: retired v2.1 token 'MESH-001' still present in active v2.2 doc",
+    "Docs/refactor/specs/verification_and_handoff_v2.md: retired v2.1 token 'MESH-015' still present in active v2.2 doc",
+    "missing wire/verif v2.2 anchors: ['hfs_cli_v2_1_topology_recommend', 'v22_feature_mask_0E3F', 'HFGP_v21_any_w6_bit_0FF0']"
+  ],
+  "checks": {
+    "pre_run_hygiene_and_ir_parity": {
+      "passed": true,
+      "working_tree_clean_before": false,
+      "out_of_tree_ir_byte_equal": true,
+      "errors": []
+    },
+    "campaign1_non_regression": {
+      "passed": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "errors": [],
+      "item_count": 101
+    },
+    "rubric_pin_and_prior_campaigns_freeze": {
+      "passed": true,
+      "rubric_canonical_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+      "rubric_pin_matches": true,
+      "campaign1_untouched": true,
+      "campaign2_untouched": true,
+      "errors": []
+    },
+    "v22_manifest_integrity": {
+      "passed": false,
+      "blueprints": [
+        "top",
+        "plt",
+        "ha",
+        "perf",
+        "sec",
+        "ver",
+        "git",
+        "mesh"
+      ],
+      "layers": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "errors": [
+        "missing blueprint 'raid'",
+        "retired blueprint 'mesh' must be replaced by 'raid'",
+        "missing promoted capability 'product-raid-topology'",
+        "boundaries.leaf_roots missing 'raid'"
+      ]
+    },
+    "v22_graph_and_budgets": {
+      "passed": false,
+      "total_nodes": 101,
+      "m50_community_nodes": 54,
+      "m60_total_closure": 96,
+      "harvest_roots": [
+        "plt#PLT-007",
+        "plt#PLT-008",
+        "plt#PLT-009",
+        "plt#PLT-012",
+        "plt#PLT-016",
+        "plt#PLT-017"
+      ],
+      "total_edges": 530,
+      "git_items": 15,
+      "raid_items": 0,
+      "errors": [
+        "retired K-of-2^K/BFT nodes still present: ['mesh#MESH-001', 'mesh#MESH-002', 'mesh#MESH-003', 'mesh#MESH-004', 'mesh#MESH-005', 'mesh#MESH-006', 'mesh#MESH-007', 'mesh#MESH-008', 'mesh#MESH-009', 'mesh#MESH-010', 'mesh#MESH-011', 'mesh#MESH-012', 'mesh#MESH-013', 'mesh#MESH-014', 'mesh#MESH-015', 'mesh#MESH-016', 'plt#PLT-017', 'top#M-061']",
+        "harvest roots mismatch: actual=['plt#PLT-007', 'plt#PLT-008', 'plt#PLT-009', 'plt#PLT-012', 'plt#PLT-016', 'plt#PLT-017'] expected=['plt#PLT-007', 'plt#PLT-008', 'plt#PLT-009', 'plt#PLT-012', 'plt#PLT-016']",
+        "nodes unreachable from M-060 (5): ['mesh#MESH-009', 'mesh#MESH-010', 'mesh#MESH-016', 'plt#PLT-017', 'top#M-061']",
+        "missing mandatory edges: ['plt#PLT-018 -> raid#HRAID-012', 'raid#HRAID-011 -> plt#PLT-016', 'raid#HRAID-012 -> top#M-060']"
+      ]
+    },
+    "v22_wire_math_and_gf256": {
+      "passed": false,
+      "gf256_primitive_verified": true,
+      "wire_math": {
+        "HFSP_v20": "HFSP_v20: typed contiguous [0..124) = 124 B verified (2 typed fields)",
+        "HFSR_v20": "HFSR_v20: typed contiguous [0..224) = 224 B verified (3 typed fields)",
+        "HFVR_v20": "HFVR_v20: typed contiguous [0..236) = 236 B verified (16 typed fields)",
+        "HFGP_v20": "HFGP_v20: typed contiguous [0..192) = 192 B verified (7 typed fields)",
+        "HFGP_v21": "HFGP_v21: typed contiguous [0..320) = 320 B verified (8 typed fields)",
+        "HFPR_v22": "MISSING",
+        "HFPX_v22": "MISSING",
+        "HFWR_v22": "MISSING",
+        "HFPT_v22": "MISSING",
+        "EncodedHandle_v20": "EncodedHandle_v20: typed contiguous [0..72) = 72 B verified (5 typed fields)",
+        "QuorumCertV21_header": "QuorumCertV21_header: typed contiguous [0..80) = 80 B verified (8 typed fields)",
+        "QuorumCertV21_entry": "QuorumCertV21_entry: typed contiguous [0..81) = 81 B verified (4 typed fields)",
+        "CertifiedRootTxnV2": "CertifiedRootTxnV2: typed contiguous [0..312) = 312 B verified (14 typed fields)",
+        "HFDT_header": "HFDT_header: typed contiguous [0..12) = 12 B verified (4 typed fields)",
+        "HFDT_branch": "HFDT_branch: typed contiguous [0..78) = 78 B verified (4 typed fields)",
+        "HFCM_prefix": "HFCM_prefix: typed contiguous [0..58) = 58 B verified (4 typed fields)",
+        "HFEV_prefix": "HFEV_prefix: typed contiguous [0..100) = 100 B verified (7 typed fields)"
+      },
+      "errors": [
+        "missing or undersized file: Docs/refactor/specs/hypercube_product_raid_v22.md",
+        "missing or undersized file: Docs/refactor/07_Hypercube_Product_RAID_Blueprint.md",
+        "missing or undersized file: Docs/refactor/Blueprint_Topology_Advisor_Truth.md",
+        "missing or undersized file: Docs/refactor/Blueprint_Topology_Advisor_Truth.json",
+        "missing or undersized file: Docs/refactor/verify/advisor_query.py",
+        "wire_math missing table row for HFPR_v22",
+        "wire_math missing table row for HFPX_v22",
+        "wire_math missing table row for HFWR_v22",
+        "wire_math missing table row for HFPT_v22"
+      ]
+    },
+    "v22_product_raid_anchors": {
+      "passed": false,
+      "missing": [
+        "community_4node_plain_raid5",
+        "unlimited_2k_multi_cell",
+        "gf256_commutativity_zero_gf16",
+        "exact_dmin_and_stopping_set",
+        "min_repair_reads",
+        "hot_log_cold_hypercube_wa",
+        "orthogonal_domain_and_uneven_bound",
+        "online_switch_hfpt_restripe_and_append_q",
+        "profile_4_6_wa_5619",
+        "profile_8_4_wa_1706",
+        "profile_16_3_wa_1493",
+        "R01_verification_anchor",
+        "R16_verification_anchor"
+      ]
+    },
+    "v22_advisor_truth_derivation": {
+      "passed": false,
+      "self_test": {},
+      "errors": [
+        "missing Blueprint_Topology_Advisor_Truth.{md,json} or verify/advisor_query.py"
+      ]
+    },
+    "v22_monorepo_gitlab_non_regression": {
+      "passed": true,
+      "missing": []
+    },
+    "v22_anti_drift_and_retired_cleanup": {
+      "passed": false,
+      "errors": [
+        "retired v2.1 file still exists: Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
+        "retired v2.1 file still exists: Docs/refactor/07_Decentralized_Hypercube_Consensus_Gantt.md",
+        "retired v2.1 file still exists: Docs/refactor/specs/decentralized_k_of_2k_v21.md",
+        "Docs/refactor/specs/wire_and_ports_v2.md: retired v2.1 token 'MESH-001' still present in active v2.2 doc",
+        "Docs/refactor/specs/verification_and_handoff_v2.md: retired v2.1 token 'MESH-015' still present in active v2.2 doc",
+        "missing wire/verif v2.2 anchors: ['hfs_cli_v2_1_topology_recommend', 'v22_feature_mask_0E3F', 'HFGP_v21_any_w6_bit_0FF0']"
+      ]
+    }
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 0,
+  "rubric_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+  "weighted_score": 33.2917,
+  "best_score_before": null,
+  "delta": null,
+  "counts": {
+    "good": 1,
+    "mid": 7,
+    "poor": 2
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": true,
+  "veto_failures": [
+    "dim.verification",
+    "dim.hypercube_product_raid_and_advisor"
+  ],
+  "guard_regressed": false,
+  "decision": "veto_rejected",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 50.0,
+    "axis0:architecture": 50.0,
+    "axis0:build_ops": 50.0,
+    "axis0:ha": 50.0,
+    "axis0:hypercube_product_raid_and_advisor": 0.0,
+    "axis0:monorepo_gitlab": 50.0,
+    "axis0:performance": 50.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 0.0,
+    "axis0:versioning": 50.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "regret": 0.22,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.07,
+      "grade": "poor",
+      "veto": true
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "regret": 0.04,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.ha",
+      "regret": 0.0225,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.versioning",
+      "regret": 0.0225,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.architecture",
+      "regret": 0.02,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.performance",
+      "regret": 0.02,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.build_ops",
+      "regret": 0.015,
+      "grade": "mid",
+      "veto": false
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "regret": 0.015,
+      "grade": "mid",
+      "veto": false
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.02,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_0/oracle_fast_receipt.json: still ships over-engineered mesh#MESH-001..016 / PLT-017 / M-061 K-of-2^K BFT subgraph instead of pragmatic Product RAID"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.02,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "v2.0 FUSE/codec targets intact, but lacks Hot-Log to Cold-Hypercube full-stripe batching and product-RAID min(s_i-p_i) repair read bounds"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "OpenSSL 3 mTLS 1.3, Ed25519 receipts, Forge ingress hardening, and SHA-256 archive pins intact"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0225,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "CLOCK_BOOTTIME Raft intact, but lacks orthogonal fault-domain product-RAID mapping and crash-safe HFPT online d-D / RAID-5<->6 switching"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0225,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "v2.0 and Forge wire schemas pass typed checks, but HFPR/HFPX/HFWR/HFPT product-RAID schemas and HFGP v2.1 restripe pinning are absent"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.07,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_0/oracle_fast_receipt.json: fails with 25 mechanical errors on aa5637e baseline"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.015,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "M-050 -> HFS-C-0060 preserved, but lacks Community 4-node plain RAID-5 vs Enterprise 8..unlimited 2^K multi-cell edition law"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.015,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "hfs.cli.v2 intact, but lacks hfs topology recommend/switch --json and deterministic agentic advisor CLI"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.16,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.04,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "06_Monorepo_GitLab_Blueprint.md intact (12/12 non-regression anchors), but still retains retired K-of-2^K recovery-fork references"
+    },
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "weight": 0.22,
+      "grade": "poor",
+      "score_pct": 0.0,
+      "regret": 0.22,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_0/oracle_fast_receipt.json: missing 07_Hypercube_Product_RAID_Blueprint.md, specs/hypercube_product_raid_v22.md, Blueprint_Topology_Advisor_Truth.{md,json}, and advisor_query.py"
+    }
+  ],
+  "potential": 0.445,
+  "linear_score": 40.0
+}
