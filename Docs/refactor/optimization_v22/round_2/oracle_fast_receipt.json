@@ -1,0 +1,178 @@
+{
+  "schema": "harnessfs.v22_blueprint_oracle_receipt.v2",
+  "mode": "fast",
+  "elapsed_seconds": 2.891,
+  "head_sha_before": "876aba35d2589898dcfe6205489d68afe42b213b",
+  "head_sha_after": "876aba35d2589898dcfe6205489d68afe42b213b",
+  "tree_sha_before": "c4285cc9457d676f335305da2884dcc00c81f663",
+  "tree_sha_after": "c4285cc9457d676f335305da2884dcc00c81f663",
+  "governed_bundle_sha256": "b6e95e76b8fe8c9bcb7aeae7b217975e32d7d970d538cce817b09e131c3724d5",
+  "repo_immutable_during_run": true,
+  "working_tree_clean_before": true,
+  "working_tree_clean_after": true,
+  "passed": true,
+  "error_count": 0,
+  "errors": [],
+  "checks": {
+    "pre_run_hygiene_and_ir_parity": {
+      "passed": true,
+      "working_tree_clean_before": true,
+      "out_of_tree_ir_byte_equal": true,
+      "governed_bundle_sha256_before": "b6e95e76b8fe8c9bcb7aeae7b217975e32d7d970d538cce817b09e131c3724d5",
+      "errors": []
+    },
+    "campaign1_non_regression": {
+      "passed": true,
+      "isolated_execution": true,
+      "nested_ir_byte_equal": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "errors": [],
+      "item_count": 95
+    },
+    "rubric_pin_and_prior_campaigns_freeze": {
+      "passed": true,
+      "rubric_canonical_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+      "rubric_pin_matches": true,
+      "campaign1_untouched": true,
+      "campaign2_untouched": true,
+      "errors": []
+    },
+    "v22_manifest_integrity": {
+      "passed": true,
+      "blueprints": [
+        "top",
+        "plt",
+        "ha",
+        "perf",
+        "sec",
+        "ver",
+        "git",
+        "raid"
+      ],
+      "layers": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "errors": []
+    },
+    "v22_graph_and_budgets": {
+      "passed": true,
+      "total_nodes": 95,
+      "m50_community_nodes_exact_match": true,
+      "l6_all_descend_from_m55": true,
+      "m60_total_closure": 95,
+      "harvest_roots": [
+        "plt#PLT-007",
+        "plt#PLT-008",
+        "plt#PLT-009",
+        "plt#PLT-012",
+        "plt#PLT-016"
+      ],
+      "total_edges": 515,
+      "git_items": 15,
+      "raid_items": 12,
+      "errors": []
+    },
+    "v22_wire_math_and_opcode_lattice": {
+      "passed": true,
+      "opcode_lattice": {
+        "opcodes_enumerated": 65536,
+        "category_counts": {
+          "unassigned_unknown": 65419,
+          "v11": 9,
+          "v20_ver": 17,
+          "v20_joint": 1,
+          "w6_gc_neutral": 3,
+          "w6_activation_cas": 1,
+          "w6_forge_dag": 6,
+          "w6_forge_collab": 6,
+          "retired_v21_fail_closed": 64,
+          "w6_product_raid": 2,
+          "w6_transition": 4,
+          "w6_federation": 3,
+          "w6_cell_move_commit": 1
+        },
+        "product_only_gc_ok": true,
+        "cell_move_bits_9_10_11_ok": true
+      },
+      "wire_math": {
+        "HFSP_v20": "HFSP_v20: ordered typed contiguous [0..124) = 124 B verified (2 fields)",
+        "HFSR_v20": "HFSR_v20: ordered typed contiguous [0..224) = 224 B verified (3 fields)",
+        "HFVR_v20": "HFVR_v20: ordered typed contiguous [0..236) = 236 B verified (16 fields)",
+        "HFGP_v20": "HFGP_v20: ordered typed contiguous [0..192) = 192 B verified (7 fields)",
+        "HFGP_v21": "HFGP_v21: ordered typed contiguous [0..320) = 320 B verified (8 fields)",
+        "HFPR_v22": "HFPR_v22: ordered typed contiguous [0..36) = 36 B verified (10 fields)",
+        "HFPX_v22": "HFPX_v22: ordered typed contiguous [0..368) = 368 B verified (21 fields)",
+        "HFWR_v22": "HFWR_v22: ordered typed contiguous [0..260) = 260 B verified (14 fields)",
+        "HFPT_v22": "HFPT_v22: ordered typed contiguous [0..400) = 400 B verified (24 fields)",
+        "EncodedHandle_v20": "EncodedHandle_v20: ordered typed contiguous [0..72) = 72 B verified (5 fields)",
+        "QuorumCertV21_header": "QuorumCertV21_header: ordered typed contiguous [0..80) = 80 B verified (8 fields)",
+        "QuorumCertV21_entry": "QuorumCertV21_entry: ordered typed contiguous [0..81) = 81 B verified (4 fields)",
+        "CertifiedRootTxnV2": "CertifiedRootTxnV2: ordered typed contiguous [0..312) = 312 B verified (14 fields)",
+        "HFDT_header": "HFDT_header: ordered typed contiguous [0..12) = 12 B verified (4 fields)",
+        "HFDT_branch": "HFDT_branch: ordered typed contiguous [0..78) = 78 B verified (4 fields)",
+        "HFCM_prefix": "HFCM_prefix: ordered typed contiguous [0..58) = 58 B verified (4 fields)",
+        "HFEV_prefix": "HFEV_prefix: ordered typed contiguous [0..100) = 100 B verified (7 fields)"
+      },
+      "errors": []
+    },
+    "v22_product_raid_anchors": {
+      "passed": true,
+      "missing": []
+    },
+    "v22_advisor_truth_derivation": {
+      "passed": true,
+      "byte_exact_json_regen": true,
+      "byte_exact_md_regen": true,
+      "python_O_self_test": {
+        "passed": true,
+        "truth_json_sha256": "2c44a246f91e2aecde2f3b1f4312f2719264e99f28976fbfccdb4fe910ee91bf",
+        "tests_passed": 8,
+        "exhaustive_masks_checked": 196860,
+        "commutativity_6d_permutations_checked": 720,
+        "checks": [
+          "gf256_255_cycle_and_256_1_256_2_bounds",
+          "exhaustive_196860_masks_verified",
+          "residual_rank_witnesses_det05_and_det00",
+          "commutativity_720_6d_permutations_verified",
+          "exact_4096_landmarks_and_u128_ceil_div",
+          "all_14_mandatory_rejection_codes_and_r2_traps",
+          "r2_regression_waterline_1025_pareto_switch_propagation",
+          "catalog_completeness"
+        ],
+        "rejection_codes_verified": [
+          "E_APPEND_Q_INELIGIBLE",
+          "E_DIMENSION_LIMIT",
+          "E_DOMAIN_ALIAS",
+          "E_DOMAIN_OVERLOAD",
+          "E_EDITION_LIMIT",
+          "E_EMPTY_AXIS",
+          "E_GF_WIDTH",
+          "E_HOT_WEAKER_THAN_SLA",
+          "E_MIGRATION_ENOSPC",
+          "E_NODE_COLOCATION",
+          "E_NOT_POWER_OF_TWO",
+          "E_QUORUM_UNAVAILABLE",
+          "E_STRIPE_TOO_LARGE",
+          "E_UNQUALIFIED_PROFILE"
+        ]
+      },
+      "errors": []
+    },
+    "v22_monorepo_gitlab_non_regression": {
+      "passed": true,
+      "missing": []
+    },
+    "v22_anti_drift_and_retired_cleanup": {
+      "passed": true,
+      "governed_files_scanned": 15,
+      "errors": []
+    }
+  }
+}
