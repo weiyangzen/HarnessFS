@@ -88,6 +88,70 @@
           "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
         }
       ]
+    },
+    {
+      "name": "community-production",
+      "description": "Validate Community production C++20 and offline Rust targets with module boundary enforcement.",
+      "language": "mixed",
+      "kind": "build",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=ON",
+            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=ON"
+          ]
+        },
+        {
+          "name": "boundaries",
+          "argv": [
+            "python3", "{source}/tools/build/verify_module_boundaries.py",
+            "--repo-root", "{source}", "--milestone", "L0", "--json"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": [
+            "{cmake}", "--build", "{build}/tree",
+            "--target", "hfs_cpp_build", "hfs_rust_build"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "v2-refactor",
+      "description": "Configure and run v2 refactor boundary checks, C++20/Rust offline builds, and contract tests.",
+      "language": "mixed",
+      "kind": "verify",
+      "steps": [
+        {
+          "name": "configure",
+          "argv": [
+            "{cmake}", "-S", "{source}", "-B", "{build}/tree",
+            "-DCMAKE_BUILD_TYPE=Debug", "-DHFS_ENABLE_CPP=ON",
+            "-DHFS_ENABLE_RUST=ON", "-DHFS_BUILD_TESTING=ON"
+          ]
+        },
+        {
+          "name": "boundaries",
+          "argv": [
+            "python3", "{source}/tools/build/verify_module_boundaries.py",
+            "--repo-root", "{source}", "--milestone", "L0", "--json"
+          ]
+        },
+        {
+          "name": "build",
+          "argv": [
+            "{cmake}", "--build", "{build}/tree",
+            "--target", "hfs_cpp_build", "hfs_cpp_tests", "hfs_rust_build"
+          ]
+        },
+        {
+          "name": "verify",
+          "argv": ["{cmake}", "--build", "{build}/tree", "--target", "test"]
+        }
+      ]
     }
   ]
 }

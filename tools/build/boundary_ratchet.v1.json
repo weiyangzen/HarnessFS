@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "defer_allowlist": [
+    "src/cli/extensions/HFS-C-0028/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0035/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0036/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0037/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0039/hfs-module.cmake",
+    "src/cli/extensions/HFS-C-0087/hfs-module.cmake",
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake",
+    "tests/model/namespace/conformance/hfs-module.cmake",
+    "tools/release/reproduce/hfs-module.cmake"
+  ],
+  "forbidden_includes": [
+    {
+      "source": "include/harnessfs/extensions/control/dispatcher.hpp",
+      "target": "include/harnessfs/placement/planner.hpp",
+      "src_node": "plt#PLT-004",
+      "dst_node": "perf#PERF-005",
+      "kind": "plt->leaf",
+      "retire_at": "M-010",
+      "owner": "PLT-004"
+    },
+    {
+      "source": "include/harnessfs/extensions/repair/dispatcher.hpp",
+      "target": "include/harnessfs/metrics/repair_throttle.hpp",
+      "src_node": "plt#PLT-004",
+      "dst_node": "perf#PERF-005",
+      "kind": "plt->leaf",
+      "retire_at": "M-010",
+      "owner": "PLT-004"
+    },
+    {
+      "source": "include/harnessfs/client/security/security.hpp",
+      "target": "include/harnessfs/client/core/core.hpp",
+      "src_node": "sec#SEC-005",
+      "dst_node": "perf#PERF-001",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "SEC-005"
+    },
+    {
+      "source": "include/harnessfs/client/security/security.hpp",
+      "target": "include/harnessfs/client/namespace_ops/namespace_ops.hpp",
+      "src_node": "sec#SEC-005",
+      "dst_node": "perf#PERF-001",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "SEC-005"
+    },
+    {
+      "source": "include/harnessfs/coldifier/coldifier.hpp",
+      "target": "include/harnessfs/distributed/cold/cold.hpp",
+      "src_node": "perf#PERF-004",
+      "dst_node": "ha#HA-003",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-004"
+    },
+    {
+      "source": "include/harnessfs/coldifier/coldifier.hpp",
+      "target": "include/harnessfs/distributed/hot/hot.hpp",
+      "src_node": "perf#PERF-004",
+      "dst_node": "ha#HA-003",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-004"
+    },
+    {
+      "source": "include/harnessfs/coldifier/coldifier.hpp",
+      "target": "include/harnessfs/locator/journal.hpp",
+      "src_node": "perf#PERF-004",
+      "dst_node": "ha#HA-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-004"
+    },
+    {
+      "source": "include/harnessfs/distributed/cold/cold.hpp",
+      "target": "include/harnessfs/codec/codec.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "perf#PERF-004",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "include/harnessfs/distributed/cold/cold.hpp",
+      "target": "include/harnessfs/placement/planner.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "perf#PERF-005",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "include/harnessfs/distributed/hot/hot.hpp",
+      "target": "include/harnessfs/placement/planner.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "perf#PERF-005",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "include/harnessfs/metrics/observability.hpp",
+      "target": "include/harnessfs/repair/analyzer.hpp",
+      "src_node": "perf#PERF-005",
+      "dst_node": "ha#HA-009",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-005"
+    },
+    {
+      "source": "include/harnessfs/metrics/repair_throttle.hpp",
+      "target": "include/harnessfs/repair/scheduler/scheduler.hpp",
+      "src_node": "perf#PERF-005",
+      "dst_node": "ha#HA-009",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-005"
+    },
+    {
+      "source": "include/harnessfs/one_host/assembly.hpp",
+      "target": "include/harnessfs/client/core/core.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "perf#PERF-001",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "include/harnessfs/repair/verify/verify.hpp",
+      "target": "include/harnessfs/codec/codec.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "perf#PERF-004",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "include/harnessfs/security/ca/ca.hpp",
+      "target": "include/harnessfs/raft/core/core.hpp",
+      "src_node": "sec#SEC-003",
+      "dst_node": "ha#HA-001",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "SEC-003"
+    },
+    {
+      "source": "include/harnessfs/topology/device/device.hpp",
+      "target": "include/harnessfs/placement/planner.hpp",
+      "src_node": "sec#SEC-006",
+      "dst_node": "perf#PERF-005",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "SEC-006"
+    },
+    {
+      "source": "src/coldifier/coldifier.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "perf#PERF-004",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "PERF-004"
+    },
+    {
+      "source": "src/control/extensions/HFS-C-0039/bootstrap_endpoint.cc",
+      "target": "include/harnessfs/one_host/assembly.hpp",
+      "src_node": "sec#SEC-008",
+      "dst_node": "ha#HA-003",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "SEC-008"
+    },
+    {
+      "source": "src/distributed/cold/cold.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "src/distributed/hot/hot.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-003",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-003"
+    },
+    {
+      "source": "src/rebalance/rebalance.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-004",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-004"
+    },
+    {
+      "source": "src/repair/reconstruction/reconstruction.cc",
+      "target": "include/harnessfs/codec/codec.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "perf#PERF-004",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/reconstruction/reconstruction.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/replacement/replacement.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/scheduler/scheduler.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/scrub/scrub.cc",
+      "target": "include/harnessfs/codec/codec.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "perf#PERF-004",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/throttle/throttle.cc",
+      "target": "include/harnessfs/metrics/repair_throttle.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "perf#PERF-005",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "src/repair/verify/verify.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-009",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-020",
+      "owner": "HA-009"
+    },
+    {
+      "source": "include/harnessfs/namespace/core/client_backend.hpp",
+      "target": "include/harnessfs/client/core/core.hpp",
+      "src_node": "ver#VER-001",
+      "dst_node": "perf#PERF-001",
+      "kind": "leaf->leaf",
+      "retire_at": "M-030",
+      "owner": "VER-001"
+    },
+    {
+      "source": "include/harnessfs/quota/admission/admission.hpp",
+      "target": "include/harnessfs/client/statfs/statfs.hpp",
+      "src_node": "ver#VER-005",
+      "dst_node": "perf#PERF-003",
+      "kind": "leaf->leaf",
+      "retire_at": "M-030",
+      "owner": "VER-005"
+    },
+    {
+      "source": "src/backup/export/export.cc",
+      "target": "include/harnessfs/codec/codec.hpp",
+      "src_node": "ha#HA-005",
+      "dst_node": "perf#PERF-004",
+      "kind": "leaf->leaf",
+      "retire_at": "M-040",
+      "owner": "HA-005"
+    },
+    {
+      "source": "src/backup/inventory/inventory.cc",
+      "target": "include/harnessfs/manifest/manifest.hpp",
+      "src_node": "ha#HA-005",
+      "dst_node": "ver#VER-002",
+      "kind": "leaf->leaf",
+      "retire_at": "M-040",
+      "owner": "HA-005"
+    }
+  ],
+  "forbidden_cmake_src_deps": [
+    {"manifest": "src/backup/export/hfs-module.cmake", "module": "backup_export", "dep_module": "codec", "src_node": "ha#HA-005", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-040"},
+    {"manifest": "src/backup/inventory/hfs-module.cmake", "module": "backup_inventory", "dep_module": "manifest", "src_node": "ha#HA-005", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-040"},
+    {"manifest": "src/namespace/core/hfs-module.cmake", "module": "client_namespace_backend", "dep_module": "client_core", "src_node": "ver#VER-001", "dst_node": "perf#PERF-001", "kind": "leaf->leaf", "retire_at": "M-030"},
+    {"manifest": "src/client/security/hfs-module.cmake", "module": "client_security", "dep_module": "client_core", "src_node": "sec#SEC-005", "dst_node": "perf#PERF-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/client/security/hfs-module.cmake", "module": "client_security", "dep_module": "client_namespace_ops", "src_node": "sec#SEC-005", "dst_node": "perf#PERF-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/coldifier/hfs-module.cmake", "module": "coldifier", "dep_module": "distributed_cold", "src_node": "perf#PERF-004", "dst_node": "ha#HA-003", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/coldifier/hfs-module.cmake", "module": "coldifier", "dep_module": "distributed_hot", "src_node": "perf#PERF-004", "dst_node": "ha#HA-003", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/coldifier/hfs-module.cmake", "module": "coldifier", "dep_module": "locator_journal", "src_node": "perf#PERF-004", "dst_node": "ha#HA-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/coldifier/hfs-module.cmake", "module": "coldifier", "dep_module": "manifest", "src_node": "perf#PERF-004", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/control/extensions/HFS-C-0039/hfs-module.cmake", "module": "community_bootstrap", "dep_module": "edition_membership", "src_node": "sec#SEC-008", "dst_node": "ha#HA-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/control/extensions/HFS-C-0039/hfs-module.cmake", "module": "community_bootstrap", "dep_module": "one_host", "src_node": "sec#SEC-008", "dst_node": "ha#HA-003", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/distributed/cold/hfs-module.cmake", "module": "distributed_cold", "dep_module": "codec", "src_node": "ha#HA-003", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/distributed/cold/hfs-module.cmake", "module": "distributed_cold", "dep_module": "manifest", "src_node": "ha#HA-003", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/distributed/cold/hfs-module.cmake", "module": "distributed_cold", "dep_module": "placement", "src_node": "ha#HA-003", "dst_node": "perf#PERF-005", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/distributed/hot/hfs-module.cmake", "module": "distributed_hot", "dep_module": "manifest", "src_node": "ha#HA-003", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/distributed/hot/hfs-module.cmake", "module": "distributed_hot", "dep_module": "placement", "src_node": "ha#HA-003", "dst_node": "perf#PERF-005", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/extensions/control/HFS-C-0094/hfs-module.cmake", "module": "extension_control_spi", "dep_module": "placement", "src_node": "plt#PLT-004", "dst_node": "perf#PERF-005", "kind": "plt->leaf", "retire_at": "M-010"},
+    {"manifest": "src/metrics/hfs-module.cmake", "module": "metrics", "dep_module": "repair_flow", "src_node": "perf#PERF-005", "dst_node": "ha#HA-009", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/one_host/hfs-module.cmake", "module": "one_host", "dep_module": "client_core", "src_node": "ha#HA-003", "dst_node": "perf#PERF-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/one_host/hfs-module.cmake", "module": "one_host", "dep_module": "namespace_core", "src_node": "ha#HA-003", "dst_node": "ver#VER-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/one_host/hfs-module.cmake", "module": "one_host", "dep_module": "file_core", "src_node": "ha#HA-003", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/one_host/hfs-module.cmake", "module": "one_host", "dep_module": "manifest", "src_node": "ha#HA-003", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/quota/admission/hfs-module.cmake", "module": "quota_admission", "dep_module": "client_statfs", "src_node": "ver#VER-005", "dst_node": "perf#PERF-003", "kind": "leaf->leaf", "retire_at": "M-030"},
+    {"manifest": "src/rebalance/hfs-module.cmake", "module": "rebalance", "dep_module": "manifest", "src_node": "ha#HA-004", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/reconstruction/hfs-module.cmake", "module": "repair_reconstruction", "dep_module": "manifest", "src_node": "ha#HA-009", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/reconstruction/hfs-module.cmake", "module": "repair_reconstruction", "dep_module": "codec", "src_node": "ha#HA-009", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/replacement/hfs-module.cmake", "module": "repair_replacement", "dep_module": "manifest", "src_node": "ha#HA-009", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/replacement/hfs-module.cmake", "module": "repair_replacement", "dep_module": "codec", "src_node": "ha#HA-009", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/scheduler/hfs-module.cmake", "module": "repair_scheduler", "dep_module": "manifest", "src_node": "ha#HA-009", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/scheduler/hfs-module.cmake", "module": "repair_scheduler", "dep_module": "codec", "src_node": "ha#HA-009", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/throttle/hfs-module.cmake", "module": "repair_throttle", "dep_module": "metrics", "src_node": "ha#HA-009", "dst_node": "perf#PERF-005", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/verify/hfs-module.cmake", "module": "repair_verify", "dep_module": "codec", "src_node": "ha#HA-009", "dst_node": "perf#PERF-004", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/repair/verify/hfs-module.cmake", "module": "repair_verify", "dep_module": "manifest", "src_node": "ha#HA-009", "dst_node": "ver#VER-002", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/security/ca/hfs-module.cmake", "module": "security_ca", "dep_module": "raft_core", "src_node": "sec#SEC-003", "dst_node": "ha#HA-001", "kind": "leaf->leaf", "retire_at": "M-020"},
+    {"manifest": "src/topology/device/hfs-module.cmake", "module": "topology_device", "dep_module": "placement", "src_node": "sec#SEC-006", "dst_node": "perf#PERF-005", "kind": "leaf->leaf", "retire_at": "M-020"}
+  ]
+}

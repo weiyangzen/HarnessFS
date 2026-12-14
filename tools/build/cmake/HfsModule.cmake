@@ -107,6 +107,8 @@ function(hfs_add_cpp_module)
     hfs_locked_dependency_target("${dependency}" dependency_target)
     if(MODULE_TYPE STREQUAL "INTERFACE_LIBRARY")
       target_link_libraries("${target}" INTERFACE "${dependency_target}")
+    elseif(MODULE_TYPE STREQUAL "STATIC_LIBRARY")
+      target_link_libraries("${target}" PUBLIC "${dependency_target}")
     else()
       target_link_libraries("${target}" PRIVATE "${dependency_target}")
     endif()
@@ -180,6 +182,18 @@ function(hfs_add_rust_tool)
 endfunction()
 
 function(hfs_discover_modules)
+  set(HFS_LEGACY_DEFER_ALLOWLIST
+    "src/cli/extensions/HFS-C-0028/hfs-module.cmake"
+    "src/cli/extensions/HFS-C-0035/hfs-module.cmake"
+    "src/cli/extensions/HFS-C-0036/hfs-module.cmake"
+    "src/cli/extensions/HFS-C-0037/hfs-module.cmake"
+    "src/cli/extensions/HFS-C-0039/hfs-module.cmake"
+    "src/cli/extensions/HFS-C-0087/hfs-module.cmake"
+    "src/control/extensions/HFS-C-0039/hfs-module.cmake"
+    "tests/model/namespace/conformance/hfs-module.cmake"
+    "tools/release/reproduce/hfs-module.cmake"
+  )
+  file(REAL_PATH "${HFS_REPOSITORY_ROOT}" hfs_repo_real)
   set(manifests)
   foreach(root src tests tools)
     file(GLOB_RECURSE root_manifests CONFIGURE_DEPENDS LIST_DIRECTORIES false
@@ -193,6 +207,18 @@ function(hfs_discover_modules)
     message(FATAL_ERROR "no hfs-module.cmake manifests were discovered")
   endif()
   foreach(manifest IN LISTS manifests)
+    file(REAL_PATH "${manifest}" manifest_real)
+    file(RELATIVE_PATH rel_manifest "${hfs_repo_real}" "${manifest_real}")
+    file(READ "${manifest_real}" manifest_contents)
+    string(REPLACE "\r\n" "\n" manifest_normalized "${manifest_contents}")
+    string(REGEX REPLACE "(^|\n)[ \t]*#[^\n]*" "\\1" manifest_stripped "${manifest_normalized}")
+    string(TOLOWER "${manifest_stripped}" manifest_lower)
+    if(manifest_lower MATCHES "(^|[^a-z0-9_])cmake_language[ \t\r\n]*\\([ \t\r\n]*defer([^a-z0-9_]|$)")
+      if(NOT rel_manifest IN_LIST HFS_LEGACY_DEFER_ALLOWLIST)
+        message(FATAL_ERROR
+          "new cmake_language(DEFER) is forbidden outside the 9-path L0 ratchet allowlist: ${rel_manifest}")
+      endif()
+    endif()
     get_filename_component(HFS_ACTIVE_MODULE_DIRECTORY "${manifest}" DIRECTORY)
     include("${manifest}")
   endforeach()
@@ -215,6 +241,8 @@ function(hfs_finalize_modules)
         get_target_property(target_type "${target}" TYPE)
         if(target_type STREQUAL "INTERFACE_LIBRARY")
           target_link_libraries("${target}" INTERFACE "${dependency_target}")
+        elseif(target_type STREQUAL "STATIC_LIBRARY")
+          target_link_libraries("${target}" PUBLIC "${dependency_target}")
         else()
           target_link_libraries("${target}" PRIVATE "${dependency_target}")
         endif()

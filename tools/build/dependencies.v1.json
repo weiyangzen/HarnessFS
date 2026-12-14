@@ -5,5 +5,97 @@
     "rust_resolution": "local-lockfile-offline",
     "network_during_profiles": false
   },
-  "cpp": []
+  "cpp": [
+    {
+      "name": "openssl",
+      "provider": "cmake-module",
+      "package": "OpenSSL",
+      "version": "3.0.13",
+      "version_mode": "major",
+      "target": "OpenSSL::Crypto",
+      "link_mode": "shared",
+      "platform": "all",
+      "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+      "license": "Apache-2.0",
+      "source": "https://www.openssl.org/source/old/3.0/openssl-3.0.13.tar.gz",
+      "source_obligation": "Preserve the Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS dynamically links the system library and does not bundle or modify it."
+    },
+    {
+      "name": "rocksdb",
+      "provider": "static-archive",
+      "package": "rocksdb",
+      "version": "9.10.0",
+      "version_mode": "min",
+      "target": "RocksDB::rocksdb",
+      "link_mode": "static",
+      "platform": "all",
+      "archive_names": ["librocksdb.a"],
+      "header": "rocksdb/db.h",
+      "sha256": "fdccab16133c9d927a183c2648bcea8d956fb41eb1df2aacaa73eb0b95e43724",
+      "license": "Apache-2.0 OR GPL-2.0-only",
+      "source": "https://deb.debian.org/debian/pool/main/r/rocksdb/rocksdb_9.10.0.orig.tar.gz",
+      "source_obligation": "Preserve RocksDB Apache-2.0/GPL-2.0 license notices and copyright attributions when statically linking librocksdb.a into shipped binaries."
+    },
+    {
+      "name": "libfuse3",
+      "provider": "pkg-config",
+      "package": "fuse3",
+      "version": "3.18.2",
+      "version_mode": "exact",
+      "target": "FUSE3::fuse3",
+      "link_mode": "static",
+      "platform": "linux",
+      "runtime_kernel_probes": {
+        "tier_a": "Linux 6.8+ baseline /dev/fuse multi-thread loop with libfuse 3.18.2",
+        "tier_b": "Linux 6.9+ CONFIG_FUSE_PASSTHROUGH via FUSE_DEV_IOC_BACKING_OPEN",
+        "tier_c": "Linux 6.14+ FUSE-over-io_uring submission queues"
+      },
+      "sha256": "f01de85717e20adf5f98aff324acd85dd73d61a5ca3834d573dcf0bd6e54a298",
+      "license": "LGPL-2.1-only",
+      "source": "https://github.com/libfuse/libfuse/releases/download/fuse-3.18.2/fuse-3.18.2.tar.gz",
+      "source_obligation": "Preserve LGPL-2.1-only notices and provide corresponding libfuse3 source/relinkability information when statically linking libfuse3 3.18.2."
+    },
+    {
+      "name": "libisal",
+      "provider": "pkg-config",
+      "package": "libisal",
+      "version": "2.31.0",
+      "version_mode": "major",
+      "target": "ISAL::isal",
+      "link_mode": "any",
+      "platform": "all",
+      "sha256": "e218b7b2e241cfb8e8b68f54a6e5eed80968cc387c4b1af03708b54e9fb236f1",
+      "license": "BSD-3-Clause",
+      "source": "https://github.com/intel/isa-l/archive/refs/tags/v2.31.0.tar.gz",
+      "source_obligation": "Preserve Intel ISA-L BSD-3-Clause copyright notice and disclaimer in binary distributions."
+    },
+    {
+      "name": "libblake3",
+      "provider": "cmake-config",
+      "package": "blake3",
+      "version": "1.8.2",
+      "version_mode": "min",
+      "target": "BLAKE3::blake3",
+      "link_mode": "static",
+      "platform": "all",
+      "sha256": "6b51aefe515969785da02e87befafc7fdc7a065cd3458cf1141f29267749e81f",
+      "license": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+      "source": "https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.2.tar.gz",
+      "source_obligation": "Preserve BLAKE3 Apache-2.0/LLVM-exception notices when statically linking libblake3."
+    },
+    {
+      "name": "liburing",
+      "provider": "pkg-config",
+      "package": "liburing",
+      "version": "2.5",
+      "version_mode": "min",
+      "target": "URING::uring",
+      "link_mode": "static",
+      "platform": "linux",
+      "sha256": "456f5f882165630f0dc7b75e8fd53bd01a955d5d4720729b4323097e6e9f2a98",
+      "license": "MIT OR LGPL-2.1-only",
+      "source": "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.5.tar.gz",
+      "source_obligation": "Preserve MIT/LGPL-2.1-only notices and provide corresponding source notice when statically linking liburing."
+    }
+  ]
 }
