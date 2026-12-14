@@ -8,7 +8,7 @@ stable_id_pattern: "^PERF-\\d{3}$"
 ```
 
 > Leaf blueprint owning Wave-0 FUSE backdoor removal, 3-tier multi-threaded FUSE3 low-level client, real kernel local-NVMe passthrough (`FUSE_DEV_IOC_BACKING_OPEN`), real FUSE-over-`io_uring`, real async concurrent hedged reads, cached zero-waste ISA-L codec, single-pass coldifier paced by `BackgroundSchedulerBudget`, `O(N log N)` placement/locking/metrics, and real executable A/B competitor benchmarks.
-> Strictly disjoint from sibling leaves (`ha`, `sec`, `ver`, `git`, `mesh`); consumes cross-domain capabilities exclusively via `plt#PLT-011` dependency-inversion ports (`0` sibling leaf links).
+> Strictly disjoint from sibling leaves (`ha`, `sec`, `ver`, `git`, `raid`); consumes cross-domain capabilities exclusively via `plt#PLT-011` dependency-inversion ports (`0` sibling leaf links).
 
 ## Goal
 

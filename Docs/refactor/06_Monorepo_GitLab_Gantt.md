@@ -1,6 +1,6 @@
 # 06_Monorepo_GitLab — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: f68b8edc8dccd8ef`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: 732b389d398708cd`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **15** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **15** | Total Est LOC: **49,050**
@@ -20,7 +20,7 @@
 | `L6` | `[ ]` | `GIT-011` | Deterministic Merkle 3-Way Tree Merge Engine & Durable `MergeConflictV2` Representation | `3,400 / loc<4700` | `[GIT-002, GIT-009, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-011.sh` |
 | `L6` | `[ ]` | `GIT-012` | Fully Scoped Signed CI Check Receipts, Single-Use Runner Leases, Artifact Manifests & At-Least-Once Outbox | `3,050 / loc<4400` | `[GIT-009, GIT-010, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-012.sh` |
 | `L6` | `[ ]` | `GIT-013` | Durable Serialized & Speculative Protected-Branch Merge Train Coordinator with Anti-Starvation Eviction | `3,000 / loc<4350` | `[GIT-010, GIT-011, GIT-012, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-013.sh` |
-| `L6` | `[ ]` | `GIT-014` | Repository Workspace Orchestration, Symlink-Contained Views & Neutral `PLT-013` Recovery-Ref Projection | `3,150 / loc<4550` | `[GIT-008, GIT-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-014.sh` |
+| `L6` | `[ ]` | `GIT-014` | Repository Workspace Orchestration, Symlink-Contained Views & Storage-Transition Logical Identity Invariance | `3,150 / loc<4550` | `[GIT-008, GIT-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-014.sh` |
 | `L6` | `[ ]` | `GIT-015` | Complete Live Monorepo Interoperability, 10M-File Lazy Workspace & Honest A/B Git Benchmark Campaign (`G-01..G-16`) | `3,250 / loc<4700` | `[GIT-014, plt#PLT-000, plt#PLT-013, plt#PLT-014, plt#PLT-015, plt#PLT-016]` | `verify/gates/GIT-015.sh` |
 
 ```mermaid

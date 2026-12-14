@@ -154,19 +154,19 @@ Replace every simulated/boolean-only security control (`rpc::tls`, `security::ca
   - deliverables: Fix `tools/release/reproduce/src/lib.rs:500-538` seccomp BPF with explicit fail-closed ABI enforcement (`seccomp_data.arch == AUDIT_ARCH_*` AND on x86-64 explicitly rejecting `__X32_SYSCALL_BIT` bit-30 syscalls + allowlist/denylist validation, `V21-GRILL-R2-89`), also block `io_uring_setup`/`sendmsg`/`recvmsg`, and pre-build the BPF buffer BEFORE `fork()` so `pre_exec` performs zero heap allocations; remove `tools/release/reproduce/hfs-module.cmake:44` legacy `DEFER`; fix `tools/release/reproduce/normalizer.cc:110-126` to reject any stripped section whose `[sh_offset, sh_offset+sh_size)` overlaps any `SHF_ALLOC` section or `PT_LOAD` segment; inspect `.deb` archive members for traversal/symlink escapes BEFORE `dpkg-deb --extract` in `tools/release/correspondence/src/lib.rs` with `O_CREAT|O_EXCL` CSPRNG temps; replace relative `"openssl"` PATH/substring checks with native OpenSSL EVP verification; run full adversarial security matrix against live `PLT-009`/`PLT-012` binaries.
   - verification: Crafted ELF with `.comment` overlapping `.text` rejected by `normalizer`; BPF policy tests verify 32-bit `int 0x80` AND x32 bit-30 syscalls both fail closed (`EPERM`/`SIGSYS`); all adversarial security tests pass under ASan+UBSan+TSan (`T0`/`T1`).
 
-- [ ] [SEC-010] Wave-6 Scope-Bound Credentials (`CANONICAL` vs `RECOVERY_FORK_ONLY`), Recovery Key Isolation & Cross-Scope Replay Fencing
+- [ ] [SEC-010] Wave-6 Cell/Epoch-Bound Credentials, Strict Key-Role Isolation & `HFWR` v2.2 / `QuorumCertV21` Replay Fencing
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, SEC-003, SEC-004]
   - owned_paths: src/capability/w6/, include/harnessfs/capability/w6/, src/session/w6/, tests/cpp/security/w6/, verify/gates/SEC-010.sh
   - oracle: verify/gates/SEC-010.sh
   - tier: T0
-  - budget: loc<4200
-  - est_loc: 2850
-  - estimate_basis: Wave-6 CapabilityAuthPort subinterface + public factory header for authority_scope binding, HFRC recovery-cert verification, strict 5-way key isolation & cross-scope replay tests (~2850 non-blank LOC)
-  - canon: [HFS-SPEC, EXT-ED25519, EXT-FROST]
-  - capability: [crypto-primitives, platform-di-ports, authority-scopes]
-  - deliverables: Extend `CapabilityAuthPort` (`PLT-013`, exposing narrow factory header `include/harnessfs/capability/w6/` and depending on `PLT-014` locked FROST dep, `V21-GRILL-R2-10/13`) and `cf_cluster_security` to bind every capability token, session fence, CI runner token, and handle epoch to `(cluster_id, authority_scope, authority_epoch)`; enforce 5-way cryptographic domain separation (capability issuer != node receipt != mTLS != `K`-of-`N` recovery signing != developer/CI keys) so `RECOVERY_FORK_ONLY` tokens can NEVER verify as canonical consensus authority, mutate `refs/heads/main`, or authorize parent-extent GC; reject cross-scope, stale-epoch, and revoked-signer replays deterministically.
-  - verification: Standalone `T0` adversarial suite proves recovery-fork token attempting canonical ref write or parent GC returns `EACCES`/`ESTALE`; recovery threshold key cannot verify as canonical consensus authority; cross-epoch replay and revoked developer/CI signer keys rejected (`0` bypasses).
+  - budget: loc<4100
+  - est_loc: 2750
+  - estimate_basis: Wave-6 CapabilityAuthPort subinterface + public factory header for cell/epoch/scope binding, strict 4-way key isolation, HFWR v2.2/QuorumCertV21 verification & replay tests (~2750 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-ED25519, EXT-PRODUCT]
+  - capability: [crypto-primitives, platform-di-ports, product-raid-topology]
+  - deliverables: Extend `CapabilityAuthPort` (`PLT-013`, exposing narrow factory header `include/harnessfs/capability/w6/`) and `cf_cluster_security` to bind every capability token, session fence, CI runner token, `HFWR` v2.2 receipt, and handle epoch to `(cluster_id, cell_uuid, authority_scope, authority_epoch)`; enforce strict 4-way cryptographic domain separation (capability issuer != node receipt != mTLS != developer/CI keys) so node storage receipts or developer/CI keys can NEVER sign Raft `QuorumCertV21` or authorize cross-cell mutations; reject cross-cell, cross-layout receipt transplants, stale-epoch, and revoked-signer replays deterministically.
+  - verification: Standalone `T0` adversarial suite proves receipt-transplant attempts across `HFPT` transitions, stale-epoch tokens, cross-cell forged credentials, and revoked developer/CI signer keys are rejected (`0` bypasses).
 
 ## Decisions
 

@@ -8,7 +8,7 @@ stable_id_pattern: "^GIT-\\d{3}$"
 ```
 
 > Leaf blueprint owning the repository-native Monorepo Forge layer: canonical MSB-9-bit compressed binary radix trie `HFDT` v2.1 (`executable == 0` for non-`FILE`), whole-repo & subtree `HFCM` v2.1 commits, `BlobCID` logical content binding over existing immutable `HFMB` extents (zero second blob store), atomic `CertifiedRootTxnV2` + Raft-embedded `ApplyBundle` (`<= 512 KiB`) ref publication, hardened SHA-1 & SHA-256 `GitObjectBindingV2` projection, bounded integrity-verified quarantine pack ingestion & streaming pack generation, Git protocol v0/v1/v2 fetch/partial-clone & atomic receive-pack, separated Smart HTTP & restricted-OpenSSH adapters (`hfsd --git-gateway` / `hfs git serve --stdio`), algorithm-bound signed `HFEV` v2.1 MR/inline-review/trusted-`CODEOWNERS`/deterministic Merkle 3-way merge/anti-starvation Merge Train/scoped CI receipts & at-least-once outbox, and 10M-file zero-clone workspace interoperability.
-> Strictly disjoint from all sibling leaves (`ha`, `perf`, `sec`, `ver`, `mesh`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` DI ports (`0` sibling leaf links). Pre-harvest items (`GIT-001..014`, `T0`) execute standalone non-shipped contract/loopback test harnesses; live `hfsd`+`hfs`+FUSE+stock-Git E2E executes post-harvest in `PLT-016` and `GIT-015` (`T2`).
+> Strictly disjoint from all sibling leaves (`ha`, `perf`, `sec`, `ver`, `raid`); consumes cross-domain capabilities exclusively via `plt#PLT-011`/`plt#PLT-013` DI ports (`0` sibling leaf links). Pre-harvest items (`GIT-001..014`, `T0`) execute standalone non-shipped contract/loopback test harnesses; live `hfsd`+`hfs`+FUSE+stock-Git E2E executes post-harvest in `PLT-016` and `GIT-015` (`T2`).
 > Normative contract: `Docs/refactor/specs/monorepo_gitlab_v21.md` & `Docs/refactor/specs/wire_and_ports_v2.md`.
 
 ## Goal
@@ -41,7 +41,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3500
   - estimate_basis: CertifiedRootTxnV2 (312B) + canonical RefUpdateV2 + Raft-embedded ApplyBundle (<=256 updates, <=512 KiB under 1 MiB cap) + 10-step protocol + 5-key idempotency + guarded subtree rebase (~3500 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT]
-  - capability: [platform-di-ports, certified-root-txn, authority-scopes]
+  - capability: [platform-di-ports, certified-root-txn]
   - deliverables: Implement the **10-step atomic publication protocol** (`specs/monorepo_gitlab_v21.md` §3.2–3.3) consuming `MetadataStateMachinePort` (`CertifiedRootTxnV2` 312 B) and `StorageTargetPort`: encode canonical **`RefUpdateV2`** records and embed the bounded **`ApplyBundle`** (`update_count <= 256`, mutations `<= 512 KiB`, `<= 4,096` touched keys) **directly inside the Raft `0x0100` log entry** under the `1 MiB` Raft cap (guaranteeing 100% deterministic zero-IO apply on every voter including lagging followers via Raft replication & `InstallSnapshot`; rejecting oversized batches pre-staging without silent splitting, `V21-GRILL-R3-C17/C19`!); enforce `FILEWRITE` recall on `--flush`, guarded subtree auto-rebase **`T_new = replace(T_current, scope_path, S1)`** requiring **`subtree(T_current, scope_path) == base_subtree`**, unchanged ancestor directory semantics, and unchanged protected-path policies (failing closed on conflict, `V21-GRILL-R3-C18`!), and strict 5-element idempotency lookup key `(authority_scope, session_incarnation, principal_id, client_uuid, request_sequence)` storing `(request_digest, committed_result)` as value (`V21-GRILL-R3-C26`).
   - verification: `G-03`/`G-04`/`G-05`: crash post-staging leaves `0` partial commits; lagging follower applies Raft-embedded `ApplyBundle` with `0` network fetches; concurrent in-scope subtree edit fails closed (`CAS_CONFLICT`) while out-of-scope edits are preserved; 5-key divergent replay fails closed (`T0`).
 
@@ -69,7 +69,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3600
   - estimate_basis: bounded quarantine unpacker with pack checksum + per-object OID + full transitive closure verification, concrete versioned limit table, authorized thin-pack/CAS lookup & external gitlinks (~3600 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT]
-  - capability: [format-schema-v2, platform-di-ports, authority-scopes]
+  - capability: [format-schema-v2, platform-di-ports]
   - deliverables: Implement quarantined packfile ingestion enforcing ALL THREE integrity invariants BEFORE any CAS interning (`V21-GRILL-R3-C20`): (1) trailing pack checksum verification, (2) recomputation of every unpacked/reconstructed object OID, and (3) complete transitive object-closure & type-compatibility verification; enforce the frozen **`git_limits_v21` resource table** (`specs/monorepo_gitlab_v21.md` §4: `max_pack_compressed=2 GiB`, `max_pack_inflated=8 GiB`, `max_pack_reconstructed=8 GiB`, `max_delta_depth=50`, `max_delta_work_units=10^7`, `max_objects_per_push=250,000`, `max_concurrent_ingest=16`, `global_quarantine_disk_cap=16 GiB`, `V21-GRILL-R3-C24`); require **repository + principal authorization** before resolving external thin-pack delta bases or interning into shared CAS; treat gitlinks (`160000`) strictly as typed external terminal references; discard quarantine atomically on any failure.
   - verification: `G-09`: bad pack checksum, tampered object OID, dangling/type-incompatible ref, and zlib/delta/multi-object bombs hit exact `git_limits_v21` ceilings cleanly with `0` published objects; unauthorized thin-pack base fails closed; external gitlink accepted without dereference (`T0`).
 
@@ -97,7 +97,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3400
   - estimate_basis: pkt-line v0/v1/v2 ls-refs/fetch, bounded want/have/deepen CPU caps, authorized reachable+promisor hydration closure, open_pins GC lease & standalone contract harness (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT]
-  - capability: [platform-di-ports, authority-scopes]
+  - capability: [platform-di-ports]
   - deliverables: Implement Git `upload-pack` negotiation supporting protocol v0/v1 and v2 (`ls-refs`, `fetch`), partial-clone filters (`blob:none`, `blob:limit=<n>`, `tree:<depth>`), and shallow/deepen while holding `open_pins` GC leases; authorize any OID within the caller's **authorized reachable OR valid promisor closure** (enabling real `blob:none`/`tree:0` demand hydration while refusing hidden/unauthorized OIDs!); enforce hard caps on `want`/`have` counts, pkt-lines, negotiation rounds, visited commits, deepen depth, and per-principal CPU/wall-clock deadlines (`specs/monorepo_gitlab_v21.md` §4).
   - verification: `G-10`/`G-11` standalone contract harness (pre-harvest `T0`; live `hfsd` E2E in `GIT-015`): partial clone (`blob:none`, `tree:0`) hydrates authorized promisor blobs cleanly while refusing hidden OIDs; hostile `have`/deepen flood terminates within bounded CPU; concurrent GC prune delivers 100% intact bytes (`T0`).
 
@@ -111,8 +111,8 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3300
   - estimate_basis: receive-pack capability negotiation, frozen (ref_generation, policy_root) snapshot CAS defeating ABA pushes, strict git-check-ref-format + prefix conflict checks & standalone harness (~3300 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT]
-  - capability: [platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement `git-receive-pack` (`atomic`, `report-status`, `report-status-v2`, `side-band-64k`, `push-options`) wiring quarantined pack validation (`GIT-004`) through unified protected-branch/`CODEOWNERS`/signature policy enforcement (`GIT-010`) into atomic `CertifiedRootTxnV2` (`GIT-002`); enforce linearizable `(old_oid, new_oid)` CAS on ordinary stock-Git Smart HTTP pushes while **disallowing force-push on protected refs by default**, AND support authenticated generation-bearing push options (`-o hfs-expected-gen=<u64>`) or signed advertisement nonces for strict ABA-proof updates (`V21-GRILL-R3-C21`); enforce strict `git-check-ref-format`, reserved internal/`refs/recovery/<fork_id>/` namespace ownership, and post-transaction ref file/directory prefix conflict checks (`refs/heads/a` vs `refs/heads/a/b`).
+  - capability: [platform-di-ports, certified-root-txn]
+  - deliverables: Implement `git-receive-pack` (`atomic`, `report-status`, `report-status-v2`, `side-band-64k`, `push-options`) wiring quarantined pack validation (`GIT-004`) through unified protected-branch/`CODEOWNERS`/signature policy enforcement (`GIT-010`) into atomic `CertifiedRootTxnV2` (`GIT-002`); enforce linearizable `(old_oid, new_oid)` CAS on ordinary stock-Git Smart HTTP pushes while **disallowing force-push on protected refs by default**, AND support authenticated generation-bearing push options (`-o hfs-expected-gen=<u64>`) or signed advertisement nonces for strict ABA-proof updates (`V21-GRILL-R3-C21`); enforce strict `git-check-ref-format`, reserved `refs/hfs-internal/` namespace ownership, and post-transaction ref file/directory prefix conflict checks (`refs/heads/a` vs `refs/heads/a/b`).
   - verification: `G-05`/`G-06` standalone contract harness (`T0`; live `hfsd` E2E in `GIT-015`): atomic multi-ref push with one unauthorized ref mutates `0` refs; protected force-push disallowed by default; ABA update with `-o hfs-expected-gen` rejected on mismatch; malformed or prefix-conflicting refnames rejected (`T0`).
 
 - [ ] [GIT-008] Separated Smart HTTP (`hfsd --git-gateway`) & Restricted-OpenSSH (`hfs git serve --stdio`) Ingress Transport Adapters
@@ -125,7 +125,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3050
   - estimate_basis: separated external HTTPS/TLS1.3 HTTP-ALPN gateway + restricted OpenSSH config (DisableForwarding/PermitTTY no) + non-shell SSH_ORIGINAL_COMMAND parser + stdio JSON exemption & loopback harness (~3050 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-TLS13]
-  - capability: [platform-di-ports, authority-scopes]
+  - capability: [platform-di-ports]
   - deliverables: Implement opt-in stateless Smart HTTP (`info/refs`, `git-upload-pack`, `git-receive-pack`) for `hfsd --git-gateway` (disabled by default, zero third daemon!) and `hfs git serve --stdio` for SSH `ForceCommand`, **strictly separating external developer ingress auth** (standard HTTPS ALPN + bearer/mTLS client auth; **restricted OpenSSH `sshd_config` template enforcing `DisableForwarding yes`, `AllowTcpForwarding no`, `AllowAgentForwarding no`, `PermitTTY no`, `PermitUserRC no`, authenticated key-to-principal binding** PLUS strict non-shell `SSH_ORIGINAL_COMMAND` parser, `V21-GRILL-R3-C22`!) from internal cluster mTLS RPC (`RpcTransportPort`); map verified identities to short-lived repository-scoped `CapabilityAuthPort` tokens; explicitly exempt `git serve --stdio` binary pkt-line stdout from `hfs.cli.v2.1` JSON framing.
   - verification: Standalone TLS/loopback Smart HTTP, restricted-OpenSSH config validator, & stdio harness (`T0`; live `hfsd`+`hfs` stock-Git E2E in `PLT-016` & `GIT-015`) verifies stock `git` pkt-line framing, SHA-1 & read-only SHA-256 endpoints, negative TCP/agent port-forwarding & shell-injection rejection, and zero JSON corruption on `stdio`.
 
@@ -153,7 +153,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - est_loc: 3350
   - estimate_basis: bytewise last-matching CODEOWNERS grammar against trusted target branch + frozen group snapshot, revision-bound signed approvals & adversarial bypass suite (~3350 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-ED25519]
-  - capability: [crypto-primitives, platform-di-ports, authority-scopes]
+  - capability: [crypto-primitives, platform-di-ports]
   - deliverables: Implement a pinned, **bytewise-deterministic last-matching `CODEOWNERS` grammar** evaluated strictly against the **trusted target branch** and a frozen group-membership snapshot (`specs/monorepo_gitlab_v21.md` §5, never untrusted proposed MR policy!); bind every approval signature over `(repo, MR, revision, base, head, candidate, policyHash, scope)` invalidating automatically on new revisions; verify BOTH old and new paths on renames; enforce old trusted policy on self-modifying `CODEOWNERS` MRs; distinguish Git signature validity from signer trust/revocation lists (`cf_cluster_security`).
   - verification: `G-12`/`G-13`: pushing rev 5 invalidates rev 4 approval; MR editing `CODEOWNERS` to self-approve rejected by old trusted policy; renamed protected path requires old & new owner approval; revoked signer rejected; locale/case-independent bytewise `CODEOWNERS` golden vectors pass (`T0`).
 
@@ -168,7 +168,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - estimate_basis: O(1) subtree-skipping HFDT 3-way merge, pinned deterministic diff3 vectors, bounded criss-cross virtual merge base & durable MergeConflictV2 + conflict-MR builder (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-BLAKE3]
   - capability: [format-schema-v2, platform-di-ports]
-  - deliverables: Implement deterministic Merkle 3-way merge `Merge(B, L, R)` skipping identical `HFDT` subtrees in `O(1)`, running a pinned deterministic `diff3` merger with golden cross-architecture test vectors for eligible text blobs (zero untrusted repo merge drivers in `hfsd`!), handling criss-cross multiple LCAs via depth-bounded deterministic virtual merge base or fail-closed Conflict MR, and emitting durable `MergeConflictV2` objects for binary, delete/modify, mode, rename, and dir/file conflicts (also powering Wave-6 recovery-fork reconciliation via `PLT-013` DTOs!).
+  - deliverables: Implement deterministic Merkle 3-way merge `Merge(B, L, R)` skipping identical `HFDT` subtrees in `O(1)`, running a pinned deterministic `diff3` merger with golden cross-architecture test vectors for eligible text blobs (zero untrusted repo merge drivers in `hfsd`!), handling criss-cross multiple LCAs via depth-bounded deterministic virtual merge base or fail-closed Conflict MR, and emitting durable `MergeConflictV2` objects for binary, delete/modify, mode, rename, and dir/file conflicts.
   - verification: `G-15`: identical inputs yield byte-identical merge trees/conflicts across x86_64/arm64; criss-cross LCA, binary conflict, and delete/modify cases produce durable Conflict MRs with zero silent last-writer-wins (`T0`).
 
 - [ ] [GIT-012] Fully Scoped Signed CI Check Receipts, Single-Use Runner Leases, Artifact Manifests & At-Least-Once Outbox
@@ -199,7 +199,7 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - deliverables: Implement one durable ordered Merge Train per protected branch (`cf_version_refs` `0x46`) generating exact speculative merged commits `C_i = Merge(C_{i-1}, R_i)` (`W=1` default, tunable `W=4..16`), binding CI runs to exact `(C_i, train_generation)`, promoting only the head candidate via atomic `CertifiedRootTxnV2` CAS once all policy/approval/CI checks pass, immediately invalidating & rebuilding descendants on predecessor failure/eviction, and enforcing **anti-starvation deadlines, bounded retries/backoff, hung-head eviction on stale/expired runner lease, and bounded speculative rebuild budgets** (`specs/monorepo_gitlab_v21.md` §5).
   - verification: `G-14` standalone contract harness (`T0`; live `hfsd` E2E in `GIT-015`): predecessor CI failure invalidates descendant CI passes; hung head runner is evicted at deadline allowing queue progress; concurrent train submissions preserve linearizable `main` (`T0`).
 
-- [ ] [GIT-014] Repository Workspace Orchestration, Symlink-Contained Views & Neutral `PLT-013` Recovery-Ref Projection
+- [ ] [GIT-014] Repository Workspace Orchestration, Symlink-Contained Views & Storage-Transition Logical Identity Invariance
   - layer: L6
   - depends_on: [GIT-008, GIT-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]
   - owned_paths: src/git/views/, include/harnessfs/git/views/, tests/cpp/git/views/, verify/gates/GIT-014.sh
@@ -207,11 +207,11 @@ Achieve CitC/EdenFS-class instant zero-clone monorepo workspaces AND GitLab-grad
   - tier: T0
   - budget: loc<4550
   - est_loc: 3150
-  - estimate_basis: RepositoryWorkspaceV2 service, openat2/O_NOFOLLOW symlink containment & .git rejection, path_b64/u64-string hfs.cli.v2.1 DTOs & PLT-013 neutral recovery-ref projection (~3150 non-blank LOC)
+  - estimate_basis: RepositoryWorkspaceV2 service, openat2/O_NOFOLLOW symlink containment & .git rejection, path_b64/u64-string hfs.cli.v2.1 DTOs & restripe-invariant logical identity checks (~3150 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-FUSE]
-  - capability: [platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement `RepositoryWorkspaceV2` orchestration backing `hfs workspace create/fork`, `hfs repo status/commit/diff`, `hfs mr create/review/approve/merge` (emitting `hfs.cli.v2.1` JSON with `path_b64` + decimal-string `u64`s), `.hfs/repository/*` read-only metadata views, and neutral `PLT-013` reconciliation DTO consumption (`RecoveryHead`, `VerifiedImportClosure`, `ImportDisposition`, `MergeProposal` -> projecting read-only `refs/heads/main` + writable `refs/recovery/<fork_id>/...` with **ZERO `mesh` include/link edge!**); enforce `openat2`/`O_NOFOLLOW` dir-FD containment, treating symlinks strictly as byte data and rejecting `.git` or escaping paths during export/materialization/CI artifact collection.
-  - verification: Standalone contract harness (`T0`; live `hfsd`+`hfs`+FUSE E2E in `PLT-016` & `GIT-015`): symlink traversal escape and `.git` injection rejected fail-closed; neutral `RecoveryHead`/`VerifiedImportClosure` projects cleanly to `refs/recovery/<fork_id>/main` + Conflict MR (`T0`).
+  - capability: [platform-di-ports, certified-root-txn]
+  - deliverables: Implement `RepositoryWorkspaceV2` orchestration backing `hfs workspace create/fork`, `hfs repo status/commit/diff`, `hfs mr create/review/approve/merge` (emitting `hfs.cli.v2.1` JSON with `path_b64` + decimal-string `u64`s), and `.hfs/repository/*` read-only metadata views with **ZERO sibling leaf include/link edges**; enforce `openat2`/`O_NOFOLLOW` dir-FD containment, treating symlinks strictly as byte data and rejecting `.git` or escaping paths during export/materialization/CI artifact collection; verify logical `BlobCID`/`VersionID`/`TreeID`/`CommitID` invariance across underlying physical Product-RAID layout transitions (`HFPT`).
+  - verification: Standalone contract harness (`T0`; live `hfsd`+`hfs`+FUSE E2E in `PLT-016` & `GIT-015`): symlink traversal escape and `.git` injection rejected fail-closed; logical repository hashes remain byte-identical across underlying storage locator re-encodings (`T0`).
 
 - [ ] [GIT-015] Complete Live Monorepo Interoperability, 10M-File Lazy Workspace & Honest A/B Git Benchmark Campaign (`G-01..G-16`)
   - layer: L6

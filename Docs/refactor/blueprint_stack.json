@@ -1,6 +1,6 @@
 {
   "schema_version": "b3ehive-blueprint-stack/v1",
-  "stack_id": "harnessfs-v21-monorepo-mesh-refactor",
+  "stack_id": "harnessfs-v22-monorepo-product-raid-refactor",
   "owned_paths_policy": "dag_ordered",
   "budget_enforcement": "empirical",
   "min_loc_per_learn_file": 60,
@@ -58,11 +58,11 @@
       "stable_id_pattern": "^GIT-\\d{3}$"
     },
     {
-      "blueprint_id": "mesh",
+      "blueprint_id": "raid",
       "role": "leaf",
-      "path": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
-      "gantt": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Gantt.md",
-      "stable_id_pattern": "^MESH-\\d{3}$"
+      "path": "Docs/refactor/07_Hypercube_Product_RAID_Blueprint.md",
+      "gantt": "Docs/refactor/07_Hypercube_Product_RAID_Gantt.md",
+      "stable_id_pattern": "^HRAID-\\d{3}$"
     }
   ],
   "mandatory_leaf_deps": [
@@ -80,7 +80,7 @@
     "hfsd-binary-composition",
     "unified-operator-cli",
     "certified-root-txn",
-    "authority-scopes"
+    "product-raid-topology"
   ],
   "boundaries": {
     "platform_root": "src/platform",
@@ -91,7 +91,7 @@
       "sec": "src/security",
       "ver": "src/versioning",
       "git": "src/git",
-      "mesh": "src/mesh"
+      "raid": "src/raid"
     }
   }
 }

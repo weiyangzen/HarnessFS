@@ -1,0 +1,62 @@
+{
+  "round": 1,
+  "candidates": [
+    {
+      "id": "v22_r1_good_gf256_product_raid_core",
+      "role": "good",
+      "lineage": "gf256_product_raid_plus_small_raft",
+      "mechanism": "community_4node_plain_raid5_plus_enterprise_d_dim_gf256_isal_product_raid_plus_hot_log_cold_hypercube",
+      "tags": ["product_raid", "gf256", "hot_cold", "small_raft", "isal"],
+      "score": 82.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "v22_r1_good_hfpt_online_switch_and_multicell",
+      "role": "good",
+      "lineage": "hfpt_10phase_switch_plus_multicell_federation",
+      "mechanism": "hfpt_368b_immutable_restripe_plus_6cond_append_q_plus_n_eq_m_times_ncell_paged_roster",
+      "tags": ["hfpt", "restripe", "append_q", "multicell", "paged_roster"],
+      "score": 83.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "v22_r1_good_derived_advisor_truth",
+      "role": "good",
+      "lineage": "derived_agentic_topology_advisor",
+      "mechanism": "mechanically_derived_truth_md_json_pinned_13_sha256_plus_pareto_enumerator_14_rejections",
+      "tags": ["advisor_truth", "pareto", "sha256_pin", "14_rejections", "non_p2"],
+      "score": 84.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false
+    },
+    {
+      "id": "v22_r1_bad_monolithic_4_6_inplace_and_blind_append_q",
+      "role": "bad",
+      "lineage": "inplace_64x_rmw_blind_append_q_gf16_bloat",
+      "mechanism": "monolithic_4096_inplace_rmw_64x_plus_blind_append_q_corrupting_d6_plus_single_4096_raft_quorum_plus_gf16",
+      "tags": ["anti_pattern", "inplace_64x_rmw", "blind_append_q", "giant_raft", "fake_p_tolerance"],
+      "score": 14.0,
+      "oracle_passed": false,
+      "regressed": false,
+      "catastrophe": true,
+      "reason": "Exposes 64x/81x in-place random-write amplification, corrupts fixed-width RAID-5->6 nonzero D6 planes, puts 4096 nodes in one Raft quorum, and misadvertises total parity P as arbitrary failure tolerance"
+    },
+    {
+      "id": "v22_r1_weird_exact_nonseparable_domain_and_fleet_eta_solver",
+      "role": "weird",
+      "lineage": "nonseparable_domain_rank_and_fleet_utilization_pareto",
+      "mechanism": "effective_fleet_eta_pareto_plus_exact_residual_rank_peeling_plus_nonseparable_fault_mask_verifier",
+      "tags": ["fleet_eta", "residual_rank", "nonseparable_domains", "mixed_capacity"],
+      "score": 78.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2
+    }
+  ]
+}

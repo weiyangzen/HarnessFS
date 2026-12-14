@@ -1,0 +1,145 @@
+{
+  "schema": "harnessfs.v22_blueprint_oracle_receipt.v1",
+  "mode": "fast",
+  "elapsed_seconds": 2.628,
+  "head_sha": "519b79b0966dde6e63b1b54082224eb826ae67cf",
+  "tree_sha": "6478a8954c74cf6f82632c105b69de2003ca1a7a",
+  "working_tree_clean_before": false,
+  "working_tree_clean_after": false,
+  "passed": true,
+  "error_count": 0,
+  "errors": [],
+  "checks": {
+    "pre_run_hygiene_and_ir_parity": {
+      "passed": true,
+      "working_tree_clean_before": false,
+      "out_of_tree_ir_byte_equal": true,
+      "errors": []
+    },
+    "campaign1_non_regression": {
+      "passed": true,
+      "exit_code": 0,
+      "error_count": 0,
+      "errors": [],
+      "item_count": 95
+    },
+    "rubric_pin_and_prior_campaigns_freeze": {
+      "passed": true,
+      "rubric_canonical_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+      "rubric_pin_matches": true,
+      "campaign1_untouched": true,
+      "campaign2_untouched": true,
+      "errors": []
+    },
+    "v22_manifest_integrity": {
+      "passed": true,
+      "blueprints": [
+        "top",
+        "plt",
+        "ha",
+        "perf",
+        "sec",
+        "ver",
+        "git",
+        "raid"
+      ],
+      "layers": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6"
+      ],
+      "errors": []
+    },
+    "v22_graph_and_budgets": {
+      "passed": true,
+      "total_nodes": 95,
+      "m50_community_nodes": 54,
+      "m60_total_closure": 95,
+      "harvest_roots": [
+        "plt#PLT-007",
+        "plt#PLT-008",
+        "plt#PLT-009",
+        "plt#PLT-012",
+        "plt#PLT-016"
+      ],
+      "total_edges": 515,
+      "git_items": 15,
+      "raid_items": 12,
+      "errors": []
+    },
+    "v22_wire_math_and_gf256": {
+      "passed": true,
+      "gf256_primitive_verified": true,
+      "wire_math": {
+        "HFSP_v20": "HFSP_v20: typed contiguous [0..124) = 124 B verified (2 typed fields)",
+        "HFSR_v20": "HFSR_v20: typed contiguous [0..224) = 224 B verified (3 typed fields)",
+        "HFVR_v20": "HFVR_v20: typed contiguous [0..236) = 236 B verified (16 typed fields)",
+        "HFGP_v20": "HFGP_v20: typed contiguous [0..192) = 192 B verified (7 typed fields)",
+        "HFGP_v21": "HFGP_v21: typed contiguous [0..320) = 320 B verified (8 typed fields)",
+        "HFPR_v22": "HFPR_v22: typed contiguous [0..36) = 36 B verified (10 typed fields)",
+        "HFPX_v22": "HFPX_v22: typed contiguous [0..312) = 312 B verified (16 typed fields)",
+        "HFWR_v22": "HFWR_v22: typed contiguous [0..260) = 260 B verified (14 typed fields)",
+        "HFPT_v22": "HFPT_v22: typed contiguous [0..368) = 368 B verified (21 typed fields)",
+        "EncodedHandle_v20": "EncodedHandle_v20: typed contiguous [0..72) = 72 B verified (5 typed fields)",
+        "QuorumCertV21_header": "QuorumCertV21_header: typed contiguous [0..80) = 80 B verified (8 typed fields)",
+        "QuorumCertV21_entry": "QuorumCertV21_entry: typed contiguous [0..81) = 81 B verified (4 typed fields)",
+        "CertifiedRootTxnV2": "CertifiedRootTxnV2: typed contiguous [0..312) = 312 B verified (14 typed fields)",
+        "HFDT_header": "HFDT_header: typed contiguous [0..12) = 12 B verified (4 typed fields)",
+        "HFDT_branch": "HFDT_branch: typed contiguous [0..78) = 78 B verified (4 typed fields)",
+        "HFCM_prefix": "HFCM_prefix: typed contiguous [0..58) = 58 B verified (4 typed fields)",
+        "HFEV_prefix": "HFEV_prefix: typed contiguous [0..100) = 100 B verified (7 typed fields)"
+      },
+      "errors": []
+    },
+    "v22_product_raid_anchors": {
+      "passed": true,
+      "missing": []
+    },
+    "v22_advisor_truth_derivation": {
+      "passed": true,
+      "self_test": {
+        "passed": true,
+        "truth_json_sha256": "b811892f77e905b2a9c6e76fe94a99b8c669ef70960ab741a25352e868776ec6",
+        "tests_passed": 7,
+        "checks": [
+          "gf256_255_primitive_cycle",
+          "exact_stopping_sets_4x4_and_2x2x2",
+          "exact_4096_landmarks",
+          "needs_input_guard",
+          "all_14_mandatory_rejection_codes",
+          "community_4node_nonp2_24_64_1M_and_append_q_ok",
+          "catalog_completeness"
+        ],
+        "rejection_codes_verified": [
+          "E_APPEND_Q_INELIGIBLE",
+          "E_DIMENSION_LIMIT",
+          "E_DOMAIN_ALIAS",
+          "E_DOMAIN_OVERLOAD",
+          "E_EDITION_LIMIT",
+          "E_EMPTY_AXIS",
+          "E_GF_WIDTH",
+          "E_HOT_WEAKER_THAN_SLA",
+          "E_MIGRATION_ENOSPC",
+          "E_NODE_COLOCATION",
+          "E_NOT_POWER_OF_TWO",
+          "E_QUORUM_UNAVAILABLE",
+          "E_STRIPE_TOO_LARGE",
+          "E_UNQUALIFIED_PROFILE"
+        ]
+      },
+      "errors": []
+    },
+    "v22_monorepo_gitlab_non_regression": {
+      "passed": true,
+      "missing": []
+    },
+    "v22_anti_drift_and_retired_cleanup": {
+      "passed": true,
+      "errors": []
+    }
+  }
+}

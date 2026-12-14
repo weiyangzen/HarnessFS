@@ -152,11 +152,11 @@ Deliver production-grade, zero-write-hole, content-addressed **File Version Cont
   - est_loc: 3350
   - estimate_basis: Wave-6 MetadataStateMachinePort subinterface implementing Raft-embedded ApplyBundle (<=256 RefUpdateV2, <=512 KiB under 1 MiB cap), 5-key idempotency, workspace-root pin contract & 0x40..0x48 projections (~3350 non-blank LOC)
   - canon: [HFS-SPEC, EXT-GIT, EXT-BLAKE3]
-  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement Wave-6 `MetadataStateMachinePort` (`PLT-013`, `include/harnessfs/namespace/core/w6/`) applying `CertifiedRootTxnV2` (`312 B`) with bounded **`ApplyBundle` embedded directly inside the Raft `0x0100` log entry** (`update_count <= 256` `RefUpdateV2` entries, mutations `<= 512 KiB`, `<= 4,096` touched keys, total entry `<= 520 KiB` under the `1 MiB` Raft cap — guaranteeing 100% deterministic zero-IO apply on every voter including lagging followers via Raft replication & `InstallSnapshot`, `V21-GRILL-R3-C17/C19`!); enforce exact **5-element idempotency lookup key** `(authority_scope, session_incarnation, principal_id, client_uuid, request_sequence)` storing `(request_digest, committed_result)` as its value (failing closed on divergent payload reuse, `V21-GRILL-R3-C26`); define workspace-root pin enumeration contract; persist binary length-prefixed keys `0x40..0x48` in existing RocksDB 9 CFs.
-  - verification: Concurrent stale-root CAS, lagging-follower zero-IO apply from Raft-embedded `ApplyBundle`, oversized-batch pre-stage rejection, 5-key divergent-payload idempotency rejection, and cross-scope write rejection pass with `0` torn refsets (`T0`).
+  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, product-raid-topology]
+  - deliverables: Implement Wave-6 `MetadataStateMachinePort` (`PLT-013`, `include/harnessfs/namespace/core/w6/`) applying `CertifiedRootTxnV2` (`312 B`) with bounded **`ApplyBundle` embedded directly inside the Raft `0x0100` log entry** (`update_count <= 256` `RefUpdateV2` entries, mutations `<= 512 KiB`, `<= 4,096` touched keys, total entry `<= 520 KiB` under the `1 MiB` Raft cap — guaranteeing 100% deterministic zero-IO apply on every voter including lagging followers via Raft replication & `InstallSnapshot`!); enforce exact **5-element idempotency lookup key** `(authority_scope, session_incarnation, principal_id, client_uuid, request_sequence)` storing `(request_digest, committed_result)` as its value (failing closed on divergent payload reuse); define workspace-root and `HFPT` restripe-root pin enumeration contracts; persist binary length-prefixed keys `0x40..0x48` in existing RocksDB 9 CFs.
+  - verification: Concurrent stale-root CAS, lagging-follower zero-IO apply from Raft-embedded `ApplyBundle`, oversized-batch pre-stage rejection, 5-key divergent-payload idempotency rejection, and cross-cell write rejection pass with `0` torn refsets (`T0`).
 
-- [ ] [VER-010] Wave-6 `HFGP` v2.1 (+128 B + Canonical `QuorumCertV21`), Full Root-Union Recursive Barrier, Feature-Activation Drain & Repo Quota
+- [ ] [VER-010] Wave-6 `HFGP` v2.1 (+128 B + Canonical `QuorumCertV21`), Full Root-Union & Restripe-Pin Recursive Barrier, Feature-Activation Drain & Repo Quota
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, VER-004, VER-005, VER-009]
   - owned_paths: src/gc/proof/w6/, include/harnessfs/gc/proof/w6/, src/quota/w6/, tests/cpp/gc/proof/w6/, verify/gates/VER-010.sh
@@ -164,13 +164,13 @@ Deliver production-grade, zero-write-hole, content-addressed **File Version Cont
   - tier: T0
   - budget: loc<4550
   - est_loc: 3150
-  - estimate_basis: HFGP v2.1 (320 B fixed + canonical 80B+81N QuorumCertV21), full typed root-union recursive dirty-root barrier + serialized tombstone CAS, v2.0 delete-intent activation drain & standalone contract race tests (~3150 non-blank LOC)
-  - canon: [HFS-SPEC, EXT-BLAKE3, EXT-GIT]
-  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
-  - deliverables: Implement `'HFGP'` v2.1 (`include/harnessfs/gc/proof/w6/`, `specs/wire_and_ports_v2.md` §2: `320 B` fixed + canonical `QuorumCertV21` validating `CFT_SINGLE`/`CFT_JOINT_OLD_NEW` dual majorities/`BFT_QC`, ordered `D_0..D_5` `typed_fence_root`, mandatory whenever ANY Wave-6 bit `4..8` is committed, `V21-GRILL-R3-C11/C13`); implement the full typed root-inventory union (`R_refs ∪ R_open_MRs ∪ R_merge_trains ∪ R_workspaces ∪ R_recovery_heads ∪ R_open_pins ∪ R_snapshots ∪ R_retention_and_migration_roots`) + **recursive dirty-root transitive marking through a serialized barrier watermark `barrier_seq`** before Raft tombstone CAS (`V21-GRILL-R3-C23`); drain/cancel/re-certify outstanding v2.0 delete intents BEFORE committing bits `4..8`; reject v2.0 proofs post-activation & cross-scope parent deletions; charge deduplicated repo/artifact bytes in `cf_quota_ledger` preserving 90% repair reserve.
-  - verification: Standalone GC race contract suite (`T0`; full live workspace-vs-GC E2E in `GIT-015`/`MESH-015` post-`PLT-016`) proves `0` reachable objects deleted, `0` tombstone resurrections, `0` v2.0 proofs accepted post-activation, and `0` cross-scope parent deletions.
+  - estimate_basis: HFGP v2.1 (320 B fixed + canonical 80B+81N QuorumCertV21), full typed root-union + HFPT restripe-root recursive dirty-root barrier, v2.0 delete-intent activation drain & standalone contract race tests (~3150 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-BLAKE3, EXT-GIT, EXT-PRODUCT]
+  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, product-raid-topology]
+  - deliverables: Implement `'HFGP'` v2.1 (`include/harnessfs/gc/proof/w6/`, `specs/wire_and_ports_v2.md` §2: `320 B` fixed + canonical `QuorumCertV21` validating `CFT_SINGLE`/`CFT_JOINT_OLD_NEW` dual majorities, ordered `D_0..D_5` `typed_fence_root`, mandatory whenever ANY Wave-6 bit `(committed_mask & 0x0FF0ULL) != 0` is committed); implement the full typed root-inventory union (`R_refs ∪ R_open_MRs ∪ R_merge_trains ∪ R_workspaces ∪ R_open_pins ∪ R_snapshots ∪ R_restripe_staging ∪ R_retention_and_migration_roots`, pinning all active `HFPT` source/target/staging/delta roots!) + **recursive dirty-root transitive marking through a serialized barrier watermark `barrier_seq`** before Raft tombstone CAS; drain/cancel/re-certify outstanding v2.0 delete intents BEFORE committing Wave-6 bits; reject v2.0 proofs post-activation & premature last-source deletion; charge deduplicated repo/artifact bytes in `cf_quota_ledger` preserving 90% repair reserve.
+  - verification: Standalone GC race contract suite (`T0`; full live workspace-vs-GC & restripe-vs-GC E2E in `GIT-015`/`HRAID-012` post-`PLT-016`) proves `0` reachable objects deleted, `0` tombstone resurrections, `0` v2.0 proofs accepted post-activation, and `0` premature last-source restripe deletions.
 
-- [ ] [VER-011] Wave-6 Repository Lower-Tree `01:20:42` Identity Resolver, `RepositoryWorkspaceV2` & `.hfs/repository/` Virtual Views
+- [ ] [VER-011] Wave-6 Repository Lower-Tree `01:20:42` Identity Resolver, `RepositoryWorkspaceV2` & `.hfs/{repository,topology}/` Virtual Views
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, VER-003, VER-006, VER-009]
   - owned_paths: src/versioning/w6/, include/harnessfs/versioning/w6/, src/client/version_shadow/w6/, tests/cpp/versioning/w6/, verify/gates/VER-011.sh
@@ -178,11 +178,11 @@ Deliver production-grade, zero-write-hole, content-addressed **File Version Cont
   - tier: T0
   - budget: loc<4400
   - est_loc: 3000
-  - estimate_basis: HFDT checked cumulative-rank 42-bit resolver (Git independent occurrences + optional native hardlink sidecar) + RepositoryWorkspaceV2 + kind=6 .hfs/repository/* bounded virtual views & standalone 10M x 1000 tests (~3000 non-blank LOC)
-  - canon: [HFS-SPEC, EXT-FUSE, EXT-POSIX, EXT-GIT]
-  - capability: [cluster-core-types, platform-di-ports, authority-scopes]
-  - deliverables: Implement `RepositoryWorkspaceV2` (`include/harnessfs/versioning/w6/`) computing checked `<= 2^42 - 1` pre-order `HFDT` occurrence ranks (`V21-GRILL-R2-35/36`: rejecting oversized DAGs with `EOVERFLOW` pre-publication; Git entries independent occurrences by default + optional authenticated native hardlink alias-group sidecar), preserving immutable `resolver_kind`, `exposed_ino`, and `slot_generation`-bound `exposed_generation` across mutation-only copy-up; expose `kind=6` read-only `.hfs/repository/{refs,commits,merge-requests,checks,artifacts,recovery}` via bounded per-mount virtual table.
-  - verification: Standalone `T0` stress suite (`10M` entries x `1,000` overlays; live FUSE E2E in `GIT-015` post-`PLT-016`) confirms `0` cold-lookup Raft writes, `0` `st_ino` collisions, `0` copy-up/post-restart identity shifts, and `EOVERFLOW` above `2^42 - 1`.
+  - estimate_basis: HFDT checked cumulative-rank 42-bit resolver (Git independent occurrences + optional native hardlink sidecar) + RepositoryWorkspaceV2 + kind=6 .hfs/{repository,topology}/* bounded virtual views & standalone 10M x 1000 tests (~3000 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-FUSE, EXT-POSIX, EXT-GIT, EXT-PRODUCT]
+  - capability: [cluster-core-types, platform-di-ports, product-raid-topology]
+  - deliverables: Implement `RepositoryWorkspaceV2` (`include/harnessfs/versioning/w6/`) computing checked `<= 2^42 - 1` pre-order `HFDT` occurrence ranks (rejecting oversized DAGs with `EOVERFLOW` pre-publication; Git entries independent occurrences by default + optional authenticated native hardlink alias-group sidecar), preserving immutable `resolver_kind`, `exposed_ino`, and `slot_generation`-bound `exposed_generation` across mutation-only copy-up and across physical Product-RAID restripes; expose `kind=6` read-only `.hfs/repository/{refs,commits,merge-requests,checks,artifacts}` and `.hfs/topology/{geometry,transitions}` via bounded per-mount virtual table.
+  - verification: Standalone `T0` stress suite (`10M` entries x `1,000` overlays; live FUSE E2E in `GIT-015`/`HRAID-012` post-`PLT-016`) confirms `0` cold-lookup Raft writes, `0` `st_ino` collisions, `0` copy-up/restripe/post-restart identity shifts, and `EOVERFLOW` above `2^42 - 1`.
 
 ## Decisions
 

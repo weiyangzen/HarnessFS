@@ -1,0 +1,155 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 1,
+  "rubric_sha256": "f0ecd4a93545db95a4655ac955c39f0e72b92b1d9a0c9bdb0745373b4c4935b0",
+  "weighted_score": 69.1779,
+  "best_score_before": null,
+  "delta": null,
+  "counts": {
+    "good": 7,
+    "mid": 3,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 100.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:ha": 50.0,
+    "axis0:hypercube_product_raid_and_advisor": 50.0,
+    "axis0:monorepo_gitlab": 100.0,
+    "axis0:performance": 100.0,
+    "axis0:security": 100.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 100.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "regret": 0.055,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.ha",
+      "regret": 0.0225,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": true
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_1/oracle_fast_receipt.json: 8 blueprints/7 layers/95 items/515 edges, 0 leaf->leaf, 0 L0 inversions, 5 harvest roots, 100% single-gate M-060 closure, 0 retired K-of-2^K tokens"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/hypercube_product_raid_v22.md §2-4: Hot-Log->Cold-Hypercube batching eliminates d_min foreground RMW; pure XOR + ISA-L GF(2^8) SIMD (zero GF(2^16)); min(s_i-p_i) repair"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md SEC-010 + wire_and_ports_v2.md: 4-way key-role isolation, cell/epoch-bound HFWR v2.2 (260 B) & QuorumCertV21, mTLS 1.3 + restricted OpenSSH intact"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0225,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/hypercube_product_raid_v22.md §5-6: orthogonal & 3/3/2 uneven bounds + 10-phase HFPT RESTRIPE/APPEND_Q specified, pending Round-2 hostile crash/edge-case grill"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_1/oracle_fast_receipt.json: all 17 typed contiguous wire schemas pass (HFPR 36B, HFPX 312B, HFWR 260B, HFPT 368B, HFGP v2.1 320B pinning active restripes)"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_1/oracle_fast_receipt.json: fast oracle passes (0 errors), pending Round-2/3 hostile grill hardening and full clean-tree Rust 81/81 + Python 23/23 oracle.full"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §4 + PLT-018: Community 4-node plain RAID-5 vs Enterprise 8..unlimited 2^K multi-cell + Continuity Law + immutable M-050/HFS-C-0060 + all budgets < 5000"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §3.1 + verify/advisor_query.py: exact frozen hfs.cli.v2 + additive hfs.cli.v2.1 (hfs topology recommend/explain/plan-switch/switch --json) + deterministic CLI"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.16,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v22/round_1/oracle_fast_receipt.json: 12/12 Monorepo-GitLab non-regression anchors intact, cleanly decoupled from retired recovery forks"
+    },
+    {
+      "id": "dim.hypercube_product_raid_and_advisor",
+      "weight": 0.22,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.055,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/Blueprint_Topology_Advisor_Truth.{md,json} + verify/advisor_query.py: 13 pinned source SHA-256 digests + 7/7 self-tests + 14 rejection codes pass, pending Round-2 hostile audit of edge cases & multi-drive/uneven-capacity models"
+    }
+  ],
+  "potential": 0.095,
+  "linear_score": 81.0
+}

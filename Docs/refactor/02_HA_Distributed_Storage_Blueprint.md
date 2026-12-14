@@ -166,47 +166,47 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - deliverables: Replace synthetic zero-header `failover_history_matrix_test.cc`, standalone Rust `tests/fault/publication/` simulator, and no-`Node` `raft_fault_matrix_test.cc` with real 3-node & 4-node `hfsd` binaries over TCP/netns + real FUSE/RPC clients under random `SIGKILL`, asymmetric network partitions, clock skew, and `dm-flakey` sector-tear power cuts; verify every recorded history with `tests/linearizability/` and live trace replay against `model/*`; certify real 4-host HarnessFS RAID5/RAID6 with zero NFSv4.2/`losetup`/`mdadm` substitution and `fdatasync` strictly enabled (exits `77` on unqualified non-KVM hosts, never `0`).
   - verification: 100% pass across 5 distinct failure identities x 5 repetitions each; zero linearizability violations, zero lost acknowledged writes, zero split-brain publications, zero `mdadm`/`NFS` substitution.
 
-- [ ] [HA-011] Wave-6 Immutable Staging Closures, Wide `HFMX` (236 B) Layout & `HFWR` (264 B) Wide-Receipt Storage/Locator Engine
+- [ ] [HA-011] Wave-6 Immutable Staging Closures, Product Stripe (`HFPX` 312 B) & Axis-Indexed Receipt (`HFWR` v2.2 260 B) Storage/Locator Engine
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-002, HA-003]
   - owned_paths: src/store/w6/, include/harnessfs/store/w6/, src/locator/w6/, tests/cpp/store/w6/, verify/gates/HA-011.sh
   - oracle: verify/gates/HA-011.sh
   - tier: T0
-  - budget: loc<4700
-  - est_loc: 3400
-  - estimate_basis: Wave-6 StorageTargetPort subinterface + public factory header for immutable staged closures, wide uint32 HFMX (236 B) / membership-bound HFWR (264 B) receipt persistence & standalone contract tests (~3400 non-blank LOC)
-  - canon: [HFS-SPEC, EXT-MDS, EXT-BLAKE3]
-  - capability: [durable-wal-engine, format-schema-v2, platform-di-ports]
-  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`, exposing narrow public factory header under `include/harnessfs/store/w6/` and self-registering `hfs-module.cmake`) supporting immutable staged data/tree/commit closures (while bounded `ApplyBundle` `<= 512 KiB` is embedded directly inside Raft log entries for zero-IO follower apply, `V21-GRILL-R3-C17`!) and wide-layout `HFMX` (`236 B`) + **`HFWR` (`264 B` `u32` wide durable receipts with `membership_root`-bound `layout_digest`, `V21-GRILL-R3-C10`)** physical storage & PG locator generation indexing without altering v2.0 `HFSP`/`HFSR` headers; persist full signed `HFWR` receipts across restarts and verify `32*K`-byte shard Merkle inclusion proofs before signing.
-  - verification: Standalone contract suite (`T0`; live binary E2E in `MESH-015`) verifies wide `HFWR` receipt put/get/restart integrity for `K=2..10` (`shard_index` up to `1023`), `membership_root`-bound `layout_digest` mismatch rejection, staged closure persistence, and rejection of invalid Merkle proofs.
+  - budget: loc<4600
+  - est_loc: 3300
+  - estimate_basis: Wave-6 StorageTargetPort subinterface + public factory header for immutable staged closures, HFPX (312 B) / axis-indexed HFWR v2.2 (260 B) receipt persistence & mixed-geometry locator reads (~3300 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-PRODUCT, EXT-BLAKE3]
+  - capability: [durable-wal-engine, format-schema-v2, platform-di-ports, product-raid-topology]
+  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`, exposing narrow public factory header under `include/harnessfs/store/w6/` and self-registering `hfs-module.cmake`) supporting immutable staged data/tree/commit closures (while bounded `ApplyBundle` `<= 512 KiB` is embedded directly inside Raft log entries for zero-IO follower apply!) and Product-RAID `HFPX` (`312 B`) + **`HFWR` v2.2 (`260 B` axis-coordinate Ed25519 durable receipts binding `layout_digest` & `membership_root`)** physical storage & PG locator generation indexing without altering v2.0 `HFSP`/`HFSR` headers; persist full signed `HFWR` receipts across restarts, verify shard Merkle inclusion proofs before signing, and support concurrent mixed-geometry reads by locator `geometry_id`.
+  - verification: Standalone contract suite (`T0`; live binary E2E in `HRAID-012`) verifies `HFWR` v2.2 receipt put/get/restart integrity across `1..6`D geometries (`flat_index` up to `65,535`), mixed-geometry reads during live restripe, and rejection of invalid Merkle proofs or coordinate mismatches.
 
-- [ ] [HA-012] Wave-6 Scoped Backup, Exact Recovery Inventory (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) & Scoped Restore Adapter
+- [ ] [HA-012] Wave-6 Repository-Aware & Cell-Scoped Backup/Restore (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) Adapter
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-005, HA-006, HA-010, HA-011]
   - owned_paths: src/backup/w6/, src/restore/w6/, include/harnessfs/restore/w6/, tests/disaster_recovery/w6/, verify/gates/HA-012.sh
   - oracle: verify/gates/HA-012.sh
   - tier: T0
-  - budget: loc<4600
-  - est_loc: 3150
-  - estimate_basis: repository-aware & authority-scoped backup/restore + public factory header + exact COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED inventory, immutable origin_cluster_uuid preservation & standalone contract tests (~3150 non-blank LOC)
+  - budget: loc<4500
+  - est_loc: 3050
+  - estimate_basis: repository-aware & cell-scoped backup/restore + public factory header + exact COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED inventory, cross-cell DR & immutable origin_cluster_uuid preservation (~3050 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ED25519, EXT-BLAKE3]
-  - capability: [format-schema-v2, platform-di-ports, authority-scopes]
-  - deliverables: Extend backup & disaster recovery (`include/harnessfs/restore/w6/` factory header) for repository DAGs (`HFDT`/`HFCM`/`HFEV`) and scoped recovery checkpoints (`HFSL` `312 B`), preserving immutable `origin_cluster_uuid` separately from new serving authority for byte-exact DR `VersionID`s (`V21-GRILL-R2-42`), emitting exact path inventories (`COMPLETE | DEGRADED | UNAVAILABLE | UNVERIFIED`), and guaranteeing missing economical blobs return `EIO` with typed `DATA_UNAVAILABLE` diagnostic (NEVER `ENOENT` or fabricated zeros!).
-  - verification: Standalone DR contract suite (`T0`; live E2E in `MESH-015`) proves full source-wipe restore preserves canonical + recovery-fork lineages and original `VersionID`s byte-for-byte while reporting missing economical bytes as `EIO`/`DATA_UNAVAILABLE`.
+  - capability: [format-schema-v2, platform-di-ports, product-raid-topology]
+  - deliverables: Extend backup & disaster recovery (`include/harnessfs/restore/w6/` factory header) for repository DAGs (`HFDT`/`HFCM`/`HFEV`) and multi-cell Product-RAID layouts (`HFPR`/`HFPX`/`HFPT`), providing explicit cross-cell disaster recovery (never conflating intra-cell Product RAID with whole-cell loss protection!), preserving immutable `origin_cluster_uuid` separately from target cell/cluster UUID for byte-exact DR `VersionID`s, emitting exact path inventories (`COMPLETE | DEGRADED | UNAVAILABLE | UNVERIFIED`), and guaranteeing missing stripes return `EIO` with typed `DATA_UNAVAILABLE` diagnostic (NEVER `ENOENT` or fabricated zeros!).
+  - verification: Standalone DR contract suite (`T0`; live E2E in `HRAID-012`) proves full cell-wipe restore onto a different Product-RAID geometry (`e.g. 8x8 -> 16x4`) preserves original `VersionID`s, `BlobCID`s, and `CommitID`s byte-for-byte.
 
-- [ ] [HA-013] Wave-6 Generic `CertifiedAuthorityPort` Raft Adapter & Certified Commit/Read Barriers
+- [ ] [HA-013] Wave-6 Small-Group Cell & Federation Raft `CertifiedAuthorityPort` Adapter & Certified Barriers
   - layer: L6
   - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-001]
   - owned_paths: src/raft/w6/, include/harnessfs/raft/w6/, tests/cpp/raft/w6/, verify/gates/HA-013.sh
   - oracle: verify/gates/HA-013.sh
   - tier: T0
-  - budget: loc<3900
-  - est_loc: 2650
-  - estimate_basis: versioned CertifiedAuthorityPort Raft adapter binding authority_scope/authority_epoch/suspend-safe certified barriers & standalone loopback contract tests (~2650 non-blank LOC)
+  - budget: loc<3800
+  - est_loc: 2550
+  - estimate_basis: versioned CertifiedAuthorityPort small 3/5-voter Raft adapter for Federation Directory, Sharded Namespace Authorities & Per-Cell Placement Authorities + CLOCK_BOOTTIME barriers (~2550 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT]
-  - capability: [platform-di-ports, authority-scopes]
-  - deliverables: Implement the CFT Raft concrete adapter (`include/harnessfs/raft/w6/`) for `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/suspend-aware `CLOCK_BOOTTIME` lease barrier to `(cluster_id, authority_scope, authority_epoch)`, supporting normal `C_CFT = 2K - 1` committees (strictly gated on BOTH signed storage admission AND separately versioned wide-committee qualification + entitlement capabilities in `PLT-018`, `V21-GRILL-R3-C35`!) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
-  - verification: Standalone multi-node loopback contract suite (`T0`; live binary E2E in `MESH-015`) verifies obsolete authority epoch, stale lease, unentitled wide-committee activation, and recovery-to-canonical write attempts fail deterministically.
+  - capability: [platform-di-ports, certified-root-txn, product-raid-topology]
+  - deliverables: Implement the concrete CFT Raft adapter (`include/harnessfs/raft/w6/`) for `CertifiedAuthorityPort` (`PLT-013`), strictly keeping consensus in small 3-voter or 5-voter Raft groups (Federation Directory, Sharded Namespace Authorities, and Per-Cell Placement Authorities—never placing hundreds/thousands of storage targets in one Raft quorum!); bind every log entry, `HFPT` cutover CAS, and `ReadIndex`/suspend-aware `CLOCK_BOOTTIME` lease barrier to `(cluster_id, cell_uuid, authority_scope, authority_epoch)`, rejecting obsolete epochs, stale leases, and dual-owner namespace mutations deterministically.
+  - verification: Standalone multi-group loopback contract suite (`T0`; live binary E2E in `HRAID-012`) verifies obsolete authority epoch, stale lease, cross-cell split-owner writes, and uncertain `HFPT` CAS resolution fail/resolve deterministically.
 
 ## Decisions
 

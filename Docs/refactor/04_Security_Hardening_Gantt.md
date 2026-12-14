@@ -1,9 +1,9 @@
 # 04_Security_Hardening — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: 1d9b756e57f306c3`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: 258f1798c13c93f7`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **23,850**
+- Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **23,750**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -16,7 +16,7 @@
 | `L2` | `[ ]` | `SEC-006` | Device-FD TOCTOU Elimination, `v0.1` Disk Signature Guard & Bounded `O_NOFOLLOW` Plan IO | `1,800 / loc<2800` | `[SEC-001, plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-011]` | `verify/gates/SEC-006.sh` |
 | `L4` | `[ ]` | `SEC-009` | Privilege-Split Hardened Systemd/udev Packaging, Valid Debian Dependencies & Build-Generated Binary SPDX SBOM | `1,450 / loc<2200` | `[SEC-001, SEC-002, SEC-006, SEC-008, plt#PLT-009, plt#PLT-012]` | `verify/gates/SEC-009.sh` |
 | `L5` | `[ ]` | `SEC-007` | Release Supply-Chain, Seccomp `AUDIT_ARCH`, ELF Normalizer & Full Adversarial Security Matrix Gate | `3,100 / loc<4200` | `[SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-008, SEC-009, plt#PLT-005, plt#PLT-009, plt#PLT-012]` | `verify/gates/SEC-007.sh` |
-| `L6` | `[ ]` | `SEC-010` | Wave-6 Scope-Bound Credentials (`CANONICAL` vs `RECOVERY_FORK_ONLY`), Recovery Key Isolation & Cross-Scope Replay Fencing | `2,850 / loc<4200` | `[plt#PLT-000, plt#PLT-013, plt#PLT-014, SEC-003, SEC-004]` | `verify/gates/SEC-010.sh` |
+| `L6` | `[ ]` | `SEC-010` | Wave-6 Cell/Epoch-Bound Credentials, Strict Key-Role Isolation & `HFWR` v2.2 / `QuorumCertV21` Replay Fencing | `2,750 / loc<4100` | `[plt#PLT-000, plt#PLT-013, plt#PLT-014, SEC-003, SEC-004]` | `verify/gates/SEC-010.sh` |
 
 ```mermaid
 flowchart LR
