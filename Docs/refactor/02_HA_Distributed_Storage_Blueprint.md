@@ -28,8 +28,8 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [EXT-RAFT, HFS-SPEC, EXT-POSIX]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-01, AUD-HA-02]
-  - deliverables: Migrate `DurableLog` onto `hfs_wal` (`PLT-002`) fixing torn EOF headers, failed-write truncation, monotonic term check, and parent-dir `fsync`; generalize `JournalIdentity` from 2 peers to 2/2 CP, 3-voter/witness (2/3), and 5-voter (3/5) sets; wire Raft RPCs via `RpcTransportPort` (`PLT-011`); implement **`PreVote` + `CheckQuorum`** preventing minority-partition term inflation disruption; enforce **`CLOCK_MONOTONIC` leader lease** (`heartbeat = 100 ms`, `election = 500..1000 ms`, `lease <= 350 ms < election_min / (1 + max_drift) - max_rtt`) with automatic fallback to quorum **`ReadIndex`** on local pause `> 100 ms`; persist `C_old,new` and `C_new` joint-consensus configs in Raft log; integrate pinned RocksDB checkpointing + log prefix compaction + **rate-limited bulk-lane `InstallSnapshot`** streaming (isolated from control-lane heartbeats); remove `src/raft/membership/extensions/HFS-C-0036/`.
-  - verification: 3-process TCP cluster: `SIGKILL` leader -> election `< 2s` with zero committed loss; partitioned minority follower reconnects with `PreVote` causing `0` leader step-downs; partitioned leader rejects linearizable reads after lease expiry; 50k entries compacted -> wiped follower recovers via bulk-lane `InstallSnapshot` without triggering election storm; crash at every `C_old,new` cutpoint.
+  - deliverables: Migrate `DurableLog` onto `hfs_wal` (`PLT-002`) fixing torn EOF headers, failed-write truncation, monotonic term check, and parent-dir `fsync`; generalize `JournalIdentity` from 2 peers to 2/2 CP, 3-voter/witness (2/3), and edition-gated 5-voter (3/5) sets (`V21-GRILL-R2-84`); wire Raft RPCs via `RpcTransportPort` (`PLT-011`); implement **`PreVote` + `CheckQuorum`** preventing minority-partition term inflation disruption; enforce **suspend-aware `CLOCK_BOOTTIME` leader lease** (`heartbeat = 100 ms`, `election = 500..1000 ms`, `lease <= 350 ms`, invalidated immediately on suspend/resume or pause `> 100 ms` with quorum **`ReadIndex`** fallback, `V21-GRILL-R2-90`); persist `C_old,new` and `C_new` joint-consensus configs in Raft log; integrate pinned RocksDB checkpointing + log prefix compaction + **rate-limited bulk-lane `InstallSnapshot`** streaming; remove `src/raft/membership/extensions/HFS-C-0036/`.
+  - verification: Standalone multi-process contract test binary (`tests/cpp/raft/`, pre-`PLT-008` `V21-GRILL-R2-05`; live `hfsd` cluster certified in `PLT-008`/`HA-008`): `SIGKILL` leader -> election `< 2s` with zero committed loss; partitioned minority follower reconnects with `PreVote` causing `0` leader step-downs; suspend/resume or pause `> 100 ms` invalidates leader lease; 50k entries compacted -> wiped follower recovers via bulk-lane `InstallSnapshot`; crash at every `C_old,new` cutpoint.
 
 - [ ] [HA-002] High-Throughput Disk Segment Store, Bounded-LRU `SegmentReader` (Cleaner FD Eviction), Single-Sync `SegmentWriter` & Concurrent `PgLocatorJournal`
   - layer: L2
@@ -43,7 +43,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - canon: [HFS-SPEC, EXT-POSIX, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-PERF-06, AUD-PERF-10, AUD-HA-02, AUD-VER-04]
-  - deliverables: Implement `StorageTargetPort` (`PLT-011`, `specs/wire_and_ports_v2.md` §5: segment store + PG locator); add bounded ref-counted LRU open-FD `SegmentReader` cache (`cap = min(configured, RLIMIT_NOFILE / 4)`) in `RestartStore` eliminating per-read `open()` and `2*records` scans (`<= 2 pread`s/read) with **synchronous FD eviction & `close()`** on `forget_segment()` preventing phantom-`ENOSPC` deleted-inode pins; remove `SegmentWriter::seal()` full payload read-back and use `pwritev` + single `fdatasync` + dir `fsync`; migrate `DurableIndex` & `PgLocatorJournal` onto `hfs_wal` (`PLT-002`) with `std::shared_mutex`, reverse `segment -> keys` map (`O(seg_recs)` `apply_forget` preserving older live bindings), startup `.tmp-*` orphan sweep, bounded checkpoint-delta recovery (no historical re-scan limit brick); fix `collect_retired()` to `O(R)` via `std::erase_if`, persist retired-shard queue, and add proof-gated `PgLocatorJournal::erase(ObjectKey, ProofDigest)`.
+  - deliverables: Implement `StorageTargetPort` (`PLT-011`, `specs/wire_and_ports_v2.md` §5: segment store + replicated PG locator commitment via Raft/micro-Raft machinery with node-local `hfs_wal` cache, `V21-GRILL-R2-92`); add bounded ref-counted LRU open-FD `SegmentReader` cache (`cap = min(configured, RLIMIT_NOFILE / 4)`) in `RestartStore` eliminating per-read `open()` and `2*records` scans (`<= 2 pread`s/read) with **synchronous FD eviction & `close()`** on `forget_segment()` preventing phantom-`ENOSPC` deleted-inode pins; remove `SegmentWriter::seal()` full payload read-back and use `pwritev` + single `fdatasync` + dir `fsync`; migrate `DurableIndex` & `PgLocatorJournal` onto `hfs_wal` (`PLT-002`) persisting **complete Ed25519-signed `HFSR` receipts + `signer_key_epoch`** across restarts (`V21-GRILL-R2-24`), with `std::shared_mutex`, reverse `segment -> keys` map (`O(seg_recs)` `apply_forget` preserving older live bindings), startup `.tmp-*` orphan sweep, bounded checkpoint-delta recovery, `O(R)` `collect_retired()`, and proof-gated `PgLocatorJournal::erase(ObjectKey, ProofDigest)`.
   - verification: `strace -c` on 1,000 `RestartStore::read()` calls over 10k-record segment (`<= 2 pread`/read, `0 open` post-warmup); `seal()` reads `0` bytes back; overwrite record in seg 2 + `forget_segment(2)` + restart succeeds and `/proc/<pid>/fd` holds `0` deleted segment FDs; 8-reader/2-writer concurrent `pin()` p99 `< 50 us`.
 
 - [ ] [HA-003] Authenticated Distributed HOT/COLD Stores, Retirement of 128 MiB `one_host` Store & `v0.1 -> v2.0` Disk Migration/Safety Guard
@@ -134,7 +134,7 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, platform-di-ports]
   - resolves: [AUD-HA-07, AUD-ARCH-04]
   - deliverables: Implement Design Spec §10 in-place quorum recovery (`force-new-cluster` and `recover-quorum`) and unify `src/restore/hfs-module.cmake`: require explicit signed operator attestation proving lost voters are powered off/fenced; rotate `ClusterId`/config epoch/CA/Ed25519 write credentials; restore newest verified Raft checkpoint into **read-only default mount (`MOUNT_RO_RECOVERY`)**; inventory all manifests vs surviving shards reporting exact healthy/degraded/unreadable paths; reject every lease, reservation, capability token, and GC delete intent from older epochs; enable read-write only after explicit operator `recovery-commit` plan approval.
-  - verification: 3-node live `PLT-008` cluster suffers permanent 2-voter destruction -> surviving node runs `recover-quorum`, mounts `MOUNT_RO_RECOVERY`, lists exact readable vs missing paths, rotates UUID/epoch/CA, and rejects reconnecting old-partition voters/clients with `ESTALE`/`untrusted_ca`.
+  - verification: 3-node live `PLT-008` core cluster suffers permanent 2-voter destruction -> surviving node executes `recover-quorum` via standalone RPC/state-machine recovery mode (`MOUNT_RO_RECOVERY` state + inventory API; live FUSE mount certified post-`PLT-009` in `HA-008`), lists exact readable vs missing paths, rotates UUID/epoch/CA, and rejects reconnecting old-partition voters/clients with `ESTALE`/`untrusted_ca`.
 
 - [ ] [HA-007] Zero-Write-Outage Sequential Rolling Upgrade & Signed Feature-Gate Coordinator
   - layer: L4
@@ -166,47 +166,47 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - deliverables: Replace synthetic zero-header `failover_history_matrix_test.cc`, standalone Rust `tests/fault/publication/` simulator, and no-`Node` `raft_fault_matrix_test.cc` with real 3-node & 4-node `hfsd` binaries over TCP/netns + real FUSE/RPC clients under random `SIGKILL`, asymmetric network partitions, clock skew, and `dm-flakey` sector-tear power cuts; verify every recorded history with `tests/linearizability/` and live trace replay against `model/*`; certify real 4-host HarnessFS RAID5/RAID6 with zero NFSv4.2/`losetup`/`mdadm` substitution and `fdatasync` strictly enabled (exits `77` on unqualified non-KVM hosts, never `0`).
   - verification: 100% pass across 5 distinct failure identities x 5 repetitions each; zero linearizability violations, zero lost acknowledged writes, zero split-brain publications, zero `mdadm`/`NFS` substitution.
 
-- [ ] [HA-011] Wave-6 Immutable Staging Closures & Wide Physical Layout (`HFMX`) Storage/Locator Engine
+- [ ] [HA-011] Wave-6 Immutable Staging Closures (`ApplyBundle`), Wide `HFMX` Layout & `HFWR` (264 B) Wide-Receipt Storage/Locator Engine
   - layer: L6
-  - depends_on: [plt#PLT-000, plt#PLT-013, HA-002, HA-003]
-  - owned_paths: src/store/w6/, src/locator/w6/, tests/cpp/store/w6/, verify/gates/HA-011.sh
+  - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-002, HA-003]
+  - owned_paths: src/store/w6/, include/harnessfs/store/w6/, src/locator/w6/, tests/cpp/store/w6/, verify/gates/HA-011.sh
   - oracle: verify/gates/HA-011.sh
-  - tier: T1
+  - tier: T0
   - budget: loc<4700
   - est_loc: 3400
-  - estimate_basis: Wave-6 StorageTargetPort subinterface for bounded immutable staging closures + wide uint32 HFMXLayoutV2 shard persistence, receipt generation & restart tests (~3400 non-blank LOC)
+  - estimate_basis: Wave-6 StorageTargetPort subinterface + public factory header for bounded ApplyBundle staging closures, wide uint32 HFMX/HFWR (264 B) receipt persistence & standalone contract tests (~3400 non-blank LOC)
   - canon: [HFS-SPEC, EXT-MDS, EXT-BLAKE3]
   - capability: [durable-wal-engine, format-schema-v2, platform-di-ports]
-  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`) supporting immutable staging closures (ensuring large repository/recovery objects are durably replicated before `CertifiedRootTxnV2` commits without exceeding the 1 MiB Raft cap) and wide-layout `HFMXLayoutV2` (`uint32_t data_shards, total_shards, shard_index` up to `N=1024+`) physical storage & PG locator generation indexing without altering v2.0 `HFSP` headers; require every node to verify shard Merkle inclusion before issuing durable Ed25519 receipts.
-  - verification: Wide-layout shard put/get/restart/receipt integrity tests pass for `K=2..10`; invalid Merkle inclusion proof or mismatched generation rejected before receipt signing (`T1`).
+  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`, exposing narrow public factory header under `include/harnessfs/store/w6/` and self-registering `hfs-module.cmake`, `V21-GRILL-R2-10`) supporting prepositioned immutable `ApplyBundle` staging closures (`<= 512 KiB`, voter readiness cert before Raft log commit) and wide-layout `HFMX` (`236 B`) + **`HFWR` (`264 B` `u32` wide durable receipts)** physical storage & PG locator generation indexing without altering v2.0 `HFSP`/`HFSR` headers; persist full signed `HFWR` receipts across restarts (`V21-GRILL-R2-23/24`) and verify shard Merkle inclusion before signing.
+  - verification: Standalone contract suite (`T0`; live binary E2E in `MESH-015`) verifies wide `HFWR` receipt put/get/restart integrity for `K=2..10` (`shard_index` up to `1023`), `ApplyBundle` staging persistence, and rejection of invalid Merkle proofs.
 
 - [ ] [HA-012] Wave-6 Scoped Backup, Exact Recovery Inventory (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) & Scoped Restore Adapter
   - layer: L6
-  - depends_on: [plt#PLT-000, plt#PLT-013, HA-005, HA-006, HA-010, HA-011]
-  - owned_paths: src/backup/w6/, src/restore/w6/, tests/disaster_recovery/w6/, verify/gates/HA-012.sh
+  - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-005, HA-006, HA-010, HA-011]
+  - owned_paths: src/backup/w6/, src/restore/w6/, include/harnessfs/restore/w6/, tests/disaster_recovery/w6/, verify/gates/HA-012.sh
   - oracle: verify/gates/HA-012.sh
-  - tier: T1
+  - tier: T0
   - budget: loc<4600
   - est_loc: 3150
-  - estimate_basis: repository-aware & authority-scoped backup/restore + exact COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED inventory + EIO/DATA_UNAVAILABLE enforcement (~3150 non-blank LOC)
+  - estimate_basis: repository-aware & authority-scoped backup/restore + public factory header + exact COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED inventory, immutable origin_cluster_uuid preservation & standalone contract tests (~3150 non-blank LOC)
   - canon: [HFS-SPEC, EXT-ED25519, EXT-BLAKE3]
   - capability: [format-schema-v2, platform-di-ports, authority-scopes]
-  - deliverables: Extend backup & disaster recovery for repository DAGs (`HFDT`/`HFCM`/`HFEventV2`) and scoped recovery checkpoints (`HFSovereignSealV21`), emitting exact path-level inventories (`COMPLETE | DEGRADED | UNAVAILABLE | UNVERIFIED`), preserving Path B external-fencing checks from `HA-010`, and guaranteeing missing economical blobs return `EIO` with typed `DATA_UNAVAILABLE` diagnostic (NEVER `ENOENT` or fabricated zero-filled files!).
-  - verification: Full source-wipe restore preserves canonical + recovery-fork lineages byte-for-byte; missing economical blob reports exact unavailable byte count and returns `EIO`/`DATA_UNAVAILABLE` (`T1`).
+  - deliverables: Extend backup & disaster recovery (`include/harnessfs/restore/w6/` factory header) for repository DAGs (`HFDT`/`HFCM`/`HFEV`) and scoped recovery checkpoints (`HFSL` `312 B`), preserving immutable `origin_cluster_uuid` separately from new serving authority for byte-exact DR `VersionID`s (`V21-GRILL-R2-42`), emitting exact path inventories (`COMPLETE | DEGRADED | UNAVAILABLE | UNVERIFIED`), and guaranteeing missing economical blobs return `EIO` with typed `DATA_UNAVAILABLE` diagnostic (NEVER `ENOENT` or fabricated zeros!).
+  - verification: Standalone DR contract suite (`T0`; live E2E in `MESH-015`) proves full source-wipe restore preserves canonical + recovery-fork lineages and original `VersionID`s byte-for-byte while reporting missing economical bytes as `EIO`/`DATA_UNAVAILABLE`.
 
 - [ ] [HA-013] Wave-6 Generic `CertifiedAuthorityPort` Raft Adapter & Certified Commit/Read Barriers
   - layer: L6
-  - depends_on: [plt#PLT-000, plt#PLT-013, HA-001]
+  - depends_on: [plt#PLT-000, plt#PLT-013, plt#PLT-014, HA-001]
   - owned_paths: src/raft/w6/, include/harnessfs/raft/w6/, tests/cpp/raft/w6/, verify/gates/HA-013.sh
   - oracle: verify/gates/HA-013.sh
-  - tier: T1
+  - tier: T0
   - budget: loc<3900
   - est_loc: 2650
-  - estimate_basis: versioned CertifiedAuthorityPort Raft adapter binding authority_scope/authority_epoch/certified ReadIndex barriers & obsolete-authority rejection tests (~2650 non-blank LOC)
+  - estimate_basis: versioned CertifiedAuthorityPort Raft adapter binding authority_scope/authority_epoch/suspend-safe certified barriers & standalone loopback contract tests (~2650 non-blank LOC)
   - canon: [HFS-SPEC, EXT-RAFT]
   - capability: [platform-di-ports, authority-scopes]
-  - deliverables: Implement the CFT Raft concrete adapter for the versioned `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/lease barrier to `(cluster_id, authority_scope, authority_epoch)`, cleanly supporting both normal canonical `C_CFT = 2K - 1` committees (via learner catch-up + `C_old,new` joint consensus) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
-  - verification: Obsolete authority epoch, stale lease, and recovery-to-canonical write attempts all rejected deterministically across multi-process failover (`T1`).
+  - deliverables: Implement the CFT Raft concrete adapter (`include/harnessfs/raft/w6/`) for `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/suspend-aware lease barrier to `(cluster_id, authority_scope, authority_epoch)`, supporting edition-admitted normal `C_CFT = 2K - 1` committees (learner catch-up + `C_old,new`) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
+  - verification: Standalone multi-node loopback contract suite (`T0`; live binary E2E in `MESH-015`) verifies obsolete authority epoch, stale lease, and recovery-to-canonical write attempts fail deterministically.
 
 ## Decisions
 

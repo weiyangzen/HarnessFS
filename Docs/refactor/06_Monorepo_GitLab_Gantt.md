@@ -1,27 +1,27 @@
 # 06_Monorepo_GitLab — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: 379b237ec2a089da`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/06_Monorepo_GitLab_Blueprint.md` (`blueprint_id: git`, `sha256: 6b398a9dcb6b6faa`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **15** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **15** | Total Est LOC: **47,750**
+- Items: **15** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **15** | Total Est LOC: **48,950**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
-| `L6` | `[ ]` | `GIT-001` | Canonical `HFDT` v2 (9-Bit Compressed Binary Radix Trie), `HFCM` v2 Commit DAG & `BlobCID` Identity Engine | `3,050 / loc<4500` | `[plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-001.sh` |
-| `L6` | `[ ]` | `GIT-002` | Atomic Repository & Subtree `CertifiedRootTxnV2` Publication Coordinator | `3,350 / loc<4600` | `[GIT-001, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-002.sh` |
-| `L6` | `[ ]` | `GIT-003` | Bidirectional SHA-1 / SHA-256 `GitObjectBindingV2` Projection & Exact Signed-Object Envelopes | `3,400 / loc<4700` | `[GIT-001, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-003.sh` |
-| `L6` | `[ ]` | `GIT-004` | Bounded Quarantine Packfile Ingestion, Delta Reconstruction & Object-Closure Verifier | `3,500 / loc<4800` | `[GIT-003, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-004.sh` |
-| `L6` | `[ ]` | `GIT-005` | Commit-Generation Reachability Bitmaps & Bounded Streaming Packfile Generator | `3,300 / loc<4600` | `[GIT-003, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-005.sh` |
-| `L6` | `[ ]` | `GIT-006` | Git Protocol v0/v1/v2 Fetch Negotiation (`ls-refs`, `fetch`, Partial Clone `blob:none`/`tree:<depth>`, Shallow & Promisor Hydration) | `3,300 / loc<4700` | `[GIT-005, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-006.sh` |
-| `L6` | `[ ]` | `GIT-007` | Git `receive-pack` Atomic Multi-Ref Push & Unified State-Machine Policy Dispatch | `3,200 / loc<4600` | `[GIT-002, GIT-004, GIT-010, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-007.sh` |
-| `L6` | `[ ]` | `GIT-008` | Stateless Smart HTTP (`hfsd --git-gateway`) & SSH Forced-Command (`hfs git serve --stdio`) Transport Adapters | `2,950 / loc<4300` | `[GIT-006, GIT-007, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-008.sh` |
-| `L6` | `[ ]` | `GIT-009` | Signed Event-Sourced Merge Request (`HFEventV2`) & Rebase-Safe Inline `ReviewAnchorV2` Engine | `2,950 / loc<4200` | `[GIT-002, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-009.sh` |
-| `L6` | `[ ]` | `GIT-010` | Trusted-Target `CODEOWNERS`, Protected-Branch Approval Policies & Signed Commit/Approval Verifier | `3,300 / loc<4600` | `[GIT-003, GIT-009, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-010.sh` |
+| `L6` | `[ ]` | `GIT-001` | Canonical `HFDT` v2.1 (MSB-9-Bit Compressed Binary Radix Trie), `HFCM` v2.1 Commit DAG & `BlobCID` Identity Engine | `3,100 / loc<4500` | `[plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-001.sh` |
+| `L6` | `[ ]` | `GIT-002` | Atomic Repository & Subtree `CertifiedRootTxnV2` + Prepositioned `ApplyBundle` Publication Coordinator | `3,450 / loc<4700` | `[GIT-001, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-002.sh` |
+| `L6` | `[ ]` | `GIT-003` | Hardened Dual-Hash SHA-1 / SHA-256 `GitObjectBindingV2` Projection, Empty-Dir Policy & Exact Signed Envelopes | `3,450 / loc<4700` | `[GIT-001, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-003.sh` |
+| `L6` | `[ ]` | `GIT-004` | Bounded Quarantine Packfile Ingestion, Cumulative Bomb Limits, Thin-Pack Auth & External Gitlink Validation | `3,600 / loc<4850` | `[GIT-003, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-004.sh` |
+| `L6` | `[ ]` | `GIT-005` | Security-Partitioned Reachability Bitmaps & Bounded Streaming Packfile Generator | `3,350 / loc<4600` | `[GIT-003, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-005.sh` |
+| `L6` | `[ ]` | `GIT-006` | Git Protocol v0/v1/v2 Fetch Negotiation, Authorized Promisor Hydration & Bounded Negotiation CPU Caps | `3,400 / loc<4750` | `[GIT-005, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-006.sh` |
+| `L6` | `[ ]` | `GIT-007` | Git `receive-pack` Atomic Multi-Ref Push, Negotiation-Snapshot Ref CAS & Strict Refname Validation | `3,300 / loc<4700` | `[GIT-002, GIT-004, GIT-010, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-007.sh` |
+| `L6` | `[ ]` | `GIT-008` | Separated Smart HTTP (`hfsd --git-gateway`) & Non-Shell SSH (`hfs git serve --stdio`) Ingress Transport Adapters | `3,050 / loc<4400` | `[GIT-006, GIT-007, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-008.sh` |
+| `L6` | `[ ]` | `GIT-009` | Signed Event-Sourced Merge Request (`HFEV` v2.1) & Rebase-Safe Inline `ReviewAnchorV2` Engine | `3,050 / loc<4300` | `[GIT-002, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-009.sh` |
+| `L6` | `[ ]` | `GIT-010` | Deterministic Bytewise Trusted-Target `CODEOWNERS`, Protected-Branch Policies & Signed Approval Verifier | `3,350 / loc<4600` | `[GIT-003, GIT-009, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-010.sh` |
 | `L6` | `[ ]` | `GIT-011` | Deterministic Merkle 3-Way Tree Merge Engine & Durable `MergeConflictV2` Representation | `3,400 / loc<4700` | `[GIT-002, GIT-009, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-011.sh` |
-| `L6` | `[ ]` | `GIT-012` | Signed CI Check Receipts, Short-Lived Runner Capabilities, Artifact Manifests & Transactional Webhook Outbox | `2,950 / loc<4300` | `[GIT-009, GIT-010, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-012.sh` |
-| `L6` | `[ ]` | `GIT-013` | Durable Serialized & Speculative Protected-Branch Merge Train Coordinator | `2,900 / loc<4200` | `[GIT-010, GIT-011, GIT-012, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-013.sh` |
-| `L6` | `[ ]` | `GIT-014` | Repository Workspace Orchestration Service, Recovery-Fork Ref Projection & Native/Git Dual-Visibility Bridge | `3,000 / loc<4400` | `[GIT-008, GIT-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-014.sh` |
-| `L6` | `[ ]` | `GIT-015` | Complete Monorepo Interoperability, 10M-File Lazy Workspace & Honest A/B Git Benchmark Campaign (`G-01..G-16`) | `3,200 / loc<4650` | `[GIT-014, plt#PLT-000, plt#PLT-013, plt#PLT-014, plt#PLT-015, plt#PLT-016]` | `verify/gates/GIT-015.sh` |
+| `L6` | `[ ]` | `GIT-012` | Fully Scoped Signed CI Check Receipts, Single-Use Runner Leases, Artifact Manifests & At-Least-Once Outbox | `3,050 / loc<4400` | `[GIT-009, GIT-010, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-012.sh` |
+| `L6` | `[ ]` | `GIT-013` | Durable Serialized & Speculative Protected-Branch Merge Train Coordinator with Anti-Starvation Eviction | `3,000 / loc<4350` | `[GIT-010, GIT-011, GIT-012, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-013.sh` |
+| `L6` | `[ ]` | `GIT-014` | Repository Workspace Orchestration, Symlink-Contained Views & Neutral `PLT-013` Recovery-Ref Projection | `3,150 / loc<4550` | `[GIT-008, GIT-013, plt#PLT-000, plt#PLT-013, plt#PLT-014]` | `verify/gates/GIT-014.sh` |
+| `L6` | `[ ]` | `GIT-015` | Complete Live Monorepo Interoperability, 10M-File Lazy Workspace & Honest A/B Git Benchmark Campaign (`G-01..G-16`) | `3,250 / loc<4700` | `[GIT-014, plt#PLT-000, plt#PLT-013, plt#PLT-014, plt#PLT-015, plt#PLT-016]` | `verify/gates/GIT-015.sh` |
 
 ```mermaid
 flowchart LR

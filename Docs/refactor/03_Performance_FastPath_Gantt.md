@@ -1,6 +1,6 @@
 # 03_Performance_FastPath — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/03_Performance_FastPath_Blueprint.md` (`blueprint_id: perf`, `sha256: fceeae5849d5f1b3`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/03_Performance_FastPath_Blueprint.md` (`blueprint_id: perf`, `sha256: e2fd4165cb5533f4`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
 - Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **22,650**

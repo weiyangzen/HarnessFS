@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Frozen Campaign 2 (v2.1 Wave-6 Extension) Mechanical Oracle for HarnessFS.
+"""Campaign 2 (v2.1 Wave-6 Extension) Hardened Mechanical Oracle for HarnessFS.
 
 Enforces:
 1. Full non-regression of Campaign 1 frozen oracle (`verify_refactor_blueprint.py` in fast or full mode).
-2. 8-blueprint / 7-layer (L0..L6) stack integrity, M-050 Community v2.0 preservation, M-055 -> L6 -> M-060 closure,
-   and `boundaries.code_extensions` covering `.cc`, `.hpp`, `.cmake`.
+2. 8-blueprint / 7-layer (L0..L6) stack integrity, M-050 Community v2.0 preservation, M-055 successor gate,
+   profile-specific closures:
+   - M-060 (CFT-First Release Gate): covers ALL non-BFT nodes AND EXCLUDES all 5 optional BFT nodes!
+   - M-061 (Optional BFT Gate): covers 100% of ALL nodes including M-060 + optional BFT profile!
 3. Wave-6 item budget discipline (0 < est_loc <= budget < 5000, <= 8 owned_paths, concrete oracles, 0 placeholders).
-4. Zero `leaf -> leaf` edges across all 6 leaves (ha, perf, sec, ver, git, mesh) and zero `L0 -> L1` layer inversions in `stack_ir.json`.
-5. Pre-freeze v2.0 spec defect fixes (`HFVR` reserved_zero[28] = 236B, `HFSC` 10..27, `01:20:42` zero-write-on-read overlay inode, `HFGP` v2.1 +128B).
-6. Standalone normative specs (`specs/monorepo_gitlab_v21.md`, `specs/decentralized_k_of_2k_v21.md`) and mandatory mathematical/protocol anchors.
-7. Clean CFT-first vs optional BFT decoupling (`mesh#MESH-012` must NOT unconditionally depend on `mesh#MESH-010`).
-8. Anti-runtime-bloat invariant (no PostgreSQL/Redis/Sidekiq/external mandatory daemon fleet).
+4. Zero `leaf -> leaf` edges across all 6 leaves (ha, perf, sec, ver, git, mesh), zero `L0 -> L1` inversions,
+   and mandatory causal edges (`MESH-013 -> MESH-014`, `PLT-010 -> SEC-001`, `PLT-014 -> SEC-010`,
+   `PLT-018 -> PLT-016`, `PLT-018 -> MESH-015`, `MESH-010 -> PLT-017`, `PLT-016 -> PLT-017`).
+5. Executable wire-layout byte-offset arithmetic verifier across `wire_and_ports_v2.md` & `monorepo_gitlab_v21.md`
+   (`HFVR` 236 B, `HFGP` v2.0 192 B / v2.1 320 B, `HFWR` 264 B, `HFMX` 236 B, `HFRC` 272 B, `HFRE` 344 B,
+   `HFSL` 312 B [no `'HFSS'` seal magic collision!], `EncodedHandle` 72 B, `CertifiedRootTxnV2` 312 B).
+6. Standalone normative specs (`specs/monorepo_gitlab_v21.md`, `specs/decentralized_k_of_2k_v21.md`) and all
+   mandatory Round-2 mathematical, cryptographic, security, and handoff anchors.
+7. Anti-runtime-bloat invariant (no PostgreSQL/Redis/Sidekiq/external mandatory daemon fleet).
+8. Optional `--require-clean` enforcement binding committed release receipts to a clean git working tree.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import pathlib
 import re
@@ -28,6 +34,15 @@ PYTHON_BIN = "/opt/homebrew/bin/python3"
 ITEM_RE = re.compile(r"^- \[(.)\] \[([A-Za-z0-9._-]+)\] (.+)$")
 FIELD_RE = re.compile(r"^  - ([a-z_]+): (.+)$")
 PLACEHOLDER_RE = re.compile(r"\b(TBD|TODO|FIXME|XXX|PLACEHOLDER)\b")
+RANGE_RE = re.compile(r"\[(\d+)\.\.(\d+)\)")
+
+OPTIONAL_BFT_NODES: Set[str] = {
+    "mesh#MESH-009",
+    "mesh#MESH-010",
+    "plt#PLT-017",
+    "mesh#MESH-016",
+    "top#M-061",
+}
 
 
 def run_cmd(argv: List[str], cwd: pathlib.Path, timeout: int = 300) -> Tuple[int, str, str]:
@@ -66,11 +81,28 @@ def check_required_anchors(blob: str, anchors: List[Tuple[str, str]]) -> List[st
     return missing
 
 
+def verify_contiguous_ranges(line: str, expected_total: int, label: str) -> Tuple[bool, str]:
+    pairs = [(int(a), int(b)) for a, b in RANGE_RE.findall(line)]
+    if not pairs:
+        return False, f"{label}: no [start..end) ranges found"
+    pos = 0
+    for a, b in pairs:
+        if a != pos:
+            return False, f"{label}: gap/overlap at [{a}..{b}), expected start {pos}"
+        if b <= a:
+            return False, f"{label}: non-positive range [{a}..{b})"
+        pos = b
+    if pos != expected_total:
+        return False, f"{label}: contiguous ranges end at {pos} B, expected {expected_total} B"
+    return True, f"{label}: contiguous [0..{pos}) = {pos} B verified ({len(pairs)} fields)"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo-root", default=".")
     ap.add_argument("--mode", choices=["fast", "full"], default="fast")
     ap.add_argument("--out", default="")
+    ap.add_argument("--require-clean", action="store_true", help="Fail unless git working tree is completely clean")
     args = ap.parse_args()
 
     t0 = time.monotonic()
@@ -132,17 +164,17 @@ def main() -> int:
     if m_errs:
         errors.extend(m_errs)
 
-    # 3. Inspect stack_ir.json for zero leaf->leaf, zero L0->L1, M-055/M-060 closure, CFT/BFT decoupling, item discipline
+    # 3. Inspect stack_ir.json: zero leaf->leaf, zero L0->L1, exact profile closures (CFT M-060 vs BFT M-061), required edges & budgets
     ir = json.loads(ir_path.read_text(encoding="utf-8")) if ir_path.is_file() else {}
     nodes = {f"{n['blueprint_id']}#{n['item_id']}": n for n in ir.get("nodes", [])}
     edges = ir.get("edges", [])
+    edge_pairs: Set[Tuple[str, str]] = {(e["from"], e["to"]) for e in edges}
     layer_rank = {ly: i for i, ly in enumerate(layers)}
 
     leaf_to_leaf: List[str] = []
     l0_to_higher: List[str] = []
     oversized_prefixes: List[str] = []
     bad_budgets: List[str] = []
-    cft_bft_coupled = False
 
     for e in edges:
         src = nodes.get(e["from"])
@@ -151,14 +183,10 @@ def main() -> int:
             continue
         if src["role"] == "leaf" and dst["role"] == "leaf" and src["blueprint_id"] != dst["blueprint_id"]:
             leaf_to_leaf.append(f"{e['from']} -> {e['to']}")
-        # Edge direction in stack_ir is prerequisite -> dependent (`from` is depended on by `to`)
         if dst["layer"] == "L0" and layer_rank.get(src["layer"], 99) > 0:
             l0_to_higher.append(f"{e['to']} (L0) depends on {e['from']} ({src['layer']})")
-        if e["from"] == "mesh#MESH-010" and e["to"] == "mesh#MESH-012":
-            cft_bft_coupled = True
 
     for nid, n in nodes.items():
-        # Count distinct owned_paths entries (consistent with b3ehive validate stack <= 8 prefixes)
         op_count = len(n.get("owned_paths", []))
         if op_count > 8:
             oversized_prefixes.append(f"{nid} ({op_count})")
@@ -167,7 +195,6 @@ def main() -> int:
         if est is None or bud is None or est <= 0 or est > bud or bud > 5000:
             bad_budgets.append(f"{nid} (est={est}, bud={bud})")
 
-    # Check M-050 -> M-055 -> M-060 chain & M-060 transitive closure
     adj_rev: Dict[str, List[str]] = {}
     for e in edges:
         adj_rev.setdefault(e["to"], []).append(e["from"])
@@ -188,10 +215,29 @@ def main() -> int:
     m50_present = "top#M-050" in nodes
     m55_present = "top#M-055" in nodes
     m60_present = "top#M-060" in nodes
+    m61_present = "top#M-061" in nodes
     m55_has_m50 = "top#M-050" in ancestors("top#M-055") if m55_present else False
     m60_anc = ancestors("top#M-060") if m60_present else set()
-    # Check every non-optional node is covered by M-060 (allow optional BFT MESH-009/010 to be reachable via M-060 or explicitly qualified)
-    uncovered_by_m60 = sorted(nid for nid in nodes if nid not in m60_anc) if m60_present else ["top#M-060 missing"]
+    m61_anc = ancestors("top#M-061") if m61_present else set()
+
+    expected_cft_nodes = set(nodes.keys()) - OPTIONAL_BFT_NODES
+    missing_from_m60 = sorted(expected_cft_nodes - m60_anc) if m60_present else ["top#M-060 missing"]
+    bft_leaks_in_m60 = sorted(OPTIONAL_BFT_NODES & m60_anc) if m60_present else []
+    missing_from_m61 = sorted(set(nodes.keys()) - m61_anc) if m61_present else ["top#M-061 missing"]
+
+    required_edges = [
+        ("mesh#MESH-013", "mesh#MESH-014"),
+        ("plt#PLT-010", "sec#SEC-001"),
+        ("plt#PLT-014", "sec#SEC-010"),
+        ("plt#PLT-018", "plt#PLT-016"),
+        ("plt#PLT-018", "mesh#MESH-015"),
+        ("plt#PLT-016", "plt#PLT-017"),
+        ("mesh#MESH-010", "plt#PLT-017"),
+        ("plt#PLT-017", "mesh#MESH-016"),
+        ("top#M-060", "top#M-061"),
+    ]
+    missing_required_edges = [f"{a} -> {b}" for a, b in required_edges if (a, b) not in edge_pairs]
+    cft_bft_coupled = ("mesh#MESH-010", "mesh#MESH-012") in edge_pairs or len(bft_leaks_in_m60) > 0
 
     graph_errs: List[str] = []
     if leaf_to_leaf:
@@ -202,26 +248,33 @@ def main() -> int:
         graph_errs.append(f"owned_paths > 8: {oversized_prefixes[:5]}")
     if bad_budgets:
         graph_errs.append(f"budget violations: {bad_budgets[:5]}")
-    if not (m50_present and m55_present and m60_present and m55_has_m50):
-        graph_errs.append(f"missing M-050/M-055/M-060 chain (m50={m50_present}, m55={m55_present}, m60={m60_present}, m55_after_m50={m55_has_m50})")
-    if uncovered_by_m60:
-        graph_errs.append(f"nodes unreachable from M-060 ({len(uncovered_by_m60)}): {uncovered_by_m60[:10]}")
-    if cft_bft_coupled:
-        graph_errs.append("CFT/BFT coupling violation: mesh#MESH-012 unconditionally depends on mesh#MESH-010")
+    if not (m50_present and m55_present and m60_present and m61_present and m55_has_m50):
+        graph_errs.append(f"missing M-050/M-055/M-060/M-061 chain (m50={m50_present}, m55={m55_present}, m60={m60_present}, m61={m61_present})")
+    if missing_from_m60:
+        graph_errs.append(f"CFT nodes unreachable from M-060 ({len(missing_from_m60)}): {missing_from_m60[:10]}")
+    if bft_leaks_in_m60:
+        graph_errs.append(f"CFT/BFT violation: optional BFT nodes inside M-060 closure: {bft_leaks_in_m60}")
+    if missing_from_m61:
+        graph_errs.append(f"nodes unreachable from M-061 ({len(missing_from_m61)}): {missing_from_m61[:10]}")
+    if missing_required_edges:
+        graph_errs.append(f"missing mandatory causal edges: {missing_required_edges}")
 
     checks["w6_graph_and_budgets"] = {
         "passed": len(graph_errs) == 0,
         "total_nodes": len(nodes),
+        "cft_profile_nodes": len(m60_anc),
+        "optional_bft_nodes": sorted(OPTIONAL_BFT_NODES & set(nodes.keys())),
         "total_edges": len(edges),
         "git_items": sum(1 for n in nodes.values() if n["blueprint_id"] == "git"),
         "mesh_items": sum(1 for n in nodes.values() if n["blueprint_id"] == "mesh"),
-        "cft_bft_decoupled": not cft_bft_coupled,
+        "cft_excludes_all_bft": not cft_bft_coupled,
+        "m61_covers_all_nodes": len(missing_from_m61) == 0,
         "errors": graph_errs,
     }
     if graph_errs:
         errors.extend(graph_errs)
 
-    # 4. Pre-freeze v2.0 spec fixes + new Wave-6 normative specs
+    # 4. Normative specs & executable wire-offset arithmetic audit
     wire_spec = ref_dir / "specs" / "wire_and_ports_v2.md"
     verif_spec = ref_dir / "specs" / "verification_and_handoff_v2.md"
     git_spec = ref_dir / "specs" / "monorepo_gitlab_v21.md"
@@ -241,45 +294,99 @@ def main() -> int:
 
     wire_txt = wire_spec.read_text(encoding="utf-8") if wire_spec.is_file() else ""
     verif_txt = verif_spec.read_text(encoding="utf-8") if verif_spec.is_file() else ""
+    git_spec_txt = git_spec.read_text(encoding="utf-8") if git_spec.is_file() else ""
+    mesh_spec_txt = mesh_spec.read_text(encoding="utf-8") if mesh_spec.is_file() else ""
+
+    # Programmatic byte-offset arithmetic audit on every fixed binary schema table row
+    wire_math_results: Dict[str, str] = {}
+    wire_lines = wire_txt.splitlines()
+    table_expectations = [
+        ("HFVR_v20", r"^\|\s*`HFVR`\s*\|\s*2\.0\s*\|", 236),
+        ("HFGP_v20", r"^\|\s*`HFGP`\s*\|\s*2\.0\s*\|", 192),
+        ("HFGP_v21", r"^\|\s*\*\*`HFGP`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 320),
+        ("HFWR_v21", r"^\|\s*\*\*`HFWR`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 264),
+        ("HFMX_v21", r"^\|\s*\*\*`HFMX`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 236),
+        ("HFRC_v21", r"^\|\s*\*\*`HFRC`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 272),
+        ("HFRE_v21", r"^\|\s*\*\*`HFRE`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 344),
+        ("HFSL_v21", r"^\|\s*\*\*`HFSL`\*\*\s*\|\s*\*\*2\.1\*\*\s*\|", 312),
+        ("EncodedHandle_v20", r"^\|\s*`EncodedHandle`\s*\|\s*2\.0\s*\|", 72),
+    ]
+    for label, row_pat, expected_bytes in table_expectations:
+        matched = [ln for ln in wire_lines if re.search(row_pat, ln)]
+        if not matched:
+            spec_errs.append(f"wire_math missing table row for {label}")
+            wire_math_results[label] = "MISSING"
+        else:
+            # For HFRC, check the unsigned body [0..272) BEFORE the appended fork_id/sig fields
+            row = matched[0].split("Derived:")[0] if label == "HFRC_v21" else matched[0]
+            ok, msg = verify_contiguous_ranges(row, expected_bytes, label)
+            wire_math_results[label] = msg
+            if not ok:
+                spec_errs.append(msg)
+
+    # Also verify CertifiedRootTxnV2 = 312 B in monorepo_gitlab_v21.md
+    crt_lines = [ln for ln in git_spec_txt.splitlines() if "Exact `312 B` fixed payload:" in ln]
+    if not crt_lines:
+        spec_errs.append("wire_math missing CertifiedRootTxnV2 exact 312 B line")
+        wire_math_results["CertifiedRootTxnV2"] = "MISSING"
+    else:
+        ok, msg = verify_contiguous_ranges(crt_lines[0], 312, "CertifiedRootTxnV2")
+        wire_math_results["CertifiedRootTxnV2"] = msg
+        if not ok:
+            spec_errs.append(msg)
+
+    # Ensure no `'HFSS'` magic is assigned to HFSovereignSealV21 anywhere in blueprints/specs
+    all_docs_blob = wire_txt + "\n" + verif_txt + "\n" + git_spec_txt + "\n" + mesh_spec_txt
+    if re.search(r"HFSovereignSealV21.*HFSS|HFSS.*HFSovereignSealV21", all_docs_blob):
+        spec_errs.append("magic collision: HFSovereignSealV21 must use unique magic 'HFSL', not 'HFSS'")
+
     v20_fix_missing = check_required_anchors(
         wire_txt + "\n" + verif_txt,
         [
             ("HFVR_reserved_zero_28", r"reserved_zero\[28\]"),
             ("HFSC_range_10_27", r"10\.\.27"),
-            ("overlay_injective_01_20_42", r"01.*20.*42|overlay_slot.*20|kOverlayTag"),
-            ("HFGP_v2_1_128B", r"HFGP.*2\.1|128\s*B|320\s*B"),
-            ("feature_bits_4_to_8", r"kRepositoryDagFeature.*kByzantineAuthorityFeature|0x0*1FF"),
-            ("dynamic_module_checker", r"dynamic|git.*mesh"),
+            ("overlay_injective_01_20_42", r"01.*overlay_slot:20.*lower_identity:42"),
+            ("slot_generation_handle_binding", r"slot_generation"),
+            ("HFGP_v2_1_QuorumCertV21", r"QuorumCertV21.*CFT_SINGLE.*BFT_QC|CFT_SINGLE.*CFT_JOINT_OLD_NEW.*BFT_QC"),
+            ("feature_implication_lattice", r"kRepositoryDagFeature.*kByzantineAuthorityFeature|kWave6BftFullMask"),
+            ("HFS_C_0060_two_stage_handoff", r"HFS-C-0060.*HFS-E-0001"),
+            ("hfs_cli_v2_1_and_stdio_exemption", r"hfs\.cli\.v2\.1.*path_b64|path_b64.*git serve --stdio"),
+            ("CLOCK_BOOTTIME_lease", r"CLOCK_BOOTTIME"),
+            ("neutral_forge_mesh_dtos", r"RecoveryHead.*VerifiedImportClosure.*MergeProposal"),
+            ("signed_qualification_profiles", r"qualification_profiles\.json"),
         ],
     )
     if v20_fix_missing:
-        spec_errs.append(f"missing v2.0/v2.1 wire/verif spec fixes: {v20_fix_missing}")
+        spec_errs.append(f"missing v2.0/v2.1 wire/verif spec anchors: {v20_fix_missing}")
 
-    checks["w6_specs_and_wire_fixes"] = {
+    checks["w6_specs_and_wire_math"] = {
         "passed": len(spec_errs) == 0,
         "monorepo_spec_bytes": git_spec.stat().st_size if git_spec.is_file() else 0,
         "mesh_spec_bytes": mesh_spec.stat().st_size if mesh_spec.is_file() else 0,
+        "wire_math": wire_math_results,
         "errors": spec_errs,
     }
     if spec_errs:
         errors.extend(spec_errs)
 
-    # 5. Monorepo-GitLab Mandatory Technical Anchors
-    git_blob = (git_bp.read_text(encoding="utf-8") if git_bp.is_file() else "") + "\n" + (git_spec.read_text(encoding="utf-8") if git_spec.is_file() else "")
+    # 5. Monorepo-GitLab Mandatory Technical & Security Anchors
+    git_blob = (git_bp.read_text(encoding="utf-8") if git_bp.is_file() else "") + "\n" + git_spec_txt
     git_missing = check_required_anchors(
         git_blob,
         [
-            ("BlobCID", r"\bBlobCID\b"),
-            ("HFDT_9bit_radix_trie", r"HFDT.*9-bit|9-bit.*radix|binary radix trie"),
-            ("HFCM_commit", r"\bHFCM\b"),
-            ("CertifiedRootTxn", r"CertifiedRootTxn"),
-            ("GitObjectBinding_SHA1_SHA256", r"GitObjectBinding|SHA-1.*SHA-256"),
-            ("git_upload_receive_pack", r"upload-pack|receive-pack|git-gateway"),
-            ("partial_clone_filters", r"blob:none|tree:"),
-            ("HFEventV2_MR", r"HFEventV2|MR_CREATED|REVIEW_COMMENT"),
-            ("trusted_CODEOWNERS", r"CODEOWNERS"),
-            ("Merkle_3way_merge", r"MergeConflict|three-way|3-way"),
-            ("Merge_Train", r"Merge Train|TRAIN_ENQUEUED|speculative"),
+            ("BlobCID_sparse_holes", r"BlobCID.*sparse|sparse holes"),
+            ("HFDT_MSB9_radix_trie", r"MSB-first 9-bit|MSB-9-bit"),
+            ("HFCM_safe_subtree_rebase", r"replace\(T_current,\s*scope_path,\s*S1\)"),
+            ("ApplyBundle_512KiB", r"ApplyBundle.*512\s*KiB|512\s*KiB.*ApplyBundle"),
+            ("hardened_SHA1_collision", r"collision-detecting.*SHA-1|hardened SHA-1"),
+            ("authorized_promisor_hydration", r"promisor closure"),
+            ("separate_external_http_ssh_auth", r"SSH_ORIGINAL_COMMAND"),
+            ("openat2_O_NOFOLLOW_containment", r"openat2.*O_NOFOLLOW"),
+            ("HFEV_v2_1_signed_envelope", r"HFEV.*v2\.1|HFEV-SIG-v2\.1"),
+            ("trusted_bytewise_CODEOWNERS", r"bytewise.*CODEOWNERS|CODEOWNERS.*trusted target"),
+            ("scoped_CI_and_anti_starvation_train", r"train_generation.*lease_id|anti-starvation"),
+            ("at_least_once_outbox", r"at-least-once"),
+            ("HFGP_v21_anti_resurrection_barrier", r"apply-time.*barrier|Anti-Resurrection"),
             ("G01_G16_matrix", r"G-01.*G-16|G-16"),
         ],
     )
@@ -287,22 +394,24 @@ def main() -> int:
     if git_missing:
         errors.append(f"monorepo_gitlab missing anchors: {git_missing}")
 
-    # 6. Decentralized K-of-2^K Mandatory Mathematical & Cryptographic Anchors
-    mesh_blob = (mesh_bp.read_text(encoding="utf-8") if mesh_bp.is_file() else "") + "\n" + (mesh_spec.read_text(encoding="utf-8") if mesh_spec.is_file() else "")
+    # 6. Decentralized K-of-2^K Mandatory Mathematical, Crypto & Ops Anchors
+    mesh_blob = (mesh_bp.read_text(encoding="utf-8") if mesh_bp.is_file() else "") + "\n" + mesh_spec_txt
     mesh_missing = check_required_anchors(
         mesh_blob,
         [
-            ("pigeonhole_impossibility", r"2\^K\s*>=\s*2K|quorum intersection|indistinguishab|pigeonhole"),
-            ("cut_set_lower_bound", r"2\^K\s*/\s*K|N/K|cut-set|lower bound"),
-            ("dissemination_W_eq_N", r"\|W\|\s*=\s*N|SOVEREIGN_SEALED"),
-            ("hypercube_Q_K_plus_roster_discovery", r"Q_K|Hypercube|even-parity|roster"),
-            ("systematic_MDS_GF8_GF16", r"GF\(2\^8\)|GF256.*GF\(2\^16\)|GF65536"),
-            ("leopard_rate_rejection", r"leopard|recovery_count"),
-            ("HFMX_verifiable_coding", r"HFMX|malformed codeword|EncodingCert|encoding correctness"),
-            ("FROST_DKG_reshare", r"RFC\s*9591|FROST.*DKG|proactive resharing|nonce"),
-            ("RecoveryEpochCert_fork_only", r"RecoveryEpochCert|RECOVERY_FORK_ONLY|refs/recovery/"),
-            ("REHYDRATE_9_stages", r"REHYDRATE|R8.*SOVEREIGN_SEALED|HFReExpansion"),
-            ("sweet_spot_K2_5_vs_K6_10", r"sovereign-strict.*sovereign-control|2\.667|6\.4|102\.4"),
+            ("pigeonhole_impossibility", r"2\^K\s*>=\s*2K|quorum intersection|pigeonhole"),
+            ("cut_set_lower_bound", r"2\^K\s*/\s*K|cut-set"),
+            ("three_state_seal_HFSL", r"SEAL_PREPARED.*BOOTSTRAP_DURABLE.*SEALED"),
+            ("hypercube_Q_K_plus_roster_discovery", r"even-parity.*roster|Q_K.*Hypercube"),
+            ("systematic_MDS_padding_formula", r"ceil\(logical_bytes\s*/\s*\("),
+            ("leopard_rate_rejection", r"catid/leopard"),
+            ("honest_CFT_vs_BFT_f_plus_1_EncodingCert", r">=\s*f\s*\+\s*1.*EncodingCert|EncodingCert.*>=\s*f\s*\+\s*1"),
+            ("FROST_durable_before_use_nonces", r"NONCE_RESERVED.*NONCE_CONSUMED"),
+            ("FROST_1_based_signer_ids", r"participant_id\s*=\s*(vertex_id|v)\s*\+\s*1"),
+            ("refresh_vs_fresh_key_revocation", r"recovery_key_id"),
+            ("HFRC_272B_fork_only", r"RecoveryEpochBodyV2.*272|272\s*B.*unsigned.*fork_id"),
+            ("REHYDRATE_N_minus_retained_count", r"N\s*-\s*retained_count"),
+            ("rational_downward_p_max", r"5\.45%.*1\.63%.*0\.49%|5\.45%"),
             ("D01_D18_matrix", r"D-01.*D-18|D-18"),
         ],
     )
@@ -310,7 +419,23 @@ def main() -> int:
     if mesh_missing:
         errors.append(f"decentralized_k_of_2k missing anchors: {mesh_missing}")
 
-    # 7. Anti-bloat check (ensure no blueprint deliverable prescribes adding Postgres/Redis/Sidekiq/hfs-gitd daemon)
+    # 7. Security & Design-Spec Polish Anchors across 01/04/05
+    sec_txt = (ref_dir / "04_Security_Hardening_Blueprint.md").read_text(encoding="utf-8")
+    plt_txt = (ref_dir / "01_Platform_Foundation_Blueprint.md").read_text(encoding="utf-8")
+    polish_missing = check_required_anchors(
+        sec_txt + "\n" + plt_txt,
+        [
+            ("openssl3_no_tickets", r"SSL_CTX_set_num_tickets\(ctx,\s*0\)"),
+            ("x32_seccomp_check", r"__X32_SYSCALL_BIT"),
+            ("PLT010_inert_archive_under_600", r"inert.*archive|deactivation.*quarantine"),
+            ("PLT018_kMaximumNodes_lift", r"kMaximumNodes"),
+        ],
+    )
+    checks["w6_security_and_edition_polish"] = {"passed": len(polish_missing) == 0, "missing": polish_missing}
+    if polish_missing:
+        errors.append(f"security/edition polish missing anchors: {polish_missing}")
+
+    # 8. Anti-bloat check
     bloat_hits: List[str] = []
     for bp in (git_bp, mesh_bp):
         if bp.is_file():
@@ -325,14 +450,17 @@ def main() -> int:
     rc_tree, tree_sha, _ = run_cmd(["git", "rev-parse", "HEAD^{tree}"], repo_root)
     rc_head, head_sha, _ = run_cmd(["git", "rev-parse", "HEAD"], repo_root)
     rc_dirty, dirty_out, _ = run_cmd(["git", "status", "--porcelain"], repo_root)
+    is_clean = (rc_dirty == 0 and dirty_out.strip() == "")
+    if args.require_clean and not is_clean:
+        errors.append("working_tree_clean check failed (--require-clean passed on dirty tree)")
 
     receipt = {
-        "schema": "harnessfs.v21_extension_oracle_receipt.v1",
+        "schema": "harnessfs.v21_extension_oracle_receipt.v2",
         "mode": args.mode,
         "elapsed_seconds": round(time.monotonic() - t0, 3),
         "head_sha": head_sha.strip() if rc_head == 0 else "",
         "tree_sha": tree_sha.strip() if rc_tree == 0 else "",
-        "working_tree_clean": (rc_dirty == 0 and dirty_out.strip() == ""),
+        "working_tree_clean": is_clean,
         "passed": len(errors) == 0,
         "error_count": len(errors),
         "errors": errors,

@@ -1,9 +1,9 @@
 # 00_Master_Refactor — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/00_Master_Refactor_Blueprint.md` (`blueprint_id: top`, `sha256: b63a30dcd977cf4d`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/00_Master_Refactor_Blueprint.md` (`blueprint_id: top`, `sha256: 40a6ebb0bf5e32f2`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **11,900**
+- Items: **9** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **9** | Total Est LOC: **13,500**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -12,9 +12,10 @@
 | `L2` | `[ ]` | `M-020` | Wave 2 Live Distributed Core, Networked Raft, Disk Storage, Accelerated Codec/Metrics, mTLS Security & Minimal `hfsd` Server Closure Gate | `1,250 / loc<1800` | `[M-010, plt#PLT-008, ha#HA-001, ha#HA-002, ha#HA-003, ha#HA-004, ha#HA-009, perf#PERF-004, perf#PERF-005, sec#SEC-002, sec#SEC-003, sec#SEC-004, sec#SEC-005, sec#SEC-006, sec#SEC-008]` | `verify/gates/M-020.sh` |
 | `L3` | `[ ]` | `M-030` | Wave 3 High-Performance Fast Paths & First-Class File Version Control Closure Gate | `1,450 / loc<2000` | `[M-020, perf#PERF-001, perf#PERF-002, perf#PERF-003, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-008]` | `verify/gates/M-030.sh` |
 | `L4` | `[ ]` | `M-040` | Wave 4 Full `hfsd`+`hfs` Integration, DR/Quorum-Salvage, Zero-Outage Upgrade, Agent Workflows & Hardened Packaging Gate | `1,550 / loc<2200` | `[M-030, plt#PLT-007, plt#PLT-009, plt#PLT-012, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-006, sec#SEC-009, ver#VER-006]` | `verify/gates/M-040.sh` |
-| `L5` | `[ ]` | `M-050` | Wave 5 Real Multi-Process Fault/Jepsen, Executable A/B Matrix & Signed Community v2.0 -> Enterprise `HFS-E-0001` Promotion Capsule Gate | `1,900 / loc<2600` | `[M-040, ha#HA-008, perf#PERF-007, sec#SEC-007, ver#VER-007]` | `verify/gates/M-050.sh` |
-| `L6` | `[ ]` | `M-055` | Wave 6 Successor Admission Gate (Preserve Immutable `M-050` Community v2.0 Base & Freeze Forge/Mesh Profile Contracts) | `1,500 / loc<2300` | `[M-050]` | `verify/gates/M-055.sh` |
-| `L6` | `[ ]` | `M-060` | Wave 6 Signed Monorepo-Forge & Decentralized `K`-of-`2^K` Recovery Release Gate (CFT-First + Optional BFT Qualification) | `2,300 / loc<3600` | `[M-055, plt#PLT-016, git#GIT-015, mesh#MESH-015, mesh#MESH-010]` | `verify/gates/M-060.sh` |
+| `L5` | `[ ]` | `M-050` | Wave 5 Refactor Qualification Gate (Real Multi-Process Fault/Jepsen, Executable A/B Matrix & Two-Stage `HFS-C-0060` -> `HFS-E-0001` Promotion Inputs) | `1,900 / loc<2600` | `[M-040, ha#HA-008, perf#PERF-007, sec#SEC-007, ver#VER-007]` | `verify/gates/M-050.sh` |
+| `L6` | `[ ]` | `M-055` | Wave 6 Public Successor Generation Admission Gate (Immutable `M-050`/`HFS-C-0060` Base Lock & Signed Forge/Mesh Qualification Profiles) | `1,500 / loc<2300` | `[M-050]` | `verify/gates/M-055.sh` |
+| `L6` | `[ ]` | `M-060` | Wave 6 Signed CFT-First Monorepo-Forge & Decentralized `K`-of-`2^K` Recovery Release Gate (Zero Optional-BFT Ancestry) | `2,300 / loc<3600` | `[M-055, plt#PLT-016, plt#PLT-018, git#GIT-015, mesh#MESH-015]` | `verify/gates/M-060.sh` |
+| `L6` | `[ ]` | `M-061` | [Optional BFT Profile] Signed Byzantine Authority (`kByzantineAuthorityFeature`) End-to-End Qualification Gate | `1,600 / loc<2600` | `[M-060, plt#PLT-017, mesh#MESH-016]` | `verify/gates/M-061.sh` |
 
 ```mermaid
 flowchart LR
@@ -26,6 +27,7 @@ flowchart LR
     M_050["M-050 [ ]"]
     M_055["M-055 [ ]"]
     M_060["M-060 [ ]"]
+    M_061["M-061 [ ]"]
     M_000 --> M_010
     M_010 --> M_020
     M_020 --> M_030
@@ -33,4 +35,5 @@ flowchart LR
     M_040 --> M_050
     M_050 --> M_055
     M_055 --> M_060
+    M_060 --> M_061
 ```
