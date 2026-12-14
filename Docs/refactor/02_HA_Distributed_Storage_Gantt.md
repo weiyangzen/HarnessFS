@@ -1,9 +1,9 @@
 # 02_HA_Distributed_Storage — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: 6d022c3baf484f94`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/02_HA_Distributed_Storage_Blueprint.md` (`blueprint_id: ha`, `sha256: 7087a09a982cfaa8`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **31,100**
+- Items: **13** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **13** | Total Est LOC: **40,300**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -17,6 +17,9 @@
 | `L4` | `[ ]` | `HA-010` | In-Place Quorum Salvage Engine (`force-new-cluster` & `recover-quorum` with `MOUNT_RO_RECOVERY` & Epoch Fencing) | `2,400 / loc<3600` | `[HA-001, HA-002, HA-003, HA-006, plt#PLT-005, plt#PLT-008, plt#PLT-011]` | `verify/gates/HA-010.sh` |
 | `L4` | `[ ]` | `HA-007` | Zero-Write-Outage Sequential Rolling Upgrade & Signed Feature-Gate Coordinator | `2,100 / loc<3200` | `[HA-001, HA-003, plt#PLT-003, plt#PLT-005, plt#PLT-008, plt#PLT-011]` | `verify/gates/HA-007.sh` |
 | `L5` | `[ ]` | `HA-008` | Real Multi-Process HA Fault, Power-Cut (`dm-flakey`), Partition & Jepsen Linearizability Certification Suite | `3,900 / loc<4800` | `[HA-001, HA-002, HA-003, HA-004, HA-009, HA-006, HA-010, HA-007, plt#PLT-005, plt#PLT-009, plt#PLT-012]` | `verify/gates/HA-008.sh` |
+| `L6` | `[ ]` | `HA-011` | Wave-6 Immutable Staging Closures & Wide Physical Layout (`HFMX`) Storage/Locator Engine | `3,400 / loc<4700` | `[plt#PLT-000, plt#PLT-013, HA-002, HA-003]` | `verify/gates/HA-011.sh` |
+| `L6` | `[ ]` | `HA-012` | Wave-6 Scoped Backup, Exact Recovery Inventory (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) & Scoped Restore Adapter | `3,150 / loc<4600` | `[plt#PLT-000, plt#PLT-013, HA-005, HA-006, HA-010, HA-011]` | `verify/gates/HA-012.sh` |
+| `L6` | `[ ]` | `HA-013` | Wave-6 Generic `CertifiedAuthorityPort` Raft Adapter & Certified Commit/Read Barriers | `2,650 / loc<3900` | `[plt#PLT-000, plt#PLT-013, HA-001]` | `verify/gates/HA-013.sh` |
 
 ```mermaid
 flowchart LR
@@ -30,6 +33,9 @@ flowchart LR
     HA_010["HA-010 [ ]"]
     HA_007["HA-007 [ ]"]
     HA_008["HA-008 [ ]"]
+    HA_011["HA-011 [ ]"]
+    HA_012["HA-012 [ ]"]
+    HA_013["HA-013 [ ]"]
     HA_001 --> HA_003
     HA_002 --> HA_003
     HA_002 --> HA_004
@@ -53,4 +59,11 @@ flowchart LR
     HA_006 --> HA_008
     HA_010 --> HA_008
     HA_007 --> HA_008
+    HA_002 --> HA_011
+    HA_003 --> HA_011
+    HA_005 --> HA_012
+    HA_006 --> HA_012
+    HA_010 --> HA_012
+    HA_011 --> HA_012
+    HA_001 --> HA_013
 ```

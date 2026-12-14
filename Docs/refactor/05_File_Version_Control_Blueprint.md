@@ -28,8 +28,8 @@ Deliver production-grade, zero-write-hole, content-addressed **File Version Cont
   - canon: [HFS-SPEC, EXT-POSIX, EXT-BLAKE3]
   - capability: [crypto-primitives, durable-wal-engine, format-schema-v2, cluster-core-types, platform-di-ports]
   - resolves: [AUD-ARCH-05, AUD-ARCH-06, AUD-SEC-04, AUD-VER-01]
-  - deliverables: Implement `MetadataStateMachinePort` (`PLT-011`) backed by the single pinned RocksDB instance with all **9 explicit Column Families** (`cf_inodes`, `cf_dentries`, `cf_overlays`, `cf_versions_hot`, `cf_version_refs`, `cf_open_pins`, `cf_snapshots`, `cf_quota_ledger`, `cf_cluster_security`, per `specs/wire_and_ports_v2.md` §3) unifying `MvccNamespace` and `Topology` and eliminating full-state blob rewrite on every mutation; cleanly delete `src/client/namespace_backend/HFS-C-0016.cc` and its cross-directory target inside `src/namespace/core/hfs-module.cmake` atomically; extend canonical `Inode` with `manifest_root`, `head_version_id`, `history_chain_root`, `data_generation`, `retention_policy_id`, `retained_version_count`, timestamps, mode/uid/gid, xattrs, and ACLs; enforce `is_descendant_or_self` directory-cycle prevention and dir/non-dir compatibility in `renameat2` (`NOREPLACE`/`EXCHANGE`); implement **`OverlayDirInode`** (`specs/wire_and_ports_v2.md` §4) unified onto internal `base_snapshot_id` in `cf_snapshots` (isolating forks from post-fork base mutations), persisting `(overlay_root_ino, lower_ino) -> forked_ino` for stable `st_ino`/hardlinks, handling lower-dir `rename` via O(1) child `OverlayDirInode` redirect + whiteout, and collapsing only `<= 512 KiB` sparse deltas at `depth == 16` (`ELOOP` above cap).
-  - verification: `rename("a", "a/b")` rejected with `EINVAL`; `open-after-unlink` pins persist across restarts; post-fork mutation to `base_dir` never leaks into live overlay; first lookup + subsequent copy-up + intra-fork hardlink preserve identical `st_ino`; lower-dir rename executes in `O(1)`; `depth == 16` sparse collapse stays `<= 512 KiB`; incremental commit latency `< 100 us`.
+  - deliverables: Implement `MetadataStateMachinePort` (`PLT-011`) backed by the single pinned RocksDB instance with all **9 explicit Column Families** (`cf_inodes`, `cf_dentries`, `cf_overlays`, `cf_versions_hot`, `cf_version_refs`, `cf_open_pins`, `cf_snapshots`, `cf_quota_ledger`, `cf_cluster_security`, per `specs/wire_and_ports_v2.md` §3) unifying `MvccNamespace` and `Topology` and eliminating full-state blob rewrite on every mutation; cleanly delete `src/client/namespace_backend/HFS-C-0016.cc` and its cross-directory target inside `src/namespace/core/hfs-module.cmake` atomically; extend canonical `Inode` (`1..2^62-1`) with `manifest_root`, `head_version_id`, `history_chain_root`, `data_generation`, `retention_policy_id`, `retained_version_count`, timestamps, mode/uid/gid, xattrs, and ACLs; enforce `is_descendant_or_self` directory-cycle prevention and dir/non-dir compatibility in `renameat2` (`NOREPLACE`/`EXCHANGE`); implement **`OverlayDirInode`** (`specs/wire_and_ports_v2.md` §4, `C2-D01..D04`) unified onto internal `base_snapshot_id` in `cf_snapshots`, using **zero-write-on-read injective `01 | overlay_slot:20 | lower_identity:42` `st_ino` packing** (`0` Raft writes on cold `lookup`/`stat`/`readdir`, `0%` collision across 10M files x 1,000 overlays, mutation-only copy-up decoupling `backing_ino` from unchanged `exposed_ino`), handling lower-dir `rename` via O(1) child redirect + whiteout, and collapsing only `<= 512 KiB` sparse deltas at `depth == 16` (`ELOOP` above cap).
+  - verification: `rename("a", "a/b")` rejected with `EINVAL`; `open-after-unlink` pins persist across restarts; post-fork mutation to `base_dir` never leaks into live overlay; cold read-only `stat`/`find` issues `0` per-entry Raft mutations; copy-up and intra-fork hardlink preserve identical `exposed_ino`; lower-dir rename executes in `O(1)`; `depth == 16` sparse collapse stays `<= 512 KiB`; incremental commit latency `< 100 us`.
 
 - [ ] [VER-008] Authenticated 72-Byte Epoch-Rotatable `EncodedHandle` HMAC (HKDF Domain Subkeys) & Virtual `user.hfs.version.*` Xattrs
   - layer: L3
@@ -141,6 +141,48 @@ Deliver production-grade, zero-write-hole, content-addressed **File Version Cont
   - resolves: [AUD-VERIF-03, AUD-VER-06, AUD-AGENT-01, AUD-AGENT-02]
   - deliverables: Certify live mounted `hfsd` (`PLT-009`) + `hfs --json` (`PLT-012`) concrete AI-agent harness E2E workflows per `specs/verification_and_handoff_v2.md` §3.3 (zero extra daemons, zero shipped Python: 100k-file Git mirror + shared `ccache`, 32 concurrent `cow_fork_tree` sandboxes, `< 10 ms` failed-rollout rollback with preserved lineage, `O(changed*log N)` JSON Merkle diff & winning-branch promotion); certify live C++ `hfsd` versioning & lazy-overlay traces against extended Rust `model/publication` & `model/namespace`; verify rolling upgrade activation of `kFileVersionControlFeature = 1ULL << 1U` (pre-feature-commit v2.0 node at mask `0x01` fails closed with `unsupported_feature` on v2 records until quorum `commit_format_feature` flips `0x0F`); verify versioned backup export (`--history=all|pinned|head` with BLAKE3 cross-version dedup) and byte-exact DR restore preserving `VersionId`s, tags, and lineage; run the signed Community `v2.0 -> HFS-E-0001` Promotion Capsule dry-run + `HFS-E-0013` WORM/legal-hold C11 ABI v2 retention hook test (`specs/verification_and_handoff_v2.md` §4).
   - verification: 32 parallel mounted agent sandboxes pass isolation & `< 10 ms` fork/rollback latency gates; 10,000 live crash+GC+fork+rollback+DR+upgrade ops show `0` Rust model divergences, `0` leaked extents, `100%` DR lineage preservation, and passing `HFS-E-0001`/`HFS-E-0013` dry-run (`T1`).
+
+- [ ] [VER-009] Wave-6 Atomic `CertifiedRootTxnV2` Engine & 9-CF Typed Binary Prefix Projections (`0x40..0x48`)
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, VER-001, VER-005]
+  - owned_paths: src/namespace/core/w6/, include/harnessfs/namespace/core/w6/, tests/cpp/namespace/core/w6/, verify/gates/VER-009.sh
+  - oracle: verify/gates/VER-009.sh
+  - tier: T0
+  - budget: loc<4700
+  - est_loc: 3350
+  - estimate_basis: Wave-6 MetadataStateMachinePort subinterface implementing all-or-none CertifiedRootTxnV2 CAS, authority_scope namespaces & binary 0x40..0x48 RocksDB CF projections (~3350 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-GIT, EXT-BLAKE3]
+  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
+  - deliverables: Implement the Wave-6 `MetadataStateMachinePort` subinterface (`PLT-013`) executing all-or-none atomic `CertifiedRootTxnV2` compare-and-swap transitions (with deterministic apply, zero network I/O, idempotent `(client_uuid, request_sequence)` replay, and `authority_scope` isolation across `CANONICAL` vs `RECOVERY_FORK_ONLY`); store repository refs, `GitObjectBindingV2`, MR/review/train/CI/outbox projections strictly in existing RocksDB 9 CFs using binary length-prefixed keys `0x40..0x48` (`specs/wire_and_ports_v2.md` §3).
+  - verification: Concurrent stale-root CAS, partial-ref batch failure, crash-and-replay idempotency, and cross-scope write rejection tests pass with `0` torn refsets (`T0`).
+
+- [ ] [VER-010] Wave-6 `HFGP` v2.1 (+128 B) Typed-Root Anti-Resurrection GC, Cross-Scope Protection & Deduplicated Repository Quota
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, VER-004, VER-005, VER-009]
+  - owned_paths: src/gc/proof/w6/, src/quota/w6/, tests/cpp/gc/proof/w6/, verify/gates/VER-010.sh
+  - oracle: verify/gates/VER-010.sh
+  - tier: T1
+  - budget: loc<4500
+  - est_loc: 3100
+  - estimate_basis: HFGP v2.1 (+128 B fixed extension, 6 typed fence roots, strict mask equality, root-publication write barrier) + deduplicated repo/artifact quota accounting (~3100 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-BLAKE3, EXT-GIT]
+  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
+  - deliverables: Implement `'HFGP'` v2.1 (`specs/wire_and_ports_v2.md` §2: +128 B fixed extension binding `required_features`, `cluster_uuid`, `authority_scope_id`, `tombstone_seq`, `authority_config_digest`, and 6 typed fence roots `D_0..D_5`); enforce MVCC frozen-sequence background marking + root-publication write barrier covering `R_refs U R_MR U R_train U R_workspace U R_recovery U R_pins U R_retention` without synchronous `O(N)` refcount walks; reject legacy v2.0 deletion authorizations once Wave-6 features activate; forbid recovery islands from authorizing deletion of parent-owned extents; charge deduplicated `BlobCID`, artifact, and staging bytes in `cf_quota_ledger` preserving the 90% repair reserve.
+  - verification: Adversarial concurrent GC+fetch+MR+workspace+recovery-fork race suite proves `0` reachable objects deleted, `0` tombstone resurrections, `0` v2.0 proofs accepted post-activation, and `0` cross-scope parent deletions (`T1`).
+
+- [ ] [VER-011] Wave-6 Repository Lower-Tree `01:20:42` Identity Resolver, `RepositoryWorkspaceV2` & `.hfs/repository/` Virtual Views
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, VER-003, VER-006, VER-009]
+  - owned_paths: src/versioning/w6/, src/client/version_shadow/w6/, tests/cpp/versioning/w6/, verify/gates/VER-011.sh
+  - oracle: verify/gates/VER-011.sh
+  - tier: T1
+  - budget: loc<4400
+  - est_loc: 3000
+  - estimate_basis: HFDT cumulative-entry-rank injective lower-tree resolver + RepositoryWorkspaceV2 + kind=6 .hfs/repository/* bit-63 virtual views & 10M x 1000 collision/zero-write tests (~3000 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-FUSE, EXT-POSIX, EXT-GIT]
+  - capability: [cluster-core-types, platform-di-ports, authority-scopes]
+  - deliverables: Extend `OverlayDirInode` and `VersionShadowHook` with a typed repository lower-tree resolver computing deterministic 42-bit occurrence ranks directly from immutable `HFDT` `subtree_entries` counts (distinguishing identical-`BlobCID` independent files from hardlinks, issuing `0` Raft writes on cold `lookup`/`stat`/`readdir`, preserving `exposed_ino` across mutation-only copy-up, enforcing strict slot-reuse fencing); expose bit-63 `kind=6` read-only `.hfs/repository/{refs,commits,merge-requests,checks,artifacts,recovery}` views.
+  - verification: 10M-file base x 1,000 concurrent overlays stress test confirms `0` per-entry Raft writes on cold traversal, `0` `st_ino` collisions, `0` copy-up/post-restart `st_ino` changes, and `0` stale-generation handle acceptances (`T1`).
 
 ## Decisions
 

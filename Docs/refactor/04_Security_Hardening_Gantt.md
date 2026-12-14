@@ -1,9 +1,9 @@
 # 04_Security_Hardening — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: da3a095a6f50d1c4`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/04_Security_Hardening_Blueprint.md` (`blueprint_id: sec`, `sha256: a5800f8d6b6fef5f`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **9** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **9** | Total Est LOC: **21,000**
+- Items: **10** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **10** | Total Est LOC: **23,850**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -16,6 +16,7 @@
 | `L2` | `[ ]` | `SEC-006` | Device-FD TOCTOU Elimination, `v0.1` Disk Signature Guard & Bounded `O_NOFOLLOW` Plan IO | `1,800 / loc<2800` | `[SEC-001, plt#PLT-000, plt#PLT-001, plt#PLT-002, plt#PLT-011]` | `verify/gates/SEC-006.sh` |
 | `L4` | `[ ]` | `SEC-009` | Privilege-Split Hardened Systemd/udev Packaging, Valid Debian Dependencies & Build-Generated Binary SPDX SBOM | `1,450 / loc<2200` | `[SEC-001, SEC-002, SEC-006, SEC-008, plt#PLT-009, plt#PLT-012]` | `verify/gates/SEC-009.sh` |
 | `L5` | `[ ]` | `SEC-007` | Release Supply-Chain, Seccomp `AUDIT_ARCH`, ELF Normalizer & Full Adversarial Security Matrix Gate | `3,100 / loc<4200` | `[SEC-002, SEC-003, SEC-004, SEC-005, SEC-006, SEC-008, SEC-009, plt#PLT-005, plt#PLT-009, plt#PLT-012]` | `verify/gates/SEC-007.sh` |
+| `L6` | `[ ]` | `SEC-010` | Wave-6 Scope-Bound Credentials (`CANONICAL` vs `RECOVERY_FORK_ONLY`), Recovery Key Isolation & Cross-Scope Replay Fencing | `2,850 / loc<4200` | `[plt#PLT-000, plt#PLT-013, SEC-003, SEC-004]` | `verify/gates/SEC-010.sh` |
 
 ```mermaid
 flowchart LR
@@ -28,6 +29,7 @@ flowchart LR
     SEC_006["SEC-006 [ ]"]
     SEC_009["SEC-009 [ ]"]
     SEC_007["SEC-007 [ ]"]
+    SEC_010["SEC-010 [ ]"]
     SEC_001 --> SEC_002
     SEC_002 --> SEC_008
     SEC_002 --> SEC_003
@@ -45,4 +47,6 @@ flowchart LR
     SEC_006 --> SEC_007
     SEC_008 --> SEC_007
     SEC_009 --> SEC_007
+    SEC_003 --> SEC_010
+    SEC_004 --> SEC_010
 ```

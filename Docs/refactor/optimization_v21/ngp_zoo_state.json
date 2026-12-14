@@ -16,14 +16,119 @@
     "catastrophe_tol": 0.4
   },
   "anchor_sha": "",
-  "round": 0,
-  "best_leader_id": null,
-  "best_score": null,
+  "round": 1,
+  "best_leader_id": "v21_r1_good_injective_01_20_42_hfgp21",
+  "best_score": 86.0,
   "subprime_overtakes": 0,
-  "pool": [],
-  "inhibited_lineages": {},
+  "pool": [
+    {
+      "id": "v21_r1_good_injective_01_20_42_hfgp21",
+      "role": "good",
+      "lineage": "zero_write_overlay_and_hfgp21",
+      "mechanism": "injective_01_20_42_overlay_ino_plus_hfgp_v21_128b_plus_cft_first_bft_decoupled",
+      "tags": [
+        "overlay_01_20_42",
+        "hfgp_v21",
+        "cft_first",
+        "occam"
+      ],
+      "score": 86.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 0.955994,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "v21_r1_good_fork_only_k_of_2k",
+      "role": "good",
+      "lineage": "sovereign_recovery_fork_k_of_2k",
+      "mechanism": "qk_cube_roster_plus_gf8_gf16_mds_plus_frost_recovery_fork_only_plus_rehydrate_r0_r8",
+      "tags": [
+        "mesh",
+        "mds",
+        "frost",
+        "recovery_fork",
+        "rehydrate"
+      ],
+      "score": 85.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 0.55347,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "v21_r1_good_repo_native_dag",
+      "role": "good",
+      "lineage": "native_hfcm_hfdt_blobcid",
+      "mechanism": "hfcm_hfdt_9bit_radix_blobcid_plus_git_projection_plus_9cf_hfevent_v2",
+      "tags": [
+        "monorepo",
+        "hfdt",
+        "hfcm",
+        "git_projection",
+        "merge_train"
+      ],
+      "score": 84.0,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "round_added": 1,
+      "origin_role": "good",
+      "grace_left": 0,
+      "advantage": 0.150946,
+      "step_mult": 3.0,
+      "status": "good_accelerated_3x"
+    },
+    {
+      "id": "v21_r1_weird_verifiable_poly_commit_and_offline_witness_merge",
+      "role": "weird",
+      "lineage": "homomorphic_poly_vid_plus_git_interop_hardening",
+      "mechanism": "homomorphic_rs_codeword_commitment_plus_merkle_gc_barrier_proofs_plus_dual_island_auto_reconciler",
+      "tags": [
+        "bft_vid",
+        "poly_commit",
+        "gc_barrier",
+        "dual_island_reconcile"
+      ],
+      "score": 79.5,
+      "oracle_passed": true,
+      "regressed": false,
+      "catastrophe": false,
+      "grace_left": 2,
+      "round_added": 1,
+      "origin_role": "weird",
+      "advantage": -1.66041,
+      "step_mult": 1.0,
+      "status": "weird_trial"
+    }
+  ],
+  "inhibited_lineages": {
+    "bare_git_postgres_leopard_fake_k_canonical": {
+      "round": 1,
+      "candidate_id": "v21_r1_bad_bare_git_sql_and_leopard_canonical_k",
+      "score": 18.0,
+      "advantage": 0.0,
+      "reason": "Violates Pigeonhole Quorum Intersection, N/K cut-set bound, catid/leopard recovery<=original rate limit, small-architecture 2-binary rule, and 99.998% birthday collision on truncated overlay hashes"
+    }
+  },
   "last_contrastive_hint": {
-    "push_toward": [],
-    "push_away_from": []
+    "push_toward": [
+      "hfcm_hfdt_9bit_radix_blobcid_plus_git_projection_plus_9cf_hfevent_v2",
+      "injective_01_20_42_overlay_ino_plus_hfgp_v21_128b_plus_cft_first_bft_decoupled",
+      "qk_cube_roster_plus_gf8_gf16_mds_plus_frost_recovery_fork_only_plus_rehydrate_r0_r8"
+    ],
+    "push_away_from": [
+      "duplicate_bare_git_postgres_plus_catid_leopard_k10_plus_fake_k_canonical_cap_violation_plus_hashed_ino"
+    ]
   }
 }

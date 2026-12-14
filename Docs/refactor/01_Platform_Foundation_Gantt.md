@@ -1,9 +1,9 @@
 # 01_Platform_Foundation — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: c333f8eaa6d599aa`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/01_Platform_Foundation_Blueprint.md` (`blueprint_id: plt`, `sha256: 21d70da94aab0ee6`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **13** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **13** | Total Est LOC: **33,500**
+- Items: **17** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **17** | Total Est LOC: **44,650**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -20,6 +20,10 @@
 | `L4` | `[ ]` | `PLT-009` | Harvested Complete `hfsd` Daemon & Distributed FUSE3 + Versioning Mount Composition (Wave 4) | `2,500 / loc<3800` | `[PLT-008, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-010, perf#PERF-001, perf#PERF-002, perf#PERF-003, sec#SEC-005, ver#VER-001, ver#VER-002, ver#VER-003, ver#VER-004, ver#VER-005, ver#VER-006, ver#VER-008]` | `verify/gates/PLT-009.sh` |
 | `L4` | `[ ]` | `PLT-007` | Harvested Control-Plane Consolidation & Safe Subprocess/Device Orchestration | `2,600 / loc<3800` | `[PLT-006, PLT-009, ha#HA-005, ha#HA-006, ha#HA-007, ha#HA-009, ha#HA-010, perf#PERF-005, sec#SEC-006, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-007.sh` |
 | `L4` | `[ ]` | `PLT-012` | Harvested Unified Operator CLI (`hfs`), Machine-Readable `hfs --json` Agent Interface & README/Quickstart Truthfulness | `2,700 / loc<3800` | `[PLT-007, sec#SEC-008, ver#VER-006]` | `verify/gates/PLT-012.sh` |
+| `L6` | `[ ]` | `PLT-013` | Wave-6 Feature Registry (`bits 4..8`), Canonical v2.1 Wire Schemas (`HFGP` v2.1 / `HFDT` / `HFCM` / `HFMX` / `HFRC`) & Scoped Authority/Root Platform Ports | `2,800 / loc<4100` | `[top#M-055, PLT-003, PLT-011]` | `verify/gates/PLT-013.sh` |
+| `L6` | `[ ]` | `PLT-014` | Wave-6 Locked Build Dependencies & Dynamic Multi-Module CMake/`#include`/Tarjan Boundary Verifier | `2,400 / loc<3800` | `[top#M-055, PLT-000, PLT-003]` | `verify/gates/PLT-014.sh` |
+| `L6` | `[ ]` | `PLT-015` | Wave-6 Extended Rust Formal Model (13 Invariants + Exhaustive `N=4, K=2` Dual-Island Model Check) & Multi-Island Fault Harness | `2,700 / loc<4100` | `[PLT-013, PLT-005]` | `verify/gates/PLT-015.sh` |
+| `L6` | `[ ]` | `PLT-016` | Harvested Wave-6 Daemon (`hfsd --git-gateway`), Unified Forge/Mesh CLI (`hfs workspace/repo/mr/recovery/git`) & Packaging Composition | `3,250 / loc<4650` | `[PLT-014, PLT-015, PLT-008, PLT-009, PLT-012, ver#VER-010, ver#VER-011, ha#HA-012, ha#HA-013, sec#SEC-009, sec#SEC-010, git#GIT-014, mesh#MESH-013, mesh#MESH-014]` | `verify/gates/PLT-016.sh` |
 
 ```mermaid
 flowchart LR
@@ -36,6 +40,10 @@ flowchart LR
     PLT_009["PLT-009 [ ]"]
     PLT_007["PLT-007 [ ]"]
     PLT_012["PLT-012 [ ]"]
+    PLT_013["PLT-013 [ ]"]
+    PLT_014["PLT-014 [ ]"]
+    PLT_015["PLT-015 [ ]"]
+    PLT_016["PLT-016 [ ]"]
     PLT_000 --> PLT_010
     PLT_000 --> PLT_001
     PLT_000 --> PLT_002
@@ -61,4 +69,15 @@ flowchart LR
     PLT_006 --> PLT_007
     PLT_009 --> PLT_007
     PLT_007 --> PLT_012
+    PLT_003 --> PLT_013
+    PLT_011 --> PLT_013
+    PLT_000 --> PLT_014
+    PLT_003 --> PLT_014
+    PLT_013 --> PLT_015
+    PLT_005 --> PLT_015
+    PLT_014 --> PLT_016
+    PLT_015 --> PLT_016
+    PLT_008 --> PLT_016
+    PLT_009 --> PLT_016
+    PLT_012 --> PLT_016
 ```

@@ -1,0 +1,17 @@
+{
+  "rubric_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+  "guard_regressed": false,
+  "notes": "Campaign 2 Round 1 synthesis: 8 blueprints, 7 layers (L0..L6), 97 items (54 v2.0 + 43 Wave-6), 501 edges, 0 mechanical errors, 8 fresh Gantts, pre-freeze v2.0 spec fixes landed. Honest mid ratings held on 4 dimensions pending hostile Codex gpt-6.3-astra Round-2 grill (deep edge-case audit of Git pack/submodules/rename/shallow, BFT EncodingCert/FROST/re-expansion cutpoints, cross-blueprint wiring & formal model invariants).",
+  "grades": [
+    {"id": "dim.architecture", "grade": "good", "evidence": "Docs/refactor/optimization_v21/round_1/oracle_fast_receipt.json: 8 blueprints, 97 items, 501 edges, 0 leaf->leaf, 0 L0->L1, k+M+N=20 < M*N=72, 2 binaries (hfsd+hfs)"},
+    {"id": "dim.performance", "grade": "good", "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §4 + VER-001/011 + GIT-015: injective 01:20:42 overlay identity (0 cold-lookup Raft writes, 0% collision), honest benchmark separation"},
+    {"id": "dim.security", "grade": "mid", "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md#SEC-010 + MESH-006/007 + GIT-006/010 present, pending Round-2 hostile audit of FROST/DKG/Git-SSH/HTTP auth & cross-scope replay edge cases"},
+    {"id": "dim.ha", "grade": "good", "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md#HA-011..013 + MESH-014 9-stage REHYDRATE crash/rollback law + EIO/DATA_UNAVAILABLE semantics"},
+    {"id": "dim.versioning", "grade": "good", "evidence": "Docs/refactor/specs/wire_and_ports_v2.md + VER-009..011: HFVR reserved_zero[28] (236B), HFSC 10..27, BlobCID vs VersionID, HFGP v2.1 (+128B, 6 typed fences)"},
+    {"id": "dim.verification", "grade": "mid", "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md + PLT-014/015 + G-01..16 + D-01..18 landed, pending Round-2 hostile audit of concrete oracle assertions & full-mode Rust/Python run"},
+    {"id": "dim.build_ops", "grade": "good", "evidence": "Docs/refactor/optimization_v21/round_1/oracle_fast_receipt.json: M-050 preserved, M-055 admission, code_extensions incl. .cc/.hpp/.cmake, 8 fresh *_Gantt.md"},
+    {"id": "dim.agent_ergonomics", "grade": "good", "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §3 + GIT-014 + PLT-016: hfs workspace/repo/mr/recovery --json, .hfs/repository/* views, honest edition boundaries"},
+    {"id": "dim.monorepo_gitlab", "grade": "mid", "evidence": "Docs/refactor/06_Monorepo_GitLab_Blueprint.md + specs/monorepo_gitlab_v21.md pass all mechanical anchors, pending Round-2 hostile grill of Git protocol/pack/merge/GC edge cases"},
+    {"id": "dim.decentralized_k_of_2k", "grade": "mid", "evidence": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md + specs/decentralized_k_of_2k_v21.md pass all mechanical anchors, pending Round-2 hostile grill of MDS/DKG/FROST/re-expansion/BFT edge cases"}
+  ]
+}

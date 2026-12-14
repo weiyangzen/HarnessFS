@@ -18,17 +18,18 @@ Transform HarnessFS from `v0.1.0`—where 59 of 85 C++ modules are unlinked, `hf
 
 ### Occam / Kolmogorov Factoring Proof (`k + M + N < M * N`)
 
-- Shared platform capabilities promoted to `plt` (`M = 10`: `locked-cpp-rust-build`, `crypto-primitives`, `durable-wal-engine`, `format-schema-v2`, `ffi-abi-v2`, `cluster-test-harness`, `cluster-core-types`, `platform-di-ports`, `hfsd-binary-composition`, `unified-operator-cli`) consumed across `N = 4` independent domain leaves (`ha`, `perf`, `sec`, `ver`).
-- Unfactored duplication cost in `v0.1.0`: `M * N = 40` cross-cutting re-implementations (empirically observed as 12 copy-pasted bit-by-bit `crc32c` loops, 10+ SHA-256 copies, 9 FNV-1a copies, 4 incompatible WAL engines, 4 inconsistent C FFI ABIs, 4 split namespace state machines, and 35+ tangled cross-leaf C++ link edges including a `ha <-> perf` link cycle).
-- Factored three-tier stack cost: coordination overhead `k = 2` (`blueprint_stack.json` + wave gates) + `M = 10` + `N = 4` = **`16 < 40`**, delivering strict net Kolmogorov compression, zero sibling `leaf -> leaf` coupling (enforced by a full 32-module CMake/`#include` DAG check in `M-010`/`M-020`), and clean `harvest: true` binary composition (`PLT-008`, `PLT-009`, `PLT-007`, `PLT-012`).
+- Shared platform capabilities promoted to `plt` (`M = 12`: `locked-cpp-rust-build`, `crypto-primitives`, `durable-wal-engine`, `format-schema-v2`, `ffi-abi-v2`, `cluster-test-harness`, `cluster-core-types`, `platform-di-ports`, `hfsd-binary-composition`, `unified-operator-cli`, plus Wave-6 `certified-root-txn` and `authority-scopes`) consumed across `N = 6` independent domain leaves (`ha`, `perf`, `sec`, `ver`, `git`, `mesh`).
+- Unfactored duplication cost across all 6 domains: `M * N = 72` cross-cutting re-implementations (empirically observed in `v0.1.0` as 12 bit-by-bit `crc32c` loops, 10+ SHA-256 copies, 9 FNV-1a copies, 4 WAL engines, 4 FFI ABIs, 4 namespace state machines, and 35+ cross-leaf links, plus avoided duplicate transaction/authority stacks across Monorepo Forge and Decentralized Mesh).
+- Factored three-tier stack cost: coordination overhead `k = 2` (`blueprint_stack.json` + wave gates) + `M = 12` + `N = 6` = **`20 < 72`** (v2.0 core alone: `2 + 10 + 4 = 16 < 40`), preserving zero sibling `leaf -> leaf` coupling (enforced by the dynamic ownership-aware CMake/`#include`/Tarjan boundary checker in `M-010`/`M-020`/`PLT-014`/`M-060`) and clean `harvest: true` binary composition (`PLT-008`, `PLT-009`, `PLT-007`, `PLT-012`, `PLT-016`) across the **two shipped executables (`hfsd` + `hfs`, zero external DB/daemon fleet)**.
 
-### Honest CI Hardware Tiering & Anti-Skip Contract (`T0` / `T1` / `T2`)
+### Honest CI Hardware Tiering & Anti-Skip Contract (`T0` / `T1` / `T2` / `T2+`)
 
 | Tier | Execution Environment | Mandatory Coverage | Unqualified Host Rule |
 |---|---|---|---|
-| `T0` | macOS / Linux Docker (unprivileged, offline) | C++20 unit/property/ASan/UBSan/TSan tests, all 10 Rust crates (72+ tests), static anti-backdoor/anti-bypass lints, full 32-module CMake+`#include` boundary audit, `b3ehive validate --strict-budget` | Hard fail if any `T0` tool missing |
-| `T1` | Privileged Ubuntu 24.04 KVM (`Linux 6.8` baseline + HWE `6.14` kernel) | Multi-process `hfsd` TCP/netns Raft+mTLS+Jepsen linearizability, `dm-flakey` sector-tear power cuts, live `FUSE3` MT / `FUSE_DEV_IOC_BACKING_OPEN` passthrough / `FUSE_CAP_IO_URING`, `.deb` + `systemd-analyze security`, live `model/*` trace conformance, `v0.1 -> v2.0` migration | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, on non-Linux/unprivileged hosts |
-| `T2` | 4-node 25GbE + enterprise NVMe bare-metal lab | Complete Design Spec §6.1 preregistered A/B competitor matrix vs local NVMe, NFSv4.2, BeeGFS, CephFS; foreground p99 during repair/coldifier/cleaner; throughput & rebuild SLOs; `tools/benchmark_audit` | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, outside frozen lab; `M-050` requires signed receipts from `T0 + T1 + T2` |
+| `T0` | macOS / Linux Docker (unprivileged, offline) | C++20 unit/property/ASan/UBSan/TSan tests, all 10+ Rust crates & `model/w6` (13 formal invariants incl. exhaustive `N=4, K=2` dual-island check), static anti-backdoor/anti-bypass lints, dynamic CMake+`#include` boundary audit, `GF(2^8)`/`GF(2^16)` exhaustive small-K MDS rank & Git golden vectors, `b3ehive validate --strict-budget` | Hard fail if any `T0` tool missing |
+| `T1` | Privileged Ubuntu 24.04 KVM (`Linux 6.8` baseline + HWE `6.14` kernel) | Multi-process `hfsd` TCP/netns Raft+mTLS+Jepsen linearizability, `dm-flakey` sector-tear power cuts, live `FUSE3` MT / passthrough / `io_uring`, `.deb` + `systemd-analyze security`, live `model/*` trace conformance, `v0.1 -> v2.0` migration, Git Smart HTTP/SSH & `K`-survivor recovery ceremonies | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, on non-Linux/unprivileged hosts |
+| `T2` | 4-node 25GbE + enterprise NVMe bare-metal lab | Complete Design Spec §6.1 preregistered A/B competitor matrix vs local NVMe, NFSv4.2, BeeGFS, CephFS; foreground p99 during repair/coldifier/cleaner; throughput & rebuild SLOs; `tools/benchmark_audit`; stock Git + 10M-file FUSE monorepo benchmarks (`GIT-015`) | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, outside frozen lab; `M-050` requires signed `T0+T1+T2` receipts |
+| `T2+` | Separately qualified scale lab (`8`, `16`, `32`, `64+` physical nodes) | Physical multi-node `(K, 2^K)` sovereign sealing, catastrophic `K`-survivor recovery, `REHYDRATE` `R0..R8`, and scale qualification (`MESH-015`). Simulation proves algorithmic trends only, NEVER physical production readiness | **MUST exit `77` (`UNQUALIFIED_ENV`), NEVER `0`**, outside qualified scale lab |
 
 ## 2. Canon
 
@@ -47,6 +48,10 @@ Transform HarnessFS from `v0.1.0`—where 59 of 85 C++ modules are unlinked, `hf
 | EXT-ISAL | `https://github.com/intel/isa-l` | v2.x | V | Hardware-accelerated XOR/PQ Reed-Solomon & CRC32C |
 | EXT-FUSE | `https://docs.kernel.org/6.16/filesystems/fuse-passthrough.html` | Linux-6.8/6.9/6.14+libfuse3 | V | 3-tier MT FUSE3, FUSE_DEV_IOC_BACKING_OPEN, FUSE-over-io_uring, FICLONE |
 | EXT-POSIX | `https://pubs.opengroup.org/onlinepubs/969919799/` | POSIX.1-2017 | V | POSIX mode/ACL/supplementary groups/SUID/SGID, renameat2, O_NOFOLLOW, fsync+dir-fsync |
+| EXT-GIT | `https://git-scm.com/docs/gitprotocol-v2` | Git-v2/pack | V | Git object format, protocol v0/v1/v2 fetch/partial-clone, receive-pack quarantine, Merge Trains |
+| EXT-FROST | `https://www.rfc-editor.org/rfc/rfc9591.html` | RFC9591 | V | Two-round threshold Schnorr signing, single-use nonce safety, identifiable abort |
+| EXT-MDS | `https://www.rfc-editor.org/info/rfc5510` | GF8/GF16 | V | Systematic Vandermonde/Cauchy RS over GF(2^8) (all 256 points) & GF(2^16), cut-set A_min=2^K/K |
+| EXT-BFT | `https://arxiv.org/abs/1803.05069` | HotStuff/Simplex | V | Optional partially synchronous Byzantine quorum n>=3f+1, q=n-f, certified view change |
 
 ## 3. Major Revision Keep vs. Rebuild Matrix (100% Module Coverage)
 
@@ -67,14 +72,14 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
 | `src/extensions/` | 2,028 | **refactor** | `plt#PLT-004` | Consolidate `HFS-C-0094..0096` into unified C11 ABI v2; invert `extension_control_spi` onto `PlacementResolver` (`PLT-011`); replace bit-equality check with invariant verifier + watchdog + Ed25519 `.so` loader |
 | `src/file/` | 2,658 | **rebuild** | `ver#VER-002` | Retire flat `'HFSM'` in-memory maps; wire COW `MutationCoordinator` & `DurabilityCoordinator` directly onto disk-backed `'HFMB'` v2 Merkle manifests via `StorageTarget` (`PLT-011`) |
 | `src/gc/` | 2,128 | **refactor** | `ha#HA-004`, `ver#VER-004` | Fix cleaner forget-before-retire crash brick + LRU FD eviction (`ha#HA-004`); upgrade `gc::proof` to BLAKE3 `'HFGP'` v2 with `file_versions` + `OpenVersionPin` fence + anti-resurrection (`ver#VER-004`) |
-| `src/locator/` | 1,223 | **refactor** | `ha#HA-002` | Migrate onto `hfs_wal` (`PLT-002`), `shared_mutex` + group-commit, `O(R)` `collect_retired`, persist retired shards, add proof-gated `erase()`; implement `LocatorPort` (`PLT-011`) |
+| `src/locator/` | 1,223 | **refactor** | `ha#HA-002`, `ha#HA-011` | Migrate onto `hfs_wal` (`PLT-002`), `shared_mutex` + group-commit, `O(R)` `collect_retired`, persist retired shards, add proof-gated `erase()`; implement `StorageTargetPort` (`PLT-011`) + Wave-6 wide layouts (`HA-011`) |
 | `src/manifest/` | 1,067 | **refactor** | `ver#VER-002` | Keep BLAKE3 Merkle model; switch to `hfs_crypto` SIMD BLAKE3; `HFMB` v2 strict height (`child.height < block.height <= 16`) cross-inode COW sharing, `O(log B)` receipts, `O(changed*log N)` diff |
 | `src/metrics/` | 669 | **rebuild** | `perf#PERF-005` | Replace global-mutex 16k-sample sort with lock-free per-thread time-windowed HDR histogram; break `metrics -> repair_flow` cycle via `PLT-011` `MetricsSink` |
 | `src/namespace/` | 5,578 | **rebuild** | `ver#VER-001`, `ver#VER-008`, `ver#VER-005` | Merge 4 split state machines onto Raft+RocksDB MVCC (`VER-001`) + lazy `OverlayDirInode`, epoch-rotatable `FileHandle`/`DirectoryCookie` HMAC & virtual xattrs (`VER-008`), inode/version-aware quota (`VER-005`) |
 | `src/one_host/` | 1,571 | **retire** | `ha#HA-003` | Fix A/B tear/over-read/durability bypasses as bounded read-only shim, add `HFS1HOSTSNAP0001` 1 MiB/129 MiB detection + `migrate-v01-to-v2` importer, then retire 128 MiB inline-RAM store |
 | `src/placement/` | 915 | **refactor** | `perf#PERF-005` | Keep deterministic weighted-rendezvous outputs (`tests/cpp/placement/`); optimize to `O(D log D + Rows*W)` with `__uint128_t` + integer indices; implement `PlacementResolver` (`PLT-011`) |
 | `src/plan/` | 873 | **refactor** | `sec#SEC-006` | Keep content-addressed plan-first UX (`tests/cpp/plan/`); switch to `hfs_crypto`, add `O_NOFOLLOW`, bounded reads, CSPRNG temp names |
-| `src/quota/` | 962 | **refactor** | `ver#VER-005` | Keep repair-reserve 90% invariant (`tests/cpp/quota/`); persist via `hfs_wal`, prune completed maps, reconcile `replace_quota`, charge live + retained version delta bytes; implement `QuotaReservePort` (`PLT-011`) |
+| `src/quota/` | 962 | **refactor** | `ver#VER-005`, `ver#VER-010` | Keep repair-reserve 90% invariant (`tests/cpp/quota/`); persist via `hfs_wal`, prune completed maps, reconcile `replace_quota`, charge live + retained version delta bytes; implement `MetricsAndBudgetPort` (`PLT-011`) + Wave-6 repo/artifact quotas (`VER-010`) |
 | `src/raft/` | 2,102 | **rebuild** | `ha#HA-001` | Networked multi-voter Raft (`PreVote`, `CheckQuorum`, `CLOCK_MONOTONIC` lease bounds + `ReadIndex` fallback, durable `C_old,new`, RocksDB checkpoint compaction + throttled bulk-lane `InstallSnapshot`) |
 | `src/rebalance/` | 1,095 | **refactor** | `ha#HA-004` | Bind capacity reservations to `QuotaReservePort` (`PLT-011`) + `BackgroundSchedulerBudget`, reject `parity_shards==0` upfront, sweep orphan target shards, clean `.state` files |
 | `src/repair/` | 4,937 | **refactor** | `ha#HA-009` | Fix all-surviving-shard domain check (`reconstruction`), 0-parity-first priority scheduler, resumable replacement across epoch bumps, persistent scrub cursor, idle-safe `BackgroundSchedulerBudget` throttle |
@@ -182,10 +187,35 @@ Every `src/*` module (32/32) and top-level non-src root in `HarnessFS v0.1.0` is
   - canon: [HFS-SPEC, HFS-CBP, HFS-EBP, B3-V33]
   - resolves: [AUD-VERIF-01, AUD-VERIF-02, AUD-VERIF-03]
 
+- [ ] [M-055] Wave 6 Successor Admission Gate (Preserve Immutable `M-050` Community v2.0 Base & Freeze Forge/Mesh Profile Contracts)
+  - layer: L6
+  - depends_on: [M-050]
+  - owned_paths: Docs/refactor/waves/W6_admission.md, Docs/refactor/specs/w6_profiles.md, Docs/refactor/canon/w6.tsv, verify/gates/M-055.sh
+  - oracle: verify/gates/M-055.sh
+  - tier: T0
+  - budget: loc<2300
+  - est_loc: 1500
+  - estimate_basis: signed M-050 capsule verifier, edition/profile admission contracts (Community 2-4 / Enterprise 5..N / opt-in decentralized research profile), Wave-6 canon freeze & gate script (~1500 non-blank LOC)
+  - canon: [HFS-SPEC, HFS-COMPAT, EXT-GIT, EXT-FROST, EXT-MDS, B3-V33]
+
+- [ ] [M-060] Wave 6 Signed Monorepo-Forge & Decentralized `K`-of-`2^K` Recovery Release Gate (CFT-First + Optional BFT Qualification)
+  - layer: L6
+  - depends_on: [M-055, plt#PLT-016, git#GIT-015, mesh#MESH-015, mesh#MESH-010]
+  - owned_paths: Docs/refactor/waves/W6_gate.md, Docs/releases/w6/, tests/release/w6/, verify/gates/M-060.sh
+  - oracle: verify/gates/M-060.sh
+  - tier: T2
+  - budget: loc<3600
+  - est_loc: 2300
+  - estimate_basis: Wave-6 T0+T1+T2+T2+ signed receipt aggregator (zero exit-77 on declared qualification scope), dynamic zero-leaf-cycle verification, G-01..16 + D-01..18 + 13 formal invariant release reconciliation (~2300 non-blank LOC)
+  - canon: [HFS-SPEC, HFS-COMPAT, EXT-GIT, EXT-FROST, EXT-MDS, EXT-BFT, B3-V33]
+
 ## 6. Decisions
 
-- DECIDE architecture_topology=three_tier_stack_with_8_di_ports_and_harvest_binaries because 10 shared platform capabilities across 4 domain leaves yield k+M+N=16 < M*N=40, break all 35+ cross-leaf C++ links and the `ha<->perf` cycle via 8 cohesive ports in `PLT-011` (`specs/wire_and_ports_v2.md`), and compose `hfsd`/`hfs` legally via `harvest: true` (`PLT-007/008/009/012`); else fall back to a flat sequential blueprint if team size is 1.
-- DECIDE metadata_state_machine=pinned_rocksdb_9_cfs_under_networked_raft because Design Spec §2 names RocksDB for materialized MVCC metadata, giving one unified persistence law (`hfs_wal` for Raft/local storage + RocksDB 9 CFs for metadata, eliminating dual-persistence drift); else swap behind `MetadataStateMachinePort` (`PLT-011`) only if static RocksDB linking fails.
-- DECIDE legacy_harness_teardown=PLT-010_teardown_true_archive_boundary because deleting 37,820 lines of `v0.1` execution-harness scripts (`tools/harnessfs_*`) inside an ordinary product item breaches `<5000` `hand_written_changed_lines`; isolating archival into a `teardown: true` Wave-0 item with recorded git tree provenance preserves strict `<5000` accounting on all product code items.
-- DECIDE file_versioning_cow_model=lazy_overlay_dir_plus_hfmb_v2_height_plus_two_tier_history because eager 100k-file cloning blows the 1 MiB Raft command cap, `child.generation <= block.generation` rejects cross-inode forks, `created_raft_sequence` has a pre-Raft chicken-and-egg flaw, and 50M auto-versions bloat Raft RAM; `OverlayDirInode` (`base_snapshot_id` + `<=512B` Raft entry), `HFMB` v2 (`child.height < block.height <= 16`), and two-tier `'HFVH'` spill solve all four cleanly (`specs/wire_and_ports_v2.md`).
+- DECIDE architecture_topology=three_tier_stack_with_8_di_ports_and_harvest_binaries because 12 shared platform capabilities across 6 domain leaves yield k+M+N=20 < M*N=72 (v2.0 core: 16 < 40), keep two shipped executables (`hfsd` + `hfs`, zero external DB/daemon fleet), extend the 8 cohesive `PLT-011` ports cleanly in `PLT-013`, and compose binaries legally via `harvest: true` (`PLT-007/008/009/012/016`).
+- DECIDE metadata_state_machine=pinned_rocksdb_9_cfs_under_networked_raft because Design Spec §2 names RocksDB for materialized MVCC metadata, giving one unified persistence law (`hfs_wal` for consensus/local storage + RocksDB 9 CFs with binary typed prefixes `0x40..0x48` for Wave-6 repository/collaboration/recovery projections, zero SQL/Redis fleet).
+- DECIDE legacy_harness_teardown=PLT-010_teardown_true_archive_boundary because deleting 37,820 lines of `v0.1` execution-harness scripts (`tools/harnessfs_*`) inside an ordinary product item breaches `<5000` `hand_written_changed_lines`; isolating archival into a `teardown: true` Wave-0 item preserves strict `<5000` accounting on all product code items.
+- DECIDE file_versioning_and_overlay_identity=injective_01_20_42_packing_plus_hfmb_v2_height_plus_hfgp_v21 because truncated hashing collides at 99.998% across 10M files x 1,000 overlays and first-lookup Raft persistence destroys lazy checkout (`C2-D01..D04`); injective `01:20:42` packing yields 0% collision and 0 Raft writes on read-only traversal, `HFMB` v2 (`child.height < block.height <= 16`) proves cross-inode DAG acyclicity, and `HFGP` v2.1 (+128 B) binds typed roots & scopes (`C2-D11..D12`).
+- DECIDE monorepo_forge_storage=native_hfcm_hfdt_blobcid_over_hfmb_with_git_projection because a second bare Git object store duplicates blobs and breaks extent sharing; separating `BlobCID` from `VersionID`, using 9-bit compressed radix trie `HFDT` v2, atomic `CertifiedRootTxnV2`, signed `HFEventV2`, and `hfsd --git-gateway` delivers CitC/EdenFS workspaces + GitLab workflows with zero extra database fleet.
+- DECIDE decentralized_k_of_2k_honesty=fork_only_recovery_plus_explicit_durability_profiles because `2^K >= 2K` proves arbitrary `K`-of-`2^K` canonical write consensus is impossible under partitions (`C2-D16`), cut-set lower bound `A_min = 2^K/K` forbids fountain/hierarchical shortcuts, and `|W| = N` requires separating `COMMITTED` vs `SOVEREIGN_SEALED` (`C2-D15`); any `K` survivors reconstruct certified state via systematic `GF(2^8)`/`GF(2^16)` MDS + dealerless DKG/FROST into `RECOVERY_FORK_ONLY` `refs/recovery/<fork_id>/...` (`C2-D08`), converging cleanly via DAG set-union + 3-way Merkle merge, with `K=2..5` strict vs `K=6..10` sovereign-control (`C2-D13..D14`), 9-stage `REHYDRATE` (`C2-D09..D10`), and CFT-first decoupled from optional BFT (`C2-D06`).
+- DECIDE preserve_m050_community_boundary=immutable_m050_plus_m055_admission_gate because Community v2.0 (`0x0F`, `2-4` nodes) must close and promote to `HFS-E-0001` cleanly before Wave-6 Forge/Mesh features (`bits 4..8`) activate (`C2-D05`).
 - DECIDE formal_verifier=B3_FORMAL_VERIFIER_off_on_host because `lean`/`lake` are absent on this macOS host (`instruments.tsv`); else run `bin/b3ehive verify-lean stack --cert` in Linux CI where Lean `v4.34.0` is installed.

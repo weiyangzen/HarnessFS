@@ -166,6 +166,48 @@ Deliver a real, crash-consistent, failure-domain-safe distributed storage and Ra
   - deliverables: Replace synthetic zero-header `failover_history_matrix_test.cc`, standalone Rust `tests/fault/publication/` simulator, and no-`Node` `raft_fault_matrix_test.cc` with real 3-node & 4-node `hfsd` binaries over TCP/netns + real FUSE/RPC clients under random `SIGKILL`, asymmetric network partitions, clock skew, and `dm-flakey` sector-tear power cuts; verify every recorded history with `tests/linearizability/` and live trace replay against `model/*`; certify real 4-host HarnessFS RAID5/RAID6 with zero NFSv4.2/`losetup`/`mdadm` substitution and `fdatasync` strictly enabled (exits `77` on unqualified non-KVM hosts, never `0`).
   - verification: 100% pass across 5 distinct failure identities x 5 repetitions each; zero linearizability violations, zero lost acknowledged writes, zero split-brain publications, zero `mdadm`/`NFS` substitution.
 
+- [ ] [HA-011] Wave-6 Immutable Staging Closures & Wide Physical Layout (`HFMX`) Storage/Locator Engine
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, HA-002, HA-003]
+  - owned_paths: src/store/w6/, src/locator/w6/, tests/cpp/store/w6/, verify/gates/HA-011.sh
+  - oracle: verify/gates/HA-011.sh
+  - tier: T1
+  - budget: loc<4700
+  - est_loc: 3400
+  - estimate_basis: Wave-6 StorageTargetPort subinterface for bounded immutable staging closures + wide uint32 HFMXLayoutV2 shard persistence, receipt generation & restart tests (~3400 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-MDS, EXT-BLAKE3]
+  - capability: [durable-wal-engine, format-schema-v2, platform-di-ports]
+  - deliverables: Implement the Wave-6 `StorageTargetPort` subinterface (`PLT-013`) supporting immutable staging closures (ensuring large repository/recovery objects are durably replicated before `CertifiedRootTxnV2` commits without exceeding the 1 MiB Raft cap) and wide-layout `HFMXLayoutV2` (`uint32_t data_shards, total_shards, shard_index` up to `N=1024+`) physical storage & PG locator generation indexing without altering v2.0 `HFSP` headers; require every node to verify shard Merkle inclusion before issuing durable Ed25519 receipts.
+  - verification: Wide-layout shard put/get/restart/receipt integrity tests pass for `K=2..10`; invalid Merkle inclusion proof or mismatched generation rejected before receipt signing (`T1`).
+
+- [ ] [HA-012] Wave-6 Scoped Backup, Exact Recovery Inventory (`COMPLETE`/`DEGRADED`/`UNAVAILABLE`/`UNVERIFIED`) & Scoped Restore Adapter
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, HA-005, HA-006, HA-010, HA-011]
+  - owned_paths: src/backup/w6/, src/restore/w6/, tests/disaster_recovery/w6/, verify/gates/HA-012.sh
+  - oracle: verify/gates/HA-012.sh
+  - tier: T1
+  - budget: loc<4600
+  - est_loc: 3150
+  - estimate_basis: repository-aware & authority-scoped backup/restore + exact COMPLETE/DEGRADED/UNAVAILABLE/UNVERIFIED inventory + EIO/DATA_UNAVAILABLE enforcement (~3150 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-ED25519, EXT-BLAKE3]
+  - capability: [format-schema-v2, platform-di-ports, authority-scopes]
+  - deliverables: Extend backup & disaster recovery for repository DAGs (`HFDT`/`HFCM`/`HFEventV2`) and scoped recovery checkpoints (`HFSovereignSealV21`), emitting exact path-level inventories (`COMPLETE | DEGRADED | UNAVAILABLE | UNVERIFIED`), preserving Path B external-fencing checks from `HA-010`, and guaranteeing missing economical blobs return `EIO` with typed `DATA_UNAVAILABLE` diagnostic (NEVER `ENOENT` or fabricated zero-filled files!).
+  - verification: Full source-wipe restore preserves canonical + recovery-fork lineages byte-for-byte; missing economical blob reports exact unavailable byte count and returns `EIO`/`DATA_UNAVAILABLE` (`T1`).
+
+- [ ] [HA-013] Wave-6 Generic `CertifiedAuthorityPort` Raft Adapter & Certified Commit/Read Barriers
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, HA-001]
+  - owned_paths: src/raft/w6/, include/harnessfs/raft/w6/, tests/cpp/raft/w6/, verify/gates/HA-013.sh
+  - oracle: verify/gates/HA-013.sh
+  - tier: T1
+  - budget: loc<3900
+  - est_loc: 2650
+  - estimate_basis: versioned CertifiedAuthorityPort Raft adapter binding authority_scope/authority_epoch/certified ReadIndex barriers & obsolete-authority rejection tests (~2650 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-RAFT]
+  - capability: [platform-di-ports, authority-scopes]
+  - deliverables: Implement the CFT Raft concrete adapter for the versioned `CertifiedAuthorityPort` (`PLT-013`), binding every log entry and `ReadIndex`/lease barrier to `(cluster_id, authority_scope, authority_epoch)`, cleanly supporting both normal canonical `C_CFT = 2K - 1` committees (via learner catch-up + `C_old,new` joint consensus) and isolated `RECOVERY_FORK_ONLY` local `K`-survivor Raft instances while rejecting obsolete-authority votes, leases, and cross-scope mutations.
+  - verification: Obsolete authority epoch, stale lease, and recovery-to-canonical write attempts all rejected deterministically across multi-process failover (`T1`).
+
 ## Decisions
 
 - DECIDE raft_liveness_and_lease=prevote_plus_checkquorum_plus_monotonic_lease because minority-partition term inflation disrupts healthy leaders without `PreVote`, wall-clock leases break on NTP jumps, and unthrottled `InstallSnapshot` triggers election storms unless isolated to the bulk lane.

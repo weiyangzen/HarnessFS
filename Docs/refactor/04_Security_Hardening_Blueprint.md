@@ -154,6 +154,20 @@ Replace every simulated/boolean-only security control (`rpc::tls`, `security::ca
   - deliverables: Fix `tools/release/reproduce/src/lib.rs:500-538` seccomp BPF to validate `seccomp_data.arch == AUDIT_ARCH_*` at instruction 0 (blocking 32-bit/x32 syscall bypass), also block `io_uring_setup`/`sendmsg`/`recvmsg`, and pre-build the BPF buffer BEFORE `fork()` so `pre_exec` performs zero heap allocations; remove `tools/release/reproduce/hfs-module.cmake:44` legacy `DEFER`; fix `tools/release/reproduce/normalizer.cc:110-126` to reject any stripped section whose `[sh_offset, sh_offset+sh_size)` overlaps any `SHF_ALLOC` section or `PT_LOAD` segment; inspect `.deb` archive members for traversal/symlink escapes BEFORE `dpkg-deb --extract` in `tools/release/correspondence/src/lib.rs` with `O_CREAT|O_EXCL` CSPRNG temps; replace relative `"openssl"` PATH/substring checks with native OpenSSL EVP verification; run full adversarial security matrix against live `PLT-009`/`PLT-012` binaries (TLS downgrade/0-RTT/ticket, emergency CA & issuer compromise, token replay, secondary-group/SUID escalation, handle-key rotation, OOM bomb, cgroup overload, seccomp 32-bit escape, ELF overlap).
   - verification: Crafted ELF with `.comment` overlapping `.text` rejected by `normalizer`; BPF disassembly asserts instruction 0 validates `seccomp_data.arch`; all adversarial security tests pass under ASan+UBSan+TSan (`T0`/`T1`).
 
+- [ ] [SEC-010] Wave-6 Scope-Bound Credentials (`CANONICAL` vs `RECOVERY_FORK_ONLY`), Recovery Key Isolation & Cross-Scope Replay Fencing
+  - layer: L6
+  - depends_on: [plt#PLT-000, plt#PLT-013, SEC-003, SEC-004]
+  - owned_paths: src/capability/w6/, src/session/w6/, tests/cpp/security/w6/, verify/gates/SEC-010.sh
+  - oracle: verify/gates/SEC-010.sh
+  - tier: T0
+  - budget: loc<4200
+  - est_loc: 2850
+  - estimate_basis: Wave-6 CapabilityAuthPort subinterface for authority_scope binding, recovery-cert verification, strict K-of-N key domain isolation & cross-scope replay adversarial tests (~2850 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-ED25519, EXT-FROST]
+  - capability: [crypto-primitives, platform-di-ports, authority-scopes]
+  - deliverables: Extend `CapabilityAuthPort` (`PLT-013`) and `cf_cluster_security` to bind every capability token, session fence, CI runner token, and handle epoch to `(cluster_id, authority_scope, authority_epoch)`; enforce cryptographic domain separation ensuring `K`-of-`N` recovery signing/encryption keys can NEVER verify as canonical consensus keys (`RECOVERY_FORK_ONLY` tokens cannot mutate `refs/heads/main`, issue canonical credentials, or authorize parent-extent GC); reject cross-scope, stale-epoch, and revoked-signer replays deterministically.
+  - verification: Adversarial `T0` suite proves recovery-fork token attempting canonical ref write or parent GC returns `EACCES`/`ESTALE`; recovery threshold key cannot verify as canonical consensus authority; cross-epoch replay and revoked developer/CI signer keys rejected (`0` bypasses).
+
 ## Decisions
 
 - DECIDE systemd_privilege_split=separate_server_and_mount_units_plus_udev_uuid_rules because running a single unit with `User=harnessfs` + `NoNewPrivileges=yes` breaks setuid `fusermount3`, `/dev/nvme*` access, and `CAP_SYS_ADMIN` passthrough; splitting server vs mount units plus per-UUID udev ACLs delivers least privilege without breaking mounting or raw disk I/O.

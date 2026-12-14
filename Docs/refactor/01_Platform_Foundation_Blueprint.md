@@ -85,7 +85,7 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
   - canon: [HFS-COMPAT, HFS-SPEC, EXT-BLAKE3, EXT-ED25519]
   - capability: [format-schema-v2]
   - resolves: [AUD-ARCH-05, AUD-HA-06, AUD-HA-09, AUD-VER-02, AUD-VER-04]
-  - deliverables: Freeze uniform **little-endian** v2 schemas per `Docs/refactor/specs/wire_and_ports_v2.md` (preserving read-only v1.0/v1.1 decoders): 4-bit feature registry (`0x0F`: `kBaseV11Feature`, `kFileVersionControlFeature`, `kJointConsensusFeature`, `kAuthenticatedReceiptV2Feature`); `HFSP` v2.0 (124B) + `HFSR` v2.0 (224B Ed25519-signed `DurableReceipt`); distinct 4-byte magics `'HFVR'` (236B immutable VersionRecord excluding mutable `label_count`/`pin_count`), `'HFVH'` (cold `VersionHistoryBlock`), and `'HFGP'` v2.0 (BLAKE3 GC proof with 6 fences, retaining read-only 8-byte `'HFSGCP'` v1 decoder, eliminating `'HFSM'`/`'HFSP'` collisions and unused `'HFSJ'`); **`HFMB` v2** validated purely via strict tree height (`leaf=0`, `child.height < block.height <= 16`) and sorted non-overlapping ranges (no `created_raft_sequence` write-time bug!); all 18 v2 `HFSC` Raft commands (`commit_version..release_version_pin` incl. `rotate_ca`, `revoke_issuer`, `rotate_handle_key`, `open_version_pin`, `release_version_pin`); single-allocation `format::Writer` and `O(E log E)` `PlacementMap` validator.
+  - deliverables: Freeze uniform **little-endian** v2 schemas per `Docs/refactor/specs/wire_and_ports_v2.md` (preserving read-only v1.0/v1.1 decoders): 4-bit Community feature registry (`0x0F`: `kBaseV11Feature`, `kFileVersionControlFeature`, `kJointConsensusFeature`, `kAuthenticatedReceiptV2Feature`); `HFSP` v2.0 (124 B) + `HFSR` v2.0 (224 B Ed25519-signed `DurableReceipt`); distinct 4-byte magics `'HFVR'` (exact 236 B fixed immutable VersionRecord including explicit `reserved_zero[28]`, excluding mutable `label_count`/`pin_count`), `'HFVH'` (cold `VersionHistoryBlock`), and `'HFGP'` v2.0 (192 B fixed BLAKE3 GC proof with 6 fences, retaining read-only 8-byte `'HFSGCP'` v1 decoder, eliminating `'HFSM'`/`'HFSP'` collisions and unused `'HFSJ'`); **`HFMB` v2** validated purely via strict tree height (`leaf=0`, `child.height < block.height <= 16`) and sorted non-overlapping ranges; all 18 v2 `HFSC` Raft commands (`10..27`: `commit_version..release_version_pin` incl. `rotate_ca`, `revoke_issuer`, `rotate_handle_key`, `open_version_pin`, `release_version_pin`); single-allocation `format::Writer` and `O(E log E)` `PlacementMap` validator.
 
 - [ ] [PLT-004] Unified C11 Extension ABI v2 & Signed Dynamic Loader (`edition` + `control`/`io`/`repair` Hooks)
   - layer: L1
@@ -202,6 +202,59 @@ Eliminate cross-cutting duplication (12 CRC32C copies, 10+ SHA-256 copies, 9 FNV
   - capability: [unified-operator-cli]
   - resolves: [AUD-ARCH-04, AUD-ARCH-06, AUD-VER-06, AUD-AGENT-01]
   - deliverables: Consolidate all 6 `src/cli/extensions/HFS-C-00XX/` DEFER folders into `src/cli/`; expose every real control-plane command with canonical `hfs.cli.v2` `--json` envelope and fixed exit codes (`0/2/3/4/5/77`) per `specs/verification_and_handoff_v2.md` §3.1 (zero extra daemons, zero shipped Python); verify every command in `README.md` and `Docs/quickstart/community.md` verbatim in CI.
+
+- [ ] [PLT-013] Wave-6 Feature Registry (`bits 4..8`), Canonical v2.1 Wire Schemas (`HFGP` v2.1 / `HFDT` / `HFCM` / `HFMX` / `HFRC`) & Scoped Authority/Root Platform Ports
+  - layer: L6
+  - depends_on: [top#M-055, PLT-003, PLT-011]
+  - owned_paths: include/harnessfs/format/w6/, include/harnessfs/platform/ports/w6/, schemas/w6/, tests/cpp/platform/w6_wire/, verify/gates/PLT-013.sh
+  - oracle: verify/gates/PLT-013.sh
+  - tier: T0
+  - budget: loc<4100
+  - est_loc: 2800
+  - estimate_basis: Wave-6 feature bits 4..8, HFGP v2.1 (+128 B fixed extension), CertifiedRootTxnV2, AuthorityScope, versioned subinterfaces on the 8 PLT-011 ports & golden vector suite (~2800 non-blank LOC)
+  - canon: [HFS-SPEC, HFS-COMPAT, EXT-GIT, EXT-FROST, EXT-MDS]
+  - capability: [format-schema-v2, platform-di-ports, certified-root-txn, authority-scopes]
+  - deliverables: Extend the 8 cohesive `PLT-011` ports with versioned Wave-6 subinterfaces (`CertifiedAuthorityPort`, `CertifiedRootTxnV2`, `AuthorityScope`, wide-layout descriptor, pack/merge/DKG budgets per `specs/wire_and_ports_v2.md` §5); register Wave-6 feature bits `4..8` (`0x01FF`, keeping Community `0x0F` immutable) and command ranges `0x0100..0x023F`; freeze `HFGP` v2.1 (+128 B fixed payload = 320 B fixed + `quorum_cert`, 6 typed fence roots, strict mask equality) and golden vectors rejecting unknown bits and noncanonical encodings.
+
+- [ ] [PLT-014] Wave-6 Locked Build Dependencies & Dynamic Multi-Module CMake/`#include`/Tarjan Boundary Verifier
+  - layer: L6
+  - depends_on: [top#M-055, PLT-000, PLT-003]
+  - owned_paths: CMakeLists.txt, tools/build/w6/, tests/build/w6/, compatibility/w6/, verify/gates/PLT-014.sh
+  - oracle: verify/gates/PLT-014.sh
+  - tier: T0
+  - budget: loc<3800
+  - est_loc: 2400
+  - estimate_basis: Wave-6 locked dep pins (zlib/FROST ciphersuite/GF16), dynamic multi-module boundary checker covering git & mesh + compile_commands.json + compatibility/w6/ manifests (~2400 non-blank LOC)
+  - canon: [HFS-SPEC, HFS-COMPAT, B3-V33]
+  - capability: [locked-cpp-rust-build]
+  - deliverables: Lock Wave-6 third-party dependencies (pinned reviewed FROST RFC 9591 library & `zlib` for Git packs, explicitly rejecting `catid/leopard` for low-rate geometries); extend `tools/build/verify_module_boundaries.py` to dynamically enumerate all modules including `src/git/*` and `src/mesh/*`, scan `.c/.cc/.cpp/.h/.hpp/.rs/.py/.cmake`, verify `compile_commands.json` transitive deps, reject unowned files, and inject negative forbidden-edge tests proving `git <-> mesh` isolation.
+
+- [ ] [PLT-015] Wave-6 Extended Rust Formal Model (13 Invariants + Exhaustive `N=4, K=2` Dual-Island Model Check) & Multi-Island Fault Harness
+  - layer: L6
+  - depends_on: [PLT-013, PLT-005]
+  - owned_paths: model/w6/, tests/harness/w6/, tests/linearizability/w6/, verify/gates/PLT-015.sh
+  - oracle: verify/gates/PLT-015.sh
+  - tier: T0
+  - budget: loc<4100
+  - est_loc: 2700
+  - estimate_basis: model/w6/ Rust state machine verifying all 13 formal invariants + exhaustive N=4, K=2 dual-island state exploration + multi-island partition & Git/recovery harness (~2700 non-blank LOC)
+  - canon: [HFS-SPEC, EXT-GIT, EXT-FROST, B3-V33]
+  - capability: [cluster-test-harness, certified-root-txn, authority-scopes]
+  - deliverables: Model all 13 Wave-6 formal invariants (`specs/verification_and_handoff_v2.md` §2) in `model/w6/` and exhaustively explore the `N=4, K=2` dual-island state space (simultaneous recovery forks, canonical transitions, delayed messages, concurrent GC, ref imports, promotion attempts) before large-N tests; extend `tests/harness/w6/` with multi-island TCP/netns partition & `dm-flakey` orchestrators enforcing exit `77` outside `T1`/`T2+`.
+
+- [ ] [PLT-016] Harvested Wave-6 Daemon (`hfsd --git-gateway`), Unified Forge/Mesh CLI (`hfs workspace/repo/mr/recovery/git`) & Packaging Composition
+  - layer: L6
+  - harvest: true
+  - depends_on: [PLT-014, PLT-015, PLT-008, PLT-009, PLT-012, ver#VER-010, ver#VER-011, ha#HA-012, ha#HA-013, sec#SEC-009, sec#SEC-010, git#GIT-014, mesh#MESH-013, mesh#MESH-014]
+  - owned_paths: src/daemon/core/main.cc, src/daemon/core/hfs-module.cmake, src/daemon/w6/, src/cli/, tests/cpp/daemon/w6/, packaging/w6/, verify/gates/PLT-016.sh
+  - oracle: verify/gates/PLT-016.sh
+  - tier: T1
+  - budget: loc<4650
+  - est_loc: 3250
+  - estimate_basis: harvest composition wiring git & mesh leaves into existing hfsd (opt-in --git-gateway) and hfs CLI (workspace/repo/mr/recovery/git serve --stdio) + disabled-feature equivalence & packaging (~3250 changed LOC)
+  - canon: [HFS-SPEC, EXT-GIT, EXT-FROST, EXT-MDS]
+  - capability: [hfsd-binary-composition, unified-operator-cli, certified-root-txn, authority-scopes]
+  - deliverables: Compose Wave-6 Forge (`git#GIT-001..014`), CFT-first Decentralized Recovery (`mesh#MESH-001..008, 011..014`, with optional BFT slot for `MESH-009/010`), and Wave-6 leaf adapters (`VER-009..011`, `HA-011..013`, `SEC-010`) into the **same two shipped binaries (`hfsd` + `hfs`, zero external DB/daemon fleet)**; expose opt-in `hfsd --git-gateway` and `hfs {workspace,repo,mr,recovery,git serve --stdio} --json` (`hfs.cli.v2`); prove byte-identical Community v2.0 behavior when bits `4..8` are disabled (`0x0F`).
 
 ## Decisions
 

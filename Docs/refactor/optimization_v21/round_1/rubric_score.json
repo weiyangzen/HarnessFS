@@ -1,0 +1,161 @@
+{
+  "schema": "b3ehive.rubric_score.v1",
+  "scoring": "well-v1",
+  "round": 1,
+  "rubric_sha256": "4c4aa302844ccc57250a314f0aa96174ff169707e90b4e1fddd6f8bff8b5e046",
+  "weighted_score": 63.2577,
+  "best_score_before": 31.0798,
+  "delta": 32.1779,
+  "counts": {
+    "good": 6,
+    "mid": 4,
+    "poor": 0
+  },
+  "downgraded_missing_evidence": 0,
+  "veto_failed": false,
+  "veto_failures": [],
+  "guard_regressed": false,
+  "decision": "keep",
+  "axis_breakdown": {
+    "axis0:agent_ergonomics": 100.0,
+    "axis0:architecture": 100.0,
+    "axis0:build_ops": 100.0,
+    "axis0:decentralized_k_of_2k": 50.0,
+    "axis0:ha": 100.0,
+    "axis0:monorepo_gitlab": 50.0,
+    "axis0:performance": 100.0,
+    "axis0:security": 50.0,
+    "axis0:verification": 50.0,
+    "axis0:versioning": 100.0
+  },
+  "next_round_priority": [
+    {
+      "id": "dim.monorepo_gitlab",
+      "regret": 0.0475,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "regret": 0.0475,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.security",
+      "regret": 0.0225,
+      "grade": "mid",
+      "veto": true
+    },
+    {
+      "id": "dim.verification",
+      "regret": 0.0175,
+      "grade": "mid",
+      "veto": true
+    }
+  ],
+  "criteria_results": [
+    {
+      "id": "dim.architecture",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_1/oracle_fast_receipt.json: 8 blueprints, 97 items, 501 edges, 0 leaf->leaf, 0 L0->L1, k+M+N=20 < M*N=72, 2 binaries (hfsd+hfs)"
+    },
+    {
+      "id": "dim.performance",
+      "weight": 0.08,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md §4 + VER-001/011 + GIT-015: injective 01:20:42 overlay identity (0 cold-lookup Raft writes, 0% collision), honest benchmark separation"
+    },
+    {
+      "id": "dim.security",
+      "weight": 0.09,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0225,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/04_Security_Hardening_Blueprint.md#SEC-010 + MESH-006/007 + GIT-006/010 present, pending Round-2 hostile audit of FROST/DKG/Git-SSH/HTTP auth & cross-scope replay edge cases"
+    },
+    {
+      "id": "dim.ha",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/02_HA_Distributed_Storage_Blueprint.md#HA-011..013 + MESH-014 9-stage REHYDRATE crash/rollback law + EIO/DATA_UNAVAILABLE semantics"
+    },
+    {
+      "id": "dim.versioning",
+      "weight": 0.09,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/wire_and_ports_v2.md + VER-009..011: HFVR reserved_zero[28] (236B), HFSC 10..27, BlobCID vs VersionID, HFGP v2.1 (+128B, 6 typed fences)"
+    },
+    {
+      "id": "dim.verification",
+      "weight": 0.07,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0175,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md + PLT-014/015 + G-01..16 + D-01..18 landed, pending Round-2 hostile audit of concrete oracle assertions & full-mode Rust/Python run"
+    },
+    {
+      "id": "dim.build_ops",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/optimization_v21/round_1/oracle_fast_receipt.json: M-050 preserved, M-055 admission, code_extensions incl. .cc/.hpp/.cmake, 8 fresh *_Gantt.md"
+    },
+    {
+      "id": "dim.agent_ergonomics",
+      "weight": 0.06,
+      "grade": "good",
+      "score_pct": 100.0,
+      "regret": 0.0,
+      "veto": false,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/specs/verification_and_handoff_v2.md §3 + GIT-014 + PLT-016: hfs workspace/repo/mr/recovery --json, .hfs/repository/* views, honest edition boundaries"
+    },
+    {
+      "id": "dim.monorepo_gitlab",
+      "weight": 0.19,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0475,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/06_Monorepo_GitLab_Blueprint.md + specs/monorepo_gitlab_v21.md pass all mechanical anchors, pending Round-2 hostile grill of Git protocol/pack/merge/GC edge cases"
+    },
+    {
+      "id": "dim.decentralized_k_of_2k",
+      "weight": 0.19,
+      "grade": "mid",
+      "score_pct": 50.0,
+      "regret": 0.0475,
+      "veto": true,
+      "downgraded_missing_evidence": false,
+      "evidence": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md + specs/decentralized_k_of_2k_v21.md pass all mechanical anchors, pending Round-2 hostile grill of MDS/DKG/FROST/re-expansion/BFT edge cases"
+    }
+  ],
+  "potential": 0.13500000000000004,
+  "linear_score": 73.0
+}

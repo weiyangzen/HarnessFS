@@ -1,82 +1,78 @@
-# HarnessFS v2 Verification, Anti-Gaming, Agent-Harness & Enterprise Handoff Specification
+# HarnessFS v2 / v2.1 Verification Boundary Checker, Anti-Gaming Oracles, Agent CLI & Enterprise Handoff Specification
 
-> Governs `PLT-000`, `PLT-005`, `PLT-012`, `HA-008`, `PERF-007`, `SEC-007`, `VER-006`, `VER-007`, `M-000..M-050`.
-
----
-
-## 1. Full 32-Module CMake + `#include` Boundary-Checker Algorithm (`M-010` / `M-020`)
-
-`tools/build/verify_module_boundaries.py` runs in `T0` on every commit and enforces zero architectural backsliding across ALL 32 `src/*` directories:
-
-1. **Complete Ownership Map (Fail-Closed)**: Load `Docs/refactor/blueprint_stack.json` and map every `hfs_add_cpp_module(NAME ...)` and every `.cc`/`.c`/`.h`/`.hpp` file under `src/` and `include/harnessfs/` to exactly one domain bucket in `{plt, plt_harvest, ha, perf, sec, ver}` via `owned_paths`. Any unowned product file fails closed with exit `1`.
-2. **Dual Graph Extraction**:
-   - **CMake link graph**: Parse every `hfs-module.cmake` for `MODULE_DEPENDENCIES` and `target_link_libraries` (also validating the `cmake_language(DEFER)` ratchet allowlist: `<= 9` at `L0`, `<= 1` at `M-040`, `0` at `M-050`).
-   - **Header include graph**: Regex-scan every non-comment `#include [<"]harnessfs/([^/">]+)/` across all product sources and headers.
-3. **Hard Invariants**:
-   - **Zero `leaf_i -> leaf_j` (`i != j`) edges** across both CMake and `#include` graphs.
-   - **Zero `plt (non-harvest) -> leaf_*` edges** (only `plt_harvest` roots `PLT-007`, `PLT-008`, `PLT-009`, `PLT-012` may depend on leaves).
-   - **Zero cycles** via Tarjan SCC decomposition over the complete module graph.
-   - **Pure Ports Rule**: `include/harnessfs/platform/ports/` may `#include` ONLY C++ standard headers, `harnessfs/format/`, `harnessfs/platform/crypto/`, and `harnessfs/platform/cluster/`.
+> Governs `PLT-000`, `PLT-005`, `PLT-012`, `PLT-014`, `PLT-015`, `PLT-016`, `VER-006`, `VER-007`, `GIT-014`, `GIT-015`, `MESH-015`, `M-010`, `M-020`, `M-050`, `M-055`, `M-060`.
 
 ---
 
-## 2. Anti-Gaming Oracle Contract (`T0` / `T1` / `T2`)
+## 1. Dynamic Ownership-Aware Module CMake + `#include` Boundary-Checker Algorithm (`PLT-000`, `PLT-014`, `M-010`, `M-020`, `M-060`)
 
-Every acceptance gate in `verify/gates/*.sh` MUST obey five non-negotiable anti-gaming checks:
+Implemented in `tools/build/verify_module_boundaries.py` and invoked in `M-010`/`M-020` (`T0`) and extended dynamically in `PLT-014` (`L6`) — **never hardcoding 32 modules forever** and explicitly configuring `boundaries.code_extensions: [".c", ".cc", ".cpp", ".h", ".hpp", ".rs", ".py", ".cmake"]` in `Docs/refactor/blueprint_stack.json`:
 
-1. **Strict Exit-`77` Environment Honesty**: Any `T1` (Linux KVM `dm-flakey`/netns/FUSE3) or `T2` (4-node 25GbE NVMe bare-metal lab) gate run on an unqualified host MUST exit **`77` (`UNQUALIFIED_ENV`)**, NEVER `0`. `M-050` fails closed if any required gate exited `77` or lacks a signed receipt covering `T0 + T1 + T2`.
-2. **Real Multi-Process & Network Proof**: `M-020`, `HA-001`, `HA-008`, and `SEC-002` assert `>= 3` distinct live `hfsd` PIDs and `ESTAB` TCP sockets (`ss -tnp`) during cluster tests — rejecting single-process in-memory loopback mocks.
-3. **Zero Backdoor / Zero Durability-Bypass Binary Audit**: `M-000` and `M-040` run static grep (`0` `::system(`/``std::system(`/``popen(` in `src/`) + binary symbol/string inspection (`nm`/`strings` on `/usr/bin/hfsd` asserting `0` references to `RESULT_BASE`, `HFS_DEFER_FILE_DURABILITY`, or `HFS_ALLOW_FILE_DEVICE`) + `strace -e trace=fdatasync,fsync` asserting `> 0` durable syncs per committed write/fsync boundary.
-4. **Zero Storage-Substitution Proof (`HA-008`)**: During 4-host RAID5/RAID6 verification, the oracle parses `/proc/mounts` and `/proc/mdstat` on every host and fails closed if any test path traverses `nfs`, `nfs4`, `mdadm` (`/dev/md*`), or `losetup` (`/dev/loop*`) backing devices.
-5. **Live Formal-Model Trace Conformance (`PLT-005`, `HA-008`, `VER-007`)**: `hfsd --trace-ndjson=<path>` emits deterministic NDJSON records `{seq, ts_mono_ns, node_id, op, args, result_errno, state_digest}` replayed offline against `model/{core,namespace,publication,session,replay}` asserting `0` divergences across `>= 10,000` live ops.
+1. **Dynamic Ownership Map**: Parse `Docs/refactor/stack_ir.json` to map every `src/*` and `include/harnessfs/*` directory (all 32 baseline modules + Wave-6 `src/git/*`, `src/mesh/*`, and `src/*/w6/` directories) to its blueprint role (`plt`, `ha`, `perf`, `sec`, `ver`, `git`, `mesh`) and `harvest: true` status (`PLT-007`, `PLT-008`, `PLT-009`, `PLT-012`, `PLT-016` ONLY). Reject any unowned header or implementation file.
+2. **CMake Graph Extraction**: Parse every `hfs-module.cmake` (`MODULE_DEPENDENCIES`, `target_link_libraries`, `hfs_add_executable`) AND generated `compile_commands.json` dependency files (`-MD`/`-MF`) to build directed edge set `E_cmake` (detecting indirect transitive library leakage too!).
+3. **Header Include Extraction**: Scan every `.c`, `.cc`, `.cpp`, `.h`, `.hpp` file for `#include "harnessfs/..."` / `<harnessfs/...>` to build `E_inc`.
+4. **Hard Fail Conditions (exit non-zero)**:
+   - Any edge `(u -> v)` in `E_cmake U E_inc` where `owner(u) ∈ {ha, perf, sec, ver, git, mesh}`, `owner(v) ∈ {ha, perf, sec, ver, git, mesh}`, and `owner(u) != owner(v)` (**0 `leaf -> leaf` edges**).
+   - Any edge `(u -> v)` where `owner(u) == plt` (and `u` is NOT in an approved `harvest: true` root) and `owner(v) ∈ {ha, perf, sec, ver, git, mesh}` (**0 non-harvest `plt -> leaf` edges**).
+   - Any edge from `include/harnessfs/platform/ports/` to any header outside `stdlib`, `format/`, `platform/crypto/`, `platform/cluster/`.
+   - Any SCC of size `>= 2` in `E_cmake U E_inc` (Tarjan's algorithm — **0 cycles**).
+   - Any `cmake_language(DEFER)` outside the frozen 9-path L0 allowlist (`<= 1` at `M-040`, `0` repo-wide at `M-050` and `M-060`).
 
 ---
 
-## 3. Agent-Harness Native CLI (`hfs --json`), Virtual Inodes & 32-Agent Rollout Protocol
+## 2. Anti-Gaming Oracle Contract (`PLT-005`, `PLT-015`, `HA-008`, `PERF-007`, `GIT-015`, `MESH-015`, `M-050`, `M-060`)
 
-HarnessFS enforces **zero extra daemons and zero shipped Python** (`Docs/HarnessFS_Design_Specification.md:138-140, 210`). AI-agent orchestrators and MCP tools interact solely via POSIX `.hfs/`, `FICLONE`/`copy_file_range`, virtual xattrs, and `hfs ... --json`:
+Every `T1`/`T2`/`T2+` verification gate MUST enforce all 6 anti-gaming rules:
 
-### 3.1 Canonical `hfs --json` Envelope (`PLT-012`)
+1. **Zero Exit-0 Skips (`exit 77`)**: Missing Linux KVM, `/dev/fuse`, `dm-flakey`, frozen 4-node 25GbE lab (`T2`), or qualified 8..64+ node scale lab (`T2+`) MUST exit **`77` (`UNQUALIFIED_ENV`)**, NEVER `0`. `M-050` rejects any exit-`77` across `T0+T1+T2`; `M-060` rejects any exit-`77` across declared `T0+T1+T2+T2+` qualification gates. A 1,024-node simulation proves algorithmic scaling & fault injection only — it NEVER substitutes for physical `T2+` production readiness!
+2. **Real Live Multi-Process Evidence**: Every `T1` cluster test asserts `>= 3` live `hfsd` PIDs (`pgrep -x hfsd`), `ESTAB` TCP sockets (`ss -tnp`), and non-zero TLS 1.3 handshake counters in `metrics::Registry` (`0` in-memory mock transport allowed).
+3. **Zero Substitution Check**: `mount` / `lsblk` / `/proc/mounts` capture MUST assert zero `nfs`, `nfs4`, `mdadm`, or `losetup` devices backing the test mount.
+4. **Live Model Trace Conformance + 13 Wave-6 Formal Invariants (`PLT-005`, `PLT-015`)**: C++ `hfsd` emits deterministic NDJSON operation traces replayed through Rust `model/{core,namespace,publication,session,replay}` and `model/w6/` verifying 0 divergences across `CanonicalSingleHistory`, `AtomicRefSetPublication`, `NoDanglingCommittedObject`, `NoUnauthorizedScopeTransition`, `NoUnsealedDurabilityClaim`, `NoCrossEpochReplay`, `NoRecoveryToCanonicalEscalation`, `NoReachableObjectDeletion`, `NoTombstoneResurrection`, `NoApprovalReuseAcrossRevision`, `NoDuplicateRecoverySigner`, `NoNonceReuse`, and `PreserveAllImportedRecoveryHeads` (exhaustively model-checked on `N=4, K=2` dual-island state space before scaling!).
+5. **No Silent Durability Bypass**: Binary grep + `strace` asserts `0` occurrences of `HFS_DEFER_FILE_DURABILITY`, `HFS_ALLOW_FILE_DEVICE`, `::system(`, `popen(`, and `fdatasync >= 1` per durable commit boundary.
+6. **Honest Benchmark Separation (`GIT-015`, `MESH-015`)**: Monorepo benchmarks MUST separate cold vs warm caches, native FUSE vs Git protocol serialization, O(1) descriptor creation vs `Ω(N)` full enumeration, logical vs physical bytes, metadata RAM vs total disk, and `COMMITTED` vs `SOVEREIGN_SEALED` latency.
+
+---
+
+## 3. Normative Agent-Harness & Monorepo CLI / FUSE Contract (`PLT-012`, `PLT-016`, `VER-006/007`, `GIT-014`)
+
+### 3.1 Canonical `hfs --json` Schema (`hfs.cli.v2`)
+Every subcommand (`status`, `explain`, `disk`, `policy`, `version *`, `snapshot *`, `workspace *`, `repo *`, `mr *`, `recovery *`, `git serve --stdio`, `backup`, `restore`, `recover-quorum`, `upgrade`, `security *`, `migrate-v01-to-v2`) supports `--json` returning:
 ```json
 {
-  "schema_version": "hfs.cli.v2",
-  "command": "version.fork",
+  "schema": "hfs.cli.v2",
+  "command": "repo.commit | workspace.fork | mr.create | recovery.fork | version.rollback | ...",
   "ok": true,
-  "exit_code": 0,
-  "error_code": "",
-  "cluster_uuid": "0194b8c2-...",
-  "cluster_epoch": 7,
-  "raft_index": 419284,
-  "data": {}
+  "error_code": null,
+  "cluster_epoch": 42,
+  "authority_scope": "CANONICAL | RECOVERY_FORK_ONLY",
+  "raft_index": 120491,
+  "elapsed_ms": 3.4,
+  "result": {}
 }
 ```
-Fixed process exit codes: `0` success, `2` CLI/validation error, `3` optimistic CAS/`ESTALE`/`EAGAIN` retryable conflict, `4` authn/authz/permission denied, `5` quorum/service unavailable, `77` unqualified test environment.
+Fixed exit codes: `0` ok, `2` invalid args/schema, `3` CAS/conflict (`EAGAIN`/stale `expected_head`), `4` auth/permission (`EACCES`/`EPERM`), `5` transient/overloaded (`ServiceErrc::overloaded`), `77` unqualified test env.
 
-### 3.2 Collision-Free `.hfs/` Virtual Inodes (`VER-006`)
-- Persisted namespace inodes occupy `bit 63 == 0` (`1 .. 2^63 - 1`).
-- Virtual read-only `.hfs/` entries occupy `bit 63 == 1`:
-  `virtual_ino = (BLAKE3("HFS-VINO-v2\0" || parent_ino || kind_tag || version_id_or_name)[0..7]) | (1ULL << 63)`
-  backed by a bounded per-mount collision table so virtual historical views can never alias live inodes in kernel `InodeCache`.
+### 3.2 Full 64-Bit Inode Partition & `.hfs/` Virtual Tree (`VER-001`, `VER-006`, `VER-011`, `GIT-014`)
+- **Canonical real / backing inodes (`00:...`)**: `1 <= ino < 2^62` (strictly frozen before first v2.0 allocation!).
+- **Injective read-only overlay exposed inodes (`01:slot:20:lower_id:42`)**: `2^62 <= ino < 2^63` (`0%` collision, zero Raft writes on `lookup`/`stat`/`readdir`; preserved unchanged across copy-up!).
+- **Reserved `.hfs/` virtual inodes (`1:kind:3:hash60`)**: `2^63 <= ino < 2^64` (omitted from ordinary `readdir()`; reachable via explicit `lookup(".hfs")`; strictly read-only `EROFS` on writes):
+  - `kind=0` `.hfs/` root, `kind=1` `versions/<file>`, `kind=2` historical `VersionRecord` file, `kind=3` `deleted/<file>@<seq>`, `kind=4` `snapshots/<snap>`, `kind=5` `tags/<tag>` & `branches/<branch>`, **`kind=6` `.hfs/repository/{refs,commits,merge-requests,checks,artifacts,recovery}`** (Wave-6 Monorepo/Recovery read-only projection).
+  - Virtual-tree lookups register an `OpenVersionPin` / `open_pins` lease on `open()` and release on `release()` or session tombstone.
 
-### 3.3 Deterministic 32-Way SWE-Bench / Coding-Agent Rollout Protocol (`VER-006`, `VER-007`)
-1. **Setup**: Mount `/hfs`; populate one shared immutable Git mirror (`/hfs/mirrors/repo.git`), one shared build/compiler cache (`/hfs/cache/ccache`), and one 100,000-file checked-out workspace (`/hfs/workspaces/base`), then run `hfs version checkpoint /hfs/workspaces/base --tag pre-run --json`.
-2. **Parallel Fan-Out**: Spawn 32 concurrent agents running `hfs version fork /hfs/workspaces/base@pre-run /hfs/workspaces/agent-{01..32} --json` (`< 5 ms` per fork, `<= 512 B` Raft command, `< 1 MiB` extra raw quota).
-3. **Isolated Rollout & Sub-10ms Rollback**: Each agent edits files and runs tests independently; failed trajectories execute `hfs version restore /hfs/workspaces/agent-k --to pre-run --apply --json` (`< 10 ms`, `0` data bytes copied, failed trajectory preserved under `parent_version_id` for post-mortem diffing).
-4. **Merkle Diff & Atomic Promotion**: Orchestrator inspects `hfs version diff /hfs/workspaces/base@pre-run /hfs/workspaces/agent-win --extents-only --json` (`O(changed * log N)`), then atomically promotes the winning branch via CAS `hfs version branch move /hfs/workspaces/base main --expected-old <vid> --to <win_vid> --json`.
+### 3.3 Concrete 32-Agent & 10M-File Monorepo Rollout Protocol (`VER-007`, `GIT-015`)
+1. Seed a 100k-file (and Wave-6 10M-file) monorepo + shared `ccache` build cache inside HarnessFS.
+2. Execute 32 concurrent `hfs workspace fork` / `cow_fork_tree` calls -> assert p99 `< 5 ms` (100k) / `<= 20 ms` (10M), Raft command `<= 512 B`, `0` copied payload bytes, and **`0` per-entry Raft mutations during cold `find`/`stat`**.
+3. Run 32 parallel isolated patch + compile + test rollouts; commit passing patches via atomic `hfs repo commit --scope ...` -> `hfs mr create` -> Merge Train; roll back failed agents via `hfs version rollback` / workspace reset (`< 10 ms`, preserving failed lineage).
+4. Compute `O(changed * log F * d)` `HFDT`/`HFMB` JSON Merkle diff (`0` unchanged data bytes read), verify stock `git clone --filter=blob:none` & `git fsck`, and confirm zero cross-sandbox leakage.
 
 ---
 
-## 4. Community `v2.0` -> Enterprise `HFS-E-0001` Promotion Capsule Contract (`M-050`, `VER-007`)
+## 4. Community v2.0 -> Enterprise `HFS-E-0001` Promotion Capsule & Wave-6 Edition Governance (`M-050`, `M-055`, `M-060`)
 
-To keep the sealed 67-item `Docs/HarnessFS_Enterprise_Blueprint.md` cleanly promotable (`HFS-E-0001` import + `HFS-E-0013` WORM retention) with zero Community regression:
-
-1. **Signed Promotion Capsule (`Artifacts/releases/community-v2.0/promotion_capsule.yaml` + `.sig`)**:
-   - `schema_version: harnessfs.community_promotion_capsule.v2`
-   - `final_master_gate_id: M-050` (bridging legacy `HFS-C-0060`)
-   - `core_sha` (exact git commit SHA), `blueprint_structural_digest`, `accepted_checklist_state_digest`, `validation_registry_sha256`
-   - `required_format_features: "0x000000000000000f"`, `validated_storage_node_range: [2, 4]`
-   - `deb_sha256`, `binary_sbom_sha256`, `public_export_clean_rebuild_receipt_sha256`
-   - `tier_receipts`: `{T0_sha256, T1_sha256, T2_sha256}` (all passing, zero exit-`77`)
-   - `community_drain_absence_report_sha256` + exact 5-tuple CAS specification for `Artifacts/execution/blueprint_state.yaml` and `Artifacts/evidence/community_phase_handoff/promotion_cas_result.yaml`
+1. **Immutable Community v2.0 Promotion Capsule (`M-050`, UNCHANGED by Wave 6!)**:
+   - `capsule_schema: "harnessfs.community_promotion_capsule.v2"`, `final_master_gate_id: "M-050"`, `required_format_features: "0x000000000000000f"`, `validated_storage_node_range: [2, 4]`, Ed25519 signature over `git_commit`, `git_tree`, `blueprint_structural_digest`, `final_loc_reconciliation_digest`, `deb_sha256`, `binary_sbom_sha256`, `tier_receipts {T0, T1, T2}` (zero exit-`77`), and 5-tuple CAS for `Artifacts/execution/blueprint_state.yaml`.
 2. **`HFS-E-0013` WORM/Compliance Dry-Run Gate (`VER-007`)**:
-   - Registers a signed test C11 ABI v2 retention hook (`PLT-004`) asserting: (a) WORM legal-hold policies block `prune_versions` without mutating `'HFVR'` v2 or `'HFMB'` v2 formats, (b) disabling/unloading the hook restores byte-identical Community behavior, and (c) expired/missing Enterprise entitlement NEVER blocks reading, scrubbing, repairing, or backing up existing data (`Docs/HarnessFS_Enterprise_Blueprint.md:917`).
+   - Signed C11 ABI v2 retention hook (`PLT-004`) asserting WORM legal-hold blocks `prune_versions` without mutating `'HFVR'` v2 / `'HFMB'` v2, disabling hook restores byte-identical Community behavior, and expired entitlement NEVER blocks read/scrub/repair/backup.
+3. **Wave-6 Successor Admission & Edition Law (`M-055`, `M-060`)**:
+   - `M-055` verifies the accepted immutable `M-050` capsule BEFORE admitting any Wave-6 item.
+   - Community retains `2..4` storage nodes (`K=2, N=4` fits Community size under explicit feature opt-in); **`mesh` (`K >= 3, N = 2^K >= 8`)** is governed as an explicit opt-in research/qualification profile (or admitted under Enterprise `5..N_validated` via `edition::admission` without abusing metadata-witness loopholes!).

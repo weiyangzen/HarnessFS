@@ -1,12 +1,12 @@
 {
   "schema_version": "b3ehive-blueprint-stack/v1",
-  "stack_id": "harnessfs-v2-refactor",
+  "stack_id": "harnessfs-v21-monorepo-mesh-refactor",
   "owned_paths_policy": "dag_ordered",
   "budget_enforcement": "empirical",
   "min_loc_per_learn_file": 60,
   "default_budget_loc_cap": 5000,
   "max_owned_prefixes_per_item": 8,
-  "layers": ["L0", "L1", "L2", "L3", "L4", "L5"],
+  "layers": ["L0", "L1", "L2", "L3", "L4", "L5", "L6"],
   "blueprints": [
     {
       "blueprint_id": "top",
@@ -49,6 +49,20 @@
       "path": "Docs/refactor/05_File_Version_Control_Blueprint.md",
       "gantt": "Docs/refactor/05_File_Version_Control_Gantt.md",
       "stable_id_pattern": "^VER-\\d{3}$"
+    },
+    {
+      "blueprint_id": "git",
+      "role": "leaf",
+      "path": "Docs/refactor/06_Monorepo_GitLab_Blueprint.md",
+      "gantt": "Docs/refactor/06_Monorepo_GitLab_Gantt.md",
+      "stable_id_pattern": "^GIT-\\d{3}$"
+    },
+    {
+      "blueprint_id": "mesh",
+      "role": "leaf",
+      "path": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Blueprint.md",
+      "gantt": "Docs/refactor/07_Decentralized_Hypercube_Consensus_Gantt.md",
+      "stable_id_pattern": "^MESH-\\d{3}$"
     }
   ],
   "mandatory_leaf_deps": [
@@ -64,15 +78,20 @@
     "cluster-core-types",
     "platform-di-ports",
     "hfsd-binary-composition",
-    "unified-operator-cli"
+    "unified-operator-cli",
+    "certified-root-txn",
+    "authority-scopes"
   ],
   "boundaries": {
     "platform_root": "src/platform",
+    "code_extensions": [".c", ".cc", ".cpp", ".h", ".hpp", ".rs", ".py", ".cmake"],
     "leaf_roots": {
       "ha": "src/raft",
       "perf": "src/codec",
       "sec": "src/security",
-      "ver": "src/versioning"
+      "ver": "src/versioning",
+      "git": "src/git",
+      "mesh": "src/mesh"
     }
   }
 }

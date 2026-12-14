@@ -1,9 +1,9 @@
 # 05_File_Version_Control — Read-Only Gantt Projection
 
-> **READ-ONLY PROJECTION** generated from `Docs/refactor/05_File_Version_Control_Blueprint.md` (`blueprint_id: ver`, `sha256: 71dd390f21230d7b`).
+> **READ-ONLY PROJECTION** generated from `Docs/refactor/05_File_Version_Control_Blueprint.md` (`blueprint_id: ver`, `sha256: f13b09f755b745d8`).
 > Do not edit manually or parse back as authority (b3ehive Law 1).
 
-- Items: **8** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **8** | Total Est LOC: **24,650**
+- Items: **11** | Accepted `[x]`: **0** | Submitted `[_]`: **0** | Open `[ ]`: **11** | Total Est LOC: **34,100**
 
 | Layer | Mark | ID | Title | Est / Budget | Depends On | Oracle |
 |:---:|:---:|:---:|---|:---:|---|---|
@@ -15,6 +15,9 @@
 | `L3` | `[ ]` | `VER-005` | Inode & Version-Aware Quota Accounting, Shared-Extent Delta Charging & Strict Repair-Reserve Protection | `3,100 / loc<4200` | `[VER-001, VER-003, VER-004, plt#PLT-002, plt#PLT-011]` | `verify/gates/VER-005.sh` |
 | `L4` | `[ ]` | `VER-006` | Bit-63 Collision-Free `.hfs/` FUSE Shadow Tree & `FICLONE`/`copy_file_range` Zero-Copy Hook | `2,600 / loc<3800` | `[VER-001, VER-002, VER-003, VER-004, VER-005, VER-008, plt#PLT-006, plt#PLT-011]` | `verify/gates/VER-006.sh` |
 | `L5` | `[ ]` | `VER-007` | Live 32-Agent SWE-Bench Rollout, Rust Model Trace Conformance, Versioned DR/Upgrade & `HFS-E-0001`/`HFS-E-0013` Promotion Gate | `2,700 / loc<3800` | `[VER-003, VER-004, VER-005, VER-006, plt#PLT-004, plt#PLT-005, plt#PLT-009, plt#PLT-012]` | `verify/gates/VER-007.sh` |
+| `L6` | `[ ]` | `VER-009` | Wave-6 Atomic `CertifiedRootTxnV2` Engine & 9-CF Typed Binary Prefix Projections (`0x40..0x48`) | `3,350 / loc<4700` | `[plt#PLT-000, plt#PLT-013, VER-001, VER-005]` | `verify/gates/VER-009.sh` |
+| `L6` | `[ ]` | `VER-010` | Wave-6 `HFGP` v2.1 (+128 B) Typed-Root Anti-Resurrection GC, Cross-Scope Protection & Deduplicated Repository Quota | `3,100 / loc<4500` | `[plt#PLT-000, plt#PLT-013, VER-004, VER-005, VER-009]` | `verify/gates/VER-010.sh` |
+| `L6` | `[ ]` | `VER-011` | Wave-6 Repository Lower-Tree `01:20:42` Identity Resolver, `RepositoryWorkspaceV2` & `.hfs/repository/` Virtual Views | `3,000 / loc<4400` | `[plt#PLT-000, plt#PLT-013, VER-003, VER-006, VER-009]` | `verify/gates/VER-011.sh` |
 
 ```mermaid
 flowchart LR
@@ -26,6 +29,9 @@ flowchart LR
     VER_005["VER-005 [ ]"]
     VER_006["VER-006 [ ]"]
     VER_007["VER-007 [ ]"]
+    VER_009["VER-009 [ ]"]
+    VER_010["VER-010 [ ]"]
+    VER_011["VER-011 [ ]"]
     VER_001 --> VER_008
     VER_001 --> VER_002
     VER_001 --> VER_003
@@ -45,4 +51,12 @@ flowchart LR
     VER_004 --> VER_007
     VER_005 --> VER_007
     VER_006 --> VER_007
+    VER_001 --> VER_009
+    VER_005 --> VER_009
+    VER_004 --> VER_010
+    VER_005 --> VER_010
+    VER_009 --> VER_010
+    VER_003 --> VER_011
+    VER_006 --> VER_011
+    VER_009 --> VER_011
 ```
