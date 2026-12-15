@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME session
     TYPE STATIC_LIBRARY
     SOURCES session.cc
+    MODULE_DEPENDENCIES crypto wal platform_ports
   )
   target_include_directories(
     hfs_session

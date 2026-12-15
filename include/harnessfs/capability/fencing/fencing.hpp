@@ -1,11 +1,14 @@
 #pragma once
 
 #include "harnessfs/capability/token/token.hpp"
+#include "harnessfs/platform/ports/raft_log_port.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -50,6 +53,7 @@ enum class Errc : std::uint8_t {
   lease_expired,
   counter_exhausted,
   corrupt_checkpoint,
+  io_error,
 };
 
 struct Status {
@@ -90,19 +94,18 @@ struct Configuration {
   std::uint32_t voter_count{};
   std::uint64_t configuration_epoch{};
   std::uint64_t maximum_callback_silence_seconds{};
+  platform::ports::AuthorityScope scope{};
 };
 
-// A CommitProof represents the already-committed Raft entry enclosing a
-// transition. It is deliberately not a network vote collector. Callers pass a
-// proof only after durable majority commitment; this component additionally
-// rejects minority counts, configuration drift, stale terms, and reused log
-// indexes.
+// A CommitProof is authenticated against RaftLogPort::QuorumProver before
+// any session or write-epoch authority is granted.
 struct CommitProof {
   session::Term term{};
   session::CommitIndex index{};
   std::uint64_t configuration_epoch{};
   std::uint32_t voter_count{};
   std::uint32_t acknowledgements{};
+  std::uint64_t lease_deadline_boottime_ns{};
 };
 
 struct Lease {
@@ -144,7 +147,9 @@ class Authority final {
  public:
   [[nodiscard]] static Result<Authority> create(
       Configuration configuration, token::Verifier verifier,
-      std::uint64_t initial_time_unix_seconds = 0);
+      const platform::ports::QuorumProver* prover,
+      std::uint64_t initial_time_unix_seconds = 0,
+      std::function<std::uint64_t()> boottime_clock_ns = {});
 
   [[nodiscard]] const Configuration& configuration() const noexcept;
   [[nodiscard]] session::Term term() const noexcept;
@@ -197,9 +202,13 @@ class Authority final {
   // and requires a newer committed session and epoch before granting access.
   [[nodiscard]] std::vector<std::byte> checkpoint() const;
   [[nodiscard]] static Result<Authority> restore(
-      std::span<const std::byte> checkpoint, token::Verifier verifier);
+      std::span<const std::byte> checkpoint, token::Verifier verifier,
+      const platform::ports::QuorumProver* prover,
+      std::function<std::uint64_t()> boottime_clock_ns = {});
 
  private:
+  friend class WalFencingStore;
+
   struct SessionRecord {
     session::SessionToken token;
     std::uint64_t expires_at{};
@@ -220,6 +229,8 @@ class Authority final {
 
   Configuration configuration_;
   token::Verifier verifier_;
+  const platform::ports::QuorumProver* prover_{nullptr};
+  std::function<std::uint64_t()> boottime_clock_ns_{};
   session::Term term_{};
   session::CommitIndex last_commit_index_{};
   std::uint64_t now_{};
@@ -228,6 +239,7 @@ class Authority final {
   std::map<session::ClientId, CallbackRecord> callbacks_;
   std::map<token::ObjectId, LeaseRecord> leases_;
 
+  [[nodiscard]] platform::ports::AuthorityScope effective_scope() const noexcept;
   [[nodiscard]] Status validate_proof(const CommitProof& proof) const;
   void accept_proof(const CommitProof& proof);
   [[nodiscard]] Status require_session(
@@ -235,6 +247,47 @@ class Authority final {
   [[nodiscard]] Status require_callback(
       session::SessionToken session) const;
   void fence_session(session::ClientId client);
+};
+
+// Crash-safe WAL + CheckpointStore + DualSlotSuperblock wrapper for
+// fencing::Authority durability across daemon restarts.
+class WalFencingStore final {
+ public:
+  [[nodiscard]] static Result<std::unique_ptr<WalFencingStore>> open(
+      const std::filesystem::path& dir, Configuration configuration,
+      token::Verifier verifier, const platform::ports::QuorumProver* prover,
+      std::uint64_t initial_time_unix_seconds = 0,
+      std::function<std::uint64_t()> boottime_clock_ns = {});
+
+  ~WalFencingStore();
+  WalFencingStore(const WalFencingStore&) = delete;
+  WalFencingStore& operator=(const WalFencingStore&) = delete;
+  WalFencingStore(WalFencingStore&&) noexcept;
+  WalFencingStore& operator=(WalFencingStore&&) noexcept;
+
+  [[nodiscard]] const Authority& authority() const noexcept;
+  [[nodiscard]] Authority& mutable_authority() noexcept;
+
+  [[nodiscard]] Status commit_barrier(const CommitProof& proof);
+  [[nodiscard]] Status commit_session(session::SessionToken session,
+                                      std::uint64_t expires_at_unix_seconds,
+                                      const CommitProof& proof);
+  [[nodiscard]] Status renew_session(session::SessionToken session,
+                                     std::uint64_t expires_at_unix_seconds,
+                                     const CommitProof& proof);
+  [[nodiscard]] Result<Lease> commit_lease(
+      session::SessionToken session, token::ObjectId object,
+      std::uint64_t expires_at_unix_seconds, const CommitProof& proof);
+  [[nodiscard]] Status commit_release(const Lease& lease,
+                                      const CommitProof& proof);
+  [[nodiscard]] Status advance_time(std::uint64_t now_unix_seconds);
+  [[nodiscard]] Status checkpoint_and_compact();
+  [[nodiscard]] Status close() noexcept;
+
+ private:
+  struct Impl;
+  explicit WalFencingStore(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace harnessfs::capability::fencing

@@ -4,8 +4,10 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <utility>
@@ -62,6 +64,8 @@ enum class Errc {
   request_too_large,
   result_too_large,
   corrupt_checkpoint,
+  crypto_failure,
+  io_error,
 };
 
 struct Status {
@@ -165,9 +169,9 @@ class StateMachine {
                                            FenceReason reason,
                                            CommitIndex commit_index);
 
-  // Deduplication deliberately precedes current-term and tombstone checks.
-  // Thus a reply lost before an election/fence is replayable, while a new
-  // request made with the same stale authority is rejected.
+  // Liveness, fencing, and term monotonicity are enforced BEFORE consulting
+  // the idempotency cache: a tombstoned, expired, or stale-term session
+  // replaying a cached sequence fails closed (session_fenced / stale_term).
   [[nodiscard]] Result<Reply> apply(const Request& request,
                                     CommitIndex commit_index,
                                     const MutationExecutor& execute);
@@ -189,6 +193,8 @@ class StateMachine {
       std::span<const std::byte> checkpoint);
 
  private:
+  friend class WalSessionStore;
+
   struct StoredResult {
     Bytes mutation;
     CommitIndex commit_index{};
@@ -217,6 +223,56 @@ class StateMachine {
   [[nodiscard]] Status validate_expiry(std::uint64_t expires_at) const;
   [[nodiscard]] Status require_active(SessionToken token) const;
   void fence_internal(SessionRecord& session, FenceReason reason);
+  [[nodiscard]] Result<SessionToken> open_session_with_epoch(
+      ClientId client, std::uint64_t expires_at, CommitIndex commit_index,
+      std::uint64_t fencing_epoch);
+  [[nodiscard]] Status apply_recorded_result(
+      const Request& request, CommitIndex commit_index, Errc outcome,
+      Bytes result);
+};
+
+// Crash-safe WAL + CheckpointStore + DualSlotSuperblock wrapper for
+// StateMachine durability across daemon restarts.
+class WalSessionStore final {
+ public:
+  [[nodiscard]] static Result<std::unique_ptr<WalSessionStore>> open(
+      const std::filesystem::path& dir, Configuration configuration,
+      Term initial_term, std::uint64_t initial_time = 0);
+
+  ~WalSessionStore();
+  WalSessionStore(const WalSessionStore&) = delete;
+  WalSessionStore& operator=(const WalSessionStore&) = delete;
+  WalSessionStore(WalSessionStore&&) noexcept;
+  WalSessionStore& operator=(WalSessionStore&&) noexcept;
+
+  [[nodiscard]] const StateMachine& state() const noexcept;
+
+  [[nodiscard]] Result<SessionToken> open_session(
+      ClientId client, std::uint64_t expires_at, CommitIndex commit_index);
+  [[nodiscard]] Status renew_session(SessionToken token,
+                                     std::uint64_t expires_at,
+                                     CommitIndex commit_index);
+  [[nodiscard]] Status advance_term(Term proposed, CommitIndex commit_index);
+  [[nodiscard]] Result<std::vector<SessionToken>> advance_time(
+      std::uint64_t proposed, CommitIndex commit_index);
+  [[nodiscard]] Result<bool> fence_session(SessionToken token,
+                                           FenceReason reason,
+                                           CommitIndex commit_index);
+  [[nodiscard]] Result<Reply> apply(
+      const Request& request, CommitIndex commit_index,
+      const StateMachine::MutationExecutor& execute);
+  [[nodiscard]] Result<bool> acknowledge(SessionToken token,
+                                         std::uint64_t proposed_floor,
+                                         CommitIndex commit_index);
+  [[nodiscard]] Result<std::size_t> compact_acked(
+      SessionToken token, CommitIndex commit_index);
+  [[nodiscard]] Status checkpoint_and_compact();
+  [[nodiscard]] Status close() noexcept;
+
+ private:
+  struct Impl;
+  explicit WalSessionStore(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace harnessfs::session

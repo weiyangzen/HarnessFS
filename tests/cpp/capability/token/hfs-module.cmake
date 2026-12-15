@@ -2,7 +2,7 @@ hfs_add_cpp_module(
   NAME capability_token_contract
   TYPE TEST
   SOURCES token_contract_test.cc
-  MODULE_DEPENDENCIES capability_token
+  MODULE_DEPENDENCIES capability_token crypto wal platform_ports security_ca
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)

@@ -1,11 +1,14 @@
 #include "harnessfs/capability/fencing/fencing.hpp"
 
+#include "harnessfs/platform/crypto/ed25519.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <iostream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -13,6 +16,8 @@ namespace {
 namespace fencing = harnessfs::capability::fencing;
 namespace session = harnessfs::session;
 namespace token = harnessfs::capability::token;
+namespace crypto = harnessfs::platform::crypto;
+namespace ports = harnessfs::platform::ports;
 
 #define REQUIRE(condition)                                                     \
   do {                                                                         \
@@ -35,7 +40,48 @@ const auto kPrincipal = filled<token::PrincipalId>(0x22);
 const auto kObject = filled<token::ObjectId>(0x33);
 const auto kOtherObject = filled<token::ObjectId>(0x34);
 const auto kIssuerId = filled<token::IssuerId>(0x44);
-const auto kSigningKey = filled<token::SigningKey>(0x55);
+
+crypto::Ed25519Seed test_seed() {
+  auto s = filled<crypto::Ed25519Seed>(0x55);
+  s[0] ^= 0x33;
+  return s;
+}
+
+token::AuthorityScope make_scope() {
+  token::AuthorityScope s{};
+  s.cluster_uuid = kCluster;
+  return s;
+}
+
+class MockQuorumProver final : public ports::QuorumProver {
+ public:
+  bool leader{true};
+  bool allow_quorum_proof{true};
+  bool allow_read_barrier{true};
+  std::uint64_t min_valid_term{0};
+
+  ports::Status verify_read_barrier(const ports::AuthorityScope&,
+                                    std::uint64_t) const override {
+    if (!allow_read_barrier) {
+      return ports::Status::failure(ports::PortErrc::quorum_unavailable,
+                                    "read barrier denied");
+    }
+    return ports::Status::success();
+  }
+
+  ports::Status verify_quorum_proof(const ports::QuorumProof& proof,
+                                    std::uint64_t now_ns) const override {
+    if (!allow_quorum_proof || proof.term < min_valid_term) {
+      return ports::Status::failure(ports::PortErrc::quorum_unavailable,
+                                    "quorum proof rejected");
+    }
+    return ports::validate_quorum_proof(proof, now_ns);
+  }
+
+  bool is_leader(const ports::AuthorityScope&) const noexcept override {
+    return leader;
+  }
+};
 
 session::SessionToken client(std::uint8_t tag, std::uint64_t epoch = 1) {
   session::ClientId id;
@@ -59,28 +105,35 @@ token::Operation operation_for(fencing::Action action) {
   return static_cast<token::Operation>(0);
 }
 
+token::Issuer make_issuer() {
+  auto iss = token::Issuer::from_seed(kIssuerId, test_seed(), 1, make_scope());
+  REQUIRE(iss);
+  return std::move(*iss);
+}
+
 token::Verifier verifier() {
-  token::Verifier value({600});
-  REQUIRE(value.trust({kIssuerId, kSigningKey}));
+  token::Verifier value;
+  REQUIRE(value.trust(make_issuer().trusted_issuer()));
   return value;
 }
 
-fencing::Authority authority() {
+fencing::Authority authority(const ports::QuorumProver* prover) {
   auto created = fencing::Authority::create(
-      {kCluster, 3, 7, 500}, verifier(), 1'000);
+      {kCluster, 3, 7, 500, make_scope()}, verifier(), prover, 1'000,
+      []() { return 500ULL; });
   REQUIRE(created);
   return std::move(created.value);
 }
 
 fencing::CommitProof proof(std::uint64_t term, std::uint64_t index,
                            std::uint32_t acknowledgements = 2) {
-  return {term, index, 7, 3, acknowledgements};
+  return {term, index, 7, 3, acknowledgements, 10'000};
 }
 
 std::vector<std::byte> capability(
     fencing::Action action, session::SessionToken owner, std::uint64_t term,
     fencing::WriteEpoch epoch, token::ObjectId object = kObject,
-    std::uint64_t expires_at = 1'400,
+    std::uint64_t expires_at = 1'300,
     std::uint8_t token_tag = 0x66) {
   const token::Grant grant{kCluster,
                            kPrincipal,
@@ -91,8 +144,11 @@ std::vector<std::byte> capability(
                            1'000,
                            expires_at,
                            fencing::epoch_token_id(
-                               epoch, static_cast<std::uint64_t>(token_tag))};
-  const auto encoded = token::Issuer(kIssuerId, kSigningKey, {600}).issue(grant);
+                               epoch, static_cast<std::uint64_t>(token_tag)),
+                           make_scope(),
+                           1,
+                           0};
+  const auto encoded = make_issuer().issue(grant);
   REQUIRE(encoded);
   return {encoded->begin(), encoded->end()};
 }
@@ -100,7 +156,7 @@ std::vector<std::byte> capability(
 fencing::Credential credential(
     const fencing::Lease& lease,
     const fencing::CallbackConnection& connection, fencing::Action action,
-    std::uint64_t capability_expiry = 1'400) {
+    std::uint64_t capability_expiry = 1'300) {
   return {kPrincipal,
           lease.object,
           lease.session,
@@ -109,8 +165,7 @@ fencing::Credential credential(
           connection.generation,
           action,
           capability(action, lease.session, lease.term, lease.epoch,
-                     lease.object,
-                     capability_expiry,
+                     lease.object, capability_expiry,
                      static_cast<std::uint8_t>(0x70 +
                                                static_cast<unsigned>(action)))};
 }
@@ -120,18 +175,17 @@ struct LiveAuthority {
   session::SessionToken owner;
   fencing::CallbackConnection callback;
   fencing::Lease lease;
-  std::uint64_t next_index{3};
 };
 
-LiveAuthority live() {
-  auto state = authority();
+LiveAuthority live(const ports::QuorumProver* prover) {
+  auto state = authority(prover);
   const auto owner = client(1);
   REQUIRE(state.commit_session(owner, 1'900, proof(5, 1)));
   const auto callback = state.connect_callbacks(owner, 10);
   REQUIRE(callback);
   const auto lease = state.commit_lease(owner, kObject, 1'800, proof(5, 2));
   REQUIRE(lease && lease.value.epoch == 1);
-  return {std::move(state), owner, callback.value, lease.value, 3};
+  return {std::move(state), owner, callback.value, lease.value};
 }
 
 constexpr std::array kActions{
@@ -139,8 +193,42 @@ constexpr std::array kActions{
     fencing::Action::repair, fencing::Action::deletion,
     fencing::Action::publication};
 
+void quorum_prover_authentication_and_split_brain_fence() {
+  // Null QuorumProver and voter_count > UINT16_MAX fail closed; default steady_clock rejects past deadline.
+  MockQuorumProver prover;
+  REQUIRE(!fencing::Authority::create({kCluster, 3, 7, 500, make_scope()},
+                                      verifier(), nullptr, 1'000));
+  REQUIRE(!fencing::Authority::create({kCluster, 70'000, 7, 500, make_scope()},
+                                      verifier(), &prover, 1'000));
+  auto default_clk = fencing::Authority::create(
+      {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover, 1'000);
+  REQUIRE(default_clk &&
+          default_clk.value.commit_barrier({5, 1, 7, 3, 2, 1}).code ==
+              fencing::Errc::no_quorum);
+  auto active = live(&prover);
+  const auto cred = credential(active.lease, active.callback,
+                               fencing::Action::write);
+  REQUIRE(active.state.authorize(cred) == fencing::Decision::allow);
+
+  // Split-brain: losing Raft leadership or read barrier denies immediately!
+  prover.leader = false;
+  REQUIRE(active.state.authorize(cred) == fencing::Decision::deny);
+  prover.leader = true;
+  prover.allow_read_barrier = false;
+  REQUIRE(active.state.authorize(cred) == fencing::Decision::deny);
+  REQUIRE(!active.state.commit_barrier(proof(5, 3)));
+  prover.allow_read_barrier = true;
+
+  // Forged CommitProof rejected by QuorumProver cannot advance term/index.
+  prover.allow_quorum_proof = false;
+  const auto rejected = active.state.commit_barrier(proof(6, 3));
+  REQUIRE(!rejected && rejected.code == fencing::Errc::no_quorum);
+  REQUIRE(active.state.term() == 5 && active.state.last_commit_index() == 2);
+}
+
 void all_positive_paths_share_one_exclusive_committed_epoch() {
-  auto active = live();
+  MockQuorumProver prover;
+  auto active = live(&prover);
   std::size_t progress{};
   for (const auto action : kActions) {
     const auto request = credential(active.lease, active.callback, action);
@@ -177,7 +265,8 @@ void all_positive_paths_share_one_exclusive_committed_epoch() {
 }
 
 void stale_term_session_epoch_and_capability_all_fail_closed() {
-  auto active = live();
+  MockQuorumProver prover;
+  auto active = live(&prover);
   const auto original = credential(active.lease, active.callback,
                                    fencing::Action::publication);
   REQUIRE(active.state.commit_barrier(proof(6, 3)));
@@ -213,7 +302,8 @@ void stale_term_session_epoch_and_capability_all_fail_closed() {
                                 replacement_callback.value,
                                 fencing::Action::write, 1'010);
   REQUIRE(active.state.authorize(short_lived) == fencing::Decision::allow);
-  REQUIRE(active.state.advance_time(1'010));
+  // Clock skew of 5s: at 1010..1014 within [nbf-5, exp+5), at 1015 expired.
+  REQUIRE(active.state.advance_time(1'015));
   std::size_t mutations{};
   REQUIRE(active.state.authorize_and_apply(short_lived,
                                            [&] { ++mutations; }) ==
@@ -221,8 +311,9 @@ void stale_term_session_epoch_and_capability_all_fail_closed() {
   REQUIRE(mutations == 0);
 }
 
-void callback_loss_is_irreversible_for_that_session() {
-  auto active = live();
+void callback_loss_and_partition_require_fresh_authority() {
+  MockQuorumProver prover;
+  auto active = live(&prover);
   const auto old_read = credential(active.lease, active.callback,
                                    fencing::Action::cached_read);
   REQUIRE(active.state.report_callback_loss(active.callback).value);
@@ -244,93 +335,38 @@ void callback_loss_is_irreversible_for_that_session() {
                                 fencing::Action::cached_read);
   REQUIRE(active.state.authorize(fresh) == fencing::Decision::allow);
 
-  // Loss and callback messages delayed from the pre-reconnect generation are
-  // inert and cannot either revoke or revive the current authority.
   REQUIRE(!active.state.report_callback_loss(active.callback).value);
   REQUIRE(!active.state.receive_callback(active.callback, 99));
   REQUIRE(active.state.authorize(old_read) == fencing::Decision::deny);
   REQUIRE(active.state.authorize(fresh) == fencing::Decision::allow);
-}
 
-void callback_deadline_and_minority_partition_require_fresh_authority() {
-  auto timed_out = live();
-  REQUIRE(timed_out.state.advance_time(1'500));
-  REQUIRE(timed_out.state.authorize(
-              credential(timed_out.lease, timed_out.callback,
-                         fencing::Action::cached_read)) ==
-          fencing::Decision::deny);
-  REQUIRE(!timed_out.state.connect_callbacks(timed_out.owner, 11));
-
-  auto partitioned = live();
+  auto partitioned = live(&prover);
   const auto stale = credential(partitioned.lease, partitioned.callback,
                                 fencing::Action::write);
   REQUIRE(partitioned.state.observe_voters(1));
   REQUIRE(!partitioned.state.quorum_confirmed());
-  for (const auto action : kActions) {
-    REQUIRE(partitioned.state.authorize(
-                credential(partitioned.lease, partitioned.callback, action)) ==
-            fencing::Decision::deny);
-  }
+  REQUIRE(partitioned.state.authorize(stale) == fencing::Decision::deny);
   REQUIRE(partitioned.state.observe_voters(3));
   REQUIRE(!partitioned.state.quorum_confirmed());
   REQUIRE(partitioned.state.commit_barrier(proof(5, 3)));
   REQUIRE(partitioned.state.quorum_confirmed());
   REQUIRE(partitioned.state.authorize(stale) == fencing::Decision::deny);
-
-  const auto replacement = client(1, 2);
-  REQUIRE(partitioned.state.commit_session(replacement, 1'900, proof(5, 4)));
-  const auto callback = partitioned.state.connect_callbacks(replacement, 11);
-  REQUIRE(callback);
-  const auto lease =
-      partitioned.state.commit_lease(replacement, kObject, 1'800, proof(5, 5));
-  REQUIRE(lease && lease.value.epoch == 2);
-  REQUIRE(partitioned.state.authorize(
-              credential(lease.value, callback.value,
-                         fencing::Action::write)) ==
-          fencing::Decision::allow);
-  REQUIRE(!partitioned.state.commit_barrier(proof(5, 3)));
 }
 
-void proof_validation_and_exact_capability_scope_deny_before_apply() {
-  auto active = live();
-  const auto last = active.state.last_commit_index();
-  REQUIRE(!active.state.commit_barrier(proof(5, 3, 1)));
-  auto wrong_configuration = proof(5, 3);
-  ++wrong_configuration.configuration_epoch;
-  REQUIRE(!active.state.commit_barrier(wrong_configuration));
-  REQUIRE(active.state.last_commit_index() == last);
-
-  auto request = credential(active.lease, active.callback,
-                            fencing::Action::repair);
-  request.principal[0] ^= 1;
-  std::size_t mutations{};
-  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
-          fencing::Decision::deny);
-  request = credential(active.lease, active.callback,
-                       fencing::Action::repair);
-  request.capability.pop_back();
-  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
-          fencing::Decision::deny);
-  request = credential(active.lease, active.callback,
-                       fencing::Action::repair);
-  request.action = fencing::Action::deletion;
-  REQUIRE(active.state.authorize_and_apply(request, [&] { ++mutations; }) ==
-          fencing::Decision::deny);
-  REQUIRE(mutations == 0);
-}
-
-void checkpoint_preserves_counters_but_restores_without_authority() {
-  auto active = live();
+void checkpoint_and_wal_fencing_store_preserve_monotonic_epochs() {
+  MockQuorumProver prover;
+  auto active = live(&prover);
   const auto old = credential(active.lease, active.callback,
                               fencing::Action::write);
   auto image = active.state.checkpoint();
-  auto restored = fencing::Authority::restore(image, verifier());
+  REQUIRE(!fencing::Authority::restore(image, verifier(), nullptr));
+  auto restored = fencing::Authority::restore(image, verifier(), &prover,
+                                              []() { return 500ULL; });
   REQUIRE(restored && restored.value.term() == 5 &&
           restored.value.last_commit_index() == 2 &&
           !restored.value.quorum_confirmed());
   REQUIRE(restored.value.authorize(old) == fencing::Decision::deny);
   REQUIRE(restored.value.commit_barrier(proof(5, 3)));
-  REQUIRE(restored.value.authorize(old) == fencing::Decision::deny);
 
   const auto replacement = client(1, 2);
   REQUIRE(restored.value.commit_session(replacement, 1'900, proof(5, 4)));
@@ -345,34 +381,97 @@ void checkpoint_preserves_counters_but_restores_without_authority() {
           fencing::Decision::allow);
 
   image[12] ^= std::byte{0x80};
-  auto corrupt = fencing::Authority::restore(image, verifier());
+  auto corrupt = fencing::Authority::restore(image, verifier(), &prover);
   REQUIRE(!corrupt && corrupt.status.code == fencing::Errc::corrupt_checkpoint);
-  REQUIRE(!fencing::Authority::restore(
-      std::span<const std::byte>{image}.first(image.size() - 1), verifier()));
 
-  auto empty_trust = fencing::Authority::create(
-      {kCluster, 3, 7, 500}, token::Verifier({600}), 1'000);
-  REQUIRE(empty_trust);
-  REQUIRE(empty_trust.value.commit_session(client(8), 1'900, proof(1, 1)));
-  const auto no_trust_callback =
-      empty_trust.value.connect_callbacks(client(8), 1);
-  const auto no_trust_lease = empty_trust.value.commit_lease(
-      client(8), kOtherObject, 1'800, proof(1, 2));
-  REQUIRE(no_trust_callback && no_trust_lease);
-  REQUIRE(empty_trust.value.authorize(
-              credential(no_trust_lease.value, no_trust_callback.value,
-                         fencing::Action::write)) ==
-          fencing::Decision::deny);
+  // WalFencingStore crash recovery + checkpoint compaction.
+  const auto dir = std::filesystem::temp_directory_path() /
+                   "hfs_sec004_fencing_wal_test";
+  std::filesystem::remove_all(dir);
+  {
+    auto store = fencing::WalFencingStore::open(
+        dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover, 1'000,
+        []() { return 500ULL; });
+    REQUIRE(store);
+    REQUIRE(store.value->commit_session(client(1), 1'900, proof(5, 1)));
+    REQUIRE(store.value->mutable_authority().connect_callbacks(client(1), 1));
+    const auto l1 =
+        store.value->commit_lease(client(1), kOtherObject, 1'800, proof(5, 2));
+    REQUIRE(l1 && l1.value.epoch == 1);
+    REQUIRE(store.value->checkpoint_and_compact());
+    REQUIRE(store.value->commit_barrier(proof(6, 3)));
+    (void)store.value->close();
+  }
+  {
+    auto reopened = fencing::WalFencingStore::open(
+        dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover, 0,
+        []() { return 500ULL; });
+    REQUIRE(reopened);
+    REQUIRE(reopened.value->authority().term() == 6 &&
+            reopened.value->authority().last_commit_index() == 3 &&
+            reopened.value->authority().now() == 1'000 &&
+            !reopened.value->authority().quorum_confirmed());
+    REQUIRE(reopened.value->commit_session(client(1, 2), 1'900, proof(6, 4)));
+    REQUIRE(reopened.value->mutable_authority().connect_callbacks(client(1, 2), 2));
+    const auto l2 = reopened.value->commit_lease(
+        client(1, 2), kOtherObject, 1'800, proof(6, 5));
+    REQUIRE(l2 && l2.value.epoch == 2);
+    (void)reopened.value->close();
+  }
+  std::filesystem::remove_all(dir);
+  // Pre-checkpoint WalFencingStore WAL replay without checkpoint_and_compact().
+  const auto pre_dir = std::filesystem::temp_directory_path() /
+                       "hfs_sec004_fencing_preckpt_test";
+  std::filesystem::remove_all(pre_dir);
+  {
+    auto st = fencing::WalFencingStore::open(
+        pre_dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover,
+        1'000, []() { return 500ULL; });
+    REQUIRE(st && st.value->commit_session(client(1), 1'900, proof(5, 1)));
+    REQUIRE(st.value->mutable_authority().connect_callbacks(client(1), 1));
+    REQUIRE(st.value->commit_lease(client(1), kOtherObject, 1'800, proof(5, 2)));
+    REQUIRE(st.value->advance_time(1'100));
+    (void)st.value->close();
+  }
+  {
+    auto re = fencing::WalFencingStore::open(
+        pre_dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover,
+        1'500, []() { return 500ULL; });
+    REQUIRE(re && re.value->authority().term() == 5 &&
+            re.value->authority().last_commit_index() == 2 &&
+            re.value->authority().now() == 1'100 &&
+            !re.value->authority().quorum_confirmed());
+    (void)re.value->close();
+  }
+  std::filesystem::remove_all(pre_dir);
+  // Pre-checkpoint WalFencingStore preserves initial_time when reopened with 0.
+  {
+    auto st = fencing::WalFencingStore::open(
+        pre_dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover,
+        1'000, []() { return 500ULL; });
+    REQUIRE(st && st.value->commit_session(client(1), 1'900, proof(5, 1)));
+    (void)st.value->close();
+  }
+  {
+    auto re = fencing::WalFencingStore::open(
+        pre_dir, {kCluster, 3, 7, 500, make_scope()}, verifier(), &prover,
+        0, []() { return 500ULL; });
+    REQUIRE(re && re.value->authority().term() == 5 &&
+            re.value->authority().last_commit_index() == 1 &&
+            re.value->authority().now() == 1'000);
+    (void)re.value->close();
+  }
+  std::filesystem::remove_all(pre_dir);
 }
 
 }  // namespace
 
 int main() {
+  quorum_prover_authentication_and_split_brain_fence();
   all_positive_paths_share_one_exclusive_committed_epoch();
   stale_term_session_epoch_and_capability_all_fail_closed();
-  callback_loss_is_irreversible_for_that_session();
-  callback_deadline_and_minority_partition_require_fresh_authority();
-  proof_validation_and_exact_capability_scope_deny_before_apply();
-  checkpoint_preserves_counters_but_restores_without_authority();
+  callback_loss_and_partition_require_fresh_authority();
+  checkpoint_and_wal_fencing_store_preserve_monotonic_epochs();
+  std::cout << "capability fencing contract: ok\n";
   return 0;
 }

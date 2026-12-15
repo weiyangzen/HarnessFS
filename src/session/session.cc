@@ -1,5 +1,12 @@
 #include "harnessfs/session/session.hpp"
 
+#include "harnessfs/platform/crypto/crc32c.hpp"
+#include "harnessfs/platform/crypto/random.hpp"
+#include "harnessfs/platform/crypto/types.hpp"
+#include "harnessfs/platform/wal/checkpoint.hpp"
+#include "harnessfs/platform/wal/superblock.hpp"
+#include "harnessfs/platform/wal/wal_log.hpp"
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -46,17 +53,20 @@ void put_bytes(Bytes& output, std::span<const std::byte> value) {
   output.insert(output.end(), value.begin(), value.end());
 }
 
-std::uint32_t crc32c(std::span<const std::byte> bytes) {
-  std::uint32_t crc = ~std::uint32_t{};
-  for (const auto value : bytes) {
-    crc ^= std::to_integer<std::uint8_t>(value);
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f63b78U & mask);
-    }
-  }
-  return ~crc;
-}
+enum class WalOp : std::uint32_t {
+  open_session = 1,
+  renew_session = 2,
+  advance_term = 3,
+  advance_time = 4,
+  fence_session = 5,
+  apply_result = 6,
+  acknowledge = 7,
+  compact_acked = 8,
+  init_meta = 9,
+};
+
+constexpr std::uint32_t kSuperblockMagic = 0x42534648U;  // HFSB
+constexpr std::uint16_t kSuperblockVersion = 1;
 
 class Reader {
  public:
@@ -249,9 +259,40 @@ Result<SessionToken> StateMachine::open_session(ClientId client,
   const auto previous = client_epochs_.find(client);
   const auto previous_epoch =
       previous == client_epochs_.end() ? 0 : previous->second;
-  if (previous_epoch == std::numeric_limits<std::uint64_t>::max()) {
+  const auto rng = platform::crypto::random_u64();
+  if (!rng) {
+    return Result<SessionToken>::failure(
+        failure(Errc::crypto_failure, "CSPRNG failure generating fencing epoch"));
+  }
+  const std::uint64_t delta = (rng.value() & 0xFFFFFFFFULL) | 1ULL;
+  if (previous_epoch > std::numeric_limits<std::uint64_t>::max() - delta) {
     return Result<SessionToken>::failure(
         failure(Errc::counter_exhausted, "session epoch exhausted"));
+  }
+  return open_session_with_epoch(client, expires_at, commit_index,
+                                 previous_epoch + delta);
+}
+
+Result<SessionToken> StateMachine::open_session_with_epoch(
+    ClientId client, std::uint64_t expires_at, CommitIndex commit_index,
+    std::uint64_t fencing_epoch) {
+  if (client.nil() || fencing_epoch == 0) {
+    return Result<SessionToken>::failure(
+        failure(Errc::invalid_argument, "invalid session token parameters"));
+  }
+  if (const auto status = validate_expiry(expires_at); !status) {
+    return Result<SessionToken>::failure(status);
+  }
+  if (const auto status = validate_commit(commit_index); !status) {
+    return Result<SessionToken>::failure(status);
+  }
+  const auto previous = client_epochs_.find(client);
+  const auto previous_epoch =
+      previous == client_epochs_.end() ? 0 : previous->second;
+  if (fencing_epoch <= previous_epoch) {
+    return Result<SessionToken>::failure(
+        failure(Errc::stale_term, "fencing epoch must strictly advance",
+                previous_epoch, fencing_epoch));
   }
   if (previous_epoch != 0) {
     const SessionToken old{client, previous_epoch};
@@ -260,7 +301,7 @@ Result<SessionToken> StateMachine::open_session(ClientId client,
       fence_internal(found->second, FenceReason::replaced);
     }
   }
-  const SessionToken token{client, previous_epoch + 1};
+  const SessionToken token{client, fencing_epoch};
   SessionRecord record;
   record.token = token;
   record.expires_at = expires_at;
@@ -359,9 +400,30 @@ Result<Reply> StateMachine::apply(const Request& request,
         failure(Errc::unknown_session, "unknown session"));
   }
   auto& session = found->second;
+  // SEC-004: Enforce fencing, expiry liveness, and term monotonicity BEFORE
+  // consulting the idempotency cache so a tombstoned, expired, or stale-term
+  // session replaying a cached request_id fails closed.
+  if (session.state == SessionState::tombstoned) {
+    return Result<Reply>::failure(
+        failure(Errc::session_fenced, "session is tombstoned",
+                session.committed_through,
+                static_cast<std::uint64_t>(session.fence_reason)));
+  }
+  if (now_ >= session.expires_at) {
+    return Result<Reply>::failure(
+        failure(Errc::session_fenced, "session is expired",
+                session.committed_through, session.expires_at));
+  }
+  if (request.term != term_) {
+    return Result<Reply>::failure(
+        failure(Errc::stale_term, "request authority is from another term",
+                term_, request.term));
+  }
   const auto existing = session.results.find(request.sequence);
   if (existing != session.results.end()) {
-    if (existing->second.mutation != request.mutation) {
+    if (existing->second.mutation.size() != request.mutation.size() ||
+        !platform::crypto::constant_time_equal(existing->second.mutation,
+                                                 request.mutation)) {
       return Result<Reply>::failure(failure(
           Errc::conflicting_retry, "sequence reused for another request",
           request.sequence, request.sequence));
@@ -374,11 +436,6 @@ Result<Reply> StateMachine::apply(const Request& request,
     return Result<Reply>::success(
         {request.sequence, existing->second.commit_index,
          Disposition::replayed, existing->second.result});
-  }
-  if (request.term != term_) {
-    return Result<Reply>::failure(
-        failure(Errc::stale_term, "request authority is from another term",
-                term_, request.term));
   }
   if (request.sequence <= session.ack_floor) {
     return Result<Reply>::failure(
@@ -394,12 +451,6 @@ Result<Reply> StateMachine::apply(const Request& request,
     return Result<Reply>::failure(
         failure(Errc::out_of_order, "request sequence is not contiguous",
                 expected, request.sequence));
-  }
-  if (session.state == SessionState::tombstoned) {
-    return Result<Reply>::failure(
-        failure(Errc::session_fenced, "session is tombstoned",
-                session.committed_through,
-                static_cast<std::uint64_t>(session.fence_reason)));
   }
   if (session.committed_through - session.ack_floor >=
       configuration_.result_window_capacity) {
@@ -428,6 +479,33 @@ Result<Reply> StateMachine::apply(const Request& request,
   return Result<Reply>::success(
       {request.sequence, commit_index, Disposition::committed,
        std::move(result)});
+}
+
+Status StateMachine::apply_recorded_result(const Request& request,
+                                           CommitIndex commit_index,
+                                           Errc outcome, Bytes result) {
+  auto found = sessions_.find(request.session);
+  if (found == sessions_.end()) {
+    return failure(Errc::unknown_session, "unknown session");
+  }
+  auto& session = found->second;
+  if (session.state == SessionState::tombstoned || now_ >= session.expires_at) {
+    return failure(Errc::session_fenced, "session is fenced");
+  }
+  if (request.term != term_) {
+    return failure(Errc::stale_term, "request term mismatch");
+  }
+  if (request.sequence != session.committed_through + 1) {
+    return failure(Errc::out_of_order, "sequence mismatch during replay");
+  }
+  if (const auto status = validate_commit(commit_index); !status) {
+    return status;
+  }
+  StoredResult stored{request.mutation, commit_index, outcome, std::move(result)};
+  session.results.emplace(request.sequence, std::move(stored));
+  session.committed_through = request.sequence;
+  last_commit_index_ = commit_index;
+  return Status::success();
 }
 
 Result<bool> StateMachine::acknowledge(SessionToken token,
@@ -515,7 +593,7 @@ Bytes StateMachine::checkpoint() const {
       put_bytes(output, result.result);
     }
   }
-  put_u32(output, crc32c(output));
+  put_u32(output, platform::crypto::crc32c(output));
   return output;
 }
 
@@ -527,7 +605,8 @@ Result<StateMachine> StateMachine::restore(
   const auto payload = checkpoint.first(checkpoint.size() - 4);
   Reader checksum_reader(checkpoint.last(4));
   std::uint32_t expected_crc{};
-  if (!checksum_reader.u32(expected_crc) || expected_crc != crc32c(payload)) {
+  if (!checksum_reader.u32(expected_crc) ||
+      expected_crc != platform::crypto::crc32c(payload)) {
     return Result<StateMachine>::failure(corrupt("checkpoint CRC mismatch"));
   }
   Reader reader(payload);
@@ -655,6 +734,352 @@ Result<StateMachine> StateMachine::restore(
     }
   }
   return Result<StateMachine>::success(std::move(machine));
+}
+
+struct WalSessionStore::Impl {
+  StateMachine sm;
+  std::unique_ptr<platform::wal::DualSlotSuperblock> superblock;
+  std::unique_ptr<platform::wal::CheckpointStore> checkpoint;
+  std::unique_ptr<platform::wal::WalLog> wal;
+  std::uint64_t sb_generation{0};
+  std::uint64_t checkpoint_lsn{0};
+
+  static Bytes encode_superblock(std::uint64_t ckpt_lsn) {
+    Bytes out;
+    put_u32(out, kSuperblockMagic);
+    put_u16(out, kSuperblockVersion);
+    put_u16(out, 0);
+    put_u64(out, ckpt_lsn);
+    return out;
+  }
+
+  static bool decode_superblock(std::span<const std::byte> data,
+                                std::uint64_t& ckpt_lsn) {
+    Reader r(data);
+    std::uint32_t magic{};
+    std::uint16_t ver{}, res{};
+    return r.u32(magic) && magic == kSuperblockMagic && r.u16(ver) &&
+           ver == kSuperblockVersion && r.u16(res) && res == 0 &&
+           r.u64(ckpt_lsn) && r.empty();
+  }
+
+  bool append(WalOp op, const Bytes& payload) {
+    return static_cast<bool>(
+        wal->append(static_cast<std::uint32_t>(op), payload));
+  }
+};
+
+WalSessionStore::WalSessionStore(std::unique_ptr<Impl> impl)
+    : impl_(std::move(impl)) {}
+WalSessionStore::~WalSessionStore() = default;
+WalSessionStore::WalSessionStore(WalSessionStore&&) noexcept = default;
+WalSessionStore& WalSessionStore::operator=(WalSessionStore&&) noexcept = default;
+
+Result<std::unique_ptr<WalSessionStore>> WalSessionStore::open(
+    const std::filesystem::path& dir, Configuration configuration,
+    Term initial_term, std::uint64_t initial_time) {
+  using Res = Result<std::unique_ptr<WalSessionStore>>;
+  auto initial = StateMachine::create(configuration, initial_term, initial_time);
+  if (!initial) return Res::failure(initial.status);
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  if (ec) return Res::failure(failure(Errc::io_error, "create dir failed"));
+
+  auto impl = std::make_unique<Impl>();
+  impl->sm = std::move(initial.value);
+  auto sb_res = platform::wal::DualSlotSuperblock::open(dir);
+  if (!sb_res) return Res::failure(failure(Errc::io_error, "open sb failed"));
+  impl->superblock = std::move(sb_res.value());
+  auto sb_state = impl->superblock->load();
+  if (!sb_state) return Res::failure(failure(Errc::corrupt_checkpoint, "load sb"));
+  if (sb_state.value().has_value()) {
+    impl->sb_generation = sb_state.value()->generation;
+    if (!Impl::decode_superblock(sb_state.value()->payload, impl->checkpoint_lsn)) {
+      return Res::failure(failure(Errc::corrupt_checkpoint, "corrupt sb"));
+    }
+  }
+  auto ckpt_res = platform::wal::CheckpointStore::open(dir);
+  if (!ckpt_res) return Res::failure(failure(Errc::io_error, "open ckpt failed"));
+  impl->checkpoint = std::move(ckpt_res.value());
+  auto ckpt_img = impl->checkpoint->load();
+  if (!ckpt_img) return Res::failure(failure(Errc::corrupt_checkpoint, "load ckpt"));
+  if (ckpt_img.value().has_value()) {
+    auto restored = StateMachine::restore(ckpt_img.value()->payload);
+    if (!restored) return Res::failure(restored.status);
+    impl->sm = std::move(restored.value);
+    impl->checkpoint_lsn = std::max(impl->checkpoint_lsn, ckpt_img.value()->lsn);
+  }
+
+  platform::wal::WalOptions wal_opts;
+  wal_opts.initial_base_lsn = impl->checkpoint_lsn;
+  auto replay_cb = [&](const platform::wal::WalRecordView& rec)
+      -> platform::wal::Status {
+    if (rec.lsn <= impl->checkpoint_lsn) return platform::wal::Status::success();
+    Reader r(rec.payload);
+    bool ok = false;
+    switch (static_cast<WalOp>(rec.record_type)) {
+      case WalOp::open_session: {
+        ClientId c;
+        std::uint64_t exp{}, ci{}, ep{};
+        ok = r.client(c) && r.u64(exp) && r.u64(ci) && r.u64(ep) &&
+             r.empty() && static_cast<bool>(impl->sm.open_session_with_epoch(c, exp, ci, ep));
+        break;
+      }
+      case WalOp::renew_session: {
+        SessionToken t;
+        std::uint64_t exp{}, ci{};
+        ok = r.client(t.client) && r.u64(t.fencing_epoch) && r.u64(exp) &&
+             r.u64(ci) && r.empty() && static_cast<bool>(impl->sm.renew_session(t, exp, ci));
+        break;
+      }
+      case WalOp::advance_term: {
+        Term term{};
+        std::uint64_t ci{};
+        ok = r.u64(term) && r.u64(ci) && r.empty() &&
+             static_cast<bool>(impl->sm.advance_term(term, ci));
+        break;
+      }
+      case WalOp::advance_time: {
+        std::uint64_t prop{}, ci{};
+        ok = r.u64(prop) && r.u64(ci) && r.empty() &&
+             static_cast<bool>(impl->sm.advance_time(prop, ci));
+        break;
+      }
+      case WalOp::fence_session: {
+        SessionToken t;
+        std::uint8_t reason{};
+        std::uint64_t ci{};
+        ok = r.client(t.client) && r.u64(t.fencing_epoch) && r.u8(reason) &&
+             r.u64(ci) && r.empty() &&
+             static_cast<bool>(impl->sm.fence_session(t, static_cast<FenceReason>(reason), ci));
+        break;
+      }
+      case WalOp::apply_result: {
+        Request req;
+        std::uint64_t ci{};
+        std::uint32_t out{};
+        Bytes res;
+        ok = r.client(req.session.client) && r.u64(req.session.fencing_epoch) &&
+             r.u64(req.sequence) && r.u64(req.term) &&
+             r.bytes(req.mutation, impl->sm.configuration().maximum_request_bytes) &&
+             r.u64(ci) && r.u32(out) &&
+             r.bytes(res, impl->sm.configuration().maximum_result_bytes) &&
+             r.empty() &&
+             static_cast<bool>(impl->sm.apply_recorded_result(
+                 req, ci, static_cast<Errc>(out), std::move(res)));
+        break;
+      }
+      case WalOp::acknowledge: {
+        SessionToken t;
+        std::uint64_t fl{}, ci{};
+        ok = r.client(t.client) && r.u64(t.fencing_epoch) && r.u64(fl) &&
+             r.u64(ci) && r.empty() &&
+             static_cast<bool>(impl->sm.acknowledge(t, fl, ci));
+        break;
+      }
+      case WalOp::compact_acked: {
+        SessionToken t;
+        std::uint64_t ci{};
+        ok = r.client(t.client) && r.u64(t.fencing_epoch) && r.u64(ci) &&
+             r.empty() && static_cast<bool>(impl->sm.compact_acked(t, ci));
+        break;
+      }
+      case WalOp::init_meta: {
+        Term init_term{};
+        std::uint64_t init_now{};
+        ok = r.u64(init_term) && r.u64(init_now) && r.empty() && init_term != 0;
+        if (ok && !ckpt_img.value().has_value() &&
+            impl->sm.last_commit_index() == 0 && impl->sm.session_count() == 0) {
+          auto reinit = StateMachine::create(configuration, init_term, init_now);
+          ok = static_cast<bool>(reinit);
+          if (ok) impl->sm = std::move(reinit.value);
+        }
+        break;
+      }
+    }
+    return ok ? platform::wal::Status::success()
+              : platform::wal::Status::failure(platform::wal::WalErrc::corrupt_wal);
+  };
+
+  auto wal_res = platform::wal::WalLog::open(dir, wal_opts, replay_cb);
+  if (!wal_res) return Res::failure(failure(Errc::io_error, "open wal failed"));
+  impl->wal = std::move(wal_res.value());
+  if (!ckpt_img.value().has_value() && impl->wal->recovery_info().valid_records == 0) {
+    Bytes meta;
+    put_u64(meta, initial_term);
+    put_u64(meta, initial_time);
+    if (!impl->append(WalOp::init_meta, meta)) {
+      return Res::failure(failure(Errc::io_error, "WAL init meta failed"));
+    }
+  }
+  return Res::success(
+      std::unique_ptr<WalSessionStore>(new WalSessionStore(std::move(impl))));
+}
+
+const StateMachine& WalSessionStore::state() const noexcept { return impl_->sm; }
+
+Result<SessionToken> WalSessionStore::open_session(ClientId client,
+                                                   std::uint64_t expires_at,
+                                                   CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  auto opened = candidate.open_session(client, expires_at, commit_index);
+  if (!opened) return opened;
+  Bytes payload;
+  put_client(payload, client);
+  put_u64(payload, expires_at);
+  put_u64(payload, commit_index);
+  put_u64(payload, opened.value.fencing_epoch);
+  if (!impl_->append(WalOp::open_session, payload)) {
+    return Result<SessionToken>::failure(failure(Errc::io_error, "WAL append failed"));
+  }
+  impl_->sm = std::move(candidate);
+  return opened;
+}
+
+Status WalSessionStore::renew_session(SessionToken token,
+                                      std::uint64_t expires_at,
+                                      CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  if (auto st = candidate.renew_session(token, expires_at, commit_index); !st) return st;
+  Bytes payload;
+  put_client(payload, token.client);
+  put_u64(payload, token.fencing_epoch);
+  put_u64(payload, expires_at);
+  put_u64(payload, commit_index);
+  if (!impl_->append(WalOp::renew_session, payload)) return failure(Errc::io_error, "WAL append failed");
+  impl_->sm = std::move(candidate);
+  return Status::success();
+}
+
+Status WalSessionStore::advance_term(Term proposed, CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  if (auto st = candidate.advance_term(proposed, commit_index); !st) return st;
+  Bytes payload;
+  put_u64(payload, proposed);
+  put_u64(payload, commit_index);
+  if (!impl_->append(WalOp::advance_term, payload)) return failure(Errc::io_error, "WAL append failed");
+  impl_->sm = std::move(candidate);
+  return Status::success();
+}
+
+Result<std::vector<SessionToken>> WalSessionStore::advance_time(
+    std::uint64_t proposed, CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  auto res = candidate.advance_time(proposed, commit_index);
+  if (!res) return res;
+  if (proposed > impl_->sm.now()) {
+    Bytes payload;
+    put_u64(payload, proposed);
+    put_u64(payload, commit_index);
+    if (!impl_->append(WalOp::advance_time, payload)) {
+      return Result<std::vector<SessionToken>>::failure(failure(Errc::io_error, "WAL append failed"));
+    }
+    impl_->sm = std::move(candidate);
+  }
+  return res;
+}
+
+Result<bool> WalSessionStore::fence_session(SessionToken token, FenceReason reason,
+                                            CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  auto res = candidate.fence_session(token, reason, commit_index);
+  if (!res || !res.value) return res;
+  Bytes payload;
+  put_client(payload, token.client);
+  put_u64(payload, token.fencing_epoch);
+  put_u8(payload, static_cast<std::uint8_t>(reason));
+  put_u64(payload, commit_index);
+  if (!impl_->append(WalOp::fence_session, payload)) {
+    return Result<bool>::failure(failure(Errc::io_error, "WAL append failed"));
+  }
+  impl_->sm = std::move(candidate);
+  return res;
+}
+
+Result<Reply> WalSessionStore::apply(
+    const Request& request, CommitIndex commit_index,
+    const StateMachine::MutationExecutor& execute) {
+  StateMachine candidate = impl_->sm;
+  auto res = candidate.apply(request, commit_index, execute);
+  const bool store_oversized =
+      !res && res.status.code == Errc::result_too_large &&
+      candidate.last_commit_index() > impl_->sm.last_commit_index();
+  if ((res && res.value.disposition == Disposition::committed) || store_oversized) {
+    Bytes payload;
+    put_client(payload, request.session.client);
+    put_u64(payload, request.session.fencing_epoch);
+    put_u64(payload, request.sequence);
+    put_u64(payload, request.term);
+    put_bytes(payload, request.mutation);
+    put_u64(payload, commit_index);
+    put_u32(payload, static_cast<std::uint32_t>(
+                         store_oversized ? Errc::result_too_large : Errc::ok));
+    put_bytes(payload, store_oversized ? std::span<const std::byte>{}
+                                       : std::span<const std::byte>{res.value.result});
+    if (!impl_->append(WalOp::apply_result, payload)) {
+      return Result<Reply>::failure(failure(Errc::io_error, "WAL append failed"));
+    }
+    impl_->sm = std::move(candidate);
+  }
+  return res;
+}
+
+Result<bool> WalSessionStore::acknowledge(SessionToken token,
+                                          std::uint64_t proposed_floor,
+                                          CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  auto res = candidate.acknowledge(token, proposed_floor, commit_index);
+  if (!res || !res.value) return res;
+  Bytes payload;
+  put_client(payload, token.client);
+  put_u64(payload, token.fencing_epoch);
+  put_u64(payload, proposed_floor);
+  put_u64(payload, commit_index);
+  if (!impl_->append(WalOp::acknowledge, payload)) {
+    return Result<bool>::failure(failure(Errc::io_error, "WAL append failed"));
+  }
+  impl_->sm = std::move(candidate);
+  return res;
+}
+
+Result<std::size_t> WalSessionStore::compact_acked(SessionToken token,
+                                                   CommitIndex commit_index) {
+  StateMachine candidate = impl_->sm;
+  auto res = candidate.compact_acked(token, commit_index);
+  if (!res || res.value == 0) return res;
+  Bytes payload;
+  put_client(payload, token.client);
+  put_u64(payload, token.fencing_epoch);
+  put_u64(payload, commit_index);
+  if (!impl_->append(WalOp::compact_acked, payload)) {
+    return Result<std::size_t>::failure(failure(Errc::io_error, "WAL append failed"));
+  }
+  impl_->sm = std::move(candidate);
+  return res;
+}
+
+Status WalSessionStore::checkpoint_and_compact() {
+  const std::uint64_t lsn = impl_->wal->last_lsn();
+  if (!impl_->checkpoint->store(lsn, impl_->sm.term(), impl_->sm.checkpoint())) {
+    return failure(Errc::io_error, "failed to store session checkpoint");
+  }
+  const std::uint64_t next_gen = impl_->sb_generation + 1;
+  if (!impl_->superblock->commit(next_gen, Impl::encode_superblock(lsn))) {
+    return failure(Errc::io_error, "failed to commit session superblock");
+  }
+  impl_->sb_generation = next_gen;
+  impl_->checkpoint_lsn = lsn;
+  return impl_->wal->reset_for_checkpoint(lsn)
+             ? Status::success()
+             : failure(Errc::io_error, "failed to reset session WAL");
+}
+
+Status WalSessionStore::close() noexcept {
+  if (!impl_) return Status::success();
+  if (impl_->wal) (void)impl_->wal->close();
+  if (impl_->checkpoint) (void)impl_->checkpoint->close();
+  if (impl_->superblock) (void)impl_->superblock->close();
+  return Status::success();
 }
 
 }  // namespace harnessfs::session
