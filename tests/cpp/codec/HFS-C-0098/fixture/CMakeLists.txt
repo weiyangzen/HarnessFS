@@ -25,6 +25,15 @@ enable_testing()
 include("${HFS_REPOSITORY_ROOT}/tools/build/cmake/HfsModule.cmake")
 hfs_initialize_module_targets()
 
+if(HFS_ENABLE_CPP)
+  include("${HFS_REPOSITORY_ROOT}/tools/build/cmake/HfsDependencies.cmake")
+  hfs_load_dependency_lock("${HFS_REPOSITORY_ROOT}/tools/build/dependencies.v1.json")
+  foreach(_hfs_dep_dir platform/crypto platform/wal platform/cluster platform/ports)
+    set(HFS_ACTIVE_MODULE_DIRECTORY "${HFS_REPOSITORY_ROOT}/src/${_hfs_dep_dir}")
+    include("${HFS_ACTIVE_MODULE_DIRECTORY}/hfs-module.cmake")
+  endforeach()
+endif()
+
 get_property(targets_before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(HFS_ACTIVE_MODULE_DIRECTORY "${HFS_REPOSITORY_ROOT}/src/codec")
 include("${HFS_ACTIVE_MODULE_DIRECTORY}/hfs-module.cmake")
@@ -64,20 +73,32 @@ endif()
 assert_target_property(hfs_codec TYPE STATIC_LIBRARY)
 assert_target_property(
   hfs_codec SOURCES
-  "${HFS_REPOSITORY_ROOT}/src/codec/codec.cc;${HFS_REPOSITORY_ROOT}/src/codec/isa_l.cc;${HFS_REPOSITORY_ROOT}/src/codec/portable.cc")
+  "${HFS_REPOSITORY_ROOT}/src/codec/codec.cc;${HFS_REPOSITORY_ROOT}/src/codec/erasure_codec_port.cc;${HFS_REPOSITORY_ROOT}/src/codec/isa_l.cc;${HFS_REPOSITORY_ROOT}/src/codec/portable.cc")
 assert_target_property(
   hfs_codec INCLUDE_DIRECTORIES "${HFS_REPOSITORY_ROOT}/include")
-assert_target_property(hfs_codec LINK_LIBRARIES "${CMAKE_DL_LIBS}")
+assert_target_property(hfs_codec HFS_MODULE_DEPENDENCIES platform_ports)
+set(_expected_links)
+if(TARGET ISAL::isal)
+  list(APPEND _expected_links ISAL::isal)
+endif()
+if(CMAKE_DL_LIBS)
+  list(APPEND _expected_links ${CMAKE_DL_LIBS})
+endif()
+list(APPEND _expected_links hfs_platform_ports)
+string(JOIN ";" _expected_links_str ${_expected_links})
+assert_target_property(hfs_codec LINK_LIBRARIES "${_expected_links_str}")
 assert_target_property(hfs_codec COMPILE_FEATURES cxx_std_20)
 
 get_property(registered_targets GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS)
-if(NOT "${registered_targets}" STREQUAL "hfs_codec")
+if(NOT "${registered_targets}" STREQUAL
+   "hfs_crypto;hfs_wal;hfs_cluster;hfs_platform_ports;hfs_codec")
   message(FATAL_ERROR
     "codec manifest registration changed: ${registered_targets}")
 endif()
 
 get_target_property(build_dependencies hfs_cpp_build MANUALLY_ADDED_DEPENDENCIES)
-if(NOT "${build_dependencies}" STREQUAL "hfs_codec")
+if(NOT "${build_dependencies}" STREQUAL
+   "hfs_crypto;hfs_wal;hfs_cluster;hfs_platform_ports;hfs_codec")
   message(FATAL_ERROR
     "codec build aggregation changed: ${build_dependencies}")
 endif()

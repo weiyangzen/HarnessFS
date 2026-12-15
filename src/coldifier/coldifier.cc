@@ -1,66 +1,34 @@
 #include <harnessfs/coldifier/coldifier.hpp>
 
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
 
 #include <algorithm>
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <limits>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
-#include <string>
-#include <system_error>
+#include <span>
+#include <string_view>
 #include <utility>
-
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
+#include <vector>
 
 namespace harnessfs::coldifier {
 namespace {
 
-constexpr std::string_view kProgressMagic = "HFSCLD01";
-constexpr std::uint32_t kProgressVersion = 1;
+constexpr std::string_view kProgressMagic = "HFSCLD02";
+constexpr std::uint32_t kProgressVersion = 2;
+constexpr std::uint32_t kWalRecordTypeProgress = 0x434C4432U;
 constexpr std::size_t kMaximumProgressBytes = 64U * 1024U;
+constexpr std::size_t kMaximumColdShards = 6;
 
 template <std::size_t Size>
 bool all_zero(const std::array<Byte, Size>& value) noexcept {
   return std::all_of(value.begin(), value.end(),
                      [](Byte byte) { return byte == 0; });
 }
-
-class FileDescriptor {
- public:
-  FileDescriptor() noexcept = default;
-  explicit FileDescriptor(int descriptor) noexcept : descriptor_(descriptor) {}
-  ~FileDescriptor() {
-    if (descriptor_ >= 0) ::close(descriptor_);
-  }
-  FileDescriptor(FileDescriptor&& other) noexcept
-      : descriptor_(std::exchange(other.descriptor_, -1)) {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      if (descriptor_ >= 0) ::close(descriptor_);
-      descriptor_ = std::exchange(other.descriptor_, -1);
-    }
-    return *this;
-  }
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-  [[nodiscard]] int get() const noexcept { return descriptor_; }
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return descriptor_ >= 0;
-  }
-
- private:
-  int descriptor_{-1};
-};
 
 class Writer {
  public:
@@ -148,77 +116,65 @@ class Reader {
   std::size_t offset_{};
 };
 
-void encode_target(Writer& writer,
-                   const distributed::cold::ShardTarget& target) {
-  writer.fixed(target.storage_node_uuid);
-  writer.fixed(target.device_uuid);
+Digest256 fingerprint(const ConversionTask& task) noexcept {
+  platform::crypto::Blake3Hasher h;
+  h.update("HFSCLDT2");
+  h.update_le64(task.operation_id);
+  h.update(task.object.content_id);
+  h.update_le64(task.object.object_generation);
+  h.update_le64(task.inode);
+  h.update_le64(task.extent_index);
+  h.update_le32(task.pg_index);
+  h.update_le32(task.logical_length);
+  h.update(task.content_root);
+  h.update(task.cluster_uuid);
+  h.update_le64(task.expected_locator_epoch);
+  h.update_le64(task.source_encoding_generation);
+  h.update_le64(task.source_layout_epoch);
+  const std::array<Byte, 2> prot{static_cast<Byte>(task.source_protection),
+                                 static_cast<Byte>(task.target_layout.geometry.family)};
+  h.update(prot);
+  h.update_le32(task.target_layout.pg_index);
+  h.update_le64(task.target_layout.layout_epoch);
+  h.update_le16(task.target_layout.geometry.k);
+  h.update_le16(task.target_layout.geometry.m);
+  h.update_le32(static_cast<std::uint32_t>(task.target_layout.targets.size()));
+  for (const auto& t : task.target_layout.targets) {
+    h.update(t.node_uuid);
+    h.update(t.device_uuid);
+  }
+  h.update_le64(task.target_encoding_generation);
+  return h.finalize();
 }
 
-Digest256 fingerprint(const ConversionTask& task) {
-  Writer writer;
-  writer.text("HFSCLDT1");
-  writer.u64(task.operation_id);
-  writer.fixed(task.object.content_id);
-  writer.u64(task.object.object_generation);
-  writer.u64(task.extent_index);
-  writer.u32(task.pg_index);
-  writer.u32(task.logical_length);
-  writer.fixed(task.content_root);
-  writer.fixed(task.cluster_uuid);
-  writer.u64(task.expected_locator_epoch);
-  writer.u64(task.source_encoding_generation);
-  writer.u64(task.source_layout_epoch);
-  writer.u8(static_cast<std::uint8_t>(task.source_protection));
-  writer.u32(task.target_layout.pg_index);
-  writer.u64(task.target_layout.layout_epoch);
-  writer.u8(static_cast<std::uint8_t>(task.target_layout.geometry.id));
-  writer.u32(static_cast<std::uint32_t>(task.target_layout.geometry.matrix_id));
-  writer.u8(task.target_layout.geometry.k);
-  writer.u8(task.target_layout.geometry.m);
-  writer.u32(static_cast<std::uint32_t>(task.target_layout.targets.size()));
-  for (const auto& target : task.target_layout.targets) {
-    encode_target(writer, target);
-  }
-  writer.u64(task.target_encoding_generation);
-  return manifest::blake3_256(writer.bytes());
+bool accepted_cold_geometry(const platform::ports::CodecGeometry& g) noexcept {
+  return (g.family == platform::ports::CodecFamily::xor_p && (g.k == 2 || g.k == 3) && g.m == 1) ||
+         (g.family == platform::ports::CodecFamily::reed_solomon_pq && g.k == 2 && g.m == 2);
 }
 
-bool accepted_geometry(const distributed::cold::Geometry& geometry) noexcept {
-  return geometry == distributed::cold::kCold2Plus1 ||
-         geometry == distributed::cold::kCold3Plus1 ||
-         geometry == distributed::cold::kCold2Plus2;
-}
-
-Errc validate_task(const ConversionTask& task) {
-  if (task.operation_id == 0 || all_zero(task.object.content_id) ||
-      task.object.object_generation == 0 || all_zero(task.content_root) ||
-      all_zero(task.cluster_uuid) || task.expected_locator_epoch == 0 ||
-      task.source_encoding_generation == 0 || task.source_layout_epoch == 0 ||
-      task.logical_length != codec::kMaximumLogicalExtent ||
-      task.target_layout.pg_index != task.pg_index ||
-      task.target_layout.layout_epoch < task.source_layout_epoch ||
-      task.target_encoding_generation <= task.source_encoding_generation) {
+Errc validate_task(const ConversionTask& t) {
+  if (t.operation_id == 0 || all_zero(t.object.content_id) ||
+      t.object.object_generation == 0 || all_zero(t.content_root) ||
+      all_zero(t.cluster_uuid) || t.expected_locator_epoch == 0 ||
+      t.source_encoding_generation == 0 || t.source_layout_epoch == 0 ||
+      t.logical_length != format::kMaximumLogicalRecord ||
+      t.target_layout.pg_index != t.pg_index ||
+      t.target_layout.layout_epoch < t.source_layout_epoch ||
+      t.target_encoding_generation <= t.source_encoding_generation ||
+      (t.source_protection != SourceProtection::rep2 &&
+       t.source_protection != SourceProtection::rep3)) {
     return Errc::invalid_task;
   }
-  if (task.source_protection != SourceProtection::rep2 &&
-      task.source_protection != SourceProtection::rep3) {
+  const auto& g = t.target_layout.geometry;
+  if (!platform::ports::validate_codec_geometry(g).ok()) return Errc::invalid_task;
+  if (!accepted_cold_geometry(g)) return Errc::not_coldifiable;
+  if (t.target_layout.targets.size() != static_cast<std::size_t>(g.k) + g.m) {
     return Errc::invalid_task;
   }
-  const auto& geometry = task.target_layout.geometry;
-  if (!accepted_geometry(geometry)) return Errc::not_coldifiable;
-  const auto codec_geometry = codec::geometry(geometry.matrix_id);
-  if (!codec_geometry || codec_geometry->replicated() ||
-      codec_geometry->data_shards != geometry.k ||
-      codec_geometry->parity_shards != geometry.m ||
-      task.target_layout.targets.size() != geometry.width()) {
-    return Errc::invalid_task;
-  }
-  std::set<Uuid> nodes;
-  std::set<Uuid> devices;
-  for (const auto& target : task.target_layout.targets) {
-    if (all_zero(target.storage_node_uuid) || all_zero(target.device_uuid) ||
-        !nodes.insert(target.storage_node_uuid).second ||
-        !devices.insert(target.device_uuid).second) {
+  std::set<Uuid> nodes, devices;
+  for (const auto& tgt : t.target_layout.targets) {
+    if (all_zero(tgt.node_uuid) || all_zero(tgt.device_uuid) ||
+        !nodes.insert(tgt.node_uuid).second || !devices.insert(tgt.device_uuid).second) {
       return Errc::invalid_task;
     }
   }
@@ -239,7 +195,7 @@ bool valid_phase(Phase phase) noexcept {
 bool valid_progress(const Progress& progress) {
   if (progress.operation_id == 0 || all_zero(progress.task_fingerprint) ||
       !valid_phase(progress.phase) || progress.seals.empty() ||
-      progress.seals.size() > codec::kMaximumShards) {
+      progress.seals.size() > kMaximumColdShards) {
     return false;
   }
   const auto count = seal_count(progress);
@@ -296,46 +252,30 @@ Bytes encode_progress(const Progress& progress) {
   for (const auto& optional_seal : progress.seals) {
     writer.u8(optional_seal ? 1 : 0);
     if (!optional_seal) continue;
-    const auto& shard = optional_seal->location;
-    writer.fixed(shard.storage_node);
-    writer.fixed(shard.device);
-    writer.u64(shard.segment_id);
-    writer.u64(shard.byte_offset);
-    writer.u32(shard.byte_length);
-    writer.u32(shard.shard_index);
-    writer.fixed(shard.payload_digest);
-    writer.u64(shard.seal_sequence);
-    auto receipt = format::encode_receipt(optional_seal->receipt);
+    writer.fixed(optional_seal->location.node_uuid);
+    writer.fixed(optional_seal->location.device_uuid);
+    writer.u64(optional_seal->segment_id);
+    auto receipt = format::encode_receipt_v2(optional_seal->receipt_v2);
     if (!receipt || receipt.value().size() > 4096) return {};
     writer.u32(static_cast<std::uint32_t>(receipt.value().size()));
     writer.span(receipt.value());
   }
-  writer.fixed(manifest::blake3_256(writer.bytes()));
   return std::move(writer).take();
 }
 
-Result<Progress> decode_progress(std::span<const Byte> bytes,
-                                 OperationId expected_operation) {
-  if (bytes.size() < kProgressMagic.size() + 4 + 8 + 32 + 2 + 8 + 32 ||
-      bytes.size() > kMaximumProgressBytes) {
+Result<Progress> decode_progress(std::span<const Byte> bytes) {
+  if (bytes.size() < 62 || bytes.size() > kMaximumProgressBytes) {
     return Result<Progress>::failure(Errc::corrupt_progress);
   }
-  const auto body = bytes.first(bytes.size() - 32);
-  Digest256 checksum{};
-  std::copy(bytes.end() - 32, bytes.end(), checksum.begin());
-  if (manifest::blake3_256(body) != checksum) {
-    return Result<Progress>::failure(Errc::corrupt_progress);
-  }
-  Reader reader(body);
+  Reader reader(bytes);
   std::uint32_t version{};
   std::uint8_t phase{};
   std::uint8_t count{};
   Progress progress;
   if (!reader.text(kProgressMagic) || !reader.u32(version) ||
       version != kProgressVersion || !reader.u64(progress.operation_id) ||
-      progress.operation_id != expected_operation ||
       !reader.fixed(progress.task_fingerprint) || !reader.u8(phase) ||
-      !reader.u8(count) || count == 0 || count > codec::kMaximumShards ||
+      !reader.u8(count) || count == 0 || count > kMaximumColdShards ||
       !reader.u64(progress.committed_locator_epoch)) {
     return Result<Progress>::failure(Errc::corrupt_progress);
   }
@@ -343,28 +283,20 @@ Result<Progress> decode_progress(std::span<const Byte> bytes,
   progress.seals.resize(count);
   for (std::size_t index = 0; index != count; ++index) {
     std::uint8_t present{};
-    if (!reader.u8(present) || present > 1) {
-      return Result<Progress>::failure(Errc::corrupt_progress);
-    }
+    if (!reader.u8(present) || present > 1) return Result<Progress>::failure(Errc::corrupt_progress);
     if (present == 0) continue;
-    locator::ShardSeal seal;
+    platform::ports::SealedShardInfo seal;
     std::uint32_t receipt_size{};
     Bytes receipt_bytes;
-    if (!reader.fixed(seal.location.storage_node) ||
-        !reader.fixed(seal.location.device) ||
-        !reader.u64(seal.location.segment_id) ||
-        !reader.u64(seal.location.byte_offset) ||
-        !reader.u32(seal.location.byte_length) ||
-        !reader.u32(seal.location.shard_index) ||
-        !reader.fixed(seal.location.payload_digest) ||
-        !reader.u64(seal.location.seal_sequence) ||
-        !reader.u32(receipt_size) || receipt_size > 4096 ||
-        !reader.take(receipt_size, receipt_bytes)) {
+    if (!reader.fixed(seal.location.node_uuid) ||
+        !reader.fixed(seal.location.device_uuid) ||
+        !reader.u64(seal.segment_id) || !reader.u32(receipt_size) ||
+        receipt_size > 4096 || !reader.take(receipt_size, receipt_bytes)) {
       return Result<Progress>::failure(Errc::corrupt_progress);
     }
-    auto receipt = format::decode_receipt(receipt_bytes);
+    auto receipt = format::decode_receipt_v2(receipt_bytes);
     if (!receipt) return Result<Progress>::failure(Errc::corrupt_progress);
-    seal.receipt = std::move(receipt).value();
+    seal.receipt_v2 = std::move(receipt).value();
     progress.seals[index] = std::move(seal);
   }
   if (reader.remaining() != 0 || !valid_progress(progress)) {
@@ -373,169 +305,59 @@ Result<Progress> decode_progress(std::span<const Byte> bytes,
   return Result<Progress>::success(std::move(progress));
 }
 
-bool read_exact(int descriptor, std::span<Byte> output) noexcept {
-  std::size_t offset = 0;
-  while (offset != output.size()) {
-    const auto result = ::pread(descriptor, output.data() + offset,
-                                output.size() - offset,
-                                static_cast<off_t>(offset));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    offset += static_cast<std::size_t>(result);
+Errc map_wal_errc(platform::wal::WalErrc code) noexcept {
+  switch (code) {
+    case platform::wal::WalErrc::lock_busy: return Errc::journal_busy;
+    case platform::wal::WalErrc::corrupt_wal:
+    case platform::wal::WalErrc::corrupt_superblock: return Errc::corrupt_progress;
+    case platform::wal::WalErrc::invalid_argument: return Errc::invalid_task;
+    default: return Errc::journal_failure;
   }
-  return true;
 }
 
-bool write_exact(int descriptor, std::span<const Byte> input) noexcept {
-  std::size_t offset = 0;
-  while (offset != input.size()) {
-    const auto result = ::write(descriptor, input.data() + offset,
-                                input.size() - offset);
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    offset += static_cast<std::size_t>(result);
-  }
-  return true;
+bool seal_matches(const platform::ports::SealedShardInfo& seal, const ConversionTask& t,
+                  std::size_t expected_bytes, const Digest256& digest, std::size_t idx) noexcept {
+  if (idx >= t.target_layout.targets.size()) return false;
+  const auto& tgt = t.target_layout.targets[idx];
+  const auto& r = seal.receipt_v2;
+  return seal.location.node_uuid == tgt.node_uuid && seal.location.device_uuid == tgt.device_uuid &&
+         seal.segment_id != 0 && r.cluster_uuid == t.cluster_uuid &&
+         r.object_id == t.object.content_id && r.data_generation == t.object.object_generation &&
+         r.extent_index == t.extent_index && r.layout_epoch == t.target_layout.layout_epoch &&
+         r.storage_node_uuid == tgt.node_uuid && r.device_uuid == tgt.device_uuid &&
+         r.shard_index == idx && r.k == t.target_layout.geometry.k &&
+         r.m == t.target_layout.geometry.m && r.payload_length == expected_bytes &&
+         r.payload_blake3 == digest && r.seal_sequence != 0 && r.signer_key_epoch != 0 &&
+         static_cast<bool>(format::encode_receipt_v2(r));
 }
 
-std::string record_name(OperationId operation) {
-  return "operation-" + std::to_string(operation) + ".progress";
-}
-
-Result<std::optional<Progress>> load_file(int directory_descriptor,
-                                          OperationId operation) {
-  if (operation == 0) {
-    return Result<std::optional<Progress>>::failure(Errc::invalid_task);
+struct BudgetLeaseGuard {
+  platform::ports::SchedulerBudgetPort* port{};
+  std::uint64_t lease_id{};
+  ~BudgetLeaseGuard() {
+    if (port != nullptr && lease_id != 0) (void)port->release_budget(lease_id);
   }
-  const auto name = record_name(operation);
-  const int raw = ::openat(directory_descriptor, name.c_str(),
-                           O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (raw < 0) {
-    if (errno == ENOENT) {
-      return Result<std::optional<Progress>>::success(std::nullopt);
-    }
-    return Result<std::optional<Progress>>::failure(Errc::journal_failure);
-  }
-  FileDescriptor descriptor(raw);
-  struct stat metadata {};
-  if (::fstat(raw, &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
-      metadata.st_size <= 0 ||
-      static_cast<std::uint64_t>(metadata.st_size) > kMaximumProgressBytes) {
-    return Result<std::optional<Progress>>::failure(Errc::corrupt_progress);
-  }
-  Bytes bytes(static_cast<std::size_t>(metadata.st_size));
-  if (!read_exact(raw, bytes)) {
-    return Result<std::optional<Progress>>::failure(Errc::journal_failure);
-  }
-  auto decoded = decode_progress(bytes, operation);
-  if (!decoded) {
-    return Result<std::optional<Progress>>::failure(decoded.error());
-  }
-  return Result<std::optional<Progress>>::success(
-      std::optional<Progress>(std::move(decoded).value()));
-}
-
-bool same_source(const locator::PinnedLocator& current,
-                 const ConversionTask& task) noexcept {
-  const auto& encoding = current.encoding();
-  const auto parity = task.source_protection == SourceProtection::rep2 ? 1U : 2U;
-  return current.key() == task.object &&
-         current.epoch() == task.expected_locator_epoch &&
-         encoding.object() == task.object &&
-         encoding.cluster_uuid() == task.cluster_uuid &&
-         encoding.extent_index() == task.extent_index &&
-         encoding.generation() == task.source_encoding_generation &&
-         encoding.layout_epoch() == task.source_layout_epoch &&
-         encoding.data_shards() == 1 && encoding.parity_shards() == parity &&
-         encoding.shards().size() == parity + 1;
-}
-
-bool seal_matches(const locator::ShardSeal& seal, const ConversionTask& task,
-                  const codec::EncodedStripe& stripe,
-                  std::size_t shard_index) noexcept {
-  if (shard_index >= task.target_layout.targets.size() ||
-      shard_index >= stripe.shards.size()) {
-    return false;
-  }
-  const auto& target = task.target_layout.targets[shard_index];
-  const auto& location = seal.location;
-  const auto& receipt = seal.receipt;
-  const auto digest = manifest::blake3_256(stripe.shards[shard_index]);
-  return location.storage_node == target.storage_node_uuid &&
-         location.device == target.device_uuid && location.segment_id != 0 &&
-         location.byte_length == stripe.shards[shard_index].size() &&
-         location.shard_index == shard_index &&
-         location.payload_digest == digest &&
-         location.seal_sequence == receipt.seal_sequence &&
-         receipt.cluster_uuid == task.cluster_uuid &&
-         receipt.object_id == task.object.content_id &&
-         receipt.data_generation == task.object.object_generation &&
-         receipt.extent_index == task.extent_index &&
-         receipt.layout_epoch == task.target_layout.layout_epoch &&
-         receipt.storage_node_uuid == target.storage_node_uuid &&
-         receipt.device_uuid == target.device_uuid &&
-         receipt.shard_index == shard_index &&
-         receipt.k == task.target_layout.geometry.k &&
-         receipt.m == task.target_layout.geometry.m &&
-         receipt.payload_length == stripe.shards[shard_index].size() &&
-         receipt.payload_blake3 == digest && receipt.seal_sequence != 0 &&
-         static_cast<bool>(format::encode_receipt(receipt));
-}
-
-Result<codec::EncodedStripe> read_and_encode(HotReader& reader,
-                                             const ConversionTask& task) {
-  auto payload = reader.read_hot(task);
-  if (!payload) return Result<codec::EncodedStripe>::failure(payload.error());
-  if (payload.value().size() != task.logical_length ||
-      manifest::blake3_256(payload.value()) != task.content_root) {
-    return Result<codec::EncodedStripe>::failure(Errc::source_mismatch);
-  }
-  auto encoded = codec::encode(task.target_layout.geometry.matrix_id,
-                               payload.value());
-  if (!encoded || encoded.value().shards.size() !=
-                      task.target_layout.geometry.width()) {
-    return Result<codec::EncodedStripe>::failure(Errc::codec_failure);
-  }
-  return Result<codec::EncodedStripe>::success(std::move(encoded).value());
-}
-
-locator::EncodingCandidate candidate_from(const ConversionTask& task,
-                                           const Progress& progress) {
-  locator::EncodingCandidate candidate;
-  candidate.object = task.object;
-  candidate.cluster_uuid = task.cluster_uuid;
-  candidate.layout_epoch = task.target_layout.layout_epoch;
-  candidate.extent_index = task.extent_index;
-  candidate.encoding_generation = task.target_encoding_generation;
-  candidate.data_shards = task.target_layout.geometry.k;
-  candidate.parity_shards = task.target_layout.geometry.m;
-  for (const auto& seal : progress.seals) candidate.shards.push_back(*seal);
-  return candidate;
-}
+};
 
 }  // namespace
 
-LayoutDecision community_layout(placement::Policy policy,
+LayoutDecision community_layout(platform::ports::PlacementPolicy policy,
                                 std::size_t storage_nodes) noexcept {
+  using platform::ports::CodecFamily;
+  using platform::ports::CodecGeometry;
+  using platform::ports::PlacementPolicy;
   if (storage_nodes < 2 || storage_nodes > 4) {
     return {LayoutDisposition::unsupported_topology, std::nullopt};
   }
-  if (policy == placement::Policy::raid5) {
-    if (storage_nodes == 2) {
-      return {LayoutDisposition::rep2_only, std::nullopt};
-    }
+  if (policy == PlacementPolicy::raid5) {
+    if (storage_nodes == 2) return {LayoutDisposition::rep2_only, std::nullopt};
     return {LayoutDisposition::cold,
-            storage_nodes == 3 ? distributed::cold::kCold2Plus1
-                               : distributed::cold::kCold3Plus1};
+            CodecGeometry{CodecFamily::xor_p, static_cast<std::uint16_t>(storage_nodes == 3 ? 2 : 3), 1, {}, {}}};
   }
-  if (policy == placement::Policy::raid6) {
-    if (storage_nodes == 2) {
-      return {LayoutDisposition::unavailable, std::nullopt};
-    }
-    if (storage_nodes == 3) {
-      return {LayoutDisposition::rep3_only, std::nullopt};
-    }
-    return {LayoutDisposition::cold, distributed::cold::kCold2Plus2};
+  if (policy == PlacementPolicy::raid6) {
+    if (storage_nodes == 2) return {LayoutDisposition::unavailable, std::nullopt};
+    if (storage_nodes == 3) return {LayoutDisposition::rep3_only, std::nullopt};
+    return {LayoutDisposition::cold, CodecGeometry{CodecFamily::reed_solomon_pq, 2, 2, {}, {}}};
   }
   return {LayoutDisposition::unavailable, std::nullopt};
 }
@@ -576,248 +398,254 @@ Status MemoryJournal::store(const Progress& progress) {
   return Status::success();
 }
 
-struct FileJournal::Impl {
-  std::filesystem::path directory;
-  FileDescriptor directory_descriptor;
-  FileDescriptor lock_descriptor;
+struct WalJournal::Impl {
   std::mutex mutex;
+  std::unique_ptr<platform::wal::WalLog> wal;
+  std::map<OperationId, Progress> records;
 };
 
-FileJournal::FileJournal(std::unique_ptr<Impl> implementation) noexcept
+WalJournal::WalJournal(std::unique_ptr<Impl> implementation) noexcept
     : impl_(std::move(implementation)) {}
-FileJournal::~FileJournal() = default;
-FileJournal::FileJournal(FileJournal&&) noexcept = default;
-FileJournal& FileJournal::operator=(FileJournal&&) noexcept = default;
+WalJournal::~WalJournal() = default;
+WalJournal::WalJournal(WalJournal&&) noexcept = default;
+WalJournal& WalJournal::operator=(WalJournal&&) noexcept = default;
 
-Result<std::unique_ptr<FileJournal>> FileJournal::open(
-    std::filesystem::path directory) {
-  if (directory.empty()) {
-    return Result<std::unique_ptr<FileJournal>>::failure(Errc::invalid_task);
-  }
-  std::error_code filesystem_error;
-  std::filesystem::create_directories(directory, filesystem_error);
-  if (filesystem_error) {
-    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
-  }
-  FileDescriptor directory_descriptor(
-      ::open(directory.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW));
-  if (!directory_descriptor) {
-    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
-  }
-  FileDescriptor lock_descriptor(::openat(
-      directory_descriptor.get(), "coldifier.lock",
-      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (!lock_descriptor) {
-    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
-  }
-  if (::flock(lock_descriptor.get(), LOCK_EX | LOCK_NB) != 0) {
-    return Result<std::unique_ptr<FileJournal>>::failure(
-        errno == EWOULDBLOCK ? Errc::journal_busy : Errc::journal_failure);
-  }
-  auto implementation = std::make_unique<Impl>();
-  implementation->directory = std::filesystem::absolute(directory);
-  implementation->directory_descriptor = std::move(directory_descriptor);
-  implementation->lock_descriptor = std::move(lock_descriptor);
-  return Result<std::unique_ptr<FileJournal>>::success(
-      std::unique_ptr<FileJournal>(
-          new FileJournal(std::move(implementation))));
+Result<std::unique_ptr<WalJournal>> WalJournal::open(std::filesystem::path directory) {
+  platform::wal::WalOptions opts;
+  opts.lock_filename = "coldifier.lock";
+  opts.wal_filename = "coldifier.wal";
+  return open(std::move(directory), std::move(opts));
 }
 
-Result<std::optional<Progress>> FileJournal::load(OperationId operation_id) {
-  if (!impl_) {
-    return Result<std::optional<Progress>>::failure(Errc::journal_failure);
-  }
-  std::lock_guard lock(impl_->mutex);
-  return load_file(impl_->directory_descriptor.get(), operation_id);
+Result<std::unique_ptr<WalJournal>> WalJournal::open(
+    std::filesystem::path directory, platform::wal::WalOptions options) {
+  if (directory.empty()) return Result<std::unique_ptr<WalJournal>>::failure(Errc::invalid_task);
+  if (options.lock_filename == "wal.lock") options.lock_filename = "coldifier.lock";
+  if (options.wal_filename == "wal.log") options.wal_filename = "coldifier.wal";
+  options.recovery_policy = platform::wal::RecoveryPolicy::salvage_corrupt_tail;
+  options.group_commit.mode = platform::wal::CoalesceMode::immediate;
+
+  auto impl = std::make_unique<Impl>();
+  auto replay_cb = [&records = impl->records](const platform::wal::WalRecordView& rec) {
+    if (rec.record_type != kWalRecordTypeProgress) {
+      return platform::wal::Status::failure(platform::wal::WalErrc::corrupt_wal, 0, "bad type");
+    }
+    auto dec = decode_progress({reinterpret_cast<const Byte*>(rec.payload.data()), rec.payload.size()});
+    if (!dec) {
+      return platform::wal::Status::failure(platform::wal::WalErrc::corrupt_wal, 0, "bad payload");
+    }
+    if (const auto it = records.find(dec.value().operation_id); it != records.end()) {
+      if (monotonic_update(it->second, dec.value()) != Errc::none) {
+        return platform::wal::Status::failure(platform::wal::WalErrc::corrupt_wal, 0, "non-mono");
+      }
+    }
+    records.insert_or_assign(dec.value().operation_id, std::move(dec).value());
+    return platform::wal::Status::success();
+  };
+  auto wal_res = platform::wal::WalLog::open(directory, std::move(options), replay_cb);
+  if (!wal_res) return Result<std::unique_ptr<WalJournal>>::failure(map_wal_errc(wal_res.error().code));
+  impl->wal = std::move(wal_res).value();
+  return Result<std::unique_ptr<WalJournal>>::success(
+      std::unique_ptr<WalJournal>(new WalJournal(std::move(impl))));
 }
 
-Status FileJournal::store(const Progress& progress) {
-  if (!impl_ || !valid_progress(progress)) {
-    return Status::failure(Errc::corrupt_progress);
+Result<std::optional<Progress>> WalJournal::load(OperationId operation_id) {
+  if (!impl_ || operation_id == 0) {
+    return Result<std::optional<Progress>>::failure(operation_id == 0 ? Errc::invalid_task : Errc::journal_failure);
   }
   std::lock_guard lock(impl_->mutex);
-  auto prior = load_file(impl_->directory_descriptor.get(),
-                         progress.operation_id);
-  if (!prior) return Status::failure(prior.error());
-  if (prior.value()) {
-    const auto error = monotonic_update(*prior.value(), progress);
-    if (error != Errc::none) return Status::failure(error);
+  const auto it = impl_->records.find(operation_id);
+  return Result<std::optional<Progress>>::success(
+      it == impl_->records.end() ? std::nullopt : std::optional<Progress>(it->second));
+}
+
+Status WalJournal::store(const Progress& progress) {
+  if (!impl_ || !impl_->wal) return Status::failure(Errc::journal_failure);
+  if (!valid_progress(progress)) return Status::failure(Errc::corrupt_progress);
+  std::lock_guard lock(impl_->mutex);
+  if (const auto it = impl_->records.find(progress.operation_id); it != impl_->records.end()) {
+    if (const auto err = monotonic_update(it->second, progress); err != Errc::none) {
+      return Status::failure(err);
+    }
   }
   const auto encoded = encode_progress(progress);
   if (encoded.empty()) return Status::failure(Errc::corrupt_progress);
-  const auto final_name = record_name(progress.operation_id);
-  const auto temporary_name = final_name + ".tmp";
-  FileDescriptor temporary(::openat(
-      impl_->directory_descriptor.get(), temporary_name.c_str(),
-      O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (!temporary || !write_exact(temporary.get(), encoded) ||
-      ::fdatasync(temporary.get()) != 0 ||
-      ::renameat(impl_->directory_descriptor.get(), temporary_name.c_str(),
-                 impl_->directory_descriptor.get(), final_name.c_str()) != 0 ||
-      ::fsync(impl_->directory_descriptor.get()) != 0) {
-    const int ignored = ::unlinkat(impl_->directory_descriptor.get(),
-                                   temporary_name.c_str(), 0);
-    static_cast<void>(ignored);
-    return Status::failure(Errc::journal_failure);
-  }
+  auto appended = impl_->wal->append(
+      kWalRecordTypeProgress,
+      {reinterpret_cast<const std::byte*>(encoded.data()), encoded.size()});
+  if (!appended) return Status::failure(map_wal_errc(appended.error().code));
+  impl_->records.insert_or_assign(progress.operation_id, progress);
   return Status::success();
 }
 
-HotStoreReader::HotStoreReader(
-    const distributed::hot::HotRecordStore& store) noexcept
-    : store_(&store) {}
-
-Result<Bytes> HotStoreReader::read_hot(const ConversionTask& task) {
-  if (store_ == nullptr) return Result<Bytes>::failure(Errc::source_unavailable);
-  distributed::hot::RecordKey key{task.object.content_id,
-                                  task.object.object_generation,
-                                  task.extent_index};
-  auto payload = store_->read(key);
-  if (!payload) return Result<Bytes>::failure(Errc::source_unavailable);
-  return Result<Bytes>::success(std::move(payload).value());
+platform::wal::GroupCommitStats WalJournal::wal_stats() const noexcept {
+  return (impl_ && impl_->wal) ? impl_->wal->stats() : platform::wal::GroupCommitStats{};
 }
-
-PgLocatorPublisher::PgLocatorPublisher(
-    locator::PgLocatorJournal& journal) noexcept
-    : journal_(&journal) {}
-
-Result<locator::LocatorEpoch> PgLocatorPublisher::publish(
-    OperationId operation_id, const ConversionTask& task,
-    const locator::SealedEncoding& replacement) {
-  static_cast<void>(operation_id);
-  if (journal_ == nullptr) {
-    return Result<locator::LocatorEpoch>::failure(Errc::locator_unavailable);
-  }
-  auto current = journal_->pin(task.object);
-  if (!current) {
-    return Result<locator::LocatorEpoch>::failure(Errc::locator_unavailable);
-  }
-  if (current.value().encoding() == replacement) {
-    return Result<locator::LocatorEpoch>::success(current.value().epoch());
-  }
-  if (!same_source(current.value(), task)) {
-    return Result<locator::LocatorEpoch>::failure(Errc::locator_conflict);
-  }
-  auto published = journal_->compare_exchange(
-      task.object, task.expected_locator_epoch, replacement);
-  if (published) {
-    return Result<locator::LocatorEpoch>::success(published.value());
-  }
-  if (published.error().code == locator::LocatorErrc::stale_epoch) {
-    auto replay = journal_->pin(task.object);
-    if (replay && replay.value().encoding() == replacement) {
-      return Result<locator::LocatorEpoch>::success(replay.value().epoch());
-    }
-    return Result<locator::LocatorEpoch>::failure(Errc::locator_conflict);
-  }
-  if (published.error().code == locator::LocatorErrc::io_error ||
-      published.error().code == locator::LocatorErrc::busy) {
-    return Result<locator::LocatorEpoch>::failure(Errc::locator_unavailable);
-  }
-  return Result<locator::LocatorEpoch>::failure(Errc::locator_conflict);
+platform::wal::WalRecoveryInfo WalJournal::recovery_info() const noexcept {
+  return (impl_ && impl_->wal) ? impl_->wal->recovery_info() : platform::wal::WalRecoveryInfo{};
 }
+std::uint64_t WalJournal::total_syncs() const noexcept { return wal_stats().total_syncs; }
 
-Executor::Executor(Journal& journal, HotReader& reader,
-                   ShardStore& shard_store,
-                   LocatorPublisher& locator_publisher) noexcept
-    : journal_(&journal),
-      reader_(&reader),
-      shard_store_(&shard_store),
-      locator_(&locator_publisher) {}
+Executor::Executor(Journal& journal, platform::ports::StorageTargetPort& storage,
+                   platform::ports::ManifestReader& manifest,
+                   platform::ports::ErasureCodecPort& codec,
+                   platform::ports::MetricsAndBudgetPort& metrics_budget) noexcept
+    : journal_(&journal), storage_(&storage), manifest_(&manifest),
+      codec_(&codec), metrics_budget_(&metrics_budget) {}
 
 Result<AdvanceResult> Executor::advance(const ConversionTask& task) {
-  const auto task_error = validate_task(task);
-  if (task_error != Errc::none) {
-    return Result<AdvanceResult>::failure(task_error);
+  if (const auto err = validate_task(task); err != Errc::none) {
+    return Result<AdvanceResult>::failure(err);
   }
   const auto identity = fingerprint(task);
+  const std::size_t width = task.target_layout.width();
   auto loaded = journal_->load(task.operation_id);
   if (!loaded) return Result<AdvanceResult>::failure(loaded.error());
-  if (!loaded.value()) {
-    auto encoded = read_and_encode(*reader_, task);
-    if (!encoded) return Result<AdvanceResult>::failure(encoded.error());
-    Progress progress;
-    progress.operation_id = task.operation_id;
-    progress.task_fingerprint = identity;
-    progress.seals.resize(task.target_layout.geometry.width());
-    if (const auto status = journal_->store(progress); !status) {
-      return Result<AdvanceResult>::failure(status.code);
+
+  Progress progress;
+  if (loaded.value()) {
+    progress = std::move(*loaded.value());
+    if (progress.task_fingerprint != identity || progress.seals.size() != width) {
+      return Result<AdvanceResult>::failure(Errc::operation_conflict);
     }
-    return Result<AdvanceResult>::success(
-        {Outcome::advanced, Phase::prepared, 0, 0});
+    if (progress.phase == Phase::committed) {
+      return Result<AdvanceResult>::success(
+          {Outcome::already_complete, Phase::committed, width,
+           progress.committed_locator_epoch, 0});
+    }
+  } else {
+    progress = {task.operation_id, identity, Phase::prepared,
+                std::vector<std::optional<platform::ports::SealedShardInfo>>(width), 0};
   }
 
-  Progress progress = std::move(*loaded.value());
-  if (progress.task_fingerprint != identity ||
-      progress.seals.size() != task.target_layout.geometry.width()) {
-    return Result<AdvanceResult>::failure(Errc::operation_conflict);
+  const auto fg = metrics_budget_->metrics().foreground_latency();
+  auto lease = metrics_budget_->scheduler_budget().try_acquire_budget(
+      {platform::ports::BackgroundTier::coldifier, task.logical_length, 1, fg.p99_nanoseconds});
+  if (!lease) {
+    return Result<AdvanceResult>::failure(
+        lease.error().code == platform::ports::PortErrc::overloaded ? Errc::throttled : Errc::storage_unavailable);
   }
-  if (progress.phase == Phase::committed) {
-    return Result<AdvanceResult>::success(
-        {Outcome::already_complete, Phase::committed,
-         progress.seals.size(), progress.committed_locator_epoch});
-  }
-  if (progress.phase == Phase::prepared || progress.phase == Phase::sealing) {
-    auto stripe = read_and_encode(*reader_, task);
-    if (!stripe) return Result<AdvanceResult>::failure(stripe.error());
-    const auto missing = std::find_if(progress.seals.begin(),
-                                      progress.seals.end(),
-                                      [](const auto& value) { return !value; });
-    if (missing == progress.seals.end()) {
-      return Result<AdvanceResult>::failure(Errc::corrupt_progress);
-    }
-    const auto index = static_cast<std::size_t>(
-        std::distance(progress.seals.begin(), missing));
-    const auto& payload = stripe.value().shards[index];
-    SealRequest request{
-        task.operation_id,
-        task.object,
-        task.cluster_uuid,
-        task.extent_index,
-        task.target_layout.layout_epoch,
-        task.target_encoding_generation,
-        task.target_layout.geometry.k,
-        task.target_layout.geometry.m,
-        static_cast<std::uint8_t>(index),
-        task.target_layout.targets[index],
-        payload,
-        manifest::blake3_256(payload),
-    };
-    auto sealed = shard_store_->seal(request);
-    if (!sealed) return Result<AdvanceResult>::failure(sealed.error());
-    if (!seal_matches(sealed.value(), task, stripe.value(), index)) {
-      return Result<AdvanceResult>::failure(Errc::invalid_seal);
-    }
-    progress.seals[index] = std::move(sealed).value();
-    const auto count = seal_count(progress);
-    progress.phase = count == progress.seals.size() ? Phase::sealed
-                                                    : Phase::sealing;
-    if (const auto status = journal_->store(progress); !status) {
-      return Result<AdvanceResult>::failure(status.code);
-    }
-    return Result<AdvanceResult>::success(
-        {Outcome::advanced, progress.phase, count, 0});
-  }
+  BudgetLeaseGuard lease_guard{&metrics_budget_->scheduler_budget(), lease.value().lease_id};
 
+  std::size_t blake3_extent_hashes = 0;
   if (progress.phase != Phase::sealed) {
-    return Result<AdvanceResult>::failure(Errc::corrupt_progress);
+    auto ref = manifest_->is_object_referenced(task.object.content_id, task.object.object_generation);
+    if (!ref) return Result<AdvanceResult>::failure(Errc::source_unavailable);
+    if (!ref.value()) return Result<AdvanceResult>::failure(Errc::unreferenced);
+    if (task.inode != 0) {
+      auto live = manifest_->list_live_extents(task.inode);
+      if (!live) return Result<AdvanceResult>::failure(Errc::source_unavailable);
+      const bool live_match = std::any_of(live.value().begin(), live.value().end(), [&](const auto& e) {
+        return e.object_id == task.object.content_id && e.data_generation == task.object.object_generation;
+      });
+      if (!live_match) return Result<AdvanceResult>::failure(Errc::unreferenced);
+    }
+
+    auto read_res = storage_->read_shard(
+        {{task.object.content_id, task.object.object_generation, task.extent_index, 0},
+         task.source_layout_epoch, true});
+    if (!read_res) {
+      const auto ec = read_res.error().code;
+      return Result<AdvanceResult>::failure(
+          (ec == platform::ports::PortErrc::corrupt_data || ec == platform::ports::PortErrc::checksum_mismatch)
+              ? Errc::source_mismatch : Errc::source_unavailable);
+    }
+    ++blake3_extent_hashes;
+    if (read_res.value().payload.size() != task.logical_length ||
+        platform::crypto::blake3_256(read_res.value().payload) != task.content_root) {
+      return Result<AdvanceResult>::failure(Errc::source_mismatch);
+    }
+
+    auto encoded = codec_->encode(task.target_layout.geometry, read_res.value().payload);
+    if (!encoded || encoded.value().shards.size() != width) {
+      return Result<AdvanceResult>::failure(Errc::codec_failure);
+    }
+
+    std::array<Digest256, kMaximumColdShards> shard_digests{};
+    std::array<format::PersistentHeaderV2, kMaximumColdShards> headers{};
+    const auto fmt_codec = task.target_layout.geometry.family == platform::ports::CodecFamily::xor_p
+                               ? format::Codec::xor_p : format::Codec::reed_solomon_pq;
+    for (std::size_t idx = 0; idx != width; ++idx) {
+      if (progress.seals[idx]) continue;
+      shard_digests[idx] = platform::crypto::blake3_256(encoded.value().shards[idx]);
+      headers[idx] = {format::kPersistentV2Version, task.cluster_uuid, task.object.content_id,
+                      task.object.object_generation, task.extent_index, task.target_layout.layout_epoch,
+                      static_cast<std::uint8_t>(task.target_layout.geometry.k),
+                      static_cast<std::uint8_t>(task.target_layout.geometry.m),
+                      static_cast<std::uint8_t>(idx), fmt_codec, task.logical_length,
+                      static_cast<std::uint32_t>(encoded.value().shards[idx].size()), shard_digests[idx]};
+    }
+
+    using SealRes = platform::ports::Result<platform::ports::SealedShardInfo>;
+    auto seal_one = [&](std::size_t idx) -> SealRes {
+      return storage_->seal_shard({task.cluster_uuid,
+                                   {task.object.content_id, task.object.object_generation,
+                                    task.extent_index, static_cast<std::uint8_t>(idx)},
+                                   task.target_layout.targets[idx], headers[idx],
+                                   encoded.value().shards[idx], task.target_layout.layout_epoch});
+    };
+
+    std::vector<std::pair<std::size_t, std::future<SealRes>>> futures;
+    std::optional<std::size_t> inline_idx;
+    for (std::size_t idx = 0; idx != width; ++idx) {
+      if (progress.seals[idx]) continue;
+      if (!inline_idx) inline_idx = idx;
+      else futures.emplace_back(idx, std::async(std::launch::async, seal_one, idx));
+    }
+    std::array<std::optional<SealRes>, kMaximumColdShards> seal_results{};
+    if (inline_idx) seal_results[*inline_idx].emplace(seal_one(*inline_idx));
+    for (auto& [idx, fut] : futures) seal_results[idx].emplace(fut.get());
+
+    Errc first_error = Errc::none;
+    for (std::size_t idx = 0; idx != width; ++idx) {
+      if (progress.seals[idx] || !seal_results[idx]) continue;
+      auto& res = *seal_results[idx];
+      if (!res) {
+        if (first_error == Errc::none) first_error = Errc::storage_unavailable;
+        continue;
+      }
+      if (!seal_matches(res.value(), task, encoded.value().shards[idx].size(), shard_digests[idx], idx) ||
+          !storage_->verify_receipt(res.value().receipt_v2).ok()) {
+        if (first_error == Errc::none) first_error = Errc::invalid_seal;
+        continue;
+      }
+      progress.seals[idx] = std::move(res.value());
+    }
+    if (seal_count(progress) < width) {
+      if (seal_count(progress) > 0 && first_error != Errc::invalid_seal) {
+        progress.phase = Phase::sealing;
+        if (const auto st = journal_->store(progress); !st) return Result<AdvanceResult>::failure(st.code);
+      }
+      return Result<AdvanceResult>::failure(first_error == Errc::none ? Errc::storage_unavailable : first_error);
+    }
+    progress.phase = Phase::sealed;
+    if (const auto st = journal_->store(progress); !st) return Result<AdvanceResult>::failure(st.code);
   }
-  auto candidate = candidate_from(task, progress);
-  auto protected_encoding = locator::SealedEncoding::seal(candidate);
-  if (!protected_encoding) {
-    return Result<AdvanceResult>::failure(Errc::invalid_seal);
+
+  platform::ports::LocatorRecord loc_rec{
+      {task.object.content_id, task.object.object_generation, task.extent_index, 0},
+      task.target_layout.layout_epoch, {}};
+  for (const auto& s : progress.seals) {
+    if (!s) return Result<AdvanceResult>::failure(Errc::corrupt_progress);
+    loc_rec.sealed_shards.push_back(*s);
   }
-  auto published = locator_->publish(task.operation_id, task,
-                                     protected_encoding.value());
-  if (!published) return Result<AdvanceResult>::failure(published.error());
+  if (const auto pub = storage_->publish_locator(loc_rec); !pub) {
+    const auto c = pub.error().code;
+    if (c == platform::ports::PortErrc::stale_epoch || c == platform::ports::PortErrc::conflict) {
+      auto cur = storage_->lookup_locator(loc_rec.key);
+      if (!cur || cur.value().layout_epoch != loc_rec.layout_epoch ||
+          cur.value().sealed_shards != loc_rec.sealed_shards) {
+        return Result<AdvanceResult>::failure(Errc::locator_conflict);
+      }
+    } else {
+      return Result<AdvanceResult>::failure(Errc::locator_unavailable);
+    }
+  }
   progress.phase = Phase::committed;
-  progress.committed_locator_epoch = published.value();
-  if (const auto status = journal_->store(progress); !status) {
-    return Result<AdvanceResult>::failure(status.code);
-  }
+  progress.committed_locator_epoch = task.target_layout.layout_epoch;
+  if (const auto st = journal_->store(progress); !st) return Result<AdvanceResult>::failure(st.code);
   return Result<AdvanceResult>::success(
-      {Outcome::completed, Phase::committed, progress.seals.size(),
-       progress.committed_locator_epoch});
+      {Outcome::completed, Phase::committed, width, progress.committed_locator_epoch, blake3_extent_hashes});
 }
 
 Result<std::optional<Progress>> Executor::progress(

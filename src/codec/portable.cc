@@ -98,21 +98,49 @@ bool invert_matrix(std::span<const Byte> input, std::size_t size,
   return true;
 }
 
+void apply_portable_into(std::span<const Byte* const> inputs,
+                         std::span<Byte* const> outputs,
+                         std::span<const Byte> coefficients,
+                         std::size_t shard_size) noexcept {
+  const std::size_t columns = inputs.size();
+  const std::size_t output_rows = outputs.size();
+  for (std::size_t row = 0; row != output_rows; ++row) {
+    Byte* out = outputs[row];
+    std::fill_n(out, shard_size, Byte{0});
+    for (std::size_t column = 0; column != columns; ++column) {
+      const Byte coefficient = coefficients[row * columns + column];
+      if (coefficient == 0) {
+        continue;
+      }
+      const Byte* in = inputs[column];
+      if (coefficient == 1) {
+        for (std::size_t offset = 0; offset != shard_size; ++offset) {
+          out[offset] ^= in[offset];
+        }
+      } else {
+        for (std::size_t offset = 0; offset != shard_size; ++offset) {
+          out[offset] ^= gf_multiply(coefficient, in[offset]);
+        }
+      }
+    }
+  }
+}
+
 std::vector<Shard> apply_portable(std::span<const Shard> inputs,
                                   std::span<const Byte> coefficients,
                                   std::size_t output_rows,
                                   std::size_t shard_size) {
-  const std::size_t columns = inputs.size();
   std::vector<Shard> outputs(output_rows, Shard(shard_size, 0));
-  for (std::size_t row = 0; row != output_rows; ++row) {
-    for (std::size_t column = 0; column != columns; ++column) {
-      const Byte coefficient = coefficients[row * columns + column];
-      for (std::size_t offset = 0; offset != shard_size; ++offset) {
-        outputs[row][offset] ^=
-            gf_multiply(coefficient, inputs[column][offset]);
-      }
-    }
+  std::array<const Byte*, kMaximumShards> in_ptrs{};
+  std::array<Byte*, kMaximumShards> out_ptrs{};
+  for (std::size_t i = 0; i != inputs.size(); ++i) {
+    in_ptrs[i] = inputs[i].data();
   }
+  for (std::size_t r = 0; r != output_rows; ++r) {
+    out_ptrs[r] = outputs[r].data();
+  }
+  apply_portable_into({in_ptrs.data(), inputs.size()},
+                      {out_ptrs.data(), output_rows}, coefficients, shard_size);
   return outputs;
 }
 

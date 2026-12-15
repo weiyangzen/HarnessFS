@@ -19,9 +19,21 @@ namespace harnessfs::codec::detail {
     std::span<const Shard> inputs, std::span<const Byte> coefficients,
     std::size_t output_rows, std::size_t shard_size);
 
+void apply_portable_into(std::span<const Byte* const> inputs,
+                         std::span<Byte* const> outputs,
+                         std::span<const Byte> coefficients,
+                         std::size_t shard_size) noexcept;
+
 [[nodiscard]] std::vector<Shard> apply_production(
     std::span<const Shard> inputs, std::span<const Byte> coefficients,
     std::size_t output_rows, std::size_t shard_size);
+
+void apply_production_into(std::span<const Byte* const> inputs,
+                           std::span<Byte* const> outputs,
+                           std::span<const Byte> coefficients,
+                           std::size_t shard_size,
+                           std::optional<MatrixId> parity_matrix_id =
+                               std::nullopt) noexcept;
 
 [[nodiscard]] bool native_isa_l_available() noexcept;
 

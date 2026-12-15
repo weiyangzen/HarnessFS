@@ -20,6 +20,6 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
   set_tests_properties(
     cpp.codec_contract
     PROPERTIES ENVIRONMENT
-               "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:codec_mock_isal>;HFS_EXPECT_NATIVE_ISAL=1"
+               "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:codec_mock_isal>;DYLD_LIBRARY_PATH=$<TARGET_FILE_DIR:codec_mock_isal>;HFS_EXPECT_NATIVE_ISAL=1"
   )
 endif()

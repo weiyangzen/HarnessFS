@@ -1,4 +1,5 @@
 #include <harnessfs/codec/codec.hpp>
+#include <harnessfs/codec/erasure_codec_port.hpp>
 
 #include <array>
 #include <bit>
@@ -228,6 +229,44 @@ void check_payload(std::uint64_t seed, const Geometry& geometry,
   }
   const auto& encoded = production.value();
   const unsigned combination_count = 1U << geometry.total_shards();
+
+  static const IsaLErasureCodec port_codec(Backend::production);
+  harnessfs::platform::ports::CodecGeometry port_geom{};
+  switch (geometry.family) {
+    case Family::rep2:
+      port_geom.family = harnessfs::platform::ports::CodecFamily::rep2;
+      break;
+    case Family::rep3:
+      port_geom.family = harnessfs::platform::ports::CodecFamily::rep3;
+      break;
+    case Family::xor_p:
+      port_geom.family = harnessfs::platform::ports::CodecFamily::xor_p;
+      break;
+    case Family::reed_solomon_pq:
+      port_geom.family =
+          harnessfs::platform::ports::CodecFamily::reed_solomon_pq;
+      break;
+  }
+  port_geom.k = geometry.data_shards;
+  port_geom.m = geometry.parity_shards;
+  if (case_index < 4) {
+    const auto port_enc = port_codec.encode(port_geom, logical);
+    if (!port_enc || port_enc.value().shards != encoded.shards) {
+      fail("ErasureCodecPort matches codec::encode", context);
+    }
+    std::vector<std::optional<Shard>> data_only(geometry.total_shards());
+    for (std::size_t i = 0; i != geometry.data_shards; ++i) {
+      data_only[i] = encoded.shards[i];
+    }
+    const auto port_dec =
+        port_codec.decode(port_geom, logical.size(), data_only);
+    const auto port_ver =
+        port_codec.verify_stripe(port_geom, logical.size(), data_only);
+    if (!port_dec || port_dec.value() != logical || !port_ver ||
+        !port_ver.value().consistent || !port_ver.value().zero_padding_valid) {
+      fail("ErasureCodecPort healthy data-only decode/verify", context);
+    }
+  }
 
   // Every erasure set inside the advertised tolerance must return the original
   // bytes and the byte-for-byte canonical stripe.

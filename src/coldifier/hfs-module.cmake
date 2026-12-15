@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME coldifier
     TYPE STATIC_LIBRARY
     SOURCES coldifier.cc
-    MODULE_DEPENDENCIES codec distributed_cold distributed_hot format locator_journal manifest placement
+    MODULE_DEPENDENCIES crypto format platform_ports wal
   )
   target_include_directories(
     hfs_coldifier

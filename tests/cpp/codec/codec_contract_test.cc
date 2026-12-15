@@ -1,8 +1,10 @@
 #include <harnessfs/codec/codec.hpp>
+#include <harnessfs/codec/erasure_codec_port.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -10,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -287,14 +290,149 @@ void test_maximum_extent() {
   }
 }
 
+void test_erasure_codec_port_and_threads() {
+  namespace ports = harnessfs::platform::ports;
+  auto port = make_erasure_codec();
+  CHECK(port != nullptr);
+
+  const auto logical = input_of_size(4097);
+  const std::array<ports::CodecGeometry, 4> geoms{{
+      {ports::CodecFamily::rep2, 1, 1, {}, {}},
+      {ports::CodecFamily::rep3, 1, 2, {}, {}},
+      {ports::CodecFamily::xor_p, 3, 1, {}, {}},
+      {ports::CodecFamily::reed_solomon_pq, 4, 2, {}, {}},
+  }};
+  for (const auto& g : geoms) {
+    auto enc = port->encode(g, logical);
+    CHECK(enc);
+    if (!enc) continue;
+    std::vector<std::optional<ports::Bytes>> data_only(g.k + g.m);
+    for (std::size_t i = 0; i != g.k; ++i) data_only[i] = enc.value().shards[i];
+    auto dec0 = port->decode(g, logical.size(), data_only);
+    CHECK(dec0 && dec0.value() == logical);
+    auto v0 = port->verify_stripe(g, logical.size(), data_only);
+    CHECK(v0 && v0.value().consistent && v0.value().zero_padding_valid &&
+          v0.value().healthy_shards == g.k && v0.value().missing_shards == g.m);
+
+    std::vector<std::optional<ports::Bytes>> degraded(g.k + g.m);
+    for (std::size_t i = 0; i != g.k + g.m; ++i) degraded[i] = enc.value().shards[i];
+    degraded[0].reset();
+    auto rec = port->reconstruct(g, logical.size(), degraded);
+    CHECK(rec && rec.value() == logical);
+    auto vd = port->verify_stripe(g, logical.size(), degraded);
+    CHECK(vd && vd.value().consistent && vd.value().healthy_shards == g.k + g.m - 1);
+
+    std::vector<std::optional<ports::Bytes>> full(g.k + g.m);
+    for (std::size_t i = 0; i != g.k + g.m; ++i) full[i] = enc.value().shards[i];
+    (*full[g.k])[0] ^= 1U;
+    auto vp = port->verify_stripe(g, logical.size(), full);
+    CHECK(vp && !vp.value().consistent && vp.value().zero_padding_valid);
+
+    if (g.k > 1) {
+      std::vector<std::optional<ports::Bytes>> bad_pad = data_only;
+      bad_pad[g.k - 1]->back() ^= 1U;
+      auto vpad = port->verify_stripe(g, logical.size(), bad_pad);
+      CHECK(vpad && !vpad.value().consistent && !vpad.value().zero_padding_valid);
+    }
+
+    std::vector<std::optional<ports::Bytes>> too_few(g.k + g.m);
+    if (g.k > 1) too_few[0] = enc.value().shards[0];
+    auto vfew = port->verify_stripe(g, logical.size(), too_few);
+    CHECK(vfew && !vfew.value().consistent && !vfew.value().zero_padding_valid);
+  }
+
+  ports::CodecGeometry product{ports::CodecFamily::product_gf256, 4, 2, {2, 2}, {1, 1}};
+  auto prod_res = port->encode(product, logical);
+  CHECK(!prod_res && prod_res.error().code == ports::PortErrc::unsupported_feature);
+
+  std::vector<std::thread> workers;
+  for (int t = 0; t != 4; ++t) {
+    workers.emplace_back([&, t]() {
+      const auto msg = input_of_size(1025 + static_cast<std::size_t>(t) * 33);
+      for (int iter = 0; iter != 8; ++iter) {
+        const auto s = encode(MatrixId::pq_4_2_v1, msg);
+        CHECK(s);
+        if (s) {
+          std::vector<std::optional<Shard>> d_only(6);
+          for (std::size_t i = 0; i != 4; ++i) d_only[i] = s.value().shards[i];
+          const auto dec = decode(MatrixId::pq_4_2_v1, msg.size(), d_only);
+          CHECK(dec && dec.value() == msg);
+        }
+      }
+    });
+  }
+  for (auto& w : workers) w.join();
+}
+
+int run_benchmark() {
+  const auto logical = input_of_size(kMaximumLogicalExtent);
+  volatile std::uint64_t sink = 0;
+
+  // Warmup
+  for (int i = 0; i != 8; ++i) {
+    auto s = encode(MatrixId::pq_4_2_v1, logical);
+    if (!s) return 1;
+    sink += s.value().shards[4][0] + s.value().shards[5][0];
+  }
+
+  constexpr int kEncodeIters = 128;
+  const auto enc_t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i != kEncodeIters; ++i) {
+    auto s = encode(MatrixId::pq_4_2_v1, logical);
+    if (!s) return 1;
+    sink += s.value().shards[4][static_cast<std::size_t>(i) & 1023U] ^
+            s.value().shards[5][static_cast<std::size_t>(i) & 1023U];
+  }
+  const auto enc_t1 = std::chrono::steady_clock::now();
+  const double enc_sec =
+      std::chrono::duration<double>(enc_t1 - enc_t0).count();
+  const double enc_gbps =
+      (static_cast<double>(logical.size()) * kEncodeIters) /
+      (enc_sec * 1'000'000'000.0);
+
+  auto base = encode(MatrixId::pq_4_2_v1, logical);
+  if (!base) return 1;
+  std::vector<std::optional<Shard>> data_only(6);
+  for (std::size_t i = 0; i != 4; ++i) data_only[i] = base.value().shards[i];
+
+  for (int i = 0; i != 8; ++i) {
+    auto d = decode(MatrixId::pq_4_2_v1, logical.size(), data_only);
+    if (!d) return 1;
+    sink += d.value()[0];
+  }
+
+  constexpr int kDecodeIters = 256;
+  const auto dec_t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i != kDecodeIters; ++i) {
+    auto d = decode(MatrixId::pq_4_2_v1, logical.size(), data_only);
+    if (!d) return 1;
+    sink += d.value()[static_cast<std::size_t>(i) & 1023U];
+  }
+  const auto dec_t1 = std::chrono::steady_clock::now();
+  const double dec_sec =
+      std::chrono::duration<double>(dec_t1 - dec_t0).count();
+  const double dec_gbps =
+      (static_cast<double>(logical.size()) * kDecodeIters) /
+      (dec_sec * 1'000'000'000.0);
+
+  std::cout << "pq_4_2_v1 4MiB single-core: encode=" << enc_gbps
+            << " GB/s, healthy_decode=" << dec_gbps
+            << " GB/s (sink=" << sink << ")\n";
+  return 0;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string_view(argv[1]) == "--benchmark") {
+    return run_benchmark();
+  }
   test_frozen_identifiers_and_matrices();
   test_frozen_vectors();
   test_backend_compatibility_and_recovery();
   test_bounds_and_malformed_inputs();
   test_maximum_extent();
+  test_erasure_codec_port_and_threads();
 
   CHECK(production_engine() == ProductionEngine::native_isa_l ||
         production_engine() == ProductionEngine::isa_l_compatible_tables);

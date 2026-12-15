@@ -1,27 +1,33 @@
 #include <harnessfs/coldifier/coldifier.hpp>
+#include <harnessfs/codec/erasure_codec_port.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/ed25519.hpp>
 
-#include <harnessfs/manifest/manifest.hpp>
+#include "background_scheduler_budget.hpp"
+#include "memory_budget.hpp"
 
-#include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
-
 #include <unistd.h>
 
 namespace coldifier = harnessfs::coldifier;
-namespace cold = harnessfs::distributed::cold;
-namespace hot = harnessfs::distributed::hot;
-namespace format = harnessfs::format;
-namespace locator = harnessfs::locator;
-namespace manifest = harnessfs::manifest;
-namespace placement = harnessfs::placement;
+namespace ports = harnessfs::platform::ports;
+namespace fmt = harnessfs::format;
+namespace crypto = harnessfs::platform::crypto;
+namespace wal = harnessfs::platform::wal;
+namespace queues = harnessfs::daemon::queues;
 
 namespace {
 
@@ -50,7 +56,7 @@ coldifier::Digest256 digest(std::uint8_t value) {
 }
 
 coldifier::Bytes full_extent(std::uint8_t seed) {
-  coldifier::Bytes result(harnessfs::codec::kMaximumLogicalExtent);
+  coldifier::Bytes result(fmt::kMaximumLogicalRecord);
   for (std::size_t index = 0; index != result.size(); ++index) {
     result[index] = static_cast<std::uint8_t>(seed + index * 17U);
   }
@@ -63,508 +69,316 @@ std::filesystem::path temporary_directory(std::string_view suffix) {
           std::string(suffix));
 }
 
-cold::ColdLayout target_layout(const cold::Geometry& geometry,
-                               std::uint64_t epoch = 10) {
-  cold::ColdLayout layout;
-  layout.pg_index = 0;
-  layout.layout_epoch = epoch;
-  layout.geometry = geometry;
-  for (std::size_t index = 0; index != geometry.width(); ++index) {
-    layout.targets.push_back(
-        {uuid(static_cast<std::uint8_t>(30 + index)),
-         uuid(static_cast<std::uint8_t>(60 + index))});
+coldifier::ConversionTask task_for(const ports::CodecGeometry& g, coldifier::OperationId op,
+                                   const coldifier::Bytes& payload, ports::InodeId inode = 0) {
+  coldifier::ColdLayout layout{0, 12, g, {}};
+  for (std::size_t i = 0; i != static_cast<std::size_t>(g.k) + g.m; ++i) {
+    layout.targets.push_back({uuid(static_cast<std::uint8_t>(30 + i)), uuid(static_cast<std::uint8_t>(60 + i))});
   }
-  return layout;
+  return {op, {digest(static_cast<std::uint8_t>(op)), op + 20}, inode, op % 3, 0,
+          static_cast<std::uint32_t>(payload.size()), crypto::blake3_256(payload), uuid(1),
+          1, 4, 10, g.m == 2 ? coldifier::SourceProtection::rep3 : coldifier::SourceProtection::rep2,
+          std::move(layout), 5};
 }
 
-coldifier::ConversionTask task_for(const cold::Geometry& geometry,
-                                   coldifier::OperationId operation,
-                                   const coldifier::Bytes& payload) {
-  coldifier::ConversionTask task;
-  task.operation_id = operation;
-  task.object = {digest(static_cast<std::uint8_t>(operation)), operation + 20};
-  task.extent_index = operation % 3;
-  task.pg_index = 0;
-  task.logical_length = static_cast<std::uint32_t>(payload.size());
-  task.content_root = manifest::blake3_256(payload);
-  task.cluster_uuid = uuid(1);
-  task.expected_locator_epoch = 1;
-  task.source_encoding_generation = 4;
-  task.source_layout_epoch = 10;
-  task.source_protection = geometry.m == 2
-                               ? coldifier::SourceProtection::rep3
-                               : coldifier::SourceProtection::rep2;
-  task.target_layout = target_layout(geometry);
-  task.target_encoding_generation = 5;
-  return task;
-}
-
-locator::EncodingCandidate source_candidate(
-    const coldifier::ConversionTask& task) {
-  locator::EncodingCandidate candidate;
-  candidate.object = task.object;
-  candidate.cluster_uuid = task.cluster_uuid;
-  candidate.layout_epoch = task.source_layout_epoch;
-  candidate.extent_index = task.extent_index;
-  candidate.encoding_generation = task.source_encoding_generation;
-  candidate.data_shards = 1;
-  candidate.parity_shards =
-      task.source_protection == coldifier::SourceProtection::rep2 ? 1 : 2;
-  const auto width = candidate.data_shards + candidate.parity_shards;
-  for (std::uint32_t index = 0; index != width; ++index) {
-    locator::ShardSeal seal;
-    seal.location.storage_node = uuid(static_cast<std::uint8_t>(10 + index));
-    seal.location.device = uuid(static_cast<std::uint8_t>(20 + index));
-    seal.location.segment_id = 100 + index;
-    seal.location.byte_offset = index * task.logical_length;
-    seal.location.byte_length = task.logical_length;
-    seal.location.shard_index = index;
-    seal.location.payload_digest = task.content_root;
-    seal.location.seal_sequence = 500 + index;
-    seal.receipt.cluster_uuid = task.cluster_uuid;
-    seal.receipt.object_id = task.object.content_id;
-    seal.receipt.data_generation = task.object.object_generation;
-    seal.receipt.extent_index = task.extent_index;
-    seal.receipt.layout_epoch = task.source_layout_epoch;
-    seal.receipt.storage_node_uuid = seal.location.storage_node;
-    seal.receipt.device_uuid = seal.location.device;
-    seal.receipt.shard_index = static_cast<std::uint8_t>(index);
-    seal.receipt.k = 1;
-    seal.receipt.m = static_cast<std::uint8_t>(candidate.parity_shards);
-    seal.receipt.payload_length = task.logical_length;
-    seal.receipt.payload_blake3 = task.content_root;
-    seal.receipt.seal_sequence = seal.location.seal_sequence;
-    candidate.shards.push_back(std::move(seal));
-  }
-  return candidate;
-}
-
-class MemoryReader final : public coldifier::HotReader {
+class CountingStorage final : public ports::StorageTargetPort {
  public:
-  explicit MemoryReader(coldifier::Bytes bytes) : bytes_(std::move(bytes)) {}
-
-  coldifier::Result<coldifier::Bytes> read_hot(
-      const coldifier::ConversionTask&) override {
-    ++calls;
-    if (fail) {
-      return coldifier::Result<coldifier::Bytes>::failure(
-          coldifier::Errc::source_unavailable);
-    }
-    return coldifier::Result<coldifier::Bytes>::success(bytes_);
-  }
-
-  std::size_t calls{};
-  bool fail{};
-
- private:
-  coldifier::Bytes bytes_;
-};
-
-class IdempotentShardStore final : public coldifier::ShardStore {
- public:
-  coldifier::Result<locator::ShardSeal> seal(
-      const coldifier::SealRequest& request) override {
-    ++calls;
-    const auto identity = std::pair{request.operation_id, request.shard_index};
-    auto found = seals.find(identity);
-    if (found == seals.end()) {
-      locator::ShardSeal result;
-      result.location.storage_node = request.target.storage_node_uuid;
-      result.location.device = request.target.device_uuid;
-      result.location.segment_id = 1000 + request.operation_id * 10 +
-                                   request.shard_index;
-      result.location.byte_offset =
-          static_cast<std::uint64_t>(request.shard_index) *
-          request.payload.size();
-      result.location.byte_length =
-          static_cast<std::uint32_t>(request.payload.size());
-      result.location.shard_index = request.shard_index;
-      result.location.payload_digest = request.payload_digest;
-      result.location.seal_sequence = 700 + request.shard_index;
-      result.receipt.cluster_uuid = request.cluster_uuid;
-      result.receipt.object_id = request.object.content_id;
-      result.receipt.data_generation = request.object.object_generation;
-      result.receipt.extent_index = request.extent_index;
-      result.receipt.layout_epoch = request.layout_epoch;
-      result.receipt.storage_node_uuid = request.target.storage_node_uuid;
-      result.receipt.device_uuid = request.target.device_uuid;
-      result.receipt.shard_index = request.shard_index;
-      result.receipt.k = request.data_shards;
-      result.receipt.m = request.parity_shards;
-      result.receipt.payload_length =
-          static_cast<std::uint32_t>(request.payload.size());
-      result.receipt.payload_blake3 = request.payload_digest;
-      result.receipt.seal_sequence = result.location.seal_sequence;
-      found = seals.emplace(identity, std::move(result)).first;
+  explicit CountingStorage(coldifier::Bytes hot)
+      : hot_(std::move(hot)), kp_(crypto::ed25519_generate().value()) {}
+  ports::Status stage_shard(const ports::StageShardRequest&) override { return ports::Status::success(); }
+  ports::Result<ports::SealedShardInfo> seal_shard(const ports::StageShardRequest& req) override {
+    ++seal_calls;
+    const int cur = ++active_seals;
+    int prev = max_concurrent_seals.load();
+    while (cur > prev && !max_concurrent_seals.compare_exchange_weak(prev, cur)) {}
+    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    --active_seals;
+    std::lock_guard lock(mu_);
+    const auto id = std::pair{req.key.content_id, req.key.shard_index};
+    auto it = seals_.find(id);
+    if (it == seals_.end()) {
+      fmt::DurableReceiptV2 r{{2, 0}, req.cluster_uuid, req.key.content_id, req.key.generation,
+                              req.key.extent_index, req.layout_epoch, req.target.node_uuid,
+                              req.target.device_uuid, req.key.shard_index, req.header.k, req.header.m,
+                              static_cast<std::uint32_t>(req.payload.size()), req.header.payload_blake3,
+                              700ULL + req.key.shard_index, 1, {}};
+      ports::SealedShardInfo info{req.target, 1000ULL + req.key.shard_index,
+                                  fmt::sign_receipt_v2(r, kp_.seed.view()).value()};
+      it = seals_.emplace(id, std::move(info)).first;
       ++physical_mutations;
     }
-    auto result = found->second;
-    if (bad_receipt) ++result.receipt.m;
-    if (fail_once_after_seal) {
-      fail_once_after_seal = false;
-      return coldifier::Result<locator::ShardSeal>::failure(
-          coldifier::Errc::storage_unavailable);
+    if (fail_once_on_shard && *fail_once_on_shard == req.key.shard_index) {
+      fail_once_on_shard.reset();
+      return ports::Result<ports::SealedShardInfo>::failure(ports::PortErrc::unavailable, "lost");
     }
-    return coldifier::Result<locator::ShardSeal>::success(std::move(result));
+    auto out = it->second;
+    if (bad_receipt) ++out.receipt_v2.m;
+    return ports::Result<ports::SealedShardInfo>::success(std::move(out));
   }
-
-  std::map<std::pair<coldifier::OperationId, std::uint8_t>,
-           locator::ShardSeal>
-      seals;
-  std::size_t calls{};
-  std::size_t physical_mutations{};
-  bool bad_receipt{};
-  bool fail_once_after_seal{};
-};
-
-class LostReplyPublisher final : public coldifier::LocatorPublisher {
- public:
-  explicit LostReplyPublisher(coldifier::LocatorPublisher& delegate)
-      : delegate_(&delegate) {}
-
-  coldifier::Result<locator::LocatorEpoch> publish(
-      coldifier::OperationId operation_id,
-      const coldifier::ConversionTask& task,
-      const locator::SealedEncoding& replacement) override {
-    ++calls;
-    auto result = delegate_->publish(operation_id, task, replacement);
-    if (result && fail_once_after_publish) {
+  ports::Result<ports::ReadShardResult> read_shard(const ports::ReadShardRequest&) const override {
+    ++read_calls;
+    ports::ReadShardResult res{{}, hot_};
+    if (corrupt_read && !res.payload.empty()) res.payload[0] ^= 0x55U;
+    return ports::Result<ports::ReadShardResult>::success(std::move(res));
+  }
+  ports::Status verify_receipt(const fmt::DurableReceiptV2& r) const override {
+    return fmt::verify_receipt_v2_signature(r, kp_.public_key)
+               ? ports::Status::success()
+               : ports::Status::failure(ports::PortErrc::unauthenticated, "bad sig");
+  }
+  ports::Status publish_locator(const ports::LocatorRecord& rec) override {
+    ++publish_calls;
+    std::lock_guard lock(mu_);
+    if (locators_.count(rec.key.content_id) != 0) {
+      return ports::Status::failure(ports::PortErrc::stale_epoch, "exists");
+    }
+    locators_.emplace(rec.key.content_id, rec);
+    if (fail_once_after_publish) {
       fail_once_after_publish = false;
-      return coldifier::Result<locator::LocatorEpoch>::failure(
-          coldifier::Errc::locator_unavailable);
+      return ports::Status::failure(ports::PortErrc::unavailable, "lost reply");
     }
-    return result;
+    return ports::Status::success();
   }
+  ports::Result<ports::LocatorRecord> lookup_locator(const ports::StorageObjectKey& k) const override {
+    ++lookup_calls;
+    std::lock_guard lock(mu_);
+    auto it = locators_.find(k.content_id);
+    return it == locators_.end()
+               ? ports::Result<ports::LocatorRecord>::failure(ports::PortErrc::not_found, "missing")
+               : ports::Result<ports::LocatorRecord>::success(it->second);
+  }
+  ports::Status erase(const ports::EraseProofRequest&) override { return ports::Status::success(); }
+  ports::Status forget_segment(std::uint64_t) override { return ports::Status::success(); }
 
-  coldifier::LocatorPublisher* delegate_{};
-  std::size_t calls{};
-  bool fail_once_after_publish{};
+  mutable std::atomic<std::size_t> read_calls{0}, lookup_calls{0};
+  std::atomic<std::size_t> seal_calls{0}, physical_mutations{0}, publish_calls{0};
+  std::atomic<int> active_seals{0}, max_concurrent_seals{0};
+  bool corrupt_read{false}, bad_receipt{false}, fail_once_after_publish{false};
+  std::optional<std::uint8_t> fail_once_on_shard;
+
+ private:
+  coldifier::Bytes hot_;
+  crypto::Ed25519KeyPair kp_;
+  mutable std::mutex mu_;
+  std::map<std::pair<ports::Digest256, std::uint8_t>, ports::SealedShardInfo> seals_;
+  std::map<ports::Digest256, ports::LocatorRecord> locators_;
 };
 
-format::PlacementMap placement_map(std::size_t nodes,
-                                   std::uint64_t epoch = 10) {
-  format::PlacementMap map;
-  map.cluster_uuid = uuid(1);
-  map.placement_epoch = epoch;
-  map.committed_raft_index = epoch * 10;
-  map.signer_uuid = uuid(2);
-  map.signature.fill(0x5a);
-  for (std::size_t index = 0; index != nodes; ++index) {
-    format::PlacementEntry entry;
-    entry.node_uuid = uuid(static_cast<std::uint8_t>(10 + index));
-    entry.device_uuid = uuid(static_cast<std::uint8_t>(20 + index));
-    entry.failure_domain_uuid = uuid(static_cast<std::uint8_t>(30 + index));
-    entry.capacity_bytes = 16U * 1024U * 1024U;
-    entry.available_bytes = 12U * 1024U * 1024U;
-    entry.weight = 1;
-    entry.state = format::PlacementState::eligible;
-    map.entries.push_back(entry);
+class CountingCodec final : public ports::ErasureCodecPort {
+ public:
+  ports::Result<ports::EncodedShardSet> encode(const ports::CodecGeometry& g, std::span<const ports::Byte> p) const override {
+    ++encode_calls;
+    return inner_.encode(g, p);
   }
-  return map;
-}
+  ports::Result<ports::Bytes> reconstruct(const ports::CodecGeometry& g, std::size_t n, std::span<const std::optional<ports::Bytes>> s) const override { return inner_.reconstruct(g, n, s); }
+  ports::Result<ports::Bytes> decode(const ports::CodecGeometry& g, std::size_t n, std::span<const std::optional<ports::Bytes>> s) const override { return inner_.decode(g, n, s); }
+  ports::Result<ports::CodecVerifyResult> verify_stripe(const ports::CodecGeometry& g, std::size_t n, std::span<const std::optional<ports::Bytes>> s) const override { return inner_.verify_stripe(g, n, s); }
+  mutable std::atomic<std::size_t> encode_calls{0};
 
-format::DurableReceipt hot_receipt(const format::PlacementMap& map,
-                                   const hot::PreparedRecord& prepared,
-                                   std::size_t replica) {
-  format::DurableReceipt receipt;
-  receipt.cluster_uuid = map.cluster_uuid;
-  receipt.object_id = prepared.key.object_id;
-  receipt.data_generation = prepared.key.data_generation;
-  receipt.extent_index = prepared.key.extent_index;
-  receipt.layout_epoch = prepared.layout.layout_epoch;
-  receipt.storage_node_uuid =
-      prepared.layout.targets[replica].storage_node_uuid;
-  receipt.device_uuid = prepared.layout.targets[replica].device_uuid;
-  receipt.shard_index = static_cast<std::uint8_t>(replica);
-  receipt.k = 1;
-  receipt.m = prepared.layout.m();
-  receipt.payload_length = prepared.payload_length;
-  receipt.payload_blake3 = prepared.payload_blake3;
-  receipt.seal_sequence = 300 + replica;
-  return receipt;
-}
+ private:
+  harnessfs::codec::IsaLErasureCodec inner_;
+};
 
-void layout_table_keeps_replica_only_cases_explicit() {
-  const auto rep2 = coldifier::community_layout(placement::Policy::raid5, 2);
-  const auto two_one =
-      coldifier::community_layout(placement::Policy::raid5, 3);
-  const auto three_one =
-      coldifier::community_layout(placement::Policy::raid5, 4);
-  const auto unavailable =
-      coldifier::community_layout(placement::Policy::raid6, 2);
-  const auto rep3 = coldifier::community_layout(placement::Policy::raid6, 3);
-  const auto two_two =
-      coldifier::community_layout(placement::Policy::raid6, 4);
-  CHECK(rep2.disposition == coldifier::LayoutDisposition::rep2_only);
-  CHECK(!rep2.geometry);
-  CHECK(two_one.coldifiable() && two_one.geometry == cold::kCold2Plus1);
-  CHECK(three_one.coldifiable() && three_one.geometry == cold::kCold3Plus1);
-  CHECK(unavailable.disposition == coldifier::LayoutDisposition::unavailable);
-  CHECK(rep3.disposition == coldifier::LayoutDisposition::rep3_only);
-  CHECK(!rep3.geometry);
-  CHECK(two_two.coldifiable() && two_two.geometry == cold::kCold2Plus2);
-  CHECK(coldifier::community_layout(placement::Policy::raid5, 1).disposition ==
-        coldifier::LayoutDisposition::unsupported_topology);
-  CHECK(coldifier::community_layout(placement::Policy::raid6, 5).disposition ==
-        coldifier::LayoutDisposition::unsupported_topology);
-}
+class MockManifest final : public ports::ManifestReader {
+ public:
+  ports::Result<ports::Digest256> get_inode_manifest(ports::InodeId) const override { return ports::Result<ports::Digest256>::success(digest(1)); }
+  ports::Result<ports::ManifestBlockLookup> read_manifest_block(const ports::Digest256& id, std::uint64_t g) const override { return ports::Result<ports::ManifestBlockLookup>::success({id, g, {}}); }
+  ports::Result<std::vector<ports::LiveObjectRef>> list_live_extents(ports::InodeId) const override { ++live_calls; return ports::Result<std::vector<ports::LiveObjectRef>>::success(live_extents); }
+  ports::Result<bool> is_object_referenced(const ports::Digest256&, std::uint64_t) const override { ++ref_calls; return ports::Result<bool>::success(referenced); }
+  ports::Result<std::vector<ports::LiveObjectRef>> diff_manifest_roots(const ports::Digest256&, const ports::Digest256&) const override { return ports::Result<std::vector<ports::LiveObjectRef>>::success({}); }
+  bool referenced{true};
+  std::vector<ports::LiveObjectRef> live_extents;
+  mutable std::atomic<std::size_t> ref_calls{0}, live_calls{0};
+};
 
-void every_community_cold_geometry_converts_atomically() {
-  std::uint64_t operation = 11;
-  for (const auto geometry :
-       std::array{cold::kCold2Plus1, cold::kCold3Plus1,
-                  cold::kCold2Plus2}) {
-    auto payload = full_extent(static_cast<std::uint8_t>(operation));
-    auto task = task_for(geometry, operation++, payload);
-    const manifest::LogicalExtent immutable_manifest_identity{
-        task.object.content_id, task.object.object_generation, 0,
-        task.logical_length, task.content_root};
-    const auto directory = temporary_directory(
-        "atomic-" + std::to_string(task.operation_id));
-    std::error_code ignored;
-    std::filesystem::remove_all(directory, ignored);
-    auto opened = locator::PgLocatorJournal::open(directory, 0, 1);
-    CHECK(opened);
-    if (!opened) continue;
-    auto locator_journal = std::move(opened).value();
-    auto source = source_candidate(task);
-    auto created = locator_journal.relocate(task.object, 0, source);
-    CHECK(created && created.value() == task.expected_locator_epoch);
-    auto old_pin_result = locator_journal.pin(task.object);
-    CHECK(old_pin_result);
-    if (!old_pin_result) continue;
-    std::optional<locator::PinnedLocator> old_pin(
-        std::move(old_pin_result).value());
+class MockMetricsBudget final : public ports::MetricsSink, public ports::QuotaReservePort, public ports::MetricsAndBudgetPort {
+ public:
+  MockMetricsBudget() : mem_(64ULL * 1024ULL * 1024ULL), sched_(queues::BackgroundSchedulerConfig{}, &mem_) {}
+  bool observe_workload(ports::WorkloadKind, std::uint64_t ns, std::uint64_t, std::uint64_t) override { ++fg_.sample_count; fg_.p99_nanoseconds = ns; return true; }
+  ports::LatencyQuantiles foreground_latency() const noexcept override { return fg_; }
+  bool replace_protection(const ports::ProtectionObservation&) override { return true; }
+  bool replace_capacity(const ports::CapacityObservation&) override { return true; }
+  bool replace_repair(const ports::RepairObservation&) override { return true; }
+  bool replace_throttle(const ports::RepairThrottleDecision&) override { return true; }
+  std::string render_prometheus() const override { return ""; }
+  std::string render_status() const override { return ""; }
+  ports::Status check_reserve(const ports::QuotaDeviceCharge&) const override { return ports::Status::success(); }
+  ports::Result<std::uint64_t> hold_reserve(const ports::QuotaDeviceCharge&) override { return ports::Result<std::uint64_t>::success(1); }
+  ports::Status commit_hold(std::uint64_t) override { return ports::Status::success(); }
+  ports::Status release_hold(std::uint64_t) override { return ports::Status::success(); }
+  ports::Status reclaim_committed(const ports::QuotaDeviceCharge&) override { return ports::Status::success(); }
+  ports::Result<ports::QuotaStatus> device_status(const ports::Uuid&) const override { return ports::Result<ports::QuotaStatus>::success({}); }
+  ports::MetricsSink& metrics() noexcept override { return *this; }
+  const ports::MetricsSink& metrics() const noexcept override { return *this; }
+  ports::QuotaReservePort& quota() noexcept override { return *this; }
+  const ports::QuotaReservePort& quota() const noexcept override { return *this; }
+  ports::MemoryBudgetPort& memory_budget() noexcept override { return mem_; }
+  const ports::MemoryBudgetPort& memory_budget() const noexcept override { return mem_; }
+  ports::SchedulerBudgetPort& scheduler_budget() noexcept override { return sched_; }
+  const ports::SchedulerBudgetPort& scheduler_budget() const noexcept override { return sched_; }
+  queues::MemoryBudget mem_;
+  queues::BackgroundSchedulerBudget sched_;
+  ports::LatencyQuantiles fg_{1, 1'000'000, 2'000'000, 3'000'000};
+};
 
-    MemoryReader reader(payload);
-    IdempotentShardStore shards;
-    coldifier::MemoryJournal progress;
-    coldifier::PgLocatorPublisher publisher(locator_journal);
-    coldifier::Executor executor(progress, reader, shards, publisher);
+void test_layout_and_single_pass() {
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid5, 2).disposition == coldifier::LayoutDisposition::rep2_only);
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid5, 3).coldifiable());
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid5, 4).coldifiable());
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid6, 2).disposition == coldifier::LayoutDisposition::unavailable);
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid6, 3).disposition == coldifier::LayoutDisposition::rep3_only);
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid6, 4).coldifiable());
+  CHECK(coldifier::community_layout(ports::PlacementPolicy::raid5, 1).disposition == coldifier::LayoutDisposition::unsupported_topology);
 
-    auto prepared = executor.advance(task);
-    CHECK(prepared && prepared.value().phase == coldifier::Phase::prepared);
-    CHECK(locator_journal.pin(task.object).value().encoding().generation() ==
-          task.source_encoding_generation);
-    for (std::size_t index = 0; index != geometry.width(); ++index) {
-      auto advanced = executor.advance(task);
-      CHECK(advanced);
-      CHECK(advanced.value().sealed_shards == index + 1);
-      CHECK(locator_journal.pin(task.object).value().encoding().generation() ==
-            task.source_encoding_generation);
-    }
-    auto completed = executor.advance(task);
-    CHECK(completed && completed.value().outcome == coldifier::Outcome::completed);
-    CHECK(completed.value().locator_epoch == 2);
-    auto current = locator_journal.pin(task.object);
-    CHECK(current);
-    if (current) {
-      CHECK(current.value().key() == task.object);
-      CHECK(current.value().encoding().object() == task.object);
-      CHECK(current.value().encoding().extent_index() == task.extent_index);
-      CHECK(current.value().encoding().generation() ==
-            task.target_encoding_generation);
-      CHECK(current.value().encoding().data_shards() == geometry.k);
-      CHECK(current.value().encoding().parity_shards() == geometry.m);
-      CHECK(current.value().encoding().shards().size() == geometry.width());
-    }
-    CHECK(old_pin->encoding().generation() == task.source_encoding_generation);
-    CHECK(locator_journal.collect_retired().empty());
-    old_pin.reset();
-    CHECK(locator_journal.collect_retired().size() == 1);
-    CHECK(shards.physical_mutations == geometry.width());
-    auto replay = executor.advance(task);
-    CHECK(replay && replay.value().outcome ==
-                        coldifier::Outcome::already_complete);
-    CHECK(shards.physical_mutations == geometry.width());
-    const manifest::LogicalExtent unchanged_manifest_identity{
-        task.object.content_id, task.object.object_generation, 0,
-        task.logical_length, task.content_root};
-    CHECK(immutable_manifest_identity == unchanged_manifest_identity);
-    std::filesystem::remove_all(directory, ignored);
+  const std::array<ports::CodecGeometry, 3> geoms{{
+      {ports::CodecFamily::xor_p, 2, 1, {}, {}},
+      {ports::CodecFamily::xor_p, 3, 1, {}, {}},
+      {ports::CodecFamily::reed_solomon_pq, 2, 2, {}, {}},
+  }};
+  coldifier::OperationId op = 11;
+  for (const auto& g : geoms) {
+    auto payload = full_extent(static_cast<std::uint8_t>(op));
+    auto task = task_for(g, op++, payload, 42);
+    const auto dir = temporary_directory("sp-" + std::to_string(task.operation_id));
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    auto j = coldifier::WalJournal::open(dir);
+    CHECK(j);
+    if (!j) continue;
+
+    CountingStorage storage(payload);
+    CountingCodec codec;
+    MockManifest manifest;
+    manifest.live_extents.push_back({task.object.content_id, task.object.object_generation, task.logical_length});
+    MockMetricsBudget mb;
+    coldifier::Executor exec(*j.value(), storage, manifest, codec, mb);
+
+    auto res = exec.advance(task);
+    CHECK(res && res.value().outcome == coldifier::Outcome::completed &&
+          res.value().phase == coldifier::Phase::committed &&
+          res.value().blake3_extent_hashes == 1 && res.value().locator_epoch == 12);
+    CHECK(storage.read_calls.load() == 1 && codec.encode_calls.load() == 1 &&
+          storage.seal_calls.load() == task.target_layout.width() &&
+          storage.max_concurrent_seals.load() >= 2 && storage.publish_calls.load() == 1 &&
+          j.value()->total_syncs() <= 2 && manifest.ref_calls.load() == 1 &&
+          manifest.live_calls.load() == 1 && mb.mem_.reserved_bytes() == 0);
+
+    const auto syncs_before = j.value()->total_syncs();
+    auto replay = exec.advance(task);
+    CHECK(replay && replay.value().outcome == coldifier::Outcome::already_complete &&
+          replay.value().blake3_extent_hashes == 0 && j.value()->total_syncs() == syncs_before &&
+          storage.read_calls.load() == 1);
+    j.value().reset();
+    std::filesystem::remove_all(dir, ec);
   }
 }
 
-void incomplete_or_mismatched_seals_never_reach_the_locator() {
-  auto payload = full_extent(41);
-  auto task = task_for(cold::kCold2Plus2, 41, payload);
-  const auto directory = temporary_directory("invalid-seal");
-  std::error_code ignored;
-  std::filesystem::remove_all(directory, ignored);
-  auto opened = locator::PgLocatorJournal::open(directory, 0, 1);
-  CHECK(opened);
-  if (!opened) return;
-  auto journal = std::move(opened).value();
-  CHECK(journal.relocate(task.object, 0, source_candidate(task)));
-  MemoryReader reader(payload);
-  IdempotentShardStore shards;
-  shards.bad_receipt = true;
-  coldifier::MemoryJournal progress;
-  coldifier::PgLocatorPublisher publisher(journal);
-  coldifier::Executor executor(progress, reader, shards, publisher);
-  CHECK(executor.advance(task));
-  auto rejected = executor.advance(task);
-  CHECK(!rejected && rejected.error() == coldifier::Errc::invalid_seal);
-  auto current = journal.pin(task.object);
-  CHECK(current && current.value().epoch() == 1);
-  CHECK(current.value().encoding().generation() ==
-        task.source_encoding_generation);
-  auto state = executor.progress(task.operation_id);
-  CHECK(state && state.value());
-  CHECK(state.value()->phase == coldifier::Phase::prepared);
-  CHECK(journal.journal_sequence() == 1);
-  std::filesystem::remove_all(directory, ignored);
-}
-
-coldifier::Result<coldifier::AdvanceResult> advance_after_restart(
-    const std::filesystem::path& directory,
-    const coldifier::ConversionTask& task, MemoryReader& reader,
-    IdempotentShardStore& shards, coldifier::LocatorPublisher& publisher) {
-  auto journal = coldifier::FileJournal::open(directory);
-  if (!journal) {
-    return coldifier::Result<coldifier::AdvanceResult>::failure(journal.error());
-  }
-  coldifier::Executor restarted(*journal.value(), reader, shards, publisher);
-  return restarted.advance(task);
-}
-
-void daemon_leader_and_unknown_reply_restarts_are_idempotent() {
+void test_validation_crash_and_budget() {
+  const ports::CodecGeometry g{ports::CodecFamily::xor_p, 3, 1, {}, {}};
   auto payload = full_extent(52);
-  auto task = task_for(cold::kCold3Plus1, 52, payload);
-  const auto locator_directory = temporary_directory("restart-locator");
-  const auto progress_directory = temporary_directory("restart-progress");
-  std::error_code ignored;
-  std::filesystem::remove_all(locator_directory, ignored);
-  std::filesystem::remove_all(progress_directory, ignored);
-  auto opened = locator::PgLocatorJournal::open(locator_directory, 0, 1);
-  CHECK(opened);
-  if (!opened) return;
-  auto locator_journal = std::move(opened).value();
-  CHECK(locator_journal.relocate(task.object, 0, source_candidate(task)));
-  MemoryReader reader(payload);
-  IdempotentShardStore shards;
-  coldifier::PgLocatorPublisher durable_publisher(locator_journal);
-  LostReplyPublisher publisher(durable_publisher);
+  auto task = task_for(g, 52, payload, 77);
 
-  auto prepared = advance_after_restart(progress_directory, task, reader,
-                                        shards, publisher);
-  CHECK(prepared && prepared.value().phase == coldifier::Phase::prepared);
+  auto run_err = [&](auto setup, coldifier::Errc err, std::size_t reads) {
+    coldifier::MemoryJournal j;
+    CountingStorage s(payload);
+    CountingCodec c;
+    MockManifest m;
+    m.live_extents.push_back({task.object.content_id, task.object.object_generation, task.logical_length});
+    MockMetricsBudget mb;
+    setup(s, m);
+    coldifier::Executor ex(j, s, m, c, mb);
+    auto r = ex.advance(task);
+    CHECK(!r && r.error() == err && s.read_calls.load() == reads &&
+          s.publish_calls.load() == 0 && mb.mem_.reserved_bytes() == 0);
+  };
+  run_err([](auto& s, auto&) { s.corrupt_read = true; }, coldifier::Errc::source_mismatch, 1);
+  run_err([](auto& s, auto&) { s.bad_receipt = true; }, coldifier::Errc::invalid_seal, 1);
+  run_err([](auto&, auto& m) { m.referenced = false; }, coldifier::Errc::unreferenced, 0);
+  run_err([](auto&, auto& m) { m.live_extents.clear(); }, coldifier::Errc::unreferenced, 0);
 
-  shards.fail_once_after_seal = true;
-  auto lost_seal = advance_after_restart(progress_directory, task, reader,
-                                         shards, publisher);
-  CHECK(!lost_seal &&
-        lost_seal.error() == coldifier::Errc::storage_unavailable);
-  CHECK(shards.physical_mutations == 1);
-  for (std::size_t index = 0; index != task.target_layout.geometry.width();
-       ++index) {
-    auto advanced = advance_after_restart(progress_directory, task, reader,
-                                          shards, publisher);
-    CHECK(advanced);
-    CHECK(advanced.value().sealed_shards == index + 1);
+  const auto dir = temporary_directory("wal-crash");
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  CountingStorage storage(payload);
+  CountingCodec codec;
+  MockManifest manifest;
+  manifest.live_extents.push_back({task.object.content_id, task.object.object_generation, task.logical_length});
+  MockMetricsBudget mb;
+  {
+    auto j = coldifier::WalJournal::open(dir);
+    CHECK(j);
+    if (!j) return;
+    storage.fail_once_on_shard = 2;
+    coldifier::Executor ex(*j.value(), storage, manifest, codec, mb);
+    auto r1 = ex.advance(task);
+    CHECK(!r1 && r1.error() == coldifier::Errc::storage_unavailable);
+    auto p1 = ex.progress(task.operation_id);
+    CHECK(p1 && p1.value() && p1.value()->phase == coldifier::Phase::sealing &&
+          p1.value()->seals[0].has_value() && !p1.value()->seals[2].has_value());
+
+    storage.fail_once_after_publish = true;
+    auto r2 = ex.advance(task);
+    CHECK(!r2 && r2.error() == coldifier::Errc::locator_unavailable && storage.seal_calls.load() == 5);
   }
-  CHECK(shards.calls == task.target_layout.geometry.width() + 1);
-  CHECK(shards.physical_mutations == task.target_layout.geometry.width());
-
-  publisher.fail_once_after_publish = true;
-  auto lost_locator = advance_after_restart(progress_directory, task, reader,
-                                            shards, publisher);
-  CHECK(!lost_locator &&
-        lost_locator.error() == coldifier::Errc::locator_unavailable);
-  CHECK(locator_journal.pin(task.object).value().encoding().generation() ==
-        task.target_encoding_generation);
-  auto completed = advance_after_restart(progress_directory, task, reader,
-                                         shards, publisher);
-  CHECK(completed && completed.value().outcome == coldifier::Outcome::completed);
-  auto replay = advance_after_restart(progress_directory, task, reader,
-                                      shards, publisher);
-  CHECK(replay && replay.value().outcome ==
-                      coldifier::Outcome::already_complete);
-  CHECK(publisher.calls == 2);
-  CHECK(locator_journal.journal_sequence() == 2);
-  std::filesystem::remove_all(progress_directory, ignored);
-  std::filesystem::remove_all(locator_directory, ignored);
-}
-
-void immutable_task_and_complete_extent_requirements_fail_closed() {
-  auto payload = full_extent(63);
-  auto task = task_for(cold::kCold2Plus1, 63, payload);
-  MemoryReader reader(payload);
-  IdempotentShardStore shards;
-  coldifier::MemoryJournal journal;
-  class NeverPublisher final : public coldifier::LocatorPublisher {
-   public:
-    coldifier::Result<locator::LocatorEpoch> publish(
-        coldifier::OperationId, const coldifier::ConversionTask&,
-        const locator::SealedEncoding&) override {
-      ++calls;
-      return coldifier::Result<locator::LocatorEpoch>::failure(
-          coldifier::Errc::locator_unavailable);
+  {
+    wal::WalOptions opts;
+    opts.fault_hooks.on_before_sync = []() { return wal::Status::failure(wal::WalErrc::io_error, EIO, "crash"); };
+    auto jc = coldifier::WalJournal::open(dir, opts);
+    CHECK(jc);
+    if (jc) {
+      coldifier::Executor exc(*jc.value(), storage, manifest, codec, mb);
+      auto cr = exc.advance(task);
+      CHECK(!cr && cr.error() == coldifier::Errc::journal_failure);
     }
-    std::size_t calls{};
-  } publisher;
-  coldifier::Executor executor(journal, reader, shards, publisher);
-
-  auto partial = task;
-  --partial.logical_length;
-  auto rejected = executor.advance(partial);
-  CHECK(!rejected && rejected.error() == coldifier::Errc::invalid_task);
-  CHECK(reader.calls == 0 && shards.calls == 0 && publisher.calls == 0);
-
-  CHECK(executor.advance(task));
-  auto changed = task;
-  ++changed.target_encoding_generation;
-  auto conflict = executor.advance(changed);
-  CHECK(!conflict &&
-        conflict.error() == coldifier::Errc::operation_conflict);
-  CHECK(shards.calls == 0 && publisher.calls == 0);
-
-  auto duplicate = task_for(cold::kCold2Plus1, 64, payload);
-  duplicate.target_layout.targets.back() =
-      duplicate.target_layout.targets.front();
-  auto invalid = executor.advance(duplicate);
-  CHECK(!invalid && invalid.error() == coldifier::Errc::invalid_task);
-}
-
-void accepted_hot_store_adapter_supplies_the_exact_manifest_bytes() {
-  auto payload = full_extent(72);
-  auto map = placement_map(3);
-  auto created = hot::HotRecordStore::create(
-      {placement::Policy::raid5, map, 4, 4});
-  CHECK(created);
-  if (!created) return;
-  auto store = std::move(created).value();
-  auto task = task_for(cold::kCold2Plus1, 72, payload);
-  hot::RecordKey key{task.object.content_id, task.object.object_generation,
-                     task.extent_index};
-  auto staged = store.stage({key, task.pg_index, payload});
-  CHECK(staged);
-  if (!staged) return;
-  for (std::size_t replica = 0; replica != staged.value().receipts.size();
-       ++replica) {
-    CHECK(store.record_receipt(staged.value().stage,
-                               hot_receipt(map, staged.value(), replica)));
+    std::ofstream(dir / "coldifier.wal", std::ios::binary | std::ios::app).write("TORN_TAIL_BYTES", 15);
   }
-  CHECK(store.publish(staged.value().stage, map.placement_epoch));
-  coldifier::HotStoreReader reader(store);
-  auto read = reader.read_hot(task);
-  CHECK(read && read.value() == payload);
-  task.object.content_id = digest(99);
-  auto absent = reader.read_hot(task);
-  CHECK(!absent && absent.error() == coldifier::Errc::source_unavailable);
+  {
+    const auto r_before = storage.read_calls.load(), e_before = codec.encode_calls.load();
+    auto j = coldifier::WalJournal::open(dir);
+    CHECK(j && j.value()->recovery_info().torn_tail_truncated);
+    if (j) {
+      coldifier::Executor ex(*j.value(), storage, manifest, codec, mb);
+      auto done = ex.advance(task);
+      CHECK(done && done.value().outcome == coldifier::Outcome::completed &&
+            storage.read_calls.load() == r_before && codec.encode_calls.load() == e_before &&
+            storage.lookup_calls.load() >= 1 && j.value()->total_syncs() <= 1);
+    }
+  }
+  std::filesystem::remove_all(dir, ec);
+
+  coldifier::MemoryJournal mj;
+  coldifier::Executor ex(mj, storage, manifest, codec, mb);
+  mb.fg_.p99_nanoseconds = 16'000'000ULL;
+  auto th = ex.advance(task);
+  CHECK(!th && th.error() == coldifier::Errc::throttled && mb.sched_.total_active_slots() == 0);
+  mb.fg_.p99_nanoseconds = 2'000'000ULL;
+  auto urg = mb.sched_.try_acquire(ports::BackgroundTier::urgent_repair, 56ULL * 1024ULL * 1024ULL);
+  CHECK(urg.has_value() && ex.advance(task).error() == coldifier::Errc::throttled);
+  urg.reset();
+  CHECK(mb.mem_.reserved_bytes() == 0);
+
+  auto bad = task;
+  --bad.logical_length;
+  CHECK(ex.advance(bad).error() == coldifier::Errc::invalid_task);
+  auto rep2 = task;
+  rep2.target_layout.geometry = {ports::CodecFamily::rep2, 1, 1, {}, {}};
+  rep2.target_layout.targets.resize(2);
+  CHECK(ex.advance(rep2).error() == coldifier::Errc::not_coldifiable);
+  CHECK(ex.advance(task));
+  auto mut = task;
+  ++mut.target_encoding_generation;
+  CHECK(ex.advance(mut).error() == coldifier::Errc::operation_conflict);
 }
 
 }  // namespace
 
 int main() {
-  layout_table_keeps_replica_only_cases_explicit();
-  every_community_cold_geometry_converts_atomically();
-  incomplete_or_mismatched_seals_never_reach_the_locator();
-  daemon_leader_and_unknown_reply_restarts_are_idempotent();
-  immutable_task_and_complete_extent_requirements_fail_closed();
-  accepted_hot_store_adapter_supplies_the_exact_manifest_bytes();
+  test_layout_and_single_pass();
+  test_validation_crash_and_budget();
   if (failures != 0) {
     std::cerr << failures << " coldifier contract checks failed\n";
+    return 1;
   }
-  return failures == 0 ? 0 : 1;
+  std::cout << "coldifier port/wal contract: ok\n";
+  return 0;
 }
