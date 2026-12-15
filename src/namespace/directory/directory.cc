@@ -1,8 +1,13 @@
 #include <harnessfs/namespace/directory/directory.hpp>
 
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/random.hpp>
+#include <harnessfs/platform/crypto/secret_buffer.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -14,11 +19,13 @@ namespace harnessfs::namespace_directory {
 namespace {
 
 constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'D', 'I'};
-constexpr std::uint32_t kFormatVersion = 1;
+constexpr std::uint32_t kFormatVersion = 2;
 constexpr std::size_t kMaximumNameBytes = 255;
 constexpr std::size_t kMaximumPageEntries = 4096;
 constexpr std::size_t kMaximumCollectionEntries = 1U << 20;
 constexpr std::size_t kMaximumFingerprintBytes = 1024;
+constexpr std::size_t kMasterKeyBytes = 32;
+constexpr std::size_t kTrailerDigestBytes = 32;
 
 template <class T>
 namespace_core::Result<T> failure(int error) {
@@ -44,15 +51,6 @@ int validate_name(std::string_view name) {
     return EINVAL;
   }
   return 0;
-}
-
-std::uint64_t checksum(std::span<const std::byte> bytes) {
-  std::uint64_t value = 1469598103934665603ULL;
-  for (const std::byte byte : bytes) {
-    value ^= std::to_integer<std::uint8_t>(byte);
-    value *= 1099511628211ULL;
-  }
-  return value;
 }
 
 class Writer {
@@ -132,20 +130,20 @@ class Reader {
     }
     return true;
   }
-  bool cluster(namespace_handles::ClusterId& value) {
-    for (std::uint8_t& byte : value.bytes) {
+  bool raw_exact(std::span<std::uint8_t> out) {
+    for (std::uint8_t& byte : out) {
       if (!u8(byte)) return false;
     }
     return true;
+  }
+  bool cluster(namespace_handles::ClusterId& value) {
+    return raw_exact(value.bytes);
   }
   bool handle(FileHandle& value) {
     return cluster(value.cluster) && u64(value.inode) && u64(value.generation);
   }
   bool client(namespace_core::ClientId& value) {
-    for (std::uint8_t& byte : value.bytes) {
-      if (!u8(byte)) return false;
-    }
-    return true;
+    return raw_exact(value.bytes);
   }
   bool request(RequestId& value) {
     return client(value.client) && u64(value.sequence);
@@ -216,8 +214,6 @@ struct StoredResult {
 struct ClientDirectoryKey {
   namespace_core::ClientId client{};
   FileHandle directory{};
-  friend bool operator==(const ClientDirectoryKey&,
-                         const ClientDirectoryKey&) = default;
   friend auto operator<=>(const ClientDirectoryKey&,
                           const ClientDirectoryKey&) = default;
 };
@@ -226,12 +222,83 @@ struct State {
   FileHandle root{};
   NamespaceSequence latest_sequence{};
   NamespaceSequence cookie_floor{};
-  std::uint64_t authenticator_key{};
+  bool has_internal_keyring{false};
+  std::uint64_t current_key_epoch{0};
+  std::array<std::uint8_t, kMasterKeyBytes> current_master_key{};
+  bool has_previous_key{false};
+  std::uint64_t previous_key_epoch{0};
+  std::array<std::uint8_t, kMasterKeyBytes> previous_master_key{};
   std::map<std::uint64_t, std::vector<DirectoryVersion>> directories;
   std::map<RequestId, StoredResult> results;
   std::map<namespace_core::ClientId, std::uint64_t> client_highest;
   std::map<ClientDirectoryKey, NamespaceSequence> local_mutations;
   std::map<FileHandle, NamespaceSequence> durable;
+
+  State() = default;
+  State(const State&) = default;
+  State& operator=(const State&) = default;
+  State(State&& other) noexcept
+      : root(other.root),
+        latest_sequence(other.latest_sequence),
+        cookie_floor(other.cookie_floor),
+        has_internal_keyring(other.has_internal_keyring),
+        current_key_epoch(other.current_key_epoch),
+        current_master_key(other.current_master_key),
+        has_previous_key(other.has_previous_key),
+        previous_key_epoch(other.previous_key_epoch),
+        previous_master_key(other.previous_master_key),
+        directories(std::move(other.directories)),
+        results(std::move(other.results)),
+        client_highest(std::move(other.client_highest)),
+        local_mutations(std::move(other.local_mutations)),
+        durable(std::move(other.durable)) {
+    other.cleanse_keys();
+  }
+  State& operator=(State&& other) noexcept {
+    if (this != &other) {
+      cleanse_keys();
+      root = other.root;
+      latest_sequence = other.latest_sequence;
+      cookie_floor = other.cookie_floor;
+      has_internal_keyring = other.has_internal_keyring;
+      current_key_epoch = other.current_key_epoch;
+      current_master_key = other.current_master_key;
+      has_previous_key = other.has_previous_key;
+      previous_key_epoch = other.previous_key_epoch;
+      previous_master_key = other.previous_master_key;
+      directories = std::move(other.directories);
+      results = std::move(other.results);
+      client_highest = std::move(other.client_highest);
+      local_mutations = std::move(other.local_mutations);
+      durable = std::move(other.durable);
+      other.cleanse_keys();
+    }
+    return *this;
+  }
+  ~State() { cleanse_keys(); }
+
+  void cleanse_keys() noexcept {
+    platform::crypto::cleanse_memory(current_master_key.data(),
+                                     current_master_key.size());
+    platform::crypto::cleanse_memory(previous_master_key.data(),
+                                     previous_master_key.size());
+  }
+};
+
+struct ScopedBytesCleanse {
+  namespace_core::Bytes& bytes;
+  ~ScopedBytesCleanse() noexcept {
+    if (!bytes.empty()) {
+      platform::crypto::cleanse_memory(bytes.data(), bytes.size());
+    }
+  }
+};
+
+struct ScopedKeyArrayCleanse {
+  std::array<std::uint8_t, kMasterKeyBytes>& bytes;
+  ~ScopedKeyArrayCleanse() noexcept {
+    platform::crypto::cleanse_memory(bytes.data(), bytes.size());
+  }
 };
 
 const DirectoryVersion* version_at(const State& state, std::uint64_t inode,
@@ -262,7 +329,16 @@ namespace_core::Bytes encode_state(const State& state) {
   writer.handle(state.root);
   writer.u64(state.latest_sequence);
   writer.u64(state.cookie_floor);
-  writer.u64(state.authenticator_key);
+  writer.u8(state.has_internal_keyring ? 1U : 0U);
+  if (state.has_internal_keyring) {
+    writer.u64(state.current_key_epoch);
+    writer.raw(state.current_master_key);
+    writer.u8(state.has_previous_key ? 1U : 0U);
+    if (state.has_previous_key) {
+      writer.u64(state.previous_key_epoch);
+      writer.raw(state.previous_master_key);
+    }
+  }
   writer.u64(state.directories.size());
   for (const auto& [inode, versions] : state.directories) {
     writer.u64(inode);
@@ -303,22 +379,24 @@ namespace_core::Bytes encode_state(const State& state) {
     writer.handle(directory);
     writer.u64(sequence);
   }
-  writer.u64(checksum(writer.view()));
+  const auto digest = platform::crypto::blake3_256(writer.view());
+  writer.raw(digest);
   return std::move(writer).take();
 }
 
 namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
-  if (bytes.size() < kMagic.size() + sizeof(std::uint32_t) +
-                         sizeof(std::uint64_t)) {
+  if (bytes.size() <
+      kMagic.size() + sizeof(std::uint32_t) + kTrailerDigestBytes) {
     return failure<State>(EIO);
   }
-  const std::size_t payload_size = bytes.size() - sizeof(std::uint64_t);
-  std::uint64_t stored_checksum{};
-  for (std::size_t index = payload_size; index < bytes.size(); ++index) {
-    stored_checksum =
-        (stored_checksum << 8U) | std::to_integer<std::uint8_t>(bytes[index]);
+  const std::size_t payload_size = bytes.size() - kTrailerDigestBytes;
+  const auto computed =
+      platform::crypto::blake3_256(bytes.first(payload_size));
+  std::array<std::uint8_t, kTrailerDigestBytes> stored{};
+  for (std::size_t index = 0; index < kTrailerDigestBytes; ++index) {
+    stored[index] = std::to_integer<std::uint8_t>(bytes[payload_size + index]);
   }
-  if (checksum(bytes.first(payload_size)) != stored_checksum) {
+  if (!platform::crypto::constant_time_equal(computed, stored)) {
     return failure<State>(EIO);
   }
   Reader reader(bytes, payload_size);
@@ -328,6 +406,7 @@ namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
   }
   std::uint32_t format{};
   State state;
+  std::uint8_t has_internal{};
   if (!reader.u32(format) || format != kFormatVersion ||
       !reader.handle(state.root) ||
       !namespace_handles::structurally_valid(state.root) ||
@@ -335,8 +414,29 @@ namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
       state.cookie_floor > state.latest_sequence +
                                (state.latest_sequence !=
                                 std::numeric_limits<NamespaceSequence>::max()) ||
-      !reader.u64(state.authenticator_key) || state.authenticator_key == 0) {
+      !reader.u8(has_internal) || has_internal > 1U) {
     return failure<State>(EIO);
+  }
+  state.has_internal_keyring = (has_internal == 1U);
+  if (state.has_internal_keyring) {
+    std::uint8_t has_prev{};
+    if (!reader.u64(state.current_key_epoch) ||
+        state.current_key_epoch == 0 ||
+        !reader.raw_exact(state.current_master_key) ||
+        platform::cluster::is_all_zero(state.current_master_key) ||
+        !reader.u8(has_prev) || has_prev > 1U) {
+      return failure<State>(EIO);
+    }
+    state.has_previous_key = (has_prev == 1U);
+    if (state.has_previous_key) {
+      if (!reader.u64(state.previous_key_epoch) ||
+          state.previous_key_epoch == 0 ||
+          state.previous_key_epoch >= state.current_key_epoch ||
+          !reader.raw_exact(state.previous_master_key) ||
+          platform::cluster::is_all_zero(state.previous_master_key)) {
+        return failure<State>(EIO);
+      }
+    }
   }
   std::uint64_t count{};
   if (!reader.u64(count) || count == 0 ||
@@ -514,25 +614,80 @@ namespace_core::Bytes fsync_fingerprint(const FsyncCommand& command) {
   return std::move(writer).take();
 }
 
-std::uint64_t authentication(std::uint64_t key, std::uint8_t domain,
-                             FileHandle directory, NamespaceSequence sequence,
-                             std::uint64_t generation, std::uint64_t position) {
-  Writer writer;
-  writer.u64(key);
-  writer.u8(domain);
-  writer.handle(directory);
-  writer.u64(sequence);
-  writer.u64(generation);
-  writer.u64(position);
-  return checksum(writer.view());
+platform::cluster::DirectoryAuthInput cookie_auth_input(
+    FileHandle directory, std::uint64_t key_epoch, NamespaceSequence sequence,
+    std::uint64_t generation, std::uint64_t position) noexcept {
+  return platform::cluster::DirectoryAuthInput{
+      .cluster_id = directory.cluster.bytes,
+      .key_epoch = key_epoch,
+      .dir_ino = directory.inode,
+      .sequence = sequence,
+      .generation = generation,
+      .position = position,
+  };
 }
 
-DirectoryReceipt receipt_for(const State& state, FileHandle directory,
-                             NamespaceSequence sequence,
-                             std::uint64_t generation) {
-  return {directory, sequence, generation,
-          authentication(state.authenticator_key, 'R', directory, sequence,
-                         generation, 0)};
+namespace_core::Result<DirectoryCookie> make_cookie(
+    const platform::cluster::HandleKeyRing& keyring, FileHandle directory,
+    NamespaceSequence sequence, std::uint64_t generation,
+    std::uint64_t position) {
+  const auto epoch = keyring.current_epoch();
+  if (!epoch.has_value()) {
+    return failure<DirectoryCookie>(EAGAIN);
+  }
+  const auto input =
+      cookie_auth_input(directory, *epoch, sequence, generation, position);
+  const auto tag = keyring.sign_directory_cookie(input);
+  if (!tag) {
+    return failure<DirectoryCookie>(
+        tag.error().sys_errno != 0 ? tag.error().sys_errno : EIO);
+  }
+  return namespace_core::Result<DirectoryCookie>::success(DirectoryCookie{
+      directory, sequence, generation, position, *epoch, tag.value()});
+}
+
+int verify_cookie(const platform::cluster::HandleKeyRing& keyring,
+                  const DirectoryCookie& cookie) {
+  const auto input = cookie_auth_input(
+      cookie.directory, cookie.key_epoch, cookie.snapshot_sequence,
+      cookie.directory_generation, cookie.position);
+  const auto st = keyring.verify_directory_cookie(input, cookie.authenticator);
+  if (!st) {
+    return ESTALE;
+  }
+  return 0;
+}
+
+namespace_core::Result<DirectoryReceipt> make_receipt(
+    const platform::cluster::HandleKeyRing& keyring, FileHandle directory,
+    NamespaceSequence sequence, std::uint64_t generation) {
+  const auto epoch = keyring.current_epoch();
+  if (!epoch.has_value()) {
+    return failure<DirectoryReceipt>(EAGAIN);
+  }
+  const auto input =
+      cookie_auth_input(directory, *epoch, sequence, generation, 0);
+  const auto tag = keyring.sign_directory_receipt(input);
+  if (!tag) {
+    return failure<DirectoryReceipt>(
+        tag.error().sys_errno != 0 ? tag.error().sys_errno : EIO);
+  }
+  return namespace_core::Result<DirectoryReceipt>::success(
+      DirectoryReceipt{directory, sequence, generation, *epoch, tag.value()});
+}
+
+int verify_receipt(const platform::cluster::HandleKeyRing& keyring,
+                   const DirectoryReceipt& receipt) {
+  const auto input =
+      cookie_auth_input(receipt.directory, receipt.key_epoch,
+                        receipt.namespace_sequence,
+                        receipt.directory_generation, 0);
+  const auto st =
+      keyring.verify_directory_receipt(input, receipt.authenticator);
+  if (!st) {
+    return ESTALE;
+  }
+  return 0;
 }
 
 std::vector<DirectoryEntry> entries_of(const DirectoryVersion& version) {
@@ -545,11 +700,28 @@ std::vector<DirectoryEntry> entries_of(const DirectoryVersion& version) {
   return entries;
 }
 
+EntryKind to_entry_kind(namespace_core::InodeKindV2 kind) noexcept {
+  switch (kind) {
+    case namespace_core::InodeKindV2::regular:
+      return EntryKind::regular;
+    case namespace_core::InodeKindV2::directory:
+      return EntryKind::directory;
+    case namespace_core::InodeKindV2::symlink:
+      return EntryKind::symlink;
+  }
+  return EntryKind::regular;
+}
+
 }  // namespace
 
 struct DirectoryIndex::Impl {
-  Impl(std::shared_ptr<namespace_core::Storage> value, State initial)
-      : storage(std::move(value)), state(std::move(initial)) {}
+  Impl(std::shared_ptr<namespace_core::Storage> value, State initial,
+       std::shared_ptr<platform::cluster::HandleKeyRing> ring,
+       bool external_ring)
+      : storage(std::move(value)),
+        state(std::move(initial)),
+        keyring(std::move(ring)),
+        uses_external_keyring(external_ring) {}
 
   MutationResult apply(
       NamespaceSequence committed_sequence, RequestId request,
@@ -581,7 +753,8 @@ struct DirectoryIndex::Impl {
         request, StoredResult{kind, std::move(fingerprint), error,
                               committed_sequence});
     candidate.client_highest.insert_or_assign(request.client, request.sequence);
-    const namespace_core::Bytes encoded = encode_state(candidate);
+    namespace_core::Bytes encoded = encode_state(candidate);
+    ScopedBytesCleanse cleanse_enc{encoded};
     const int storage_error = storage->replace(encoded);
     if (storage_error != 0) return {storage_error, 0, false};
     state = std::move(candidate);
@@ -591,23 +764,59 @@ struct DirectoryIndex::Impl {
   std::shared_ptr<namespace_core::Storage> storage;
   mutable std::mutex mutex;
   State state;
+  std::shared_ptr<platform::cluster::HandleKeyRing> keyring;
+  bool uses_external_keyring{false};
 };
 
 namespace_core::Result<std::shared_ptr<DirectoryIndex>> DirectoryIndex::open(
-    FileHandle root, std::shared_ptr<namespace_core::Storage> storage) {
+    FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
+    std::shared_ptr<platform::cluster::HandleKeyRing> external_keyring) {
   if (!namespace_handles::structurally_valid(root)) {
     return failure<std::shared_ptr<DirectoryIndex>>(EINVAL);
   }
   if (!storage) return failure<std::shared_ptr<DirectoryIndex>>(ENODEV);
+  if (external_keyring != nullptr) {
+    if (!external_keyring->has_active_epoch()) {
+      return failure<std::shared_ptr<DirectoryIndex>>(EINVAL);
+    }
+    if (external_keyring->cluster_id() != root.cluster.bytes) {
+      return failure<std::shared_ptr<DirectoryIndex>>(ESTALE);
+    }
+  }
+
   auto loaded = storage->load();
   if (!loaded) return failure<std::shared_ptr<DirectoryIndex>>(loaded.error());
+  ScopedBytesCleanse cleanse_loaded{loaded.value()};
   State state;
+  std::shared_ptr<platform::cluster::HandleKeyRing> active_keyring =
+      external_keyring;
+  const bool uses_external = (external_keyring != nullptr);
+
   if (loaded.value().empty()) {
     state.root = root;
-    state.authenticator_key = checksum(namespace_handles::encode(root));
-    if (state.authenticator_key == 0) state.authenticator_key = 1;
     state.directories[root.inode].push_back({0, root, 1, true, {}});
-    const namespace_core::Bytes encoded = encode_state(state);
+    if (!uses_external) {
+      auto rnd = platform::crypto::random_array<kMasterKeyBytes>();
+      if (!rnd) {
+        return failure<std::shared_ptr<DirectoryIndex>>(EIO);
+      }
+      ScopedKeyArrayCleanse cleanse_rnd{rnd.value()};
+      state.has_internal_keyring = true;
+      state.current_key_epoch = 1ULL;
+      state.current_master_key = rnd.value();
+      active_keyring = std::make_shared<platform::cluster::HandleKeyRing>();
+      const auto init_st = active_keyring->set_initial_key(
+          root.cluster.bytes, state.current_key_epoch,
+          state.current_master_key);
+      if (!init_st) {
+        return failure<std::shared_ptr<DirectoryIndex>>(
+            init_st.error().sys_errno != 0 ? init_st.error().sys_errno : EIO);
+      }
+    } else {
+      state.has_internal_keyring = false;
+    }
+    namespace_core::Bytes encoded = encode_state(state);
+    ScopedBytesCleanse cleanse_enc{encoded};
     const int error = storage->replace(encoded);
     if (error != 0) return failure<std::shared_ptr<DirectoryIndex>>(error);
   } else {
@@ -619,10 +828,37 @@ namespace_core::Result<std::shared_ptr<DirectoryIndex>> DirectoryIndex::open(
     if (state.root != root) {
       return failure<std::shared_ptr<DirectoryIndex>>(ESTALE);
     }
+    if (!uses_external) {
+      if (!state.has_internal_keyring) {
+        return failure<std::shared_ptr<DirectoryIndex>>(EINVAL);
+      }
+      active_keyring = std::make_shared<platform::cluster::HandleKeyRing>();
+      if (state.has_previous_key) {
+        const auto init_prev = active_keyring->set_initial_key(
+            root.cluster.bytes, state.previous_key_epoch,
+            state.previous_master_key);
+        if (!init_prev) {
+          return failure<std::shared_ptr<DirectoryIndex>>(EIO);
+        }
+        const auto rot_curr = active_keyring->rotate_key(
+            state.current_key_epoch, state.current_master_key);
+        if (!rot_curr) {
+          return failure<std::shared_ptr<DirectoryIndex>>(EIO);
+        }
+      } else {
+        const auto init_curr = active_keyring->set_initial_key(
+            root.cluster.bytes, state.current_key_epoch,
+            state.current_master_key);
+        if (!init_curr) {
+          return failure<std::shared_ptr<DirectoryIndex>>(EIO);
+        }
+      }
+    }
   }
   return namespace_core::Result<std::shared_ptr<DirectoryIndex>>::success(
       std::shared_ptr<DirectoryIndex>(new DirectoryIndex(std::make_unique<Impl>(
-          std::move(storage), std::move(state)))));
+          std::move(storage), std::move(state), std::move(active_keyring),
+          uses_external))));
 }
 
 DirectoryIndex::DirectoryIndex(std::unique_ptr<Impl> impl)
@@ -637,6 +873,101 @@ FileHandle DirectoryIndex::root() const noexcept {
 NamespaceSequence DirectoryIndex::latest_sequence() const noexcept {
   std::lock_guard lock(impl_->mutex);
   return impl_->state.latest_sequence;
+}
+
+std::optional<std::uint64_t> DirectoryIndex::current_key_epoch()
+    const noexcept {
+  return impl_->keyring->current_epoch();
+}
+
+std::optional<std::uint64_t> DirectoryIndex::previous_key_epoch()
+    const noexcept {
+  return impl_->keyring->previous_epoch();
+}
+
+int DirectoryIndex::rotate_handle_key(
+    std::uint64_t new_key_epoch,
+    std::optional<std::span<const std::byte>> new_master_key) {
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->uses_external_keyring) {
+    if (!new_master_key.has_value()) {
+      auto rnd = platform::crypto::random_array<kMasterKeyBytes>();
+      if (!rnd) return EIO;
+      ScopedKeyArrayCleanse cleanse_rnd{rnd.value()};
+      const auto st = impl_->keyring->rotate_key(new_key_epoch, rnd.value());
+      return st ? 0 : (st.error().sys_errno != 0 ? st.error().sys_errno : EINVAL);
+    }
+    const auto st = impl_->keyring->rotate_key(
+        new_key_epoch, platform::crypto::as_bytes(*new_master_key));
+    return st ? 0 : (st.error().sys_errno != 0 ? st.error().sys_errno : EINVAL);
+  }
+
+  if (new_key_epoch == 0 || new_key_epoch <= impl_->state.current_key_epoch) {
+    return EINVAL;
+  }
+  std::array<std::uint8_t, kMasterKeyBytes> next_key{};
+  ScopedKeyArrayCleanse cleanse_next{next_key};
+  if (new_master_key.has_value()) {
+    if (new_master_key->size() < kMasterKeyBytes) return EINVAL;
+    const auto key_bytes = platform::crypto::as_bytes(*new_master_key);
+    if (platform::cluster::is_all_zero(key_bytes.first(kMasterKeyBytes))) {
+      return EINVAL;
+    }
+    std::copy_n(key_bytes.begin(), kMasterKeyBytes, next_key.begin());
+  } else {
+    auto rnd = platform::crypto::random_array<kMasterKeyBytes>();
+    if (!rnd) return EIO;
+    next_key = rnd.value();
+    platform::crypto::cleanse_memory(rnd.value().data(), rnd.value().size());
+  }
+
+  {
+    platform::cluster::HandleKeyRing probe;
+    if (!probe.set_initial_key(impl_->state.root.cluster.bytes, new_key_epoch,
+                               next_key)) {
+      return EIO;
+    }
+  }
+
+  State candidate = impl_->state;
+  candidate.has_previous_key = true;
+  candidate.previous_key_epoch = candidate.current_key_epoch;
+  candidate.previous_master_key = candidate.current_master_key;
+  candidate.current_key_epoch = new_key_epoch;
+  candidate.current_master_key = next_key;
+
+  namespace_core::Bytes encoded = encode_state(candidate);
+  ScopedBytesCleanse cleanse_enc{encoded};
+  const int storage_error = impl_->storage->replace(encoded);
+  if (storage_error != 0) return storage_error;
+
+  const auto st = impl_->keyring->rotate_key(new_key_epoch, next_key);
+  if (!st) {
+    return st.error().sys_errno != 0 ? st.error().sys_errno : EIO;
+  }
+  impl_->state = std::move(candidate);
+  return 0;
+}
+
+int DirectoryIndex::retire_previous_handle_key() {
+  std::lock_guard lock(impl_->mutex);
+  if (impl_->uses_external_keyring) {
+    const auto st = impl_->keyring->retire_previous_key();
+    return st ? 0 : (st.error().sys_errno != 0 ? st.error().sys_errno : EIO);
+  }
+  State candidate = impl_->state;
+  candidate.has_previous_key = false;
+  candidate.previous_key_epoch = 0;
+  platform::crypto::cleanse_memory(candidate.previous_master_key.data(),
+                                   candidate.previous_master_key.size());
+  namespace_core::Bytes encoded = encode_state(candidate);
+  ScopedBytesCleanse cleanse_enc{encoded};
+  const int storage_error = impl_->storage->replace(encoded);
+  if (storage_error != 0) return storage_error;
+  const auto st = impl_->keyring->retire_previous_key();
+  if (!st) return st.error().sys_errno != 0 ? st.error().sys_errno : EIO;
+  impl_->state = std::move(candidate);
+  return 0;
 }
 
 MutationResult DirectoryIndex::apply_install(
@@ -755,11 +1086,8 @@ namespace_core::Result<DirectoryPage> DirectoryIndex::readdir(
   std::uint64_t generation{};
   std::uint64_t position{};
   if (cookie) {
-    const std::uint64_t expected = authentication(
-        state.authenticator_key, 'C', cookie->directory,
-        cookie->snapshot_sequence, cookie->directory_generation,
-        cookie->position);
-    if (cookie->directory != directory || cookie->authenticator != expected ||
+    if (cookie->directory != directory ||
+        verify_cookie(*impl_->keyring, *cookie) != 0 ||
         cookie->snapshot_sequence < state.cookie_floor ||
         cookie->snapshot_sequence > state.latest_sequence ||
         cookie->position == 0) {
@@ -788,13 +1116,112 @@ namespace_core::Result<DirectoryPage> DirectoryIndex::readdir(
     ++position;
   }
   if (entry != version->entries.end()) {
-    page.next_cookie = DirectoryCookie{
-        directory,
-        snapshot_sequence,
-        generation,
-        position,
-        authentication(state.authenticator_key, 'C', directory,
-                       snapshot_sequence, generation, position)};
+    auto next = make_cookie(*impl_->keyring, directory, snapshot_sequence,
+                            generation, position);
+    if (!next) {
+      return failure<DirectoryPage>(next.error());
+    }
+    page.next_cookie = next.value();
+  }
+  return namespace_core::Result<DirectoryPage>::success(std::move(page));
+}
+
+namespace_core::Result<DirectoryPage>
+DirectoryIndex::readdir_overlay_or_canonical(
+    const namespace_core::UnifiedMetadataStateMachine& sm, FileHandle directory,
+    const platform::cluster::HandleKeyRing& keyring,
+    std::optional<DirectoryCookie> cookie, std::size_t limit) {
+  if (limit == 0 || limit > kMaximumPageEntries) {
+    return failure<DirectoryPage>(EINVAL);
+  }
+  if (!namespace_handles::structurally_valid(directory)) {
+    return failure<DirectoryPage>(EINVAL);
+  }
+  if (keyring.cluster_id() != directory.cluster.bytes) {
+    return failure<DirectoryPage>(ESTALE);
+  }
+
+  if (namespace_core::is_overlay_exposed_inode(directory.inode)) {
+    const auto ov_st =
+        sm.verify_overlay_handle(directory.inode, directory.generation);
+    if (!ov_st) {
+      return failure<DirectoryPage>(
+          ov_st.error().sys_errno != 0 ? ov_st.error().sys_errno : ESTALE);
+    }
+  }
+
+  auto inode_res = sm.read_inode(directory.inode);
+  if (!inode_res) {
+    return failure<DirectoryPage>(inode_res.error().sys_errno != 0
+                                      ? inode_res.error().sys_errno
+                                      : ESTALE);
+  }
+  const auto& inode = inode_res.value();
+  if (inode.kind != namespace_core::InodeKindV2::directory) {
+    return failure<DirectoryPage>(ENOTDIR);
+  }
+  if (inode.inode_gen != directory.generation) {
+    return failure<DirectoryPage>(ESTALE);
+  }
+
+  const NamespaceSequence snapshot_sequence = inode.changed_seq;
+  const std::uint64_t generation = inode.directory_generation;
+  std::uint64_t position = 0;
+
+  if (cookie) {
+    if (cookie->directory != directory ||
+        verify_cookie(keyring, *cookie) != 0 ||
+        cookie->snapshot_sequence != snapshot_sequence ||
+        cookie->directory_generation != generation ||
+        cookie->position == 0) {
+      return failure<DirectoryPage>(ESTALE);
+    }
+    position = cookie->position;
+  }
+
+  auto raw_entries = sm.readdir(directory.inode);
+  if (!raw_entries) {
+    return failure<DirectoryPage>(raw_entries.error().sys_errno != 0
+                                      ? raw_entries.error().sys_errno
+                                      : EIO);
+  }
+
+  std::sort(raw_entries.value().begin(), raw_entries.value().end(),
+            [](const namespace_core::OverlayDirEntry& a,
+               const namespace_core::OverlayDirEntry& b) {
+              return ByteLess{}(a.name, b.name);
+            });
+
+  if (position > raw_entries.value().size()) {
+    return failure<DirectoryPage>(ESTALE);
+  }
+
+  DirectoryPage page{directory, snapshot_sequence, generation, {}, std::nullopt};
+  const std::size_t start = static_cast<std::size_t>(position);
+  const std::size_t end =
+      std::min(raw_entries.value().size(), start + limit);
+  page.entries.reserve(end - start);
+
+  for (std::size_t i = start; i < end; ++i) {
+    const auto& src = raw_entries.value()[i];
+    std::uint64_t child_gen = 1;
+    if (auto child_attr = sm.read_inode(src.exposed_ino); child_attr) {
+      child_gen = child_attr.value().inode_gen;
+    }
+    page.entries.push_back(DirectoryEntry{
+        src.name,
+        FileHandle{directory.cluster, src.exposed_ino, child_gen},
+        to_entry_kind(src.kind),
+    });
+  }
+  position = static_cast<std::uint64_t>(end);
+  if (end < raw_entries.value().size()) {
+    auto next =
+        make_cookie(keyring, directory, snapshot_sequence, generation, position);
+    if (!next) {
+      return failure<DirectoryPage>(next.error());
+    }
+    page.next_cookie = next.value();
   }
   return namespace_core::Result<DirectoryPage>::success(std::move(page));
 }
@@ -817,10 +1244,11 @@ FsyncResult DirectoryIndex::fsync(const FsyncCommand& command) {
         version->handle != command.directory) {
       return {{}, EIO, true};
     }
-    return {receipt_for(impl_->state, command.directory,
-                        replay->second.sequence,
-                        version->directory_generation),
-            0, true};
+    auto receipt = make_receipt(*impl_->keyring, command.directory,
+                                replay->second.sequence,
+                                version->directory_generation);
+    if (!receipt) return {{}, receipt.error(), true};
+    return {receipt.value(), 0, true};
   }
   if (command.request.sequence == 0) return {{}, EINVAL, false};
   const auto highest = impl_->state.client_highest.find(command.request.client);
@@ -863,28 +1291,28 @@ FsyncResult DirectoryIndex::fsync(const FsyncCommand& command) {
                    error == 0 ? command.through_sequence : 0});
   candidate.client_highest.insert_or_assign(command.request.client,
                                             command.request.sequence);
-  const namespace_core::Bytes encoded = encode_state(candidate);
+  namespace_core::Bytes encoded = encode_state(candidate);
+  ScopedBytesCleanse cleanse_enc{encoded};
   const int storage_error = impl_->storage->replace(encoded);
   if (storage_error != 0) return {{}, storage_error, false};
   impl_->state = std::move(candidate);
   if (error != 0) return {{}, error, false};
   const DirectoryVersion* durable_version = version_at(
       impl_->state, command.directory.inode, command.through_sequence);
-  return {receipt_for(impl_->state, command.directory,
-                      command.through_sequence,
-                      durable_version->directory_generation),
-          0, false};
+  auto receipt = make_receipt(*impl_->keyring, command.directory,
+                              command.through_sequence,
+                              durable_version->directory_generation);
+  if (!receipt) return {{}, receipt.error(), false};
+  return {receipt.value(), 0, false};
 }
 
 namespace_core::Result<DirectorySnapshot> DirectoryIndex::recover(
     const DirectoryReceipt& receipt) const {
   std::lock_guard lock(impl_->mutex);
   const State& state = impl_->state;
-  const std::uint64_t expected = authentication(
-      state.authenticator_key, 'R', receipt.directory,
-      receipt.namespace_sequence, receipt.directory_generation, 0);
   const auto durable = state.durable.find(receipt.directory);
-  if (receipt.authenticator != expected || durable == state.durable.end() ||
+  if (verify_receipt(*impl_->keyring, receipt) != 0 ||
+      durable == state.durable.end() ||
       durable->second < receipt.namespace_sequence) {
     return failure<DirectorySnapshot>(ESTALE);
   }
@@ -921,7 +1349,8 @@ int DirectoryIndex::expire_cookies_before(NamespaceSequence sequence) {
   }
   State candidate = impl_->state;
   candidate.cookie_floor = sequence;
-  const namespace_core::Bytes encoded = encode_state(candidate);
+  namespace_core::Bytes encoded = encode_state(candidate);
+  ScopedBytesCleanse cleanse_enc{encoded};
   const int error = impl_->storage->replace(encoded);
   if (error != 0) return error;
   impl_->state = std::move(candidate);

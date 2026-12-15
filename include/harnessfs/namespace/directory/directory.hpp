@@ -1,14 +1,18 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <harnessfs/namespace/core/core.hpp>
+#include <harnessfs/namespace/core/metadata_state_machine.hpp>
 #include <harnessfs/namespace/handles/handles.hpp>
+#include <harnessfs/platform/cluster/encoded_handle.hpp>
 
 namespace harnessfs::namespace_directory {
 
@@ -31,14 +35,17 @@ struct DirectoryEntry {
 };
 
 // Cookies are stateless continuations.  They bind the complete directory
-// incarnation, one frozen MVCC sequence, its content generation, and a byte-
-// sorted position.  The authenticator makes altered fields fail with ESTALE.
+// incarnation, key_epoch, one frozen MVCC sequence, its content generation,
+// and a byte-sorted position.  The 32-byte HKDF-derived HMAC-SHA-256
+// authenticator ("HFS-DC-v2") makes altered or retired-epoch cookies fail with
+// ESTALE.
 struct DirectoryCookie {
   FileHandle directory{};
   NamespaceSequence snapshot_sequence{};
   std::uint64_t directory_generation{};
   std::uint64_t position{};
-  std::uint64_t authenticator{};
+  std::uint64_t key_epoch{1};
+  std::array<std::uint8_t, 32> authenticator{};
   friend constexpr bool operator==(const DirectoryCookie&,
                                    const DirectoryCookie&) = default;
 };
@@ -87,7 +94,8 @@ struct DirectoryReceipt {
   FileHandle directory{};
   NamespaceSequence namespace_sequence{};
   std::uint64_t directory_generation{};
-  std::uint64_t authenticator{};
+  std::uint64_t key_epoch{1};
+  std::array<std::uint8_t, 32> authenticator{};
   friend constexpr bool operator==(const DirectoryReceipt&,
                                    const DirectoryReceipt&) = default;
 };
@@ -122,7 +130,8 @@ struct DirectorySnapshot {
 class DirectoryIndex final {
  public:
   [[nodiscard]] static namespace_core::Result<std::shared_ptr<DirectoryIndex>>
-  open(FileHandle root, std::shared_ptr<namespace_core::Storage> storage);
+  open(FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
+       std::shared_ptr<platform::cluster::HandleKeyRing> keyring = nullptr);
   ~DirectoryIndex();
 
   DirectoryIndex(const DirectoryIndex&) = delete;
@@ -130,6 +139,14 @@ class DirectoryIndex final {
 
   [[nodiscard]] FileHandle root() const noexcept;
   [[nodiscard]] NamespaceSequence latest_sequence() const noexcept;
+  [[nodiscard]] std::optional<std::uint64_t> current_key_epoch() const noexcept;
+  [[nodiscard]] std::optional<std::uint64_t> previous_key_epoch()
+      const noexcept;
+
+  [[nodiscard]] int rotate_handle_key(
+      std::uint64_t new_key_epoch,
+      std::optional<std::span<const std::byte>> new_master_key = std::nullopt);
+  [[nodiscard]] int retire_previous_handle_key();
 
   [[nodiscard]] MutationResult apply_install(
       NamespaceSequence committed_sequence, const InstallCommand& command);
@@ -143,6 +160,15 @@ class DirectoryIndex final {
   [[nodiscard]] namespace_core::Result<DirectoryPage> readdir(
       FileHandle directory, std::optional<DirectoryCookie> cookie,
       std::size_t limit) const;
+
+  // Paginates canonical cf_dentries or OverlayDirInode entries from
+  // UnifiedMetadataStateMachine in unsigned-byte order with zero KV writes,
+  // authenticating continuation cookies with HandleKeyRing ("HFS-DC-v2").
+  [[nodiscard]] static namespace_core::Result<DirectoryPage>
+  readdir_overlay_or_canonical(
+      const namespace_core::UnifiedMetadataStateMachine& sm,
+      FileHandle directory, const platform::cluster::HandleKeyRing& keyring,
+      std::optional<DirectoryCookie> cookie, std::size_t limit);
 
   [[nodiscard]] FsyncResult fsync(const FsyncCommand& command);
   [[nodiscard]] namespace_core::Result<DirectorySnapshot> recover(

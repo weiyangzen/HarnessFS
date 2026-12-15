@@ -117,6 +117,11 @@ void pagination_is_frozen_byte_sorted_and_complete() {
   expect(!index->readdir(root, altered, 2) &&
              index->readdir(root, altered, 2).error() == ESTALE,
          "an altered continuation fails explicitly");
+  auto forged_tag = cookie;
+  forged_tag.authenticator[0] ^= 0x01;
+  expect(!index->readdir(root, forged_tag, 2) &&
+             index->readdir(root, forged_tag, 2).error() == ESTALE,
+         "a forged cookie HMAC tag fails explicitly");
   expect(!index->readdir(handle(cluster, 1, 2), std::nullopt, 2) &&
              index->readdir(handle(cluster, 1, 2), std::nullopt, 2).error() ==
                  ESTALE,
@@ -229,6 +234,16 @@ void fsync_receipt_recovers_exact_acknowledged_sequence() {
   expect(!recovered->recover(forged) &&
              recovered->recover(forged).error() == ESTALE,
          "a forged receipt fails explicitly");
+
+  // Cross-domain substitution: cookie authenticator copied into receipt must fail.
+  const auto page_for_cross = recovered->readdir(root, std::nullopt, 1);
+  if (page_for_cross && page_for_cross.value().next_cookie) {
+    auto cross = receipt.receipt;
+    cross.authenticator = page_for_cross.value().next_cookie->authenticator;
+    expect(!recovered->recover(cross) &&
+               recovered->recover(cross).error() == ESTALE,
+           "cookie HMAC tag cannot authenticate a directory receipt");
+  }
 }
 
 void directory_reincarnation_stales_handles_and_cookies() {
@@ -260,6 +275,82 @@ void directory_reincarnation_stales_handles_and_cookies() {
          "old handle cannot alias the empty replacement incarnation");
 }
 
+void dual_active_epoch_rotation_and_storage_recovery() {
+  const handles::ClusterId cluster = handles::ClusterId::tagged(5);
+  const handles::FileHandle root = handle(cluster, 1);
+  auto storage = std::make_shared<metadata::MemoryStorage>();
+  auto index = open(root, storage);
+  if (!index) return;
+
+  expect(put(index, 1, 50, "a", handle(cluster, 10)), "put a commits");
+  expect(put(index, 2, 51, "b", handle(cluster, 11)), "put b commits");
+  expect(put(index, 3, 52, "c", handle(cluster, 12)), "put c commits");
+
+  const auto page_e1 = index->readdir(root, std::nullopt, 1);
+  const auto fsync_e1 = index->fsync({request(53, 1), root, 3});
+  expect(page_e1 && page_e1.value().next_cookie &&
+             page_e1.value().next_cookie->key_epoch == 1 && fsync_e1 &&
+             fsync_e1.receipt.key_epoch == 1,
+         "initial cookies and receipts carry key_epoch 1");
+  if (!page_e1 || !page_e1.value().next_cookie || !fsync_e1) return;
+
+  const auto cookie_e1 = *page_e1.value().next_cookie;
+  const auto receipt_e1 = fsync_e1.receipt;
+
+  expect(index->rotate_handle_key(1) == EINVAL &&
+             index->rotate_handle_key(0) == EINVAL,
+         "non-advancing or zero key_epoch rotation is rejected");
+  expect(index->rotate_handle_key(2) == 0 &&
+             index->current_key_epoch() == std::optional<std::uint64_t>{2} &&
+             index->previous_key_epoch() == std::optional<std::uint64_t>{1},
+         "key_epoch advances from 1 to 2 with dual-active slots");
+
+  expect(index->readdir(root, cookie_e1, 1) &&
+             index->recover(receipt_e1),
+         "epoch 1 cookies and receipts remain valid while previous_ is active");
+
+  auto reopened = open(root, storage);
+  expect(reopened &&
+             reopened->current_key_epoch() == std::optional<std::uint64_t>{2} &&
+             reopened->previous_key_epoch() == std::optional<std::uint64_t>{1},
+         "reopen restores both current and previous epochs");
+  if (!reopened) return;
+  expect(reopened->readdir(root, cookie_e1, 1) &&
+             reopened->recover(receipt_e1),
+         "reopened DirectoryIndex accepts previous epoch 1");
+
+  const auto page_e2 = reopened->readdir(root, std::nullopt, 1);
+  expect(page_e2 && page_e2.value().next_cookie &&
+             page_e2.value().next_cookie->key_epoch == 2,
+         "newly minted cookies use current key_epoch 2");
+  if (!page_e2 || !page_e2.value().next_cookie) return;
+  const auto cookie_e2 = *page_e2.value().next_cookie;
+
+  expect(reopened->rotate_handle_key(3) == 0 &&
+             reopened->current_key_epoch() == std::optional<std::uint64_t>{3} &&
+             reopened->previous_key_epoch() == std::optional<std::uint64_t>{2},
+         "second rotation promotes epoch 2 to previous and evicts epoch 1");
+  expect(reopened->readdir(root, cookie_e1, 1).error() == ESTALE &&
+             reopened->recover(receipt_e1).error() == ESTALE &&
+             reopened->readdir(root, cookie_e2, 1),
+         "retired epoch 1 fails with ESTALE while epoch 2 remains accepted");
+
+  expect(reopened->retire_previous_handle_key() == 0 &&
+             !reopened->previous_key_epoch().has_value() &&
+             reopened->readdir(root, cookie_e2, 1).error() == ESTALE,
+         "retire_previous_handle_key immediately invalidates previous epoch");
+
+  // Tampering with persisted state blob must fail BLAKE3 integrity check.
+  auto raw = storage->bytes();
+  if (!raw.empty()) {
+    raw[raw.size() / 2] ^= std::byte{0x55};
+    auto corrupt_storage = std::make_shared<metadata::MemoryStorage>(raw);
+    auto corrupt_open = directory::DirectoryIndex::open(root, corrupt_storage);
+    expect(!corrupt_open && corrupt_open.error() == EIO,
+           "corrupt persisted directory state fails BLAKE3 check");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -267,6 +358,7 @@ int main() {
   retries_are_durable_idempotent_results();
   fsync_receipt_recovers_exact_acknowledged_sequence();
   directory_reincarnation_stales_handles_and_cookies();
+  dual_active_epoch_rotation_and_storage_recovery();
   if (failures != 0) {
     std::cerr << failures << " directory contract assertion(s) failed\n";
     return 1;

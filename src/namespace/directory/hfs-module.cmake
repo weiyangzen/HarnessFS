@@ -3,7 +3,13 @@ if(HFS_ENABLE_CPP)
     NAME namespace_directory
     TYPE STATIC_LIBRARY
     SOURCES directory.cc
-    MODULE_DEPENDENCIES namespace_core namespace_handles
+    MODULE_DEPENDENCIES
+      namespace_core
+      namespace_handles
+      cluster
+      crypto
+      platform_ports
+      format
   )
   target_include_directories(
     hfs_namespace_directory

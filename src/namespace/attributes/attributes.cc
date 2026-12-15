@@ -98,6 +98,10 @@ namespace_core::Result<AttributeRecord> apply_change(
     if (const int error = validate_xattr_name(mutation.name); error != 0) {
       return namespace_core::Result<AttributeRecord>::failure(error);
     }
+    if (mutation.name == "user.hfs.version" ||
+        mutation.name.starts_with("user.hfs.version.")) {
+      return namespace_core::Result<AttributeRecord>::failure(EROFS);
+    }
     if (mutation.value) {
       if (mutation.value->size() > kMaximumXattrValueBytes) {
         return namespace_core::Result<AttributeRecord>::failure(E2BIG);
