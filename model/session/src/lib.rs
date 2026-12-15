@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod canonical;
+pub mod ndjson;
 
 pub use canonical::FORMAT_VERSION;
 

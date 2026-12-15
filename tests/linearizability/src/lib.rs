@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ndjson;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;

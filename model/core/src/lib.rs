@@ -10,6 +10,7 @@
 mod codec;
 mod identity;
 mod kernel;
+pub mod ndjson;
 mod value;
 
 pub use codec::{DecodeError, DecodeLimits, DecodeTarget};

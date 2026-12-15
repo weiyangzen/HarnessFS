@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ndjson;
+
 use std::fmt;
 
 pub use harnessfs_model_core as core;
