@@ -1,31 +1,31 @@
 {
   "schema_version": "harnessfs.community-four-node-current-audit.v6",
   "audited_at": "2026-10-04T08:13:02.284799+00:00",
-  "scope": "current four-node runtime after 192.168.50.21 permission repair and strict root FUSE smoke",
+  "scope": "current four-node runtime after <REDACTED_RFC1918_IP> permission repair and strict root FUSE smoke",
   "hosts": {
-    "192.168.50.21": {
+    "<REDACTED_RFC1918_IP>": {
       "ssh_rc": 0,
-      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs scrub --plan\nstatus_rc=0\nstorage_begin\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-21-join.img\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-21.img\nfsck_begin\n[sudo] password for sansha: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-34-generic\ngpu_module=",
+      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs scrub --plan\nstatus_rc=0\nstorage_begin\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-21-join.img\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-21.img\nfsck_begin\n<REDACTED_SUDO_PROMPT>: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-34-generic\ngpu_module=",
       "stderr": ""
     },
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "ssh_rc": 0,
-      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs scrub --plan\nstatus_rc=0\nstorage_begin\nsansha:sansha:644:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/formal-220.img\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-220-21cluster.img\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-clean-remote-20260813.img\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-clean-remote-join-20260813.img\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-remote-join-20260812.img\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-remote.img\nfsck_begin\n[sudo] password for sansha: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-34-generic\ngpu_module=",
+      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 4/4  EDITION Community  VALIDATED 2-4  META 4/4\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs scrub --plan\nstatus_rc=0\nstorage_begin\n<REDACTED_USER>:<REDACTED_USER>:644:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-220.img\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-220-21cluster.img\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-clean-remote-20260813.img\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-clean-remote-join-20260813.img\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-remote-join-20260812.img\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-remote.img\nfsck_begin\n<REDACTED_SUDO_PROMPT>: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-34-generic\ngpu_module=",
       "stderr": ""
     },
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "ssh_rc": 0,
-      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nstatus_rc=0\nstorage_begin\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/formal-168.img\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-168-21cluster.img\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-168-join.img\nfsck_begin\n[sudo] password for sansha: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-31-generic\ngpu_module=",
+      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nstatus_rc=0\nstorage_begin\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-168.img\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-168-21cluster.img\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-168-join.img\nfsck_begin\n<REDACTED_SUDO_PROMPT>: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=7.0.0-31-generic\ngpu_module=",
       "stderr": ""
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "ssh_rc": 0,
-      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nstatus_rc=0\nstorage_begin\nsansha:sansha:664:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/formal-38.img\nsansha:sansha:600:1099511627776:/home/sansha/.local/share/harnessfs-community/storage/node-38-21cluster.img\nfsck_begin\n[sudo] password for sansha: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=6.8.0-138-generic\ngpu_module=",
+      "stdout": "service=active\nhfs_sha256=6d4d5d146dbf61472715dc887d3e339fc3a55ee0e7c42c20a42980c1d96e4bea\nhfsd_sha256=34e3c4977edf6632e2281f9133b7b68d6d056f860442df3e66f16a35860b8866\nstatus_begin\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nstatus_rc=0\nstorage_begin\n<REDACTED_USER>:<REDACTED_USER>:664:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-38.img\n<REDACTED_USER>:<REDACTED_USER>:600:1099511627776:<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-38-21cluster.img\nfsck_begin\n<REDACTED_SUDO_PROMPT>: FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nfsck_rc=0\nkernel=6.8.0-138-generic\ngpu_module=",
       "stderr": ""
     }
   },
   "strict_root_fuse_smoke": {
-    "host": "192.168.50.21",
+    "host": "<REDACTED_RFC1918_IP>",
     "result": "passed",
     "checks": [
       "real fuse.harnessfs mount",

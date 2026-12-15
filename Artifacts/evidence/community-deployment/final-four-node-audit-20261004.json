@@ -8,7 +8,7 @@
     "hfsd": "db6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434"
   },
   "reachable_hosts": {
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "runtime": {
         "exit_code": 0,
         "stdout": "2206061 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
@@ -16,7 +16,7 @@
       },
       "device": {
         "exit_code": 0,
-        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-220.img 1099511627776\n",
+        "stdout": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-220.img 1099511627776\n",
         "stderr": ""
       },
       "binaries": {
@@ -30,7 +30,7 @@
         "stderr": ""
       }
     },
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "runtime": {
         "exit_code": 0,
         "stdout": " 914878 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
@@ -38,7 +38,7 @@
       },
       "device": {
         "exit_code": 0,
-        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-168.img 1099511627776\n",
+        "stdout": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-168.img 1099511627776\n",
         "stderr": ""
       },
       "binaries": {
@@ -52,7 +52,7 @@
         "stderr": ""
       }
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "runtime": {
         "exit_code": 0,
         "stdout": "1852995 Ssl  /usr/bin/hfsd\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
@@ -60,7 +60,7 @@
       },
       "device": {
         "exit_code": 0,
-        "stdout": "/home/sansha/.local/share/harnessfs-community/storage/formal-38.img 1099511627776\n",
+        "stdout": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-38.img 1099511627776\n",
         "stderr": ""
       },
       "binaries": {
@@ -76,26 +76,26 @@
     }
   },
   "host_21": {
-    "known_mac": "58:47:ca:77:81:36",
+    "known_mac": "<REDACTED_MAC>",
     "probes": {
       "local": {
         "exit_code": 1,
         "stdout": "",
-        "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+        "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/<REDACTED_RFC1918_IP>/22: No route to host\n"
       },
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "exit_code": 1,
-        "stdout": "192.168.50.21 dev enp4s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stdout": "<REDACTED_RFC1918_IP> dev enp4s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
         "stderr": ""
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "exit_code": 1,
-        "stdout": "192.168.50.21 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stdout": "<REDACTED_RFC1918_IP> dev enp3s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
         "stderr": ""
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "exit_code": 1,
-        "stdout": "192.168.50.21 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+        "stdout": "<REDACTED_RFC1918_IP> dev enp3s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
         "stderr": ""
       }
     },
@@ -115,5 +115,5 @@
     "host_21_configured": false,
     "blueprint_release_complete": false
   },
-  "remaining_external_blocker": "192.168.50.21 is absent from ARP and SSH from all currently reachable LAN members; Tailscale has no peer for 192.168.50.21."
+  "remaining_external_blocker": "<REDACTED_RFC1918_IP> is absent from ARP and SSH from all currently reachable LAN members; Tailscale has no peer for <REDACTED_RFC1918_IP>."
 }

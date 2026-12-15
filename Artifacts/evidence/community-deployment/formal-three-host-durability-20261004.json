@@ -10,199 +10,199 @@
   },
   "records": [
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'install -m 0755 /tmp/hfs-final-hfs /usr/bin/hfs && install -m 0755 /tmp/hfs-final-hfsd /usr/bin/hfsd && systemctl restart harnessfs.service && systemctl is-active harnessfs.service && sha256sum /usr/bin/hfs /usr/bin/hfsd'",
       "exit_code": 0,
       "output": "active\nb4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'mkdir -p /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.220",
-      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-192.168.50.220.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.220",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.220.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.220.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.220",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.220.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.220.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs fsck && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs status'",
       "exit_code": 0,
       "output": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'if mountpoint -q /tmp/hfs-formal-durability-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'install -m 0755 /tmp/hfs-final-hfs /usr/bin/hfs && install -m 0755 /tmp/hfs-final-hfsd /usr/bin/hfsd && systemctl restart harnessfs.service && systemctl is-active harnessfs.service && sha256sum /usr/bin/hfs /usr/bin/hfsd'",
       "exit_code": 0,
       "output": "active\nb4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'mkdir -p /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.168",
-      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-192.168.50.168.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.168",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.168.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.168.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.168",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.168.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.168.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs fsck && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs status'",
       "exit_code": 0,
       "output": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'if mountpoint -q /tmp/hfs-formal-durability-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'install -m 0755 /tmp/hfs-final-hfs /usr/bin/hfs && install -m 0755 /tmp/hfs-final-hfsd /usr/bin/hfsd && systemctl restart harnessfs.service && systemctl is-active harnessfs.service && sha256sum /usr/bin/hfs /usr/bin/hfsd'",
       "exit_code": 0,
       "output": "active\nb4978d30067825ec7fa2f6bdd0dd9595669700b2f30e01d422e673df627fd811  /usr/bin/hfs\ndb6999494fbdc3c3ef112f8747651e8e18728ce8327160cb11fe2d234c8df434  /usr/bin/hfsd\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'mkdir -p /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.38",
-      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-192.168.50.38.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'python3 -c '\"'\"'import os; p='\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'\"'\"'\"'\"'\"'\"'\"'\"'; f=open(p,'\"'\"'\"'\"'\"'\"'\"'\"'wb'\"'\"'\"'\"'\"'\"'\"'\"'); f.write(b'\"'\"'\"'\"'\"'\"'\"'\"'HarnessFS real-host durability 20261004'\"'\"'\"'\"'\"'\"'\"'\"'); f.flush(); os.fsync(f.fileno()); f.close(); d=os.open('\"'\"'\"'\"'\"'\"'\"'\"'/tmp/hfs-formal-durability-20261004'\"'\"'\"'\"'\"'\"'\"'\"',os.O_DIRECTORY); os.fsync(d); os.close(d)'\"'\"''",
       "exit_code": 0,
       "output": ""
     },
     {
-      "host": "192.168.50.38",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.38.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.38.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.38",
-      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-192.168.50.38.txt'",
+      "host": "<REDACTED_RFC1918_IP>",
+      "action": "sudo -S -p '' bash -c 'sha256sum /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt'",
       "exit_code": 0,
-      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-192.168.50.38.txt\n"
+      "output": "632cb762c545345d0b51d21a3323ebce0e5ca09b6592ef504c94e4c74026515e  /tmp/hfs-formal-durability-20261004/verified-<REDACTED_RFC1918_IP>.txt\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount'",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-formal-durability-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs fsck && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs status'",
       "exit_code": 0,
       "output": "FSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "sudo -S -p '' bash -c 'if mountpoint -q /tmp/hfs-formal-durability-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-formal-durability-20261004'",
       "exit_code": 0,
       "output": ""

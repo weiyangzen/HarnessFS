@@ -2,10 +2,10 @@
   "schema_version": "harnessfs.temporary-raid5-over-nfs-diagnostic.v1",
   "observed_at": "2026-10-03T20:51:22.646181Z",
   "hosts": {
-    "local": "192.168.50.165",
-    "member_1": "192.168.50.168",
-    "member_2": "192.168.50.38",
-    "unreachable_fourth": "192.168.50.21"
+    "local": "<REDACTED_RFC1918_IP>",
+    "member_1": "<REDACTED_RFC1918_IP>",
+    "member_2": "<REDACTED_RFC1918_IP>",
+    "unreachable_fourth": "<REDACTED_RFC1918_IP>"
   },
   "temporary_member_size_bytes": 134217728,
   "array": {
@@ -34,5 +34,6 @@
     "residual_md": "unused devices: <none>"
   },
   "verified": true,
-  "scope": "temporary Linux md RAID5 over two NFSv4.2 file exports plus one local sparse member; diagnostic storage-layer proof only; does not prove HarnessFS distributed data I/O, replication, RAID6 policy, four-node topology, failure repair, or benchmark release admission."
+  "scope": "temporary Linux md RAID5 over two NFSv4.2 file exports plus one local sparse member; diagnostic storage-layer proof only; does not prove HarnessFS distributed data I/O, replication, RAID6 policy, four-node topology, failure repair, or benchmark release admission.",
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

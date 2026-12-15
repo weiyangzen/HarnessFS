@@ -2,10 +2,10 @@
   "schema_version": "harnessfs.nfsv42-three-host-raid1-diagnostic.v4",
   "observed_at": "2026-10-04T07:34:12Z",
   "scope": "temporary NFSv4.2 shared namespace over server-side md RAID1 using two 1TiB sparse members; diagnostic only; no HFS-C-0054 scoring",
-  "server": "192.168.50.220",
+  "server": "<REDACTED_RFC1918_IP>",
   "clients": [
-    "192.168.50.168",
-    "192.168.50.38"
+    "<REDACTED_RFC1918_IP>",
+    "<REDACTED_RFC1918_IP>"
   ],
   "steps": [
     {
@@ -15,39 +15,39 @@
       "stderr": "bashmke2fs 1.47.0 (5-Feb-2023)\n"
     },
     {
-      "name": "mount_192.168.50.168",
+      "name": "mount_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "/tmp/hfs-nfs-strict 192.168.50.220:/srv/hfsbench-strict nfs4 rw,relatime,sync,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,acregmin=0,acregmax=0,acdirmin=0,acdirmax=0,hard,noac,fatal_neterrors=none,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=192.168.50.168,local_lock=none,addr=192.168.50.220\n",
+      "stdout": "/tmp/hfs-nfs-strict <REDACTED_RFC1918_IP>:/srv/hfsbench-strict nfs4 rw,relatime,sync,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,acregmin=0,acregmax=0,acdirmin=0,acdirmax=0,hard,noac,fatal_neterrors=none,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=<REDACTED_RFC1918_IP>,local_lock=none,addr=<REDACTED_RFC1918_IP>\n",
       "stderr": "bash"
     },
     {
-      "name": "mount_192.168.50.38",
+      "name": "mount_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "/tmp/hfs-nfs-strict 192.168.50.220:/srv/hfsbench-strict nfs4 rw,relatime,sync,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,acregmin=0,acregmax=0,acdirmin=0,acdirmax=0,hard,noac,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=192.168.50.38,local_lock=none,addr=192.168.50.220\n",
+      "stdout": "/tmp/hfs-nfs-strict <REDACTED_RFC1918_IP>:/srv/hfsbench-strict nfs4 rw,relatime,sync,vers=4.2,rsize=1048576,wsize=1048576,namlen=255,acregmin=0,acregmax=0,acdirmin=0,acdirmax=0,hard,noac,proto=tcp,timeo=600,retrans=2,sec=sys,clientaddr=<REDACTED_RFC1918_IP>,local_lock=none,addr=<REDACTED_RFC1918_IP>\n",
       "stderr": "bash"
     },
     {
-      "name": "healthy_write_192.168.50.168",
+      "name": "healthy_write_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-Default-string 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n",
+      "stdout": "<REDACTED_HOST> 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n",
       "stderr": ""
     },
     {
-      "name": "healthy_write_192.168.50.38",
+      "name": "healthy_write_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-DeskMini-Series 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
+      "stdout": "<REDACTED_HOST> 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
       "stderr": ""
     },
     {
-      "name": "healthy_read_192.168.50.168",
+      "name": "healthy_read_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-Default-string.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\nsansha-DeskMini-Series.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
+      "stdout": "<REDACTED_HOST>.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n<REDACTED_HOST>.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
       "stderr": ""
     },
     {
-      "name": "healthy_read_192.168.50.38",
+      "name": "healthy_read_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-Default-string.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\nsansha-DeskMini-Series.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
+      "stdout": "<REDACTED_HOST>.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n<REDACTED_HOST>.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
       "stderr": ""
     },
     {
@@ -57,15 +57,15 @@
       "stderr": "bashmdadm: set /dev/loop21 faulty in /dev/md/hfsbench-strict\n"
     },
     {
-      "name": "degraded_write_192.168.50.168",
+      "name": "degraded_write_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-Default-string 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\n",
+      "stdout": "<REDACTED_HOST> 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\n",
       "stderr": ""
     },
     {
-      "name": "degraded_write_192.168.50.38",
+      "name": "degraded_write_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "sansha-DeskMini-Series 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\n",
+      "stdout": "<REDACTED_HOST> 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\n",
       "stderr": ""
     },
     {
@@ -75,25 +75,25 @@
       "stderr": "bashmdadm: hot removed /dev/loop21 from /dev/md/hfsbench-strict\nmdadm: re-added /dev/loop21\n"
     },
     {
-      "name": "final_read_192.168.50.168",
+      "name": "final_read_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "degraded-sansha-Default-string.txt 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\ndegraded-sansha-DeskMini-Series.txt 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\nsansha-Default-string.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\nsansha-DeskMini-Series.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
+      "stdout": "degraded-<REDACTED_HOST>.txt 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\ndegraded-<REDACTED_HOST>.txt 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\n<REDACTED_HOST>.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n<REDACTED_HOST>.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
       "stderr": ""
     },
     {
-      "name": "final_read_192.168.50.38",
+      "name": "final_read_<REDACTED_RFC1918_IP>",
       "rc": 0,
-      "stdout": "degraded-sansha-Default-string.txt 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\ndegraded-sansha-DeskMini-Series.txt 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\nsansha-Default-string.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\nsansha-DeskMini-Series.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
+      "stdout": "degraded-<REDACTED_HOST>.txt 126976 80fb117e5cad82d7c5378f07468c3f9bd894e4a7c88b897f7cf254293f4b4d30\ndegraded-<REDACTED_HOST>.txt 131072 333337a2574f59874477a0662299a48ec8e355898f27597471c90a0387732bc5\n<REDACTED_HOST>.txt 122880 632c2047be2cdea013a6f4509418631a15884179c39a64dd29125114b0464458\n<REDACTED_HOST>.txt 126976 8c0851507428bf81630b24b814b7477cb87929c82ee4d8122e0e19834ec475ae\n",
       "stderr": ""
     },
     {
-      "name": "cleanup_client_192.168.50.168",
+      "name": "cleanup_client_<REDACTED_RFC1918_IP>",
       "rc": 0,
       "stdout": "",
       "stderr": "bash"
     },
     {
-      "name": "cleanup_client_192.168.50.38",
+      "name": "cleanup_client_<REDACTED_RFC1918_IP>",
       "rc": 0,
       "stdout": "",
       "stderr": "bash"
@@ -119,5 +119,6 @@
     "Initial resync was not proven complete.",
     "Re-add succeeded but final output still reports clean, degraded, recovering and Active Devices: 1; completed rebuild is not proven.",
     "Zero process exit codes do not prove semantic recovery or release acceptance."
-  ]
+  ],
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

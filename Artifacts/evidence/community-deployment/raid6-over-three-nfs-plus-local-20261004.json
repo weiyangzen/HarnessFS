@@ -3,15 +3,15 @@
   "recorded_at": "2026-10-04",
   "scope": "isolated diagnostic: 1 TiB sparse members on 220/168/38 plus one local 1 TiB sparse member; each md member limited to 256 MiB prefix; formal devices untouched",
   "members": {
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "bytes": 1099511627776,
       "transport": "NFSv4.2"
     },
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "bytes": 1099511627776,
       "transport": "NFSv4.2"
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "bytes": 1099511627776,
       "transport": "NFSv4.2"
     },
@@ -44,8 +44,9 @@
     "temporary_files_removed": true
   },
   "limitations": [
-    "Local fourth member substituted for unreachable 192.168.50.21; no claim of four real LAN hosts.",
+    "Local fourth member substituted for unreachable <REDACTED_RFC1918_IP>; no claim of four real LAN hosts.",
     "This validates HarnessFS over externally assembled md RAID6, not built-in distributed placement/namespace replication.",
     "21 remained ARP FAILED and SSH unreachable."
-  ]
+  ],
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

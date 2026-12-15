@@ -1,6 +1,8 @@
 # Security Policy
 
-Report suspected vulnerabilities privately to `security@harnessfs.invalid`.
+Report suspected vulnerabilities privately to `security@harnessfs.org` or via
+GitHub Private Vulnerability Reporting at
+`https://github.com/weiyangzen/HarnessFS/security/advisories/new`.
 Include the affected version, a minimal reproduction, impact, and any known
 workaround. Do not include secrets or production data.
 

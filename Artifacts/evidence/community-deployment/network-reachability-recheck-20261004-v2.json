@@ -2,37 +2,37 @@
   "schema_version": "harnessfs.community-node21-reachability.v2",
   "observed_at": "2026-10-03T20:46:05.357931Z",
   "target": {
-    "ipv4": "192.168.50.21",
-    "known_mac": "58:47:ca:77:81:36",
-    "known_ipv6": "fe80::5a47:caff:fe77:8136"
+    "ipv4": "<REDACTED_RFC1918_IP>",
+    "known_mac": "<REDACTED_MAC>",
+    "known_ipv6": "<REDACTED_IPV6_LINK_LOCAL>"
   },
   "observers": [
     {
       "observer": "local",
       "exit_code": 1,
-      "stdout": "192.168.50.21 dev enp4s0 FAILED \nfe80::5a47:caff:fe77:8136 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
-      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+      "stdout": "<REDACTED_RFC1918_IP> dev enp4s0 FAILED \n<REDACTED_IPV6_LINK_LOCAL> FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/<REDACTED_RFC1918_IP>/22: No route to host\n"
     },
     {
-      "observer": "192.168.50.220",
+      "observer": "<REDACTED_RFC1918_IP>",
       "exit_code": 1,
-      "stdout": "192.168.50.21 dev enp4s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
-      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+      "stdout": "<REDACTED_RFC1918_IP> dev enp4s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/<REDACTED_RFC1918_IP>/22: No route to host\n"
     },
     {
-      "observer": "192.168.50.168",
+      "observer": "<REDACTED_RFC1918_IP>",
       "exit_code": 1,
-      "stdout": "192.168.50.21 dev enp3s0 FAILED \nfe80::5a47:caff:fe77:8136 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
-      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+      "stdout": "<REDACTED_RFC1918_IP> dev enp3s0 FAILED \n<REDACTED_IPV6_LINK_LOCAL> dev enp3s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/<REDACTED_RFC1918_IP>/22: No route to host\n"
     },
     {
-      "observer": "192.168.50.38",
+      "observer": "<REDACTED_RFC1918_IP>",
       "exit_code": 1,
-      "stdout": "192.168.50.21 dev enp3s0 FAILED \nfe80::5a47:caff:fe77:8136 dev enp3s0 FAILED \nPING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
-      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/192.168.50.21/22: No route to host\n"
+      "stdout": "<REDACTED_RFC1918_IP> dev enp3s0 FAILED \n<REDACTED_IPV6_LINK_LOCAL> dev enp3s0 FAILED \nPING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n1 packets transmitted, 0 received, 100% packet loss, time 0ms\n\n",
+      "stderr": "bash: connect: No route to host\nbash: line 1: /dev/tcp/<REDACTED_RFC1918_IP>/22: No route to host\n"
     }
   ],
-  "local_tailscale_status": "100.119.45.18   sansha-motherboard-series         frank.wang04@  linux    -                            \n100.77.130.5    applemacbook-pro                  frank.wang04@  macOS    offline, last seen 1d ago    \n100.115.242.99  ipad-pro-11-4th-gen-wificellular  frank.wang04@  iOS      offline, last seen 2d ago    \n100.113.7.101   iphone-15-pro                     frank.wang04@  iOS      offline, last seen 166d ago  \n100.72.116.51   kami-mac-studio-m1-max-compute    frank.wang04@  macOS    offline, last seen 140d ago  \n100.73.153.24   kami-macminimac-mini              frank.wang04@  macOS    -                            \n100.68.153.10   kami-pc                           frank.wang04@  windows  offline, last seen 76d ago   \n100.99.136.120  kamimacbook-air                   frank.wang04@  macOS    offline, last seen 5d ago    \n100.81.139.56   laptop-im82a7f2                   frank.wang04@  windows  offline, last seen 20d ago   \n100.95.38.36    mac-mini                          frank.wang04@  macOS    -                            \n100.76.94.126   macbook-pro-1                     frank.wang04@  macOS    -                            \n100.110.38.118  macbook-pro-3                     frank.wang04@  macOS    offline, last seen 44d ago   \n100.89.179.98   macbook-pro                       frank.wang04@  macOS    offline, last seen 11d ago   \n100.83.245.109  macmac-mini-4                     frank.wang04@  macOS    -                            \n100.97.4.36     macmac-studio-3                   frank.wang04@  macOS    -                            \n100.74.132.105  macmac-studio                     frank.wang04@  macOS    -                            \n100.95.194.2    me-motherboard-series-40          frank.wang04@  linux    offline, last seen 76d ago   \n100.122.35.36   me-motherboard-series             frank.wang04@  linux    offline, last seen 76d ago   \n100.124.99.92   nirvanamacbook-air                frank.wang04@  macOS    offline, last seen 36m ago   \n100.121.2.118   sansha-2-7945hx-rtx4090d-compute  frank.wang04@  linux    -                            \n100.111.70.42   sansha-249                        frank.wang04@  linux    idle, tx 6156 rx 6012        \n100.82.60.69    sansha-7945hx-rtx4090-compute     frank.wang04@  linux    offline, last seen 10d ago   \n100.106.134.99  sansha-default-string-1           frank.wang04@  linux    idle, tx 6156 rx 5996        \n100.77.177.25   sansha-default-string             frank.wang04@  linux    idle, tx 6156 rx 6092        \n100.84.97.43    sansha-desktop                    frank.wang04@  linux    idle, tx 6092 rx 5900        \n100.125.143.80  sansha-motherboard-series-1       frank.wang04@  linux    idle, tx 18900 rx 20900      \n100.92.51.32    sansha3mac-studio                 frank.wang04@  macOS    offline, last seen 133d ago  \n\n# Health check:\n#     - Tailscale can't reach the configured DNS servers. Internet connectivity may be affected.\n",
+  "local_tailscale_status": "<REDACTED_CGNAT_IP>   <REDACTED_HOST>         <REDACTED_TAILSCALE_USER>  linux    -                            \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>                  <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 1d ago    \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>  <REDACTED_TAILSCALE_USER>  iOS      offline, last seen 2d ago    \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                     <REDACTED_TAILSCALE_USER>  iOS      offline, last seen 166d ago  \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>    <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 140d ago  \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>              <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                           <REDACTED_TAILSCALE_USER>  windows  offline, last seen 76d ago   \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>                   <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 5d ago    \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                   <REDACTED_TAILSCALE_USER>  windows  offline, last seen 20d ago   \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>                          <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                     <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>                     <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 44d ago   \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                       <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 11d ago   \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>                     <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>     <REDACTED_HOST>                   <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>                     <REDACTED_TAILSCALE_USER>  macOS    -                            \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>          <REDACTED_TAILSCALE_USER>  linux    offline, last seen 76d ago   \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>             <REDACTED_TAILSCALE_USER>  linux    offline, last seen 76d ago   \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 36m ago   \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>  <REDACTED_TAILSCALE_USER>  linux    -                            \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>                        <REDACTED_TAILSCALE_USER>  linux    idle, tx 6156 rx 6012        \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>     <REDACTED_TAILSCALE_USER>  linux    offline, last seen 10d ago   \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>           <REDACTED_TAILSCALE_USER>  linux    idle, tx 6156 rx 5996        \n<REDACTED_CGNAT_IP>   <REDACTED_HOST>             <REDACTED_TAILSCALE_USER>  linux    idle, tx 6156 rx 6092        \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>                    <REDACTED_TAILSCALE_USER>  linux    idle, tx 6092 rx 5900        \n<REDACTED_CGNAT_IP>  <REDACTED_HOST>       <REDACTED_TAILSCALE_USER>  linux    idle, tx 18900 rx 20900      \n<REDACTED_CGNAT_IP>    <REDACTED_HOST>                 <REDACTED_TAILSCALE_USER>  macOS    offline, last seen 133d ago  \n\n# Health check:\n#     - Tailscale can't reach the configured DNS servers. Internet connectivity may be affected.\n",
   "conclusion": "target absent from ARP/IPv6 neighbor and SSH observations; no matching Tailscale peer or alternate address was found",
   "next_required_external_change": "restore target power/link or provide a reachable address",
   "verified_unreachable": true

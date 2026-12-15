@@ -2,56 +2,56 @@
   "schema_version": "harnessfs.four-real-lan-hosts-raid6-degraded-write.v2",
   "started_at": "2026-10-04T08:11:15Z",
   "hosts": [
-    "192.168.50.21",
-    "192.168.50.220",
-    "192.168.50.168",
-    "192.168.50.38"
+    "<REDACTED_RFC1918_IP>",
+    "<REDACTED_RFC1918_IP>",
+    "<REDACTED_RFC1918_IP>",
+    "<REDACTED_RFC1918_IP>"
   ],
   "per_member_bytes": 1099511627776,
   "external_transport": "NFSv4.2 sync/noac + loop + md RAID6",
   "steps": [
     {
-      "name": "export_192.168.50.21",
+      "name": "export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.21",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
       ],
       "returncode": 0,
       "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
       "stderr": ""
     },
     {
-      "name": "nfs_mount_192.168.50.21",
+      "name": "nfs_mount_<REDACTED_RFC1918_IP>",
       "argv": [
         "mount",
         "-t",
         "nfs4",
         "-o",
         "vers=4.2,proto=tcp,sync,noac",
-        "192.168.50.21:/tmp/hfs-four-lan-degraded-write-20261004T081115",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+        "<REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "loop_192.168.50.21",
+      "name": "loop_<REDACTED_RFC1918_IP>",
       "argv": [
         "losetup",
         "--find",
         "--show",
         "--direct-io=on",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21/member.img"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>/member.img"
       ],
       "returncode": 0,
       "stdout": "/dev/loop7\n",
       "stderr": ""
     },
     {
-      "name": "member_size_192.168.50.21",
+      "name": "member_size_<REDACTED_RFC1918_IP>",
       "argv": [
         "blockdev",
         "--getsize64",
@@ -62,47 +62,47 @@
       "stderr": ""
     },
     {
-      "name": "export_192.168.50.220",
+      "name": "export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.220",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
       ],
       "returncode": 0,
       "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
       "stderr": ""
     },
     {
-      "name": "nfs_mount_192.168.50.220",
+      "name": "nfs_mount_<REDACTED_RFC1918_IP>",
       "argv": [
         "mount",
         "-t",
         "nfs4",
         "-o",
         "vers=4.2,proto=tcp,sync,noac",
-        "192.168.50.220:/tmp/hfs-four-lan-degraded-write-20261004T081115",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+        "<REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "loop_192.168.50.220",
+      "name": "loop_<REDACTED_RFC1918_IP>",
       "argv": [
         "losetup",
         "--find",
         "--show",
         "--direct-io=on",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220/member.img"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>/member.img"
       ],
       "returncode": 0,
       "stdout": "/dev/loop24\n",
       "stderr": ""
     },
     {
-      "name": "member_size_192.168.50.220",
+      "name": "member_size_<REDACTED_RFC1918_IP>",
       "argv": [
         "blockdev",
         "--getsize64",
@@ -113,47 +113,47 @@
       "stderr": ""
     },
     {
-      "name": "export_192.168.50.168",
+      "name": "export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.168",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
       ],
       "returncode": 0,
       "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
       "stderr": ""
     },
     {
-      "name": "nfs_mount_192.168.50.168",
+      "name": "nfs_mount_<REDACTED_RFC1918_IP>",
       "argv": [
         "mount",
         "-t",
         "nfs4",
         "-o",
         "vers=4.2,proto=tcp,sync,noac",
-        "192.168.50.168:/tmp/hfs-four-lan-degraded-write-20261004T081115",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+        "<REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "loop_192.168.50.168",
+      "name": "loop_<REDACTED_RFC1918_IP>",
       "argv": [
         "losetup",
         "--find",
         "--show",
         "--direct-io=on",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168/member.img"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>/member.img"
       ],
       "returncode": 0,
       "stdout": "/dev/loop25\n",
       "stderr": ""
     },
     {
-      "name": "member_size_192.168.50.168",
+      "name": "member_size_<REDACTED_RFC1918_IP>",
       "argv": [
         "blockdev",
         "--getsize64",
@@ -164,47 +164,47 @@
       "stderr": ""
     },
     {
-      "name": "export_192.168.50.38",
+      "name": "export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.38",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
+        "set -eu; test ! -e /tmp/hfs-four-lan-degraded-write-20261004T081115; mkdir /tmp/hfs-four-lan-degraded-write-20261004T081115; truncate -s 1T /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; chmod 600 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img; exportfs -i -o rw,sync,no_subtree_check,no_root_squash <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; stat -c \"%s %n\" /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img"
       ],
       "returncode": 0,
       "stdout": "1099511627776 /tmp/hfs-four-lan-degraded-write-20261004T081115/member.img\n",
       "stderr": ""
     },
     {
-      "name": "nfs_mount_192.168.50.38",
+      "name": "nfs_mount_<REDACTED_RFC1918_IP>",
       "argv": [
         "mount",
         "-t",
         "nfs4",
         "-o",
         "vers=4.2,proto=tcp,sync,noac",
-        "192.168.50.38:/tmp/hfs-four-lan-degraded-write-20261004T081115",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+        "<REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115",
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "loop_192.168.50.38",
+      "name": "loop_<REDACTED_RFC1918_IP>",
       "argv": [
         "losetup",
         "--find",
         "--show",
         "--direct-io=on",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38/member.img"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>/member.img"
       ],
       "returncode": 0,
       "stdout": "/dev/loop26\n",
       "stderr": ""
     },
     {
-      "name": "member_size_192.168.50.38",
+      "name": "member_size_<REDACTED_RFC1918_IP>",
       "argv": [
         "blockdev",
         "--getsize64",
@@ -265,13 +265,13 @@
         "--name",
         "hfs-four-lan-degraded-write-20261004T081115",
         "--advertise",
-        "192.168.50.165",
+        "<REDACTED_RFC1918_IP>",
         "--disk",
         "/dev/md/hfs4landiag",
         "--plan"
       ],
       "returncode": 0,
-      "stdout": "PLAN schema=1 action=init destructive=yes\nINTENT seal PENDING bootstrap identity and initialize only the named device\nCLUSTER id=82f2dd77b5a49c7d2d300f11fafa8b58 topology_epoch=0\nDEVICE path=\"/dev/md127\" stable_id=\"627cc332-d061-d46e-d45c-0bb9884fde94\" capacity_bytes=2198752722944 signatures=none\nPARAM advertise=\"192.168.50.165\"\nPARAM allow_existing_signatures=\"no\"\nPARAM name=\"hfs-four-lan-degraded-write-20261004T081115\"\nPLAN_HASH sha256:576540099efb41d80a23555ec7164693736c976f68150d7091c0b9c1cddd98cd\nNO_CHANGES_APPLIED\n",
+      "stdout": "PLAN schema=1 action=init destructive=yes\nINTENT seal PENDING bootstrap identity and initialize only the named device\nCLUSTER id=82f2dd77b5a49c7d2d300f11fafa8b58 topology_epoch=0\nDEVICE path=\"/dev/md127\" stable_id=\"627cc332-d061-d46e-d45c-0bb9884fde94\" capacity_bytes=2198752722944 signatures=none\nPARAM advertise=\"<REDACTED_RFC1918_IP>\"\nPARAM allow_existing_signatures=\"no\"\nPARAM name=\"hfs-four-lan-degraded-write-20261004T081115\"\nPLAN_HASH sha256:576540099efb41d80a23555ec7164693736c976f68150d7091c0b9c1cddd98cd\nNO_CHANGES_APPLIED\n",
       "stderr": ""
     },
     {
@@ -282,7 +282,7 @@
         "--name",
         "hfs-four-lan-degraded-write-20261004T081115",
         "--advertise",
-        "192.168.50.165",
+        "<REDACTED_RFC1918_IP>",
         "--disk",
         "/dev/md/hfs4landiag",
         "--apply",
@@ -326,7 +326,7 @@
       "stderr": ""
     },
     {
-      "name": "case_0_fail_remove_192.168.50.21",
+      "name": "case_0_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -340,7 +340,7 @@
       "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_0_fail_remove_192.168.50.220",
+      "name": "case_0_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -386,7 +386,7 @@
       "stderr": ""
     },
     {
-      "name": "case_0_readd_192.168.50.21",
+      "name": "case_0_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -398,7 +398,7 @@
       "stderr": "mdadm: re-added /dev/loop7\n"
     },
     {
-      "name": "case_0_readd_192.168.50.220",
+      "name": "case_0_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -475,7 +475,7 @@
       "stderr": ""
     },
     {
-      "name": "case_1_fail_remove_192.168.50.21",
+      "name": "case_1_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -489,7 +489,7 @@
       "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_1_fail_remove_192.168.50.168",
+      "name": "case_1_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -535,7 +535,7 @@
       "stderr": ""
     },
     {
-      "name": "case_1_readd_192.168.50.21",
+      "name": "case_1_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -547,7 +547,7 @@
       "stderr": "mdadm: re-added /dev/loop7\n"
     },
     {
-      "name": "case_1_readd_192.168.50.168",
+      "name": "case_1_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -613,7 +613,7 @@
       "stderr": ""
     },
     {
-      "name": "case_2_fail_remove_192.168.50.21",
+      "name": "case_2_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -627,7 +627,7 @@
       "stderr": "mdadm: set /dev/loop7 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop7 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_2_fail_remove_192.168.50.38",
+      "name": "case_2_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -673,7 +673,7 @@
       "stderr": ""
     },
     {
-      "name": "case_2_readd_192.168.50.21",
+      "name": "case_2_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -685,7 +685,7 @@
       "stderr": "mdadm: re-added /dev/loop7\n"
     },
     {
-      "name": "case_2_readd_192.168.50.38",
+      "name": "case_2_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -751,7 +751,7 @@
       "stderr": ""
     },
     {
-      "name": "case_3_fail_remove_192.168.50.220",
+      "name": "case_3_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -765,7 +765,7 @@
       "stderr": "mdadm: set /dev/loop24 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop24 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_3_fail_remove_192.168.50.168",
+      "name": "case_3_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -811,7 +811,7 @@
       "stderr": ""
     },
     {
-      "name": "case_3_readd_192.168.50.220",
+      "name": "case_3_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -823,7 +823,7 @@
       "stderr": "mdadm: re-added /dev/loop24\n"
     },
     {
-      "name": "case_3_readd_192.168.50.168",
+      "name": "case_3_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -889,7 +889,7 @@
       "stderr": ""
     },
     {
-      "name": "case_4_fail_remove_192.168.50.220",
+      "name": "case_4_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -903,7 +903,7 @@
       "stderr": "mdadm: set /dev/loop24 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop24 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_4_fail_remove_192.168.50.38",
+      "name": "case_4_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -949,7 +949,7 @@
       "stderr": ""
     },
     {
-      "name": "case_4_readd_192.168.50.220",
+      "name": "case_4_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -961,7 +961,7 @@
       "stderr": "mdadm: re-added /dev/loop24\n"
     },
     {
-      "name": "case_4_readd_192.168.50.38",
+      "name": "case_4_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -1027,7 +1027,7 @@
       "stderr": ""
     },
     {
-      "name": "case_5_fail_remove_192.168.50.168",
+      "name": "case_5_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -1041,7 +1041,7 @@
       "stderr": "mdadm: set /dev/loop25 faulty in /dev/md/hfs4landiag\nmdadm: hot removed /dev/loop25 from /dev/md/hfs4landiag\n"
     },
     {
-      "name": "case_5_fail_remove_192.168.50.38",
+      "name": "case_5_fail_remove_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -1087,7 +1087,7 @@
       "stderr": ""
     },
     {
-      "name": "case_5_readd_192.168.50.168",
+      "name": "case_5_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -1099,7 +1099,7 @@
       "stderr": "mdadm: re-added /dev/loop25\n"
     },
     {
-      "name": "case_5_readd_192.168.50.38",
+      "name": "case_5_readd_<REDACTED_RFC1918_IP>",
       "argv": [
         "mdadm",
         "/dev/md/hfs4landiag",
@@ -1241,88 +1241,88 @@
       "stderr": ""
     },
     {
-      "name": "cleanup_nfs_192.168.50.38",
+      "name": "cleanup_nfs_<REDACTED_RFC1918_IP>",
       "argv": [
         "umount",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_nfs_192.168.50.168",
+      "name": "cleanup_nfs_<REDACTED_RFC1918_IP>",
       "argv": [
         "umount",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_nfs_192.168.50.220",
+      "name": "cleanup_nfs_<REDACTED_RFC1918_IP>",
       "argv": [
         "umount",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_nfs_192.168.50.21",
+      "name": "cleanup_nfs_<REDACTED_RFC1918_IP>",
       "argv": [
         "umount",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_export_192.168.50.21",
+      "name": "cleanup_export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.21",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+        "set +e; exportfs -u <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_export_192.168.50.220",
+      "name": "cleanup_export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.220",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+        "set +e; exportfs -u <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_export_192.168.50.168",
+      "name": "cleanup_export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.168",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+        "set +e; exportfs -u <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
       ],
       "returncode": 0,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "cleanup_export_192.168.50.38",
+      "name": "cleanup_export_<REDACTED_RFC1918_IP>",
       "argv": [
         "ssh",
-        "192.168.50.38",
+        "<REDACTED_RFC1918_IP>",
         "sudo bash -c",
-        "set +e; exportfs -u 192.168.50.165:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
+        "set +e; exportfs -u <REDACTED_RFC1918_IP>:/tmp/hfs-four-lan-degraded-write-20261004T081115; python3 -c 'import shutil;shutil.rmtree('\"'\"'/tmp/hfs-four-lan-degraded-write-20261004T081115'\"'\"',ignore_errors=True)'"
       ],
       "returncode": 0,
       "stdout": "",
@@ -1369,44 +1369,44 @@
       "stderr": "losetup: /dev/loop26: No such file or directory\n"
     },
     {
-      "name": "verify_unmounted_192.168.50.21",
+      "name": "verify_unmounted_<REDACTED_RFC1918_IP>",
       "argv": [
         "mountpoint",
         "-q",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.21"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 32,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "verify_unmounted_192.168.50.220",
+      "name": "verify_unmounted_<REDACTED_RFC1918_IP>",
       "argv": [
         "mountpoint",
         "-q",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.220"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 32,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "verify_unmounted_192.168.50.168",
+      "name": "verify_unmounted_<REDACTED_RFC1918_IP>",
       "argv": [
         "mountpoint",
         "-q",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.168"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 32,
       "stdout": "",
       "stderr": ""
     },
     {
-      "name": "verify_unmounted_192.168.50.38",
+      "name": "verify_unmounted_<REDACTED_RFC1918_IP>",
       "argv": [
         "mountpoint",
         "-q",
-        "/tmp/hfs-four-lan-degraded-write-20261004T081115/192.168.50.38"
+        "/tmp/hfs-four-lan-degraded-write-20261004T081115/<REDACTED_RFC1918_IP>"
       ],
       "returncode": 32,
       "stdout": "",
@@ -1427,8 +1427,8 @@
   "fault_cases": [
     {
       "failed_hosts": [
-        "192.168.50.21",
-        "192.168.50.220"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-0.bin",
       "bytes": 73728,
@@ -1439,8 +1439,8 @@
     },
     {
       "failed_hosts": [
-        "192.168.50.21",
-        "192.168.50.168"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-1.bin",
       "bytes": 73728,
@@ -1451,8 +1451,8 @@
     },
     {
       "failed_hosts": [
-        "192.168.50.21",
-        "192.168.50.38"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-2.bin",
       "bytes": 73728,
@@ -1463,8 +1463,8 @@
     },
     {
       "failed_hosts": [
-        "192.168.50.220",
-        "192.168.50.168"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-3.bin",
       "bytes": 73728,
@@ -1475,8 +1475,8 @@
     },
     {
       "failed_hosts": [
-        "192.168.50.220",
-        "192.168.50.38"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-4.bin",
       "bytes": 73728,
@@ -1487,8 +1487,8 @@
     },
     {
       "failed_hosts": [
-        "192.168.50.168",
-        "192.168.50.38"
+        "<REDACTED_RFC1918_IP>",
+        "<REDACTED_RFC1918_IP>"
       ],
       "file": "degraded-write-5.bin",
       "bytes": 73728,
@@ -1505,5 +1505,6 @@
   "final_payload_readback": true,
   "diagnostic_pass": true,
   "cleanup_verified": true,
-  "finished_at": "2026-10-04T08:12:15Z"
+  "finished_at": "2026-10-04T08:12:15Z",
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

@@ -2,35 +2,35 @@
   "schema_version": "harnessfs.community-node21-reachability.v3",
   "observed_at": "2026-10-03T21:21:32.032131Z",
   "target": {
-    "ipv4": "192.168.50.21",
-    "known_mac": "58:47:ca:77:81:36",
-    "known_ipv6": "fe80::5a47:caff:fe77:8136"
+    "ipv4": "<REDACTED_RFC1918_IP>",
+    "known_mac": "<REDACTED_MAC>",
+    "known_ipv6": "<REDACTED_IPV6_LINK_LOCAL>"
   },
   "checks": {
     "route": {
       "exit_code": 0,
-      "stdout": "192.168.50.21 dev enp4s0 src 192.168.50.165 uid 1000 \n    cache \n",
+      "stdout": "<REDACTED_RFC1918_IP> dev enp4s0 src <REDACTED_RFC1918_IP> uid 1000 \n    cache \n",
       "stderr": ""
     },
     "arp_neighbor": {
       "exit_code": 0,
-      "stdout": "192.168.50.21 dev enp4s0 FAILED \n",
+      "stdout": "<REDACTED_RFC1918_IP> dev enp4s0 FAILED \n",
       "stderr": ""
     },
     "ipv6_neighbor": {
       "exit_code": 0,
-      "stdout": "fe80::5a47:caff:fe77:8136 dev enp4s0 FAILED \n",
+      "stdout": "<REDACTED_IPV6_LINK_LOCAL> dev enp4s0 FAILED \n",
       "stderr": ""
     },
     "ping": {
       "exit_code": 1,
-      "stdout": "PING 192.168.50.21 (192.168.50.21) 56(84) bytes of data.\n\n--- 192.168.50.21 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2049ms\n\n",
+      "stdout": "PING <REDACTED_RFC1918_IP> (<REDACTED_RFC1918_IP>) 56(84) bytes of data.\n\n--- <REDACTED_RFC1918_IP> ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2049ms\n\n",
       "stderr": ""
     },
     "ssh": {
       "exit_code": 255,
       "stdout": "",
-      "stderr": "ssh: connect to host 192.168.50.21 port 22: No route to host\n"
+      "stderr": "ssh: connect to host <REDACTED_RFC1918_IP> port 22: No route to host\n"
     },
     "known_mac_search": {
       "exit_code": 1,
@@ -53,7 +53,7 @@
       "stderr": ""
     }
   },
-  "conclusion": "192.168.50.21 remains unreachable after reboot claim: route exists, but ARP and IPv6 neighbor resolution fail, ping has no replies, SSH returns No route to host; peer is not present under the known MAC.",
+  "conclusion": "<REDACTED_RFC1918_IP> remains unreachable after reboot claim: route exists, but ARP and IPv6 neighbor resolution fail, ping has no replies, SSH returns No route to host; peer is not present under the known MAC.",
   "verified_unreachable": true,
   "next_required_external_change": "restore target power/link or provide a reachable address"
 }

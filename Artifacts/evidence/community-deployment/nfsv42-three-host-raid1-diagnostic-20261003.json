@@ -3,10 +3,10 @@
   "observed_at": "2026-10-03T16:11:54.784002+00:00",
   "scope": "temporary NFSv4.2 shared namespace over server-side md RAID1; diagnostic only; no HFS-C-0054 scoring",
   "hosts": {
-    "server": "192.168.50.220",
+    "server": "<REDACTED_RFC1918_IP>",
     "clients": [
-      "192.168.50.168",
-      "192.168.50.38"
+      "<REDACTED_RFC1918_IP>",
+      "<REDACTED_RFC1918_IP>"
     ]
   },
   "attempts": [
@@ -28,5 +28,6 @@
   ],
   "prior_reliable_evidence": "Artifacts/evidence/community-deployment/nfsv42-raid1-diagnostic-20261003.json proves NFSv4.2 healthy/degraded fsync readback and md RAID1 rebuild, with the stated single-NVMe failure-domain limitation.",
   "conclusion": "No new cross-host result is scored from this attempt; temporary setup was fully removed.",
-  "credentials_used": "operator-supplied SSH credential; secret omitted"
+  "credentials_used": "operator-supplied SSH credential; secret omitted",
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

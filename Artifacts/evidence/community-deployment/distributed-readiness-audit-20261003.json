@@ -18,39 +18,39 @@
         "wall_time_seconds": 0.141288275,
         "exit_code": 0,
         "original_token_count": 10,
-        "output": "[sudo] password for sansha: inactive\n"
+        "output": "<REDACTED_SUDO_PROMPT>: inactive\n"
       },
       "coordinator_during_outage": {
         "chunk_id": "3eaed1",
         "wall_time_seconds": 0.074276222,
         "exit_code": 0,
         "original_token_count": 46,
-        "output": "[sudo] password for sansha: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
+        "output": "<REDACTED_SUDO_PROMPT>: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
       },
       "restore": {
         "chunk_id": "ddc481",
         "wall_time_seconds": 0.104431672,
         "exit_code": 1,
         "original_token_count": 9,
-        "output": "[sudo] password for sansha: active\n"
+        "output": "<REDACTED_SUDO_PROMPT>: active\n"
       }
     },
     "services": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "be0a42",
         "wall_time_seconds": 0.122215264,
         "exit_code": 0,
         "original_token_count": 171,
-        "output": "[sudo] password for sansha: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
+        "output": "<REDACTED_SUDO_PROMPT>: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "1547bb",
         "wall_time_seconds": 0.099386503,
         "exit_code": 0,
         "original_token_count": 2,
         "output": "active\n"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "f09dba",
         "wall_time_seconds": 0.078849633,
         "exit_code": 0,
@@ -59,7 +59,7 @@
       }
     },
     "remount_read": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "220",
         "action": "read",
         "files": {
@@ -80,7 +80,7 @@
           }
         }
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "168",
         "action": "read",
         "files": {
@@ -101,7 +101,7 @@
           }
         }
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "38",
         "action": "read",
         "files": {
@@ -124,19 +124,19 @@
       }
     },
     "cleanup": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "220",
         "action": "stop",
         "mount_absent": true,
         "root_absent": true
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "168",
         "action": "stop",
         "mount_absent": true,
         "root_absent": true
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "host": "38",
         "action": "stop",
         "mount_absent": true,
@@ -189,7 +189,7 @@
     "arp": "FAILED",
     "icmp": "host unreachable",
     "gateway_api": "connection reset; no DHCP view available",
-    "known_mac": "58:47:ca:77:81:36",
+    "known_mac": "<REDACTED_MAC>",
     "wake_on_lan_attempted": true,
     "result": "no response"
   }

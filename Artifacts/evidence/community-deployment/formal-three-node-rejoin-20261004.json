@@ -4,18 +4,18 @@
   "cluster_id": "f6ab107c592ae0e22bc87c3aebcaad6a",
   "nodes": [
     {
-      "address": "192.168.50.220",
+      "address": "<REDACTED_RFC1918_IP>",
       "identity": "a650e55f6af01f586b29478171e9fca5",
-      "device": "/home/sansha/.local/share/harnessfs-community/storage/formal-220.img",
+      "device": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-220.img",
       "device_bytes": 1099511627776,
       "rejoin": "coordinator already serving",
       "service_after_restart": "active",
       "status_after_restart": "HEALTH OK NODES 3/3"
     },
     {
-      "address": "192.168.50.168",
+      "address": "<REDACTED_RFC1918_IP>",
       "identity": "storage-168",
-      "device": "/home/sansha/.local/share/harnessfs-community/storage/formal-168.img",
+      "device": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-168.img",
       "device_bytes": 1099511627776,
       "rejoin": "Local control metadata recovered via temporary V3 rejoin; fencing evidence is not independently proven",
       "local_control_state": "persisted",
@@ -23,9 +23,9 @@
       "status_after_restart": "HEALTH OK NODES 3/3"
     },
     {
-      "address": "192.168.50.38",
+      "address": "<REDACTED_RFC1918_IP>",
       "identity": "storage-38",
-      "device": "/home/sansha/.local/share/harnessfs-community/storage/formal-38.img",
+      "device": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-38.img",
       "device_bytes": 1099511627776,
       "rejoin": "Local control metadata recovered via temporary V3 rejoin; fencing evidence is not independently proven",
       "local_control_state": "persisted",
@@ -45,7 +45,7 @@
     "recovery_note": "Temporary V3 rejoin was used to restore missing local control metadata. Its request-derived fencing claim was not authoritative; the entry point has been removed from final source and deployed binaries."
   },
   "not_proven": [
-    "192.168.50.21 remained unreachable (ARP FAILED/INCOMPLETE and SSH No route to host).",
+    "<REDACTED_RFC1918_IP> remained unreachable (ARP FAILED/INCOMPLETE and SSH No route to host).",
     "The current FUSE/one-host data path does not prove a shared cross-host namespace or real distributed RAID placement.",
     "The Blueprint benchmark gate HFS-C-0054 remains incomplete because its full external filesystem matrix and dataset are unavailable."
   ]

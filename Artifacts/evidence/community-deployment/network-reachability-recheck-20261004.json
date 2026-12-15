@@ -2,8 +2,8 @@
   "schema_version": "harnessfs.network-reachability-recheck.v2",
   "recorded_at": "2026-10-03T19:30:41.159379+00:00",
   "target": {
-    "address": "192.168.50.21",
-    "known_mac": "58:47:ca:77:81:36",
+    "address": "<REDACTED_RFC1918_IP>",
+    "known_mac": "<REDACTED_MAC>",
     "ports": [
       22,
       7420
@@ -15,19 +15,19 @@
       "tcp22": false,
       "tcp7420": false
     },
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "exit_code": 0,
-      "stdout": "sansha-MotherBoard-Series\n192.168.50.21 dev enp4s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stdout": "<REDACTED_HOST>\n<REDACTED_RFC1918_IP> dev enp4s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
       "stderr": ""
     },
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "exit_code": 0,
-      "stdout": "sansha-Default-string\n192.168.50.21 dev enp3s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stdout": "<REDACTED_HOST>\n<REDACTED_RFC1918_IP> dev enp3s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
       "stderr": ""
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "exit_code": 0,
-      "stdout": "sansha-DeskMini-Series\n192.168.50.21 dev enp3s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
+      "stdout": "<REDACTED_HOST>\n<REDACTED_RFC1918_IP> dev enp3s0 FAILED \n---status---\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n",
       "stderr": ""
     }
   },
@@ -40,5 +40,5 @@
     "formal_nodes_220_168_38_reachable": true,
     "formal_nodes_healthy_3_of_3": "not_asserted"
   },
-  "next_required_external_change": "restore power/link or provide a reachable address for the host with MAC 58:47:ca:77:81:36"
+  "next_required_external_change": "restore power/link or provide a reachable address for the host with MAC <REDACTED_MAC>"
 }

@@ -3,75 +3,75 @@
   "probe_completed": true,
   "shared_namespace_passed": false,
   "visible_files": {
-    "192.168.50.220": [
+    "<REDACTED_RFC1918_IP>": [
       "formal-220.txt",
-      "verified-192.168.50.220.txt"
+      "verified-<REDACTED_RFC1918_IP>.txt"
     ],
-    "192.168.50.168": [
+    "<REDACTED_RFC1918_IP>": [
       "formal-168.txt",
-      "verified-192.168.50.168.txt"
+      "verified-<REDACTED_RFC1918_IP>.txt"
     ],
-    "192.168.50.38": [
+    "<REDACTED_RFC1918_IP>": [
       "formal-38.txt",
-      "verified-192.168.50.38.txt"
+      "verified-<REDACTED_RFC1918_IP>.txt"
     ]
   },
   "expected_files": [
-    "verified-192.168.50.220.txt",
-    "verified-192.168.50.168.txt",
-    "verified-192.168.50.38.txt"
+    "verified-<REDACTED_RFC1918_IP>.txt",
+    "verified-<REDACTED_RFC1918_IP>.txt",
+    "verified-<REDACTED_RFC1918_IP>.txt"
   ],
   "records": [
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "mkdir -p /tmp/hfs-namespace-audit-20261004 && env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs mount /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "MOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes mount requested\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
       "exit_code": 0,
-      "output": "[\"formal-220.txt\", \"verified-192.168.50.220.txt\"]\n"
+      "output": "[\"formal-220.txt\", \"verified-<REDACTED_RFC1918_IP>.txt\"]\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
       "exit_code": 0,
-      "output": "[\"formal-168.txt\", \"verified-192.168.50.168.txt\"]\n"
+      "output": "[\"formal-168.txt\", \"verified-<REDACTED_RFC1918_IP>.txt\"]\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "python3 -c 'import os,json; print(json.dumps(os.listdir(\"/tmp/hfs-namespace-audit-20261004\")))'",
       "exit_code": 0,
-      "output": "[\"formal-38.txt\", \"verified-192.168.50.38.txt\"]\n"
+      "output": "[\"formal-38.txt\", \"verified-<REDACTED_RFC1918_IP>.txt\"]\n"
     },
     {
-      "host": "192.168.50.220",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.168",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"
     },
     {
-      "host": "192.168.50.38",
+      "host": "<REDACTED_RFC1918_IP>",
       "action": "if mountpoint -q /tmp/hfs-namespace-audit-20261004; then env HFS_ALLOW_FILE_DEVICE=1 HFS_STATE_DIRECTORY=/var/lib/harnessfs /usr/bin/hfs unmount; fi; rmdir /tmp/hfs-namespace-audit-20261004",
       "exit_code": 0,
       "output": "UNMOUNT identity=/tmp/hfs-namespace-audit-20261004 changed=yes fuse.harnessfs unmounted\n"

@@ -2,21 +2,21 @@
   "schema_version": "harnessfs.community-node21-router-reachability.v1",
   "observed_at": "2026-10-03T21:38:34.773845Z",
   "target": {
-    "ipv4": "192.168.50.21",
-    "mac": "58:47:CA:77:81:36",
-    "hostname": "sansha-MotherBoard-Series"
+    "ipv4": "<REDACTED_RFC1918_IP>",
+    "mac": "<REDACTED_MAC>",
+    "hostname": "<REDACTED_HOST>"
   },
-  "router": "192.168.50.1",
+  "router": "<REDACTED_RFC1918_IP>",
   "router_platform": "MikroTik RouterOS restricted read/test CLI",
   "checks": {
     "arp_lease": {
       "exit_code": 0,
-      "stdout": "Flags: D - DYNAMIC; C - COMPLETE\nColumns: ADDRESS, MAC-ADDRESS, INTERFACE, STATUS\n#    ADDRESS        MAC-ADDRESS        INTERFACE   STATUS\n0 DC 192.168.50.21  58:47:CA:77:81:36  bridge-LAN  stale \n\n",
+      "stdout": "Flags: D - DYNAMIC; C - COMPLETE\nColumns: ADDRESS, MAC-ADDRESS, INTERFACE, STATUS\n#    ADDRESS        MAC-ADDRESS        INTERFACE   STATUS\n0 DC <REDACTED_RFC1918_IP>  <REDACTED_MAC>  bridge-LAN  stale \n\n",
       "stderr": ""
     },
     "dhcp_lease": {
       "exit_code": 0,
-      "stdout": "Flags: X - disabled, R - radius, D - dynamic, B - blocked \n 0 D address=192.168.50.21 mac-address=58:47:CA:77:81:36 \n     client-id=\"1:58:47:ca:77:81:36\" address-lists=\"\" server=dhcp-LAN \n     dhcp-option=\"\" status=bound expires-after=2h42m24s last-seen=9h17m36s \n     age=9h17m36s active-address=192.168.50.21 \n     active-mac-address=58:47:CA:77:81:36 \n     active-client-id=\"1:58:47:ca:77:81:36\" active-server=dhcp-LAN \n     host-name=\"sansha-MotherBoard-Series\" \n\n",
+      "stdout": "Flags: X - disabled, R - radius, D - dynamic, B - blocked \n 0 D address=<REDACTED_RFC1918_IP> mac-address=<REDACTED_MAC> \n     client-id=\"<REDACTED_CLIENT_ID>\" address-lists=\"\" server=dhcp-LAN \n     dhcp-option=\"\" status=bound expires-after=2h42m24s last-seen=9h17m36s \n     age=9h17m36s active-address=<REDACTED_RFC1918_IP> \n     active-mac-address=<REDACTED_MAC> \n     active-client-id=\"<REDACTED_CLIENT_ID>\" active-server=dhcp-LAN \n     host-name=\"<REDACTED_HOST>\" \n\n",
       "stderr": ""
     },
     "bridge_host_exact": {
@@ -26,7 +26,7 @@
     },
     "bridge_host_summary": {
       "exit_code": 0,
-      "stdout": "Flags: D - DYNAMIC; L - LOCAL; E - EXTERNAL\nColumns: MAC-ADDRESS, ON-INTERFACE, BRIDGE\n #     MAC-ADDRESS        ON-INTERFACE  BRIDGE    \n 0 D E 00:11:32:A1:3D:35  sfp-sfpplus1  bridge-LAN\n 1 D E 00:4B:F3:E9:B0:8B  sfp-sfpplus1  bridge-LAN\n 2 D E 00:4B:F3:E9:B0:92  sfp-sfpplus2  bridge-LAN\n 3 D E 10:7C:61:09:43:51  sfp-sfpplus2  bridge-LAN\n 4 D E 10:FF:E0:E4:7D:F6  sfp-sfpplus1  bridge-LAN\n 5 D E 24:4B:FE:0A:58:28  sfp-sfpplus1  bridge-LAN\n 6 D E 32:B7:C3:DC:F5:14  sfp-sfpplus2  bridge-LAN\n 7 D E 3A:0C:D4:BE:B6:C2  sfp-sfpplus1  bridge-LAN\n 8 D E 3C:6D:66:FD:38:C0  sfp-sfpplus2  bridge-LAN\n 9 D E 46:7A:34:A8:39:15  sfp-sfpplus1  bridge-LAN\n10 D E 4C:49:68:A5:9F:37  sfp-sfpplus2  bridge-LAN\n11 D E 4C:49:68:A5:9F:3F  sfp-sfpplus2  bridge-LAN\n12 D E 58:47:CA:77:7F:4D  sfp-sfpplus1  bridge-LAN\n13 D E 58:47:CA:77:81:62  sfp-sfpplus1  bridge-LAN\n14 D E 58:47:CA:77:82:22  sfp-sfpplus1  bridge-LAN\n15 D E 58:47:CA:7A:CC:50  sfp-sfpplus1  bridge-LAN\n16 D E 58:47:CA:7A:CC:53  sfp-sfpplus1  bridge-LAN\n17 D E 58:47:CA:7B:2D:5A  sfp-sfpplus2  bridge-LAN\n18 D E 58:47:CA:7B:DA:A5  sfp-sfpplus1  bridge-LAN\n19 D E 5A:28:E7:11:0B:A9  sfp-sfpplus2  bridge-LAN\n20 D E 7C:10:C9:02:91:F8  sfp-sfpplus1  bridge-LAN\n21 D E 7E:76:42:12:B8:9D  sfp-sfpplus2  bridge-LAN\n22 D E 82:ED:84:27:17:0C  sfp-sfpplus2  bridge-LAN\n23 D E 90:09:D0:A3:75:B1  sfp-sfpplus1  bridge-LAN\n24 D E 9C:6B:00:5A:0D:9F  sfp-sfpplus1  bridge-LAN\n25 D E 9C:76:0E:2F:D7:33  sfp-sfpplus2  bridge-LAN\n26 D E 9C:76:0E:7D:3C:27  sfp-sfpplus2  bridge-LAN\n27 D E A4:FC:14:0B:83:0A  sfp-sfpplus2  bridge-LAN\n28 D E BA:48:A0:DC:0E:85  sfp-sfpplus2  bridge-LAN\n29 D E C2:26:16:AC:FC:32  sfp-sfpplus2  bridge-LAN\n30 D E D2:2A:9B:58:A4:81  sfp-sfpplus2  bridge-LAN\n31 DL  F4:1E:57:14:CD:0F  sfp-sfpplus1  bridge-LAN\n32 DL  F4:1E:57:14:CD:10  sfp-sfpplus2  bridge-LAN\n33 DL  F4:1E:57:14:CD:1E  bridge-LAN    bridge-LAN\n34 D E FC:34:97:84:9C:48  sfp-sfpplus2  bridge-LAN\n\n",
+      "stdout": "Flags: D - DYNAMIC; L - LOCAL; E - EXTERNAL\nColumns: MAC-ADDRESS, ON-INTERFACE, BRIDGE\n #     MAC-ADDRESS        ON-INTERFACE  BRIDGE    \n 0 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n 1 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n 2 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n 3 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n 4 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n 5 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n 6 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n 7 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n 8 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n 9 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n10 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n11 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n12 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n13 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n14 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n15 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n16 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n17 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n18 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n19 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n20 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n21 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n22 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n23 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n24 D E <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n25 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n26 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n27 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n28 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n29 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n30 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n31 DL  <REDACTED_MAC>  sfp-sfpplus1  bridge-LAN\n32 DL  <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n33 DL  <REDACTED_MAC>  bridge-LAN    bridge-LAN\n34 D E <REDACTED_MAC>  sfp-sfpplus2  bridge-LAN\n\n",
       "stderr": ""
     },
     "wol_bridge": {
@@ -44,6 +44,6 @@
     "arp_entry_complete_but_stale": true,
     "target_physical_switch_port_identified": false
   },
-  "conclusion": "RouterOS retains a dynamic bound DHCP lease for the known target MAC at 192.168.50.21, with last-seen=9h17m36s at observation time. The ARP entry is complete but stale and the MAC was absent from the bridge learning table. These observations do not identify the target physical switch port or prove the cause of the outage. A WoL command returned successfully; wake-up was not verified.",
-  "verified_external_blocker": "SSH reachability to 192.168.50.21 must be restored; physical power/link failure is a hypothesis, not a verified diagnosis."
+  "conclusion": "RouterOS retains a dynamic bound DHCP lease for the known target MAC at <REDACTED_RFC1918_IP>, with last-seen=9h17m36s at observation time. The ARP entry is complete but stale and the MAC was absent from the bridge learning table. These observations do not identify the target physical switch port or prove the cause of the outage. A WoL command returned successfully; wake-up was not verified.",
+  "verified_external_blocker": "SSH reachability to <REDACTED_RFC1918_IP> must be restored; physical power/link failure is a hypothesis, not a verified diagnosis."
 }

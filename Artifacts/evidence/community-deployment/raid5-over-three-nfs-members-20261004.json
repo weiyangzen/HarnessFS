@@ -3,15 +3,15 @@
   "recorded_at": "2026-10-04",
   "scope": "isolated diagnostic using temporary 1 TiB sparse members exported by LAN hosts; md RAID5 intentionally used only a 256 MiB prefix per member; formal 1 TiB devices were not modified",
   "members": {
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "path": "/tmp/hfs-raid-1t-lab/member.img",
       "bytes": 1099511627776
     },
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "path": "/tmp/hfs-raid-1t-lab/member.img",
       "bytes": 1099511627776
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "path": "/tmp/hfs-raid-1t-lab/member.img",
       "bytes": 1099511627776
     }
@@ -45,7 +45,7 @@
     }
   },
   "degraded_test": {
-    "failed_member": "192.168.50.168 temporary member (device marked faulty; md removal was deferred by active I/O, then array stopped cleanly)",
+    "failed_member": "<REDACTED_RFC1918_IP> temporary member (device marked faulty; md removal was deferred by active I/O, then array stopped cleanly)",
     "md_state": "clean, degraded [U_U]",
     "remount": "passed",
     "readback_sha256": "a2525fc077b1a92b04dc81fbee461e614f81ed4ed4eaf43eb3e072896a3e2b0e",
@@ -65,5 +65,6 @@
     "This validates HarnessFS on an externally assembled Linux md RAID device, not HarnessFS distributed cross-host placement or namespace replication.",
     "The production hfsd data path still opens one local device; control-plane NODES 3/3 does not imply distributed data.",
     "21 remained unreachable and was not part of this diagnostic."
-  ]
+  ],
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

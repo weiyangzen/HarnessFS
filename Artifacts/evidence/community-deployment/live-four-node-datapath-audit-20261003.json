@@ -7,17 +7,17 @@
   "local_probe_sha256": "1953158e632a18c7aedf4d2f2039fdaecfb3597efbe2e8d0d040f3046beadc8a",
   "cross_host_namespace_visibility": false,
   "hosts": {
-    "192.168.50.168": {
+    "<REDACTED_RFC1918_IP>": {
       "device": "/tmp/hfs-lan-validation/node.img",
       "remote_saw_local": false,
       "local_saw_remote": false
     },
-    "192.168.50.38": {
+    "<REDACTED_RFC1918_IP>": {
       "device": "/tmp/hfs-lan-validation/storage-38.img",
       "remote_saw_local": false,
       "local_saw_remote": false
     },
-    "192.168.50.220": {
+    "<REDACTED_RFC1918_IP>": {
       "device": "/tmp/hfs-lan-validation/storage-220.img",
       "remote_saw_local": false,
       "local_saw_remote": false
@@ -30,10 +30,10 @@
     "Each remote mount was cleaned after the probe."
   ],
   "completed_at": "2026-10-03T11:35:13.960385+00:00",
-  "host_192_168_50_21": {
+  "host_REDACTED_NODE": {
     "reachable": true,
     "ssh": true,
-    "hostname": "sansha-MotherBoard-Series",
+    "hostname": "<REDACTED_HOST>",
     "harnessfs_package_sha256": "936445a23018d0a67394f6bbe0f4dfb323c8be4af4ca7fd36ca6dc817fb38bb5",
     "harnessfs_version": "0.1 rpc 1.1",
     "fuse": true,
@@ -42,14 +42,14 @@
     "cross_host_namespace_status": "not_proven"
   },
   "updated_at": "2026-10-03T15:14:56.484154+00:00",
-  "persistent_host_192_168_50_21": {
+  "persistent_host_REDACTED_NODE": {
     "reachable": true,
-    "ssh_user": "sansha",
-    "hostname": "sansha-MotherBoard-Series",
+    "ssh_user": "<REDACTED_USER>",
+    "hostname": "<REDACTED_HOST>",
     "package_sha256": "936445a23018d0a67394f6bbe0f4dfb323c8be4af4ca7fd36ca6dc817fb38bb5",
     "hfs_binary_sha256": "9a7eec952b2696574a9677d0c2786940df9e927eb96ea6d8a22fbf1ca9764e6f",
     "hfsd_binary_sha256": "e33926beabd1c8463acc2c8caf14296f98337b1b61d1a99b7ab4a04e73962663",
-    "storage_file": "/home/sansha/.local/share/harnessfs-community/storage/node-21.img",
+    "storage_file": "<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-21.img",
     "storage_bytes": 1099511627776,
     "state_directory": "/var/lib/harnessfs",
     "systemd_enabled": true,
@@ -59,11 +59,11 @@
     "join_token": "issued_and_redacted"
   },
   "closed_loop_20261003": {
-    "bootstrap_host": "192.168.50.21",
+    "bootstrap_host": "<REDACTED_RFC1918_IP>",
     "cluster_id": "81b8543389228016efe6ef7e3b4a7bd2",
     "admission": "NODES 4/4, META 4/4, raid6 COLD 2+2, SELF-HEAL yes",
     "joined_hosts": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-220-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -72,7 +72,7 @@
         "remote_write_fsync": true,
         "remote_probe_sha256": "9bf9ec65a0aa613e57166eacb29bfd5d524da556c27a135dcd839fc3645cc4ed"
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-168-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -81,7 +81,7 @@
         "remote_write_fsync": true,
         "remote_probe_sha256": "1c88fafaa1aa2f2fc5bcda0a58f6d9592140ceed833d214526bdd09d6447ceaa"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-38-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -93,18 +93,18 @@
     },
     "coordinator_probe_sha256": "24eba77c899c68606c9483e4c63f37270ba62a3854eb5eb49e5fed698b65ecea",
     "cross_host_namespace_visibility": false,
-    "interpretation": "Coordinator probe was performed on 192.168.50.165, outside the .21 cluster; historical diagnostic only, superseded by verified-four-host-probe-20261003.json.",
+    "interpretation": "Coordinator probe was performed on <REDACTED_RFC1918_IP>, outside the .21 cluster; historical diagnostic only, superseded by verified-four-host-probe-20261003.json.",
     "coordinator_probe_invalidated": true
   },
   "closed_loop_20261003_corrected": {
-    "bootstrap_host": "192.168.50.21",
+    "bootstrap_host": "<REDACTED_RFC1918_IP>",
     "cluster_id": "81b8543389228016efe6ef7e3b4a7bd2",
     "coordinator_state": "HEALTH OK NODES 4/4 EDITION Community VALIDATED 2-4 META 4/4",
     "coordinator_mount_fstype": "fuse.harnessfs",
     "coordinator_mount_write_fsync": false,
     "coordinator_probe_sha256": "f2a94294951cb91f538ce597dc4d5d5efb3d25836abadbae295acab06e8de573",
     "joined_hosts": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-220-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -113,7 +113,7 @@
         "remote_write_fsync": true,
         "remote_probe_sha256": "9bf9ec65a0aa613e57166eacb29bfd5d524da556c27a135dcd839fc3645cc4ed"
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-168-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -122,7 +122,7 @@
         "remote_write_fsync": true,
         "remote_probe_sha256": "1c88fafaa1aa2f2fc5bcda0a58f6d9592140ceed833d214526bdd09d6447ceaa"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "device": "node-38-21cluster.img",
         "bytes": 1099511627776,
         "mount_fstype": "fuse.harnessfs",
@@ -138,8 +138,8 @@
   },
   "boundary_and_maintenance_20261003": {
     "community_storage_ceiling_probe": {
-      "endpoint": "192.168.50.21:7420",
-      "candidate_host": "192.168.50.38",
+      "endpoint": "<REDACTED_RFC1918_IP>:7420",
+      "candidate_host": "<REDACTED_RFC1918_IP>",
       "current_storage": 4,
       "proposed_storage": 5,
       "edition_decision": "enterprise_required",
@@ -148,7 +148,7 @@
       "temporary_device_removed": true
     },
     "scrub_plan": {
-      "host": "192.168.50.21",
+      "host": "<REDACTED_RFC1918_IP>",
       "result": "stable_identity_unavailable",
       "detail": "disk must be a block device with serial/WWN",
       "destructive_apply_attempted": false
@@ -178,7 +178,7 @@
   "maintenance_with_explicit_file_device_opt_in": {
     "scrub --plan": {
       "exit_code": 0,
-      "stdout": "PLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=81b8543389228016efe6ef7e3b4a7bd2 topology_epoch=4\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/node-21.img\" stable_id=\"test-file:66306:28711304\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:d00b07dc618889c482c6cd7cb5a7dd58beaa3c7aa16c8798f0dfbadb1da6645f\nNO_CHANGES_APPLIED\n",
+      "stdout": "PLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=81b8543389228016efe6ef7e3b4a7bd2 topology_epoch=4\nDEVICE path=\"<REDACTED_HOME>/.local/share/harnessfs-community/storage/node-21.img\" stable_id=\"test-file:66306:28711304\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:d00b07dc618889c482c6cd7cb5a7dd58beaa3c7aa16c8798f0dfbadb1da6645f\nNO_CHANGES_APPLIED\n",
       "stderr": ""
     },
     "fsck": {
@@ -193,7 +193,7 @@
     "cluster": "81b8543389228016efe6ef7e3b4a7bd2",
     "started_at": "2026-10-03T13:39:31.353947+00:00",
     "hosts": {
-      "192.168.50.21": {
+      "<REDACTED_RFC1918_IP>": {
         "mount": {
           "ready": true,
           "fstype": "fuse.harnessfs"
@@ -255,7 +255,7 @@
           "temporary_root_removed": true
         }
       },
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "mount": {
           "ready": true,
           "fstype": "fuse.harnessfs"
@@ -317,7 +317,7 @@
           "temporary_root_removed": true
         }
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "mount": {
           "ready": true,
           "fstype": "fuse.harnessfs"
@@ -379,7 +379,7 @@
           "temporary_root_removed": true
         }
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "mount": {
           "ready": true,
           "fstype": "fuse.harnessfs"
@@ -460,7 +460,7 @@
       "started_at": "2026-10-03T13:50:24.308168+00:00",
       "hosts": [
         {
-          "host": "192.168.50.21",
+          "host": "<REDACTED_RFC1918_IP>",
           "mount": "fuse.harnessfs",
           "fio": {
             "randrw": {
@@ -476,7 +476,7 @@
           }
         },
         {
-          "host": "192.168.50.220",
+          "host": "<REDACTED_RFC1918_IP>",
           "mount": "fuse.harnessfs",
           "fio": {
             "randrw": {
@@ -492,7 +492,7 @@
           }
         },
         {
-          "host": "192.168.50.168",
+          "host": "<REDACTED_RFC1918_IP>",
           "mount": "fuse.harnessfs",
           "fio": {
             "randrw": {
@@ -508,7 +508,7 @@
           }
         },
         {
-          "host": "192.168.50.38",
+          "host": "<REDACTED_RFC1918_IP>",
           "mount": "fuse.harnessfs",
           "fio": {
             "randrw": {
@@ -557,7 +557,7 @@
     "ordered_release_validation": "passed: all 111 non-metadata tests, then deterministic release metadata generation, then package.community_release_metadata"
   },
   "post_restart_service_audit_20261003": {
-    "credential_user": "sansha",
+    "credential_user": "<REDACTED_USER>",
     "password_used": "operator-supplied; omitted from evidence",
     "hosts_220_168_38": {
       "ssh_password_auth": "passed",
@@ -569,7 +569,7 @@
       "temporary_hfsd_remaining": false
     },
     "host_21": {
-      "ssh_tcp22": "timeout from 192.168.50.165 during audit",
+      "ssh_tcp22": "timeout from <REDACTED_RFC1918_IP> during audit",
       "service_recheck": "deferred until host/network reachable"
     },
     "cleanup": "terminated only two orphan hfsd processes on 168 and 38; systemd MainPID and listener remained healthy",
@@ -577,22 +577,22 @@
   },
   "formal_three_node_cluster_20261003": {
     "scope": "coordinator-side three-member admission plus isolated one-host FUSE durability diagnostics; not a functioning distributed storage cluster or scored benchmark",
-    "bootstrap_host": "192.168.50.220",
+    "bootstrap_host": "<REDACTED_RFC1918_IP>",
     "cluster_id": "f6ab107c592ae0e22bc87c3aebcaad6a",
     "hosts": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "identity": "harness-formal",
         "device": "formal-220.img",
         "bytes": 1099511627776,
         "init": "applied plan sha256:2a7a3a3e96d5f73e85fceca94587c1c285c899b87f05792d9d188076974f6359"
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "identity": "storage-168",
         "device": "formal-168.img",
         "bytes": 1099511627776,
         "join": "applied plan sha256:ff623cb905ef6c1a0ca67b35e056394f991721c5ab7268526aaee84d9d5817b7"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "identity": "storage-38",
         "device": "formal-38.img",
         "bytes": 1099511627776,
@@ -602,17 +602,17 @@
     "coordinator_status": "HEALTH OK NODES 3/3 EDITION Community VALIDATED 2-4 META 3/3; POLICY raid6 COLD 2+2 HOT REP3 WRITE yes SELF-HEAL yes",
     "durability_probe": {
       "per_host": "write payload, os.fsync(file), fsync(directory), SHA-256 readback, graceful unmount; separate simultaneous remount verified SHA-256 and cross-host visibility",
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "bytes": 1079,
         "sha256": "164d2413f12130afc7015afecc4e8299a4bcc37964586d46fe7e1a1b58dde6cd",
         "clean": true
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "bytes": 1079,
         "sha256": "8b7b99fda284ba6be9c6dac2a88bacd59563414c29b1b39cb2718fd0c3b9a5b4",
         "clean": true
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "bytes": 1078,
         "sha256": "ad647dcc4520c8491a32ac09ea37e48fcd9e16d0c8b3e5500e744980adb3b864",
         "clean": true
@@ -629,24 +629,24 @@
     ],
     "recorded_at": "2026-10-03T15:10:25.716041+00:00",
     "post_probe_live_state": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "local_hfs_status": "NODES 3/3 WRITE yes",
         "harnessfs_service": "active",
         "temporary_mounts": false
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "local_hfs_status": "UNINITIALIZED NODES 0/0",
         "harnessfs_service": "active",
         "temporary_mounts": false,
         "interpretation": "join admission is coordinator-side; no local control.state is written by current RPC path"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "local_hfs_status": "UNINITIALIZED NODES 0/0",
         "harnessfs_service": "active",
         "temporary_mounts": false,
         "interpretation": "join admission is coordinator-side; no local control.state is written by current RPC path"
       },
-      "192.168.50.21": {
+      "<REDACTED_RFC1918_IP>": {
         "tcp22": "unreachable/no ARP",
         "temporary_mounts": "not checkable until host returns"
       }
@@ -654,7 +654,7 @@
     "remount_verification": {
       "raw": {
         "read": {
-          "192.168.50.220": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "220",
             "action": "read",
             "files": {
@@ -675,7 +675,7 @@
               }
             }
           },
-          "192.168.50.168": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "168",
             "action": "read",
             "files": {
@@ -696,7 +696,7 @@
               }
             }
           },
-          "192.168.50.38": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "38",
             "action": "read",
             "files": {
@@ -719,19 +719,19 @@
           }
         },
         "cleanup": {
-          "192.168.50.220": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "220",
             "action": "stop",
             "mount_absent": true,
             "root_absent": true
           },
-          "192.168.50.168": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "168",
             "action": "stop",
             "mount_absent": true,
             "root_absent": true
           },
-          "192.168.50.38": {
+          "<REDACTED_RFC1918_IP>": {
             "host": "38",
             "action": "stop",
             "mount_absent": true,
@@ -756,39 +756,39 @@
         "wall_time_seconds": 0.141288275,
         "exit_code": 0,
         "original_token_count": 10,
-        "output": "[sudo] password for sansha: inactive\n"
+        "output": "<REDACTED_SUDO_PROMPT>: inactive\n"
       },
       "coordinator_during_outage": {
         "chunk_id": "3eaed1",
         "wall_time_seconds": 0.074276222,
         "exit_code": 0,
         "original_token_count": 46,
-        "output": "[sudo] password for sansha: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
+        "output": "<REDACTED_SUDO_PROMPT>: HEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\n"
       },
       "restore": {
         "chunk_id": "ddc481",
         "wall_time_seconds": 0.104431672,
         "exit_code": 1,
         "original_token_count": 9,
-        "output": "[sudo] password for sansha: active\n"
+        "output": "<REDACTED_SUDO_PROMPT>: active\n"
       }
     },
     "post_restart_services": {
-      "192.168.50.220": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "be0a42",
         "wall_time_seconds": 0.122215264,
         "exit_code": 0,
         "original_token_count": 171,
-        "output": "[sudo] password for sansha: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"/home/sansha/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
+        "output": "<REDACTED_SUDO_PROMPT>: active\nHEALTH OK  NODES 3/3  EDITION Community  VALIDATED 2-4  META 3/3\nPOLICY raid6  COLD 2+2  HOT REP3  WRITE yes  SELF-HEAL yes  NEXT hfs join-token --ttl 600\nFSCK CLEAN cluster=f6ab107c592ae0e22bc87c3aebcaad6a changed=no\nPLAN schema=1 action=scrub destructive=no\nINTENT verify every sealed local object without changing data\nCLUSTER id=f6ab107c592ae0e22bc87c3aebcaad6a topology_epoch=3\nDEVICE path=\"<REDACTED_HOME>/.local/share/harnessfs-community/storage/formal-220.img\" stable_id=\"test-file:66306:30306045\" capacity_bytes=1099511627776 signatures=none\nPLAN_HASH sha256:13ed9afd0572353df364c3738514a3df232e5cfca1d1a995857e40ebe5b551dc\nNO_CHANGES_APPLIED\n"
       },
-      "192.168.50.168": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "1547bb",
         "wall_time_seconds": 0.099386503,
         "exit_code": 0,
         "original_token_count": 2,
         "output": "active\n"
       },
-      "192.168.50.38": {
+      "<REDACTED_RFC1918_IP>": {
         "chunk_id": "f09dba",
         "wall_time_seconds": 0.078849633,
         "exit_code": 0,

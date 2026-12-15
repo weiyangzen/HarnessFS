@@ -2,9 +2,9 @@
   "schema_version": "harnessfs.temporary-real-hfs-on-md-raid5.v1",
   "observed_at": "2026-10-03T21:09:57.620589Z",
   "members": {
-    "192.168.50.220": "logical sparse 1TiB NFSv4.2 export",
-    "192.168.50.168": "logical sparse 1TiB NFSv4.2 export",
-    "192.168.50.38": "logical sparse 1TiB NFSv4.2 export"
+    "<REDACTED_RFC1918_IP>": "logical sparse 1TiB NFSv4.2 export",
+    "<REDACTED_RFC1918_IP>": "logical sparse 1TiB NFSv4.2 export",
+    "<REDACTED_RFC1918_IP>": "logical sparse 1TiB NFSv4.2 export"
   },
   "array": {
     "device": "/dev/md127",
@@ -35,5 +35,6 @@
     "local_state_removed": true
   },
   "verified_clean": true,
-  "scope": "proves HarnessFS one-host durable store can initialize and inspect a temporary md RAID5 block aggregate built over three remote NFS file members; assume-clean was used, so this is a product-path integration diagnostic, not proof of full RAID resync, RAID6 policy, four-node membership, repair, shared namespace, or benchmark release admission."
+  "scope": "proves HarnessFS one-host durable store can initialize and inspect a temporary md RAID5 block aggregate built over three remote NFS file members; assume-clean was used, so this is a product-path integration diagnostic, not proof of full RAID resync, RAID6 policy, four-node membership, repair, shared namespace, or benchmark release admission.",
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

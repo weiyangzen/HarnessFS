@@ -2,8 +2,8 @@
   "schema_version": "harnessfs.operator-nfsv42-raid1-diagnostic.v1",
   "scope": "real NFSv4.2 diagnostic comparison; not a scored HFS-C-0054 matrix result",
   "timestamp_utc": "2026-10-03T11:56:43.965717+00:00",
-  "client": "192.168.50.165",
-  "server": "192.168.50.220",
+  "client": "<REDACTED_RFC1918_IP>",
+  "server": "<REDACTED_RFC1918_IP>",
   "software": {
     "nfs-common": "1:2.6.4-3ubuntu5.1",
     "nfs-kernel-server": "1:2.6.4-3ubuntu5.1",
@@ -27,7 +27,7 @@
   },
   "healthy_mount": {
     "fstype": "nfs4",
-    "source": "192.168.50.220:/srv/hfsbench",
+    "source": "<REDACTED_RFC1918_IP>:/srv/hfsbench",
     "probe_sha256": "b9f0d2cd06340d1bd8b679e73f60599f9bd5651f36b162b89f14c4d083255d61",
     "remount_sha256": "b9f0d2cd06340d1bd8b679e73f60599f9bd5651f36b162b89f14c4d083255d61"
   },
@@ -52,5 +52,6 @@
     "server_md_array": "stopped_and_removed",
     "server_test_loop_devices": "detached",
     "residual_test_mounts": "none_observed"
-  }
+  },
+  "diagnostic_classification": "historical_non_harnessfs_nfsv42_mdadm_diagnostic_only_not_harnessfs_acceptance"
 }

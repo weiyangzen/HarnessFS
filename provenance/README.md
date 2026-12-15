@@ -27,3 +27,10 @@ public key, source material, SBOM, component inventory, or named artifact.
 It reconstructs the expected statement from those current inputs before
 checking the detached signature, so a valid signature over a stale graph is
 also rejected.
+
+## Canonical SLSA v1 URIs & Active-Path Security Scanner
+
+- `buildType`: `https://harnessfs.org/build/community-v1`
+- `resolvedDependencies[0].uri`: `git+https://github.com/weiyangzen/HarnessFS.git`
+- `runDetails.builder.id`: `https://harnessfs.org/builders/community-release-v1`
+- Active-path leak/PII/secret scanner: `provenance/security_scan.py` (with matched-line SHA-256 ratchets in `provenance/security_scan_ratchet.v1.json`, invoked by `verify/gates/SEC-001.sh`).
