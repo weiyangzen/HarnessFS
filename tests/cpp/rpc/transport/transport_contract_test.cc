@@ -1,13 +1,22 @@
+#include "harnessfs/platform/ports/metrics_and_budget_port.hpp"
+#include "harnessfs/platform/ports/rpc_transport_port.hpp"
 #include "harnessfs/rpc/frame/frame.hpp"
+#include "harnessfs/rpc/service/service.hpp"
+#include "harnessfs/rpc/tls/mtls.hpp"
+#include "harnessfs/rpc/transport/mtls_transport.hpp"
 #include "harnessfs/rpc/transport/transport.hpp"
+#include "../tls/test_pki.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <iostream>
 #include <optional>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -469,6 +478,491 @@ void test_reply_identity_is_checked() {
          "reply for a different request identity fails closed");
 }
 
+namespace ports = harnessfs::platform::ports;
+namespace service = harnessfs::rpc::service;
+namespace tls = harnessfs::rpc::tls;
+
+class TestMetricsSink final : public ports::MetricsSink {
+ public:
+  bool observe_workload(ports::WorkloadKind, std::uint64_t, std::uint64_t,
+                        std::uint64_t) override {
+    observations.fetch_add(1, std::memory_order_relaxed);
+    return true;
+  }
+  ports::LatencyQuantiles foreground_latency() const noexcept override {
+    return {};
+  }
+  bool replace_protection(const ports::ProtectionObservation&) override {
+    return true;
+  }
+  bool replace_capacity(const ports::CapacityObservation&) override {
+    return true;
+  }
+  bool replace_repair(const ports::RepairObservation&) override { return true; }
+  bool replace_throttle(const ports::RepairThrottleDecision&) override {
+    return true;
+  }
+  std::string render_prometheus() const override { return {}; }
+  std::string render_status() const override { return {}; }
+
+  std::atomic<std::uint64_t> observations{0};
+};
+
+class TestQuotaPort final : public ports::QuotaReservePort {
+ public:
+  ports::Status check_reserve(const ports::QuotaDeviceCharge&) const override {
+    return ports::Status::success();
+  }
+  ports::Result<std::uint64_t> hold_reserve(
+      const ports::QuotaDeviceCharge&) override {
+    return ports::Result<std::uint64_t>::success(1);
+  }
+  ports::Status commit_hold(std::uint64_t) override {
+    return ports::Status::success();
+  }
+  ports::Status release_hold(std::uint64_t) override {
+    return ports::Status::success();
+  }
+  ports::Status reclaim_committed(const ports::QuotaDeviceCharge&) override {
+    return ports::Status::success();
+  }
+  ports::Result<ports::QuotaStatus> device_status(
+      const ports::Uuid&) const override {
+    return ports::Result<ports::QuotaStatus>::success({});
+  }
+};
+
+class TestMemoryBudgetPort final : public ports::MemoryBudgetPort {
+ public:
+  explicit TestMemoryBudgetPort(std::size_t limit) : limit_(limit) {}
+
+  std::size_t limit_bytes() const noexcept override { return limit_; }
+  std::size_t reserved_bytes() const noexcept override {
+    return reserved_.load(std::memory_order_acquire);
+  }
+  std::size_t peak_bytes() const noexcept override {
+    return peak_.load(std::memory_order_acquire);
+  }
+  ports::Status try_reserve_bytes(std::size_t bytes) noexcept override {
+    std::size_t cur = reserved_.load(std::memory_order_acquire);
+    while (true) {
+      if (bytes > limit_ - cur) {
+        overload_rejections.fetch_add(1, std::memory_order_relaxed);
+        return ports::Status::failure(ports::PortErrc::overloaded,
+                                      "memory limit reached", bytes);
+      }
+      if (reserved_.compare_exchange_weak(cur, cur + bytes,
+                                          std::memory_order_acq_rel)) {
+        std::size_t p = peak_.load(std::memory_order_acquire);
+        while (cur + bytes > p &&
+               !peak_.compare_exchange_weak(p, cur + bytes,
+                                            std::memory_order_acq_rel)) {
+        }
+        return ports::Status::success();
+      }
+    }
+  }
+  void release_bytes(std::size_t bytes) noexcept override {
+    reserved_.fetch_sub(bytes, std::memory_order_acq_rel);
+  }
+
+  std::size_t limit_{0};
+  std::atomic<std::size_t> reserved_{0};
+  std::atomic<std::size_t> peak_{0};
+  std::atomic<std::uint64_t> overload_rejections{0};
+};
+
+class TestSchedulerBudgetPort final : public ports::SchedulerBudgetPort {
+ public:
+  ports::Result<ports::BudgetGrant> try_acquire_budget(
+      const ports::BudgetGrantRequest& req) override {
+    return ports::Result<ports::BudgetGrant>::success(
+        {1, req.tier, req.bytes, req.ops});
+  }
+  ports::Status release_budget(std::uint64_t) override {
+    return ports::Status::success();
+  }
+  ports::Result<ports::RepairThrottleDecision> evaluate_throttle(
+      const ports::RepairThrottleConfig&, const ports::LatencyQuantiles&,
+      const ports::RepairResourceView&) override {
+    return ports::Result<ports::RepairThrottleDecision>::success({});
+  }
+};
+
+class TestMetricsAndBudget final : public ports::MetricsAndBudgetPort {
+ public:
+  explicit TestMetricsAndBudget(std::size_t mem_limit) : memory_(mem_limit) {}
+
+  ports::MetricsSink& metrics() noexcept override { return metrics_; }
+  const ports::MetricsSink& metrics() const noexcept override {
+    return metrics_;
+  }
+  ports::QuotaReservePort& quota() noexcept override { return quota_; }
+  const ports::QuotaReservePort& quota() const noexcept override {
+    return quota_;
+  }
+  ports::MemoryBudgetPort& memory_budget() noexcept override { return memory_; }
+  const ports::MemoryBudgetPort& memory_budget() const noexcept override {
+    return memory_;
+  }
+  ports::SchedulerBudgetPort& scheduler_budget() noexcept override {
+    return sched_;
+  }
+  const ports::SchedulerBudgetPort& scheduler_budget() const noexcept override {
+    return sched_;
+  }
+
+  TestMetricsSink metrics_;
+  TestQuotaPort quota_;
+  TestMemoryBudgetPort memory_;
+  TestSchedulerBudgetPort sched_;
+};
+
+class PortCollector final : public ports::RpcCompletionSink {
+ public:
+  void on_rpc_completion(ports::RpcCompletion completion) noexcept override {
+    records.push_back(std::move(completion));
+  }
+  std::vector<ports::RpcCompletion> records;
+};
+
+constexpr std::uint16_t kPortEchoMsg = 0x0042U;
+constexpr frame::Identifier kPortEchoOp{'h', 'f', 's', '-', 'p', 'o', 'r', 't',
+                                        '-', 'e', 'c', 'h', 'o', 0, 0, 1};
+
+service::Server make_port_echo_server(std::atomic<int>& dispatches) {
+  service::Dispatcher dispatcher;
+  expect(dispatcher.register_handler(
+             kPortEchoOp,
+             [&](const frame::Frame& f, std::stop_token) {
+               dispatches.fetch_add(1, std::memory_order_relaxed);
+               return service::HandlerResult::success(f.payload);
+             }),
+         "register RpcTransportPort echo handler");
+  return service::Server(std::move(dispatcher));
+}
+
+void test_mtls_rpc_transport_port_lanes_budget_and_teardown() {
+  const auto cluster = client_id(0xA1);
+  const auto srv_id = client_id(0xB1);
+  const auto cli_id = client_id(0xC1);
+  const auto peer_uuid = client_id(0xD1);
+
+  const auto ca = tls::test_pki::create_ca("hfs-port-ca", 1, 2);
+  const auto srv_leaf = tls::test_pki::create_leaf(
+      ca, cluster, srv_id, 501, "serverAuth");
+  const auto cli_leaf = tls::test_pki::create_leaf(
+      ca, cluster, cli_id, 502, "clientAuth");
+  tls::AuthenticationPolicy pol{
+      cluster, 2, std::nullopt, 7200, 10, ca.fingerprint, {}, {}};
+
+  std::atomic<int> dispatches{0};
+  auto srv = make_port_echo_server(dispatches);
+  tls::MtlsServer::Config srv_cfg;
+  srv_cfg.credentials = {ca.cert_pem, srv_leaf.cert_pem, srv_leaf.key_pem, {}, {}};
+  srv_cfg.policy = pol;
+  tls::MtlsServer mtls_server(srv, std::move(srv_cfg));
+  expect(mtls_server.start(), "RpcTransportPort test MtlsServer starts");
+
+  // 1. Pre-allocation MetricsAndBudgetPort overload + real mTLS 1.3 round-trip.
+  {
+    TestMetricsAndBudget budget(210U);  // Fits 2x 96 B frames (192 B), rejects 3rd BEFORE alloc.
+    transport::MtlsTransportConfig tcfg;
+    tcfg.credentials = {ca.cert_pem, cli_leaf.cert_pem, cli_leaf.key_pem, {}, {}};
+    tcfg.policy = pol;
+    tcfg.operation_mapper = [](std::uint16_t) { return kPortEchoOp; };
+
+    transport::MtlsRpcTransport port(tcfg, &budget);
+    port.register_peer(peer_uuid, "127.0.0.1", mtls_server.port());
+    port.attach_server(&mtls_server);
+    ports::RpcTransportPort& iface = port;
+
+    PortCollector collector;
+    const std::vector<ports::Byte> payload{10, 20, 30, 40};
+    const std::uint64_t deadline = std::numeric_limits<std::uint64_t>::max();
+    const auto now_ns = service::system_now_unix_nanos();
+
+    const auto s1 = iface.submit(
+        {{peer_uuid, cli_id, 1}, ports::RpcLane::control, kPortEchoMsg, 1, deadline, payload},
+        &collector);
+    const auto s2 = iface.submit(
+        {{peer_uuid, cli_id, 2}, ports::RpcLane::data, kPortEchoMsg, 1, deadline, payload},
+        &collector);
+    expect(s1.ok() && s2.ok(), "first two requests fit memory budget");
+
+    const std::size_t reserved_before = budget.memory_budget().reserved_bytes();
+    const std::size_t transport_before = port.reserved_bytes();
+    const auto s3 = iface.submit(
+        {{peer_uuid, cli_id, 3}, ports::RpcLane::data, kPortEchoMsg, 1, deadline, payload},
+        &collector);
+    expect(!s3.ok() && s3.error().code == ports::PortErrc::overloaded,
+           "MetricsAndBudgetPort rejects overload with PortErrc::overloaded");
+    expect(budget.memory_budget().reserved_bytes() == reserved_before &&
+               port.reserved_bytes() == transport_before &&
+               budget.memory_.overload_rejections.load() == 1,
+           "overload rejection occurs strictly before allocation");
+
+    const auto pumped = iface.pump(now_ns, 8);
+    expect(pumped && pumped.value() == 2, "pump dispatches both queued requests");
+    expect(collector.records.size() == 2 &&
+               collector.records[0].status == ports::PortErrc::none &&
+               collector.records[1].status == ports::PortErrc::none &&
+               collector.records[0].response_payload == payload &&
+               collector.records[1].response_payload == payload,
+           "RpcTransportPort completes real mTLS 1.3 requests");
+    expect(budget.memory_budget().reserved_bytes() == 0 &&
+               port.reserved_bytes() == 0 &&
+               budget.metrics_.observations.load() == 2,
+           "completions release memory budget and record metrics");
+    expect(iface.is_peer_connected(peer_uuid),
+           "peer reports connected after mTLS 1.3 handshake");
+    const auto stats = iface.peer_stats(peer_uuid);
+    expect(stats && stats.value().connected && stats.value().mtls_verified,
+           "peer_stats reports verified mTLS connection");
+  }
+
+  // 2. Control vs bulk/data lane credit isolation & non-starvation under data flood.
+  {
+    TestMetricsAndBudget budget(1024U * 1024U);
+    transport::MtlsTransportConfig tcfg;
+    tcfg.control = {8, 65536, 4, 8, true};
+    tcfg.data = {2, 65536, 0, 4, true};  // 2 data queue slots, 0 initial data credits.
+    tcfg.maximum_control_burst = 4;
+    tcfg.credentials = {ca.cert_pem, cli_leaf.cert_pem, cli_leaf.key_pem, {}, {}};
+    tcfg.policy = pol;
+    tcfg.operation_mapper = [](std::uint16_t) { return kPortEchoOp; };
+
+    transport::MtlsRpcTransport port(tcfg, &budget);
+    port.register_peer(peer_uuid, "127.0.0.1", mtls_server.port());
+    ports::RpcTransportPort& iface = port;
+    PortCollector collector;
+    const std::vector<ports::Byte> bulk_payload(64, 0x7A);
+    const std::vector<ports::Byte> hb_payload{0x01, 0x02};
+    const std::uint64_t deadline = std::numeric_limits<std::uint64_t>::max();
+    const auto now_ns = service::system_now_unix_nanos();
+
+    expect(iface.submit({{peer_uuid, cli_id, 10},
+                         ports::RpcLane::data,
+                         kPortEchoMsg,
+                         1,
+                         deadline,
+                         bulk_payload},
+                        &collector)
+               .ok() &&
+               iface.submit({{peer_uuid, cli_id, 11},
+                             ports::RpcLane::data,
+                             kPortEchoMsg,
+                             1,
+                             deadline,
+                             bulk_payload},
+                            &collector)
+                   .ok(),
+           "data lane admits up to its bounded queue limit");
+    const auto data_flood = iface.submit(
+        {{peer_uuid, cli_id, 12}, ports::RpcLane::data, kPortEchoMsg, 1, deadline, bulk_payload},
+        &collector);
+    expect(!data_flood.ok() && data_flood.error().code == ports::PortErrc::overloaded,
+           "saturated data lane rejects bulk flood before allocation");
+
+    const auto ctrl_sub = iface.submit(
+        {{peer_uuid, cli_id, 13}, ports::RpcLane::control, kPortEchoMsg, 1, deadline, hb_payload},
+        &collector);
+    expect(ctrl_sub.ok(),
+           "control lane accepts heartbeat despite saturated data lane");
+    const auto pumped = iface.pump(now_ns, 4);
+    expect(pumped && pumped.value() == 1 && collector.records.size() == 1 &&
+               collector.records[0].identity.sequence == 13 &&
+               collector.records[0].status == ports::PortErrc::none,
+           "control heartbeat completes immediately without data starvation");
+    expect(port.queued_requests(peer_uuid, ports::RpcLane::data) == 2,
+           "stalled data items remain queued while control proceeds");
+
+    expect(iface.grant_credits(peer_uuid, ports::RpcLane::data, 2).ok(),
+           "granting data credits unblocks data lane");
+    const auto pumped2 = iface.pump(now_ns, 4);
+    expect(pumped2 && pumped2.value() == 2 && collector.records.size() == 3,
+           "data lane drains once granted credits");
+  }
+
+  // 3. Immediate socket teardown (< 500 ms) on close_connections_for_serial & issuer.
+  {
+    TestMetricsAndBudget budget(1024U * 1024U);
+    transport::MtlsTransportConfig tcfg;
+    tcfg.credentials = {ca.cert_pem, cli_leaf.cert_pem, cli_leaf.key_pem, {}, {}};
+    tcfg.policy = pol;
+    tcfg.operation_mapper = [](std::uint16_t) { return kPortEchoOp; };
+
+    transport::MtlsRpcTransport port(tcfg, &budget);
+    port.register_peer(peer_uuid, "127.0.0.1", mtls_server.port());
+    port.attach_server(&mtls_server);
+    ports::RpcTransportPort& iface = port;
+    PortCollector collector;
+    const std::vector<ports::Byte> payload{5, 6, 7, 8};
+    const std::uint64_t deadline = std::numeric_limits<std::uint64_t>::max();
+    const auto now_ns = service::system_now_unix_nanos();
+
+    // Establish live mTLS 1.3 control + data sockets.
+    expect(iface.submit({{peer_uuid, cli_id, 20},
+                         ports::RpcLane::control,
+                         kPortEchoMsg,
+                         1,
+                         deadline,
+                         payload},
+                        &collector)
+               .ok() &&
+               iface.submit({{peer_uuid, cli_id, 21},
+                             ports::RpcLane::data,
+                             kPortEchoMsg,
+                             1,
+                             deadline,
+                             payload},
+                            &collector)
+                   .ok(),
+           "setup requests admit");
+    (void)iface.pump(now_ns, 4);
+    expect(iface.is_peer_connected(peer_uuid) &&
+               mtls_server.active_connections() >= 2,
+           "both control and data mTLS sockets are live");
+
+    // Queue a new pending request, then immediately revoke by server cert serial.
+    expect(iface.submit({{peer_uuid, cli_id, 22},
+                         ports::RpcLane::control,
+                         kPortEchoMsg,
+                         1,
+                         deadline,
+                         payload},
+                        &collector)
+               .ok(),
+           "pending request queued before revocation");
+    const auto t0 = std::chrono::steady_clock::now();
+    expect(iface.close_connections_for_serial(srv_leaf.serial).ok(),
+           "close_connections_for_serial succeeds");
+    // Also tear down server-side connections matching client cert serial.
+    (void)mtls_server.close_connections_for_serial(cli_leaf.serial);
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t0)
+                                .count();
+    expect(elapsed_ms < 500,
+           "close_connections_for_serial tears down active sockets in < 500 ms");
+    expect(!iface.is_peer_connected(peer_uuid) &&
+               budget.memory_budget().reserved_bytes() == 0,
+           "peer disconnected and memory budget released immediately");
+    expect(collector.records.size() == 3 &&
+               collector.records[2].status == ports::PortErrc::revoked_key,
+           "pending request fails immediately with PortErrc::revoked_key");
+  }
+
+  {
+    // Re-test close_connections_for_issuer with a fresh server/client CA.
+    const auto ca2 = tls::test_pki::create_ca("hfs-issuer-rev-ca", 10, 3);
+    const auto srv2 = tls::test_pki::create_leaf(
+        ca2, cluster, srv_id, 601, "serverAuth");
+    const auto cli2 = tls::test_pki::create_leaf(
+        ca2, cluster, cli_id, 602, "clientAuth");
+    tls::AuthenticationPolicy pol2{
+        cluster, 3, std::nullopt, 7200, 20, ca2.fingerprint, {}, {}};
+
+    std::atomic<int> dispatches2{0};
+    auto s2_obj = make_port_echo_server(dispatches2);
+    tls::MtlsServer::Config srv2_cfg;
+    srv2_cfg.credentials = {ca2.cert_pem, srv2.cert_pem, srv2.key_pem, {}, {}};
+    srv2_cfg.policy = pol2;
+    tls::MtlsServer mtls_srv2(s2_obj, std::move(srv2_cfg));
+    expect(mtls_srv2.start(), "issuer teardown test MtlsServer starts");
+
+    TestMetricsAndBudget budget2(1024U * 1024U);
+    transport::MtlsTransportConfig tcfg2;
+    tcfg2.credentials = {ca2.cert_pem, cli2.cert_pem, cli2.key_pem, {}, {}};
+    tcfg2.policy = pol2;
+    tcfg2.operation_mapper = [](std::uint16_t) { return kPortEchoOp; };
+
+    transport::MtlsRpcTransport port2(tcfg2, &budget2);
+    port2.register_peer(peer_uuid, "127.0.0.1", mtls_srv2.port());
+    port2.attach_server(&mtls_srv2);
+    ports::RpcTransportPort& iface2 = port2;
+    PortCollector col2;
+    const std::vector<ports::Byte> payload{9, 8, 7};
+    const std::uint64_t deadline = std::numeric_limits<std::uint64_t>::max();
+    const auto now_ns = service::system_now_unix_nanos();
+
+    expect(iface2.submit({{peer_uuid, cli_id, 30},
+                          ports::RpcLane::control,
+                          kPortEchoMsg,
+                          1,
+                          deadline,
+                          payload},
+                         &col2)
+               .ok(),
+           "issuer-revocation setup request admits");
+    (void)iface2.pump(now_ns, 2);
+    expect(iface2.is_peer_connected(peer_uuid),
+           "issuer-revocation peer connected");
+
+    expect(iface2.submit({{peer_uuid, cli_id, 31},
+                          ports::RpcLane::control,
+                          kPortEchoMsg,
+                          1,
+                          deadline,
+                          payload},
+                         &col2)
+               .ok(),
+           "issuer-revocation pending request admits");
+    const auto t0 = std::chrono::steady_clock::now();
+    expect(iface2.close_connections_for_issuer(ca2.fingerprint).ok(),
+           "close_connections_for_issuer succeeds");
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t0)
+                                .count();
+    expect(elapsed_ms < 500 && !iface2.is_peer_connected(peer_uuid) &&
+               col2.records.size() == 2 &&
+               col2.records[1].status == ports::PortErrc::revoked_key,
+           "close_connections_for_issuer tears down sockets and fails pending in < 500 ms");
+
+    // Wait briefly for server worker threads to notice wakeup pipe shutdown.
+    for (int i = 0; i < 40 && mtls_srv2.active_connections() > 0; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    expect(mtls_srv2.active_connections() == 0,
+           "server-side connections for revoked issuer tore down promptly");
+    mtls_srv2.stop();
+  }
+
+  // 4. Multi-peer control-lane priority & round-robin non-starvation.
+  {
+    const auto peer1 = client_id(0x01), peer2 = client_id(0x02);
+    TestMetricsAndBudget budget(1024U * 1024U);
+    transport::MtlsTransportConfig tcfg;
+    tcfg.control = {8, 65536, 8, 8, true};
+    tcfg.data = {8, 65536, 8, 8, true};
+    tcfg.maximum_control_burst = 4;
+    tcfg.credentials = {ca.cert_pem, cli_leaf.cert_pem, cli_leaf.key_pem, {}, {}};
+    tcfg.policy = pol;
+    tcfg.operation_mapper = [](std::uint16_t) { return kPortEchoOp; };
+
+    transport::MtlsRpcTransport port(tcfg, &budget);
+    port.register_peer(peer1, "127.0.0.1", mtls_server.port());
+    port.register_peer(peer2, "127.0.0.1", mtls_server.port());
+    ports::RpcTransportPort& iface = port;
+    PortCollector col;
+    const std::vector<ports::Byte> payload{1, 2, 3};
+    const std::uint64_t deadline = std::numeric_limits<std::uint64_t>::max();
+    const auto now_ns = service::system_now_unix_nanos();
+    expect(iface.submit({{peer1, cli_id, 701}, ports::RpcLane::data, kPortEchoMsg, 1, deadline, payload}, &col).ok() &&
+               iface.submit({{peer2, cli_id, 702}, ports::RpcLane::control, kPortEchoMsg, 1, deadline, payload}, &col).ok(),
+           "multi-peer requests admit");
+    const auto p1 = iface.pump(now_ns, 1);
+    expect(p1 && p1.value() == 1 && col.records.size() == 1 &&
+               col.records[0].identity.peer_uuid == peer2 && col.records[0].identity.sequence == 702,
+           "pump(1) services peer2 control ahead of lower-UUID peer1 data");
+    const auto p2 = iface.pump(now_ns, 1);
+    expect(p2 && p2.value() == 1 && col.records.size() == 2 &&
+               col.records[1].identity.peer_uuid == peer1 && col.records[1].identity.sequence == 701,
+           "subsequent pump drains peer1 data");
+  }
+
+  mtls_server.stop();
+}
+
 }  // namespace
 
 int main() {
@@ -481,6 +975,7 @@ int main() {
   test_oversized_declared_length_rejects_before_copy();
   test_slow_data_peer_does_not_block_control();
   test_reply_identity_is_checked();
+  test_mtls_rpc_transport_port_lanes_budget_and_teardown();
 
   if (failures != 0) {
     std::cerr << failures << " transport contract assertion(s) failed\n";

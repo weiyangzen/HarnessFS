@@ -12,7 +12,27 @@
 #include <string_view>
 #include <vector>
 
+namespace harnessfs::rpc::tls {
+class ServerGate;
+}  // namespace harnessfs::rpc::tls
+
 namespace harnessfs::rpc::service {
+
+// Private passkey minted exclusively by authenticated TLS 1.3 sessions via
+// rpc::tls::ServerGate. Unconstructible and unmovable by any other caller.
+class DispatchPasskey {
+ public:
+  ~DispatchPasskey() noexcept {}
+  DispatchPasskey(const DispatchPasskey&) = delete;
+  DispatchPasskey& operator=(const DispatchPasskey&) = delete;
+  DispatchPasskey& operator=(DispatchPasskey&&) = delete;
+
+ private:
+  explicit DispatchPasskey() noexcept = default;
+  DispatchPasskey(DispatchPasskey&&) noexcept {}
+
+  friend class harnessfs::rpc::tls::ServerGate;
+};
 
 enum class ServiceErrc {
   none = 0,
@@ -128,7 +148,8 @@ class Server {
          std::size_t maximum_payload = frame::kMaximumPayload);
 
   [[nodiscard]] ConnectResult negotiate(version::Range peer) const noexcept;
-  [[nodiscard]] WireResult dispatch(std::span<const frame::Byte> request,
+  [[nodiscard]] WireResult dispatch(DispatchPasskey passkey,
+                                    std::span<const frame::Byte> request,
                                     std::uint64_t now_unix_nanos,
                                     std::stop_token stop = {}) const;
   [[nodiscard]] version::Range supported_versions() const noexcept;

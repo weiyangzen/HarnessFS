@@ -83,7 +83,8 @@ ConnectResult Server::negotiate(version::Range peer) const noexcept {
   return {result.selected, {}};
 }
 
-WireResult Server::dispatch(std::span<const frame::Byte> request,
+WireResult Server::dispatch(DispatchPasskey,
+                            std::span<const frame::Byte> request,
                             std::uint64_t now_unix_nanos,
                             std::stop_token stop) const {
   if (stop.stop_requested()) {

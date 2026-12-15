@@ -12,6 +12,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace harnessfs::rpc::tls {
 
@@ -64,6 +65,8 @@ struct PeerCertificate {
   std::uint64_t not_before_unix_seconds{};
   std::uint64_t not_after_unix_seconds{};
   std::uint64_t issuer_generation{};
+  std::array<std::uint8_t, 32> issuer_fingerprint{};
+  std::vector<std::uint8_t> serial{};
 };
 
 struct HandshakeEvidence {
@@ -81,6 +84,7 @@ struct RetiringAuthority {
   // A credential from this authority is rejected at and after this committed
   // wall-clock boundary.
   std::uint64_t accepted_before_unix_seconds{};
+  std::array<std::uint8_t, 32> issuer_fingerprint{};
 
   friend constexpr bool operator==(const RetiringAuthority&,
                                    const RetiringAuthority&) = default;
@@ -94,9 +98,12 @@ struct AuthenticationPolicy {
   std::optional<RetiringAuthority> retiring_authority;
   std::uint64_t maximum_certificate_lifetime_seconds{};
   std::uint64_t commit_index{};
+  std::array<std::uint8_t, 32> active_issuer_fingerprint{};
+  std::vector<std::array<std::uint8_t, 32>> revoked_issuers{};
+  std::vector<std::vector<std::uint8_t>> revoked_serials{};
 
-  friend constexpr bool operator==(const AuthenticationPolicy&,
-                                   const AuthenticationPolicy&) = default;
+  friend bool operator==(const AuthenticationPolicy&,
+                         const AuthenticationPolicy&) = default;
 };
 
 enum class AuthErrc {
@@ -120,6 +127,7 @@ enum class AuthErrc {
   missing_protocol_binding,
   protocol_binding_mismatch,
   stale_policy,
+  revoked_certificate,
   not_authenticated,
 };
 
@@ -165,6 +173,8 @@ enum class AuthErrc {
       return "protocol_binding_mismatch";
     case AuthErrc::stale_policy:
       return "stale_policy";
+    case AuthErrc::revoked_certificate:
+      return "revoked_certificate";
     case AuthErrc::not_authenticated:
       return "not_authenticated";
   }
@@ -181,6 +191,8 @@ struct AuthenticatedPeer {
   std::uint64_t credential_expires_at_unix_seconds{};
   std::uint64_t authority_generation{};
   std::uint64_t policy_commit_index{};
+  std::array<std::uint8_t, 32> issuer_fingerprint{};
+  std::vector<std::uint8_t> serial{};
 };
 
 struct AuthenticationResult {
@@ -269,6 +281,8 @@ class ServerGate {
 
   // Installs only a valid, same-cluster policy with a newer committed index.
   [[nodiscard]] bool commit_policy(AuthenticationPolicy policy);
+  void revoke_issuer(const std::array<std::uint8_t, 32>& issuer_fingerprint);
+  void revoke_serial(std::span<const std::uint8_t> serial);
   [[nodiscard]] AuthenticationPolicy policy() const;
 
  private:

@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME rpc_frame
     TYPE STATIC_LIBRARY
     SOURCES frame.cc
-    MODULE_DEPENDENCIES rpc_version
+    MODULE_DEPENDENCIES crypto rpc_version
   )
   target_include_directories(
     hfs_rpc_frame

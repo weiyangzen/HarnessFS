@@ -1,5 +1,7 @@
 #include "harnessfs/rpc/frame/frame.hpp"
 
+#include "harnessfs/platform/crypto/crc32c.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -89,15 +91,7 @@ FrameError validate_fields(const Header& header) noexcept {
 }  // namespace
 
 std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (const Byte byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
+  return harnessfs::platform::crypto::crc32c(input);
 }
 
 HeaderResult decode_header(std::span<const Byte> input,

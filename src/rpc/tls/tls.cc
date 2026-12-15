@@ -1,5 +1,7 @@
 #include "harnessfs/rpc/tls/tls.hpp"
 
+#include "harnessfs/platform/crypto/types.hpp"
+
 #include <algorithm>
 #include <mutex>
 #include <utility>
@@ -10,6 +12,22 @@ namespace {
 bool zero_identity(const Identity& identity) noexcept {
   return std::all_of(identity.begin(), identity.end(),
                      [](std::uint8_t byte) { return byte == 0; });
+}
+
+bool zero_fingerprint(const std::array<std::uint8_t, 32>& fp) noexcept {
+  return std::all_of(fp.begin(), fp.end(),
+                     [](std::uint8_t byte) { return byte == 0; });
+}
+
+bool matches_fingerprint(const std::array<std::uint8_t, 32>& lhs,
+                         const std::array<std::uint8_t, 32>& rhs) noexcept {
+  return platform::crypto::constant_time_equal(lhs, rhs);
+}
+
+bool matches_serial(std::span<const std::uint8_t> lhs,
+                    std::span<const std::uint8_t> rhs) noexcept {
+  return !lhs.empty() && lhs.size() == rhs.size() &&
+         platform::crypto::constant_time_equal(lhs, rhs);
 }
 
 AuthenticationResult failure(AuthErrc error) {
@@ -110,9 +128,30 @@ AuthenticationResult authenticate_peer(
             policy.retiring_authority->generation) {
       return failure(AuthErrc::untrusted_certificate_authority);
     }
+    if (!zero_fingerprint(policy.retiring_authority->issuer_fingerprint) &&
+        !matches_fingerprint(credential.issuer_fingerprint,
+                             policy.retiring_authority->issuer_fingerprint)) {
+      return failure(AuthErrc::untrusted_certificate_authority);
+    }
     if (now_unix_seconds >=
         policy.retiring_authority->accepted_before_unix_seconds) {
       return failure(AuthErrc::retired_certificate_authority);
+    }
+  } else if (!zero_fingerprint(policy.active_issuer_fingerprint) &&
+             !matches_fingerprint(credential.issuer_fingerprint,
+                                  policy.active_issuer_fingerprint)) {
+    return failure(AuthErrc::untrusted_certificate_authority);
+  }
+
+  for (const auto& revoked_fp : policy.revoked_issuers) {
+    if (!zero_fingerprint(revoked_fp) &&
+        matches_fingerprint(credential.issuer_fingerprint, revoked_fp)) {
+      return failure(AuthErrc::revoked_certificate);
+    }
+  }
+  for (const auto& revoked_ser : policy.revoked_serials) {
+    if (matches_serial(credential.serial, revoked_ser)) {
+      return failure(AuthErrc::revoked_certificate);
     }
   }
 
@@ -132,7 +171,9 @@ AuthenticationResult authenticate_peer(
                             *negotiated.selected,
                             credential.not_after_unix_seconds,
                             credential.issuer_generation,
-                            policy.commit_index},
+                            policy.commit_index,
+                            credential.issuer_fingerprint,
+                            credential.serial},
           {}};
 }
 
@@ -213,6 +254,17 @@ bool ServerGate::commit_policy(AuthenticationPolicy policy) {
   return true;
 }
 
+void ServerGate::revoke_issuer(
+    const std::array<std::uint8_t, 32>& issuer_fingerprint) {
+  std::unique_lock lock(policy_mutex_);
+  policy_.revoked_issuers.push_back(issuer_fingerprint);
+}
+
+void ServerGate::revoke_serial(std::span<const std::uint8_t> serial) {
+  std::unique_lock lock(policy_mutex_);
+  policy_.revoked_serials.emplace_back(serial.begin(), serial.end());
+}
+
 AuthenticationPolicy ServerGate::policy() const {
   std::shared_lock lock(policy_mutex_);
   return policy_;
@@ -249,7 +301,8 @@ SecureWireResult ServerGate::dispatch(
   // Do not hold the policy lock in application code. In particular, a Raft
   // rotation handler may install the newly committed policy without deadlock.
   policy_lock.unlock();
-  auto result = server_.dispatch(request, now_unix_nanos, stop);
+  auto result = server_.dispatch(service::DispatchPasskey{}, request,
+                                 now_unix_nanos, stop);
   if (!result) {
     return {std::nullopt, {}, result.error};
   }

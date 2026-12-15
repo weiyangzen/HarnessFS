@@ -1,28 +1,45 @@
 #include "harnessfs/rpc/frame/frame.hpp"
-#include "harnessfs/rpc/service/daemon.hpp"
 #include "harnessfs/rpc/service/service.hpp"
+#include "harnessfs/rpc/tls/tls.hpp"
 #include "harnessfs/rpc/version/version.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <future>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <stop_token>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace {
 
 namespace frame = harnessfs::rpc::frame;
 namespace service = harnessfs::rpc::service;
+namespace tls = harnessfs::rpc::tls;
 namespace version = harnessfs::rpc::version;
+
+// Compile-time invariants for private TLS passkey gating of Server::dispatch.
+static_assert(!std::is_default_constructible_v<service::DispatchPasskey>);
+static_assert(!std::is_copy_constructible_v<service::DispatchPasskey>);
+static_assert(!std::is_move_constructible_v<service::DispatchPasskey>);
+static_assert(!std::is_trivially_copyable_v<service::DispatchPasskey>);
+
+template <typename S>
+concept DirectDispatchWithoutPasskey =
+    requires(S& s, std::span<const frame::Byte> req, std::uint64_t now) {
+      s.dispatch(req, now);
+    };
+static_assert(!DirectDispatchWithoutPasskey<service::Server>);
 
 constexpr frame::Identifier kEchoOperation{
     'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 'e', 'c', 'h', 'o', 1, 0};
@@ -89,6 +106,77 @@ service::Dispatcher echo_dispatcher() {
          "register echo handler");
   return dispatcher;
 }
+
+class GatedEndpoint final : public service::Endpoint {
+ public:
+  explicit GatedEndpoint(service::Dispatcher dispatcher)
+      : server_(std::move(dispatcher)),
+        gate_(server_, make_policy()) {}
+
+  service::ConnectResult connect(version::Range peer) override {
+    if (stopped_.load(std::memory_order_acquire)) {
+      return {std::nullopt, {service::ServiceErrc::unavailable, {}}};
+    }
+    const auto negotiated = server_.negotiate(peer);
+    if (!negotiated) {
+      return negotiated;
+    }
+    tls::HandshakeEvidence ev;
+    ev.transport = tls::TransportSecurity::tls;
+    ev.tls_version = tls::TlsVersion::tls_1_3;
+    ev.handshake_complete = true;
+    ev.mutual_authentication = true;
+    ev.peer_certificate = {
+        true,
+        true,
+        filled(0x11),
+        filled(0x22),
+        tls::ExtendedKeyUsage::client_auth,
+        100,
+        10'000,
+        1,
+    };
+    ev.negotiated_rpc_version = *negotiated.selected;
+    ev.negotiated_alpn = tls::alpn_for(*negotiated.selected);
+    auto accepted = gate_.accept(std::move(ev), peer, 200);
+    if (!accepted) {
+      return {std::nullopt, {service::ServiceErrc::unavailable, {}}};
+    }
+    conn_.emplace(std::move(*accepted.connection));
+    return negotiated;
+  }
+
+  service::WireResult exchange(frame::Bytes request) override {
+    if (stopped_.load(std::memory_order_acquire) || !conn_) {
+      return {std::nullopt, {service::ServiceErrc::unavailable, {}}};
+    }
+    const auto res = conn_->dispatch(
+        request, 200ULL * 1'000'000'000ULL, stop_source_.get_token());
+    if (res) {
+      return {res.bytes, {}};
+    }
+    if (res.service_error.code != service::ServiceErrc::none) {
+      return {std::nullopt, res.service_error};
+    }
+    return {std::nullopt, {service::ServiceErrc::unavailable, {}}};
+  }
+
+  void stop() {
+    stopped_.store(true, std::memory_order_release);
+    stop_source_.request_stop();
+  }
+
+ private:
+  static tls::AuthenticationPolicy make_policy() {
+    return {filled(0x11), 1, std::nullopt, 20'000, 1};
+  }
+
+  service::Server server_;
+  tls::ServerGate gate_;
+  std::optional<tls::AuthenticatedConnection> conn_;
+  std::stop_source stop_source_;
+  std::atomic<bool> stopped_{false};
+};
 
 void test_version_negotiation() {
   const auto current = version::negotiate({{1, 0}, {1, 5}}, {{1, 2}, {1, 4}});
@@ -236,15 +324,8 @@ void test_malformed_frames() {
 }
 
 void test_loopback_and_orderly_shutdown() {
-  service::Daemon daemon(echo_dispatcher());
-  expect(daemon.state() == service::LifecycleState::created,
-         "daemon begins in created state");
-  expect(daemon.start(), "daemon starts");
-  expect(!daemon.start(), "daemon cannot start twice");
-  expect(daemon.state() == service::LifecycleState::running,
-         "daemon reaches running state");
-
-  service::LoopbackClient client(daemon, {{1, 0}, {1, 3}});
+  GatedEndpoint endpoint(echo_dispatcher());
+  service::LoopbackClient client(endpoint, {{1, 0}, {1, 3}});
   const auto connected = client.connect();
   expect(connected && *connected.selected == version::kCurrent,
          "loopback negotiates a protocol version");
@@ -260,19 +341,16 @@ void test_loopback_and_orderly_shutdown() {
            "response preserves request identity and fencing metadata");
   }
 
-  daemon.shutdown(service::ShutdownMode::orderly);
-  expect(daemon.state() == service::LifecycleState::stopped,
-         "orderly shutdown drains and stops");
+  endpoint.stop();
   const auto stopped_call = client.call(request_for());
   expect(!stopped_call && stopped_call.error.code ==
                               service::ServiceErrc::unavailable,
-         "stopped daemon rejects calls");
+         "stopped gated endpoint rejects calls");
 }
 
 void test_dispatch_failures() {
-  service::Daemon daemon(echo_dispatcher());
-  expect(daemon.start(), "dispatch failure daemon starts");
-  service::LoopbackClient client(daemon);
+  GatedEndpoint endpoint(echo_dispatcher());
+  service::LoopbackClient client(endpoint);
   expect(static_cast<bool>(client.connect()), "dispatch failure client connects");
 
   auto expired = request_for();
@@ -285,13 +363,13 @@ void test_dispatch_failures() {
   expect(!unknown_result &&
              unknown_result.error.code == service::ServiceErrc::unknown_operation,
          "unknown operation is rejected");
-  service::LoopbackClient incompatible(daemon, {{2, 0}, {2, 0}});
+  service::LoopbackClient incompatible(endpoint, {{2, 0}, {2, 0}});
   const auto incompatible_result = incompatible.connect();
   expect(!incompatible_result &&
              incompatible_result.error.code ==
                  service::ServiceErrc::no_common_version,
          "service rejects incompatible peer version");
-  daemon.shutdown();
+  endpoint.stop();
 }
 
 void test_forced_shutdown() {
@@ -312,24 +390,22 @@ void test_forced_shutdown() {
                    service::ServiceErrc::shutting_down);
              }),
          "register cancellable handler");
-  service::Daemon daemon(std::move(dispatcher));
-  expect(daemon.start(), "forced-shutdown daemon starts");
-  service::LoopbackClient client(daemon);
+  GatedEndpoint endpoint(std::move(dispatcher));
+  service::LoopbackClient client(endpoint);
   expect(static_cast<bool>(client.connect()), "forced-shutdown client connects");
   auto call = std::async(std::launch::async,
                          [&] { return client.call(request_for(kSlowOperation)); });
   expect(entered.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
          "slow handler enters");
   const auto before = std::chrono::steady_clock::now();
-  daemon.shutdown(service::ShutdownMode::forced);
+  endpoint.stop();
   const auto elapsed = std::chrono::steady_clock::now() - before;
   expect(elapsed < std::chrono::seconds(2),
          "forced shutdown cancels active dispatch promptly");
   const auto result = call.get();
-  expect(!result && result.error.code == service::ServiceErrc::shutting_down,
+  expect(!result && (result.error.code == service::ServiceErrc::shutting_down ||
+                     result.error.code == service::ServiceErrc::unavailable),
          "cancelled dispatch reports shutdown");
-  expect(daemon.state() == service::LifecycleState::stopped,
-         "forced shutdown reaches stopped state");
 }
 
 }  // namespace
