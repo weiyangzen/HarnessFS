@@ -1,12 +1,12 @@
 #pragma once
 
-#include <harnessfs/codec/codec.hpp>
-#include <harnessfs/format/formats.hpp>
-#include <harnessfs/placement/planner.hpp>
+#include <harnessfs/format/v2.hpp>
+#include <harnessfs/platform/ports/ports.hpp>
 
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,9 +18,12 @@ namespace harnessfs::distributed::cold {
 
 using Byte = format::Byte;
 using Bytes = format::Bytes;
+using CodecFamily = platform::ports::CodecFamily;
 using Digest256 = format::Digest256;
 using DurableReceipt = format::DurableReceipt;
+using DurableReceiptV2 = format::DurableReceiptV2;
 using PlacementMap = format::PlacementMap;
+using Policy = platform::ports::PlacementPolicy;
 using Uuid = format::Uuid;
 
 enum class GeometryId : std::uint8_t {
@@ -31,7 +34,7 @@ enum class GeometryId : std::uint8_t {
 
 struct Geometry {
   GeometryId id{GeometryId::cold_2_1};
-  codec::MatrixId matrix_id{codec::MatrixId::xor_2_1_v1};
+  CodecFamily family{CodecFamily::xor_p};
   std::uint8_t k{2};
   std::uint8_t m{1};
 
@@ -46,16 +49,20 @@ struct Geometry {
       std::size_t eligible_distinct_nodes) const noexcept {
     return eligible_distinct_nodes >= width();
   }
+  [[nodiscard]] platform::ports::CodecGeometry to_codec_geometry()
+      const noexcept {
+    return {family, k, m, {}, {}};
+  }
 
   friend constexpr bool operator==(const Geometry&, const Geometry&) = default;
 };
 
-inline constexpr Geometry kCold2Plus1{GeometryId::cold_2_1,
-                                      codec::MatrixId::xor_2_1_v1, 2, 1};
-inline constexpr Geometry kCold3Plus1{GeometryId::cold_3_1,
-                                      codec::MatrixId::xor_3_1_v1, 3, 1};
+inline constexpr Geometry kCold2Plus1{GeometryId::cold_2_1, CodecFamily::xor_p,
+                                      2, 1};
+inline constexpr Geometry kCold3Plus1{GeometryId::cold_3_1, CodecFamily::xor_p,
+                                      3, 1};
 inline constexpr Geometry kCold2Plus2{GeometryId::cold_2_2,
-                                      codec::MatrixId::pq_2_2_v1, 2, 2};
+                                      CodecFamily::reed_solomon_pq, 2, 2};
 
 enum class ColdErrc : std::uint8_t {
   none = 0,
@@ -81,6 +88,11 @@ enum class ColdErrc : std::uint8_t {
   reconstruction_failed,
   checksum_mismatch,
   counter_exhausted,
+  unsupported_feature,
+  unauthenticated_placement,
+  repair_reserve_protected,
+  unreferenced_object,
+  invalid_transition,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(ColdErrc error) noexcept {
@@ -111,6 +123,13 @@ enum class ColdErrc : std::uint8_t {
     case ColdErrc::reconstruction_failed: return "reconstruction_failed";
     case ColdErrc::checksum_mismatch: return "checksum_mismatch";
     case ColdErrc::counter_exhausted: return "counter_exhausted";
+    case ColdErrc::unsupported_feature: return "unsupported_feature";
+    case ColdErrc::unauthenticated_placement:
+      return "unauthenticated_placement";
+    case ColdErrc::repair_reserve_protected:
+      return "repair_reserve_protected";
+    case ColdErrc::unreferenced_object: return "unreferenced_object";
+    case ColdErrc::invalid_transition: return "invalid_transition";
   }
   return "unknown";
 }
@@ -190,13 +209,34 @@ struct Status {
 // three-node raid6 use HOT replication, while two-node raid6 is unavailable;
 // all three therefore fail explicitly instead of fabricating degenerate EC.
 [[nodiscard]] Result<Geometry> community_geometry(
-    placement::Policy policy, std::size_t storage_nodes);
+    Policy policy, std::size_t storage_nodes);
+
+struct ColdPorts {
+  platform::ports::ErasureCodecPort* codec{nullptr};
+  platform::ports::PlacementResolverPort* placement{nullptr};
+  platform::ports::CapabilityAuthPort* auth{nullptr};
+  platform::ports::MetricsAndBudgetPort* metrics_budget{nullptr};
+  platform::ports::StorageTargetPort* storage{nullptr};
+  platform::ports::RpcTransportPort* rpc{nullptr};
+  platform::ports::ManifestReader* manifest{nullptr};
+  std::function<platform::ports::StorageTargetPort*(const ShardTarget&)>
+      target_resolver{};
+};
 
 struct ColdConfig {
-  placement::Policy policy{placement::Policy::raid6};
+  Policy policy{Policy::raid5};
   PlacementMap placement;
   std::size_t maximum_staged_records{65'536};
   std::size_t maximum_published_records{4'000'000};
+  ColdPorts ports{};
+  std::optional<platform::ports::Ed25519PublicKey>
+      placement_signer_public_key{};
+  bool require_signed_placement{true};
+  bool require_authenticated_receipts{true};
+  bool require_manifest_reference{false};
+  std::uint64_t supported_format_features{format::kCommunityV2FullMask};
+  std::uint64_t committed_format_features{format::kCommunityV2FullMask};
+  Uuid local_node_uuid{};
 };
 
 struct ColdLayout {
@@ -214,6 +254,8 @@ struct StageRequest {
   RecordKey key;
   std::uint32_t pg_index{};
   Bytes payload;
+  platform::ports::QuotaChargeClass charge_class{
+      platform::ports::QuotaChargeClass::foreground};
 
   friend bool operator==(const StageRequest&, const StageRequest&) = default;
 };
@@ -222,7 +264,7 @@ struct PreparedShard {
   ShardTarget target;
   Bytes payload;
   Digest256 payload_blake3{};
-  std::optional<DurableReceipt> receipt;
+  std::optional<DurableReceiptV2> receipt;
 
   friend bool operator==(const PreparedShard&, const PreparedShard&) = default;
 };
@@ -276,7 +318,7 @@ struct PublishedRecord {
 // payload length, and digest must all bind to the published record before the
 // candidate is counted toward k.
 struct ReadShard {
-  DurableReceipt receipt;
+  DurableReceiptV2 receipt;
   Bytes payload;
 
   friend bool operator==(const ReadShard&, const ReadShard&) = default;
@@ -307,9 +349,12 @@ class ColdRecordStore {
   [[nodiscard]] Result<PreparedRecord> stage_on(
       StageRequest request, std::span<const ShardTarget> targets);
   [[nodiscard]] Result<bool> record_receipt(
-      std::uint64_t stage, const DurableReceipt& receipt);
+      std::uint64_t stage, const DurableReceiptV2& receipt);
   [[nodiscard]] Result<bool> record_receipt(
       std::uint64_t stage, std::span<const Byte> encoded_receipt);
+  [[nodiscard]] Result<bool> record_sealed(
+      std::uint64_t stage, const platform::ports::SealedShardInfo& sealed);
+  [[nodiscard]] Result<bool> seal_with_targets(std::uint64_t stage);
   [[nodiscard]] Result<PublishedRecord> publish(
       std::uint64_t stage, std::uint64_t expected_layout_epoch);
   [[nodiscard]] Result<PreparedRecord> discard(std::uint64_t stage);

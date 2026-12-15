@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME distributed_cold
     TYPE STATIC_LIBRARY
     SOURCES cold.cc
-    MODULE_DEPENDENCIES codec format manifest placement
+    MODULE_DEPENDENCIES format crypto platform_ports
   )
   target_include_directories(
     hfs_distributed_cold

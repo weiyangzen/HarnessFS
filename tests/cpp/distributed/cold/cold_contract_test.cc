@@ -1,316 +1,180 @@
 #include <harnessfs/distributed/cold/cold.hpp>
-
-#include <algorithm>
-#include <array>
-#include <cstdint>
-#include <iostream>
-#include <optional>
-#include <set>
-#include <string>
-#include <string_view>
+#include <harnessfs/distributed/hot/hot.hpp>
+#include <harnessfs/codec/erasure_codec_port.hpp>
+#include "../test_helpers.hpp"
+#include <thread>
 #include <vector>
 
 namespace {
-
 namespace cold = harnessfs::distributed::cold;
+namespace hot = harnessfs::distributed::hot;
 namespace format = harnessfs::format;
-namespace placement = harnessfs::placement;
+namespace ports = harnessfs::platform::ports;
+namespace crypto = harnessfs::platform::crypto;
+using namespace hfs_dist_test;
 
-int failures = 0;
+cold::DurableReceiptV2 receipt_for(const cold::PlacementMap& map, const cold::PreparedRecord& prep, std::size_t shard, const crypto::Ed25519KeyPair& kp) {
+  cold::DurableReceiptV2 r{{2, 0}, map.cluster_uuid, prep.key.object_id, prep.key.data_generation, prep.key.extent_index, prep.layout.layout_epoch,
+      prep.shards[shard].target.storage_node_uuid, prep.shards[shard].target.device_uuid, static_cast<std::uint8_t>(shard),
+      prep.layout.geometry.k, prep.layout.geometry.m, static_cast<std::uint32_t>(prep.shards[shard].payload.size()), prep.shards[shard].payload_blake3, 100 + shard, 1, {}};
+  return format::sign_receipt_v2(std::move(r), kp.seed.view()).value();
+}
 
-void check(bool condition, std::string_view expression, int line) {
-  if (!condition) {
-    std::cerr << "line " << line << ": check failed: " << expression << '\n';
-    ++failures;
+void default_raid5_placement_sig_and_features_enforced() {
+  const auto map_kp = make_kp(0x11), rcpt_kp = make_kp(0x22);
+  harnessfs::codec::IsaLErasureCodec codec; harnessfs::placement::PlacementResolver resolver;
+  harnessfs::capability::authorization::CapabilityAuthService auth;
+  CHECK(auth.register_key_role({crypto::blake3_256(rcpt_kp.public_key), ports::KeyRole::node_receipt, 1, rcpt_kp.public_key, {uuid(1), {}, {}, 0}}).ok());
+  CHECK(cold::community_geometry(cold::Policy::unspecified, 4).value() == cold::kCold3Plus1);
+  CHECK(cold::community_geometry(cold::Policy::raid5, 3).value() == cold::kCold2Plus1);
+  CHECK(cold::community_geometry(cold::Policy::raid6, 4).value() == cold::kCold2Plus2);
+  CHECK(cold::community_geometry(cold::Policy::raid5, 2).error().code == cold::ColdErrc::cold_geometry_unavailable);
+  cold::ColdConfig cfg; cfg.placement = signed_map(4, map_kp); cfg.ports.codec = &codec; cfg.ports.placement = &resolver;
+  cfg.ports.auth = &auth; cfg.placement_signer_public_key = map_kp.public_key;
+  auto store = cold::ColdRecordStore::create(cfg); CHECK(store && store.value().geometry() == cold::kCold3Plus1);
+  auto tampered = cfg; tampered.placement.signature[0] ^= 0xffU;
+  CHECK(cold::ColdRecordStore::create(tampered).error().code == cold::ColdErrc::unauthenticated_placement);
+  auto retired = cfg; retired.placement = signed_map(4, map_kp, 7, format::kCommunityV2FullMask | 0x0040ULL);
+  CHECK(cold::ColdRecordStore::create(retired).error().code == cold::ColdErrc::unsupported_feature);
+}
+
+void auth_receipt_v2_disk_targets_transition_and_1gib_extent() {
+  TempDir tmp("hfs-cold"); const auto map_kp = make_kp(0x11), rcpt_kp = make_kp(0x22), wrong_kp = make_kp(0x33);
+  harnessfs::codec::IsaLErasureCodec codec; harnessfs::placement::PlacementResolver resolver;
+  harnessfs::capability::authorization::CapabilityAuthService auth;
+  ports::ScopedKeyDescriptor rcpt_desc{crypto::blake3_256(rcpt_kp.public_key), ports::KeyRole::node_receipt, 1, rcpt_kp.public_key, {uuid(1), {}, {}, 0}};
+  CHECK(auth.configure_local_receipt_signer(rcpt_desc, crypto::FixedSecret<32>::from_array(rcpt_kp.seed.view())).ok());
+  CHECK(auth.register_key_role({crypto::blake3_256(wrong_kp.public_key), ports::KeyRole::capability_issuer, 1, wrong_kp.public_key, {uuid(1), {}, {}, 0}}).ok());
+
+  std::vector<std::unique_ptr<harnessfs::store::target::LocalStorageTarget>> targets;
+  std::map<cold::ShardTarget, ports::StorageTargetPort*> tgt_map;
+  auto m4 = signed_map(4, map_kp, 10);
+  for (std::size_t i = 0; i != 4; ++i) {
+    targets.push_back(open_target(tmp.p, i, rcpt_kp, &auth));
+    tgt_map.emplace(cold::ShardTarget{m4.entries[i].node_uuid, m4.entries[i].device_uuid}, targets.back().get());
   }
-}
+  TestManifest manifest; cold::ColdConfig cfg;
+  cfg.placement = m4; cfg.ports.codec = &codec; cfg.ports.placement = &resolver; cfg.ports.auth = &auth;
+  cfg.ports.manifest = &manifest; cfg.require_manifest_reference = true; cfg.placement_signer_public_key = map_kp.public_key;
+  cfg.ports.target_resolver = [&](const cold::ShardTarget& t) { auto it = tgt_map.find(t); return it == tgt_map.end() ? nullptr : it->second; };
+  auto store = cold::ColdRecordStore::create(cfg).value(); CHECK(store.geometry() == cold::kCold3Plus1);
 
-#define CHECK(expression) \
-  check(static_cast<bool>(expression), #expression, __LINE__)
+  const cold::RecordKey rec_a{digest(0x41), 1, 0};
+  auto st_a = store.stage({rec_a, 3, bytes("alpha-3plus1-payload")}).value();
+  format::DurableReceipt v1{{1, 0}, m4.cluster_uuid, rec_a.object_id, 1, 0, m4.placement_epoch, st_a.shards[0].target.storage_node_uuid,
+      st_a.shards[0].target.device_uuid, 0, 3, 1, static_cast<std::uint32_t>(st_a.shards[0].payload.size()), st_a.shards[0].payload_blake3, 1};
+  CHECK(store.record_receipt(st_a.stage, format::encode_receipt(v1).value()).error().code == cold::ColdErrc::invalid_receipt);
+  CHECK(store.record_receipt(st_a.stage, receipt_for(m4, st_a, 0, wrong_kp)).error().code == cold::ColdErrc::invalid_receipt);
+  CHECK(store.seal_with_targets(st_a.stage));
+  CHECK(store.publish(st_a.stage, m4.placement_epoch).error().code == cold::ColdErrc::unreferenced_object);
+  manifest.referenced = true; CHECK(store.publish(st_a.stage, m4.placement_epoch) && store.read(rec_a).value() == bytes("alpha-3plus1-payload"));
 
-cold::Uuid uuid(std::uint8_t value) {
-  cold::Uuid result{};
-  result.back() = value;
-  return result;
-}
+  auto m3 = signed_map(3, map_kp, 11); CHECK(store.install_placement(m3) && store.geometry() == cold::kCold2Plus1);
+  const std::array<std::uint8_t, 1> drop_one{1};
+  CHECK(store.read(rec_a, drop_one).value() == bytes("alpha-3plus1-payload"));
 
-cold::Digest256 digest(std::uint8_t value) {
-  cold::Digest256 result{};
-  result.fill(value);
-  return result;
-}
+  const cold::RecordKey rec_1gib{digest(0x42), 1, 256};
+  auto st_b = store.stage({rec_1gib, 5, bytes("extent-at-1gib")}).value();
+  CHECK(st_b.shards.size() == 3 && store.seal_with_targets(st_b.stage) && store.publish(st_b.stage, m3.placement_epoch));
+  CHECK(store.read(rec_1gib).value() == bytes("extent-at-1gib"));
 
-cold::Bytes bytes(std::string_view value) {
-  return {value.begin(), value.end()};
-}
+  auto m4_back = signed_map(4, map_kp, 12);
+  CHECK(store.install_placement(m4_back) && store.geometry() == cold::kCold3Plus1 && store.read(rec_1gib).value() == bytes("extent-at-1gib"));
 
-cold::PlacementMap placement_map(std::size_t nodes, std::uint64_t epoch = 7,
-                                 std::size_t devices_per_node = 1) {
-  cold::PlacementMap map;
-  map.cluster_uuid = uuid(1);
-  map.placement_epoch = epoch;
-  map.committed_raft_index = epoch * 10;
-  map.signer_uuid = uuid(2);
-  map.signature.fill(0x5a);
-  for (std::size_t node = 0; node != nodes; ++node) {
-    for (std::size_t device = 0; device != devices_per_node; ++device) {
-      format::PlacementEntry entry;
-      entry.node_uuid = uuid(static_cast<std::uint8_t>(10 + node));
-      entry.device_uuid = uuid(
-          static_cast<std::uint8_t>(40 + node * devices_per_node + device));
-      entry.failure_domain_uuid =
-          uuid(static_cast<std::uint8_t>(80 + node));
-      entry.capacity_bytes = 1'000'000;
-      entry.available_bytes = 900'000;
-      entry.weight = 1;
-      entry.state = format::PlacementState::eligible;
-      map.entries.push_back(entry);
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 4; ++t) threads.emplace_back([&, t]() {
+    for (int k = 0; k < 3; ++k) {
+      const cold::RecordKey rk{digest(static_cast<std::uint8_t>(0xa0 + t)), static_cast<std::uint64_t>(k + 1), 0};
+      auto st = store.stage({rk, static_cast<std::uint32_t>(t + k), bytes("tsan-cold")});
+      CHECK(st && store.seal_with_targets(st.value().stage) && store.publish(st.value().stage, m4_back.placement_epoch) && store.read(rk).value() == bytes("tsan-cold"));
     }
+  });
+  for (auto& th : threads) th.join();
+
+  cold::ColdConfig r6_cfg = cfg; r6_cfg.policy = cold::Policy::raid6; r6_cfg.ports.target_resolver = {};
+  CHECK(cold::ColdRecordStore::create(r6_cfg).value().install_placement(m3).error.code == cold::ColdErrc::cold_geometry_unavailable);
+
+  // Shared LocalStorageTarget concurrency across HotRecordStore + ColdRecordStore (TSan)
+  hot::HotConfig hcfg; hcfg.placement = m4_back; hcfg.ports.placement = &resolver; hcfg.ports.auth = &auth; hcfg.placement_signer_public_key = map_kp.public_key;
+  hcfg.ports.target_resolver = [&](const hot::ReplicaTarget& t) { auto it = tgt_map.find({t.storage_node_uuid, t.device_uuid}); return it == tgt_map.end() ? nullptr : it->second; };
+  auto hstore = hot::HotRecordStore::create(hcfg).value();
+  std::vector<std::thread> shared_th;
+  for (int t = 0; t < 2; ++t) {
+    shared_th.emplace_back([&, t]() {
+      for (int k = 0; k < 3; ++k) {
+        const cold::RecordKey rk{digest(static_cast<std::uint8_t>(0xc0 + t)), static_cast<std::uint64_t>(k + 1), 0};
+        auto st = store.stage({rk, static_cast<std::uint32_t>(t + k), bytes("shared-cold")});
+        CHECK(st && store.seal_with_targets(st.value().stage) && store.publish(st.value().stage, m4_back.placement_epoch) && store.read(rk).value() == bytes("shared-cold"));
+      }
+    });
+    shared_th.emplace_back([&, t]() {
+      for (int k = 0; k < 3; ++k) {
+        const hot::RecordKey rk{digest(static_cast<std::uint8_t>(0xd0 + t)), static_cast<std::uint64_t>(k + 1), 0};
+        auto st = hstore.stage({rk, static_cast<std::uint32_t>(t + k), bytes("shared-hot")});
+        CHECK(st && hstore.seal_with_targets(st.value().stage) && hstore.publish(st.value().stage, m4_back.placement_epoch) && hstore.read(rk).value() == bytes("shared-hot"));
+      }
+    });
   }
-  return map;
+  for (auto& th : shared_th) th.join();
+
+  corrupt_segs(tmp.p, 4);
+  const std::array<std::uint8_t, 1> unavail3{3};
+  CHECK(store.read(rec_a, unavail3).error().code == cold::ColdErrc::checksum_mismatch &&
+        store.read(rec_a).error().code == cold::ColdErrc::checksum_mismatch);
 }
 
-cold::RecordKey key(std::uint8_t identity, std::uint64_t generation = 1) {
-  return {digest(identity), generation, 0};
+void repair_reserve_atomic_hold_commit_and_rollback() {
+  const auto map_kp = make_kp(0x11), rcpt_kp = make_kp(0x22);
+  harnessfs::codec::IsaLErasureCodec codec; harnessfs::capability::authorization::CapabilityAuthService auth;
+  CHECK(auth.register_key_role({crypto::blake3_256(rcpt_kp.public_key), ports::KeyRole::node_receipt, 1, rcpt_kp.public_key, {uuid(1), {}, {}, 0}}).ok());
+  TestQuotaPort quota; quota.total = 250; quota.reserve = 200;
+  harnessfs::metrics::MetricsAndBudgetAdapter metrics({}, 64ULL * 1024ULL * 1024ULL, {}, &quota);
+  auto m3 = signed_map(3, map_kp, 20); cold::ColdConfig cfg;
+  cfg.placement = m3; cfg.ports.codec = &codec; cfg.ports.auth = &auth; cfg.ports.metrics_budget = &metrics; cfg.placement_signer_public_key = map_kp.public_key;
+  auto store = cold::ColdRecordStore::create(cfg).value();
+  quota.committed[m3.entries[1].device_uuid] = 40;
+  CHECK(store.stage({{digest(0x51), 1, 0}, 0, std::vector<cold::Byte>(40, 0x11)}).error().code == cold::ColdErrc::repair_reserve_protected && quota.holds.empty());
+  auto repair_stage = store.stage({{digest(0x52), 1, 0}, 0, std::vector<cold::Byte>(40, 0x22), ports::QuotaChargeClass::urgent_repair});
+  CHECK(repair_stage && quota.holds.size() == 3 && store.discard(repair_stage.value().stage) && quota.holds.empty());
+  quota.committed.clear();
+  auto part_stage = store.stage({{digest(0x54), 1, 0}, 0, bytes("partial-commit")}).value();
+  for (std::size_t s = 0; s != 3; ++s) CHECK(store.record_receipt(part_stage.stage, receipt_for(m3, part_stage, s, rcpt_kp)));
+  quota.fail_commit_after = 1;
+  CHECK(!store.publish(part_stage.stage, m3.placement_epoch) && quota.holds.empty() && quota.committed[m3.entries[0].device_uuid] == 0);
+  quota.fail_commit_after = -1;
+  CHECK(store.publish(part_stage.stage, m3.placement_epoch) && quota.holds.empty() && quota.committed[m3.entries[0].device_uuid] > 0);
+  const auto comm_after = quota.committed[m3.entries[0].device_uuid];
+
+  TempDir tmp("hfs-cold-q"); harnessfs::placement::PlacementResolver resolver;
+  ports::ScopedKeyDescriptor rdesc{crypto::blake3_256(rcpt_kp.public_key), ports::KeyRole::node_receipt, 1, rcpt_kp.public_key, {uuid(1), {}, {}, 0}};
+  CHECK(auth.configure_local_receipt_signer(rdesc, crypto::FixedSecret<32>::from_array(rcpt_kp.seed.view())).ok());
+  std::vector<std::unique_ptr<harnessfs::store::target::LocalStorageTarget>> tgts; std::map<cold::ShardTarget, ports::StorageTargetPort*> tmap;
+  for (std::size_t i = 0; i != 3; ++i) { tgts.push_back(open_target(tmp.p, i, rcpt_kp, &auth)); tmap.emplace(cold::ShardTarget{m3.entries[i].node_uuid, m3.entries[i].device_uuid}, tgts.back().get()); }
+  FaultPublishTarget fault_t1(tgts[1].get()); tmap[{m3.entries[1].node_uuid, m3.entries[1].device_uuid}] = &fault_t1;
+  cfg.ports.placement = &resolver; cfg.ports.target_resolver = [&](const cold::ShardTarget& t) { auto it = tmap.find(t); return it == tmap.end() ? nullptr : it->second; };
+  auto tstore = cold::ColdRecordStore::create(cfg).value();
+  const cold::RecordKey rkey{digest(0x55), 1, 0}; auto s1 = tstore.stage({rkey, 0, bytes("retry-quota")}).value();
+  CHECK(tstore.seal_with_targets(s1.stage)); quota.fail_commit_after = 1;
+  CHECK(!tstore.publish(s1.stage, m3.placement_epoch) && quota.committed[m3.entries[0].device_uuid] == comm_after && !tgts[0]->lookup_locator({rkey.object_id, rkey.data_generation, rkey.extent_index, 0}).has_value());
+  quota.fail_commit_after = -1;
+  CHECK(tstore.publish(s1.stage, m3.placement_epoch) && quota.committed[m3.entries[0].device_uuid] == comm_after + s1.shards[0].payload.size());
+  const auto comm_r = quota.committed[m3.entries[0].device_uuid]; const std::size_t segs_before = tgts[0]->store().size();
+  auto s2 = tstore.stage({{digest(0x56), 1, 0}, 0, bytes("discard-sealed")}).value();
+  CHECK(tstore.seal_with_targets(s2.stage) && tgts[0]->store().size() == segs_before + 1);
+  CHECK(tstore.discard(s2.stage) && tgts[0]->store().size() == segs_before && quota.holds.empty());
+  auto s3 = tstore.stage({{digest(0x57), 1, 0}, 0, bytes("partial-loc")}).value();
+  CHECK(tstore.seal_with_targets(s3.stage)); fault_t1.fail_publish = true;
+  CHECK(!tstore.publish(s3.stage, m3.placement_epoch) && quota.committed[m3.entries[0].device_uuid] == comm_r && !tstore.published(s3.key).has_value());
+  fault_t1.fail_publish = false;
+  CHECK(tstore.publish(s3.stage, m3.placement_epoch) && quota.committed[m3.entries[0].device_uuid] == comm_r + s3.shards[0].payload.size());
 }
-
-cold::StageRequest request(cold::RecordKey record, std::uint32_t pg,
-                           std::string_view payload) {
-  return {record, pg, bytes(payload)};
-}
-
-cold::DurableReceipt receipt_for(const cold::PlacementMap& map,
-                                 const cold::PreparedRecord& prepared,
-                                 std::size_t shard) {
-  cold::DurableReceipt receipt;
-  receipt.cluster_uuid = map.cluster_uuid;
-  receipt.object_id = prepared.key.object_id;
-  receipt.data_generation = prepared.key.data_generation;
-  receipt.extent_index = prepared.key.extent_index;
-  receipt.layout_epoch = prepared.layout.layout_epoch;
-  receipt.storage_node_uuid =
-      prepared.shards[shard].target.storage_node_uuid;
-  receipt.device_uuid = prepared.shards[shard].target.device_uuid;
-  receipt.shard_index = static_cast<std::uint8_t>(shard);
-  receipt.k = prepared.layout.geometry.k;
-  receipt.m = prepared.layout.geometry.m;
-  receipt.payload_length =
-      static_cast<std::uint32_t>(prepared.shards[shard].payload.size());
-  receipt.payload_blake3 = prepared.shards[shard].payload_blake3;
-  receipt.seal_sequence = 100 + shard;
-  return receipt;
-}
-
-void protect(cold::ColdRecordStore& store, const cold::PlacementMap& map,
-             const cold::PreparedRecord& prepared) {
-  for (std::size_t shard = 0; shard != prepared.shards.size(); ++shard) {
-    auto receipt = receipt_for(map, prepared, shard);
-    auto recorded = shard == 0
-                        ? store.record_receipt(
-                              prepared.stage,
-                              format::encode_receipt(receipt).value())
-                        : store.record_receipt(prepared.stage, receipt);
-    CHECK(recorded);
-  }
-}
-
-void frozen_geometry_table_is_exact_and_unavailable_is_explicit() {
-  auto two_one = cold::community_geometry(placement::Policy::raid5, 3);
-  auto three_one = cold::community_geometry(placement::Policy::raid5, 4);
-  auto two_two = cold::community_geometry(placement::Policy::raid6, 4);
-  CHECK(two_one && two_one.value() == cold::kCold2Plus1);
-  CHECK(three_one && three_one.value() == cold::kCold3Plus1);
-  CHECK(two_two && two_two.value() == cold::kCold2Plus2);
-  for (const auto& unavailable : {
-           cold::community_geometry(placement::Policy::raid5, 2),
-           cold::community_geometry(placement::Policy::raid6, 2),
-           cold::community_geometry(placement::Policy::raid6, 3)}) {
-    CHECK(!unavailable);
-    CHECK(unavailable.error().code ==
-          cold::ColdErrc::cold_geometry_unavailable);
-  }
-  CHECK(cold::community_geometry(placement::Policy::raid5, 1).error().code ==
-        cold::ColdErrc::unsupported_topology);
-  CHECK(cold::community_geometry(placement::Policy::raid6, 5).error().code ==
-        cold::ColdErrc::unsupported_topology);
-
-  for (const auto& config : {
-           cold::ColdConfig{placement::Policy::raid5, placement_map(2)},
-           cold::ColdConfig{placement::Policy::raid6, placement_map(2)},
-           cold::ColdConfig{placement::Policy::raid6, placement_map(3)}}) {
-    auto created = cold::ColdRecordStore::create(config);
-    CHECK(!created);
-    CHECK(created.error().code == cold::ColdErrc::cold_geometry_unavailable);
-  }
-}
-
-void every_geometry_requires_exact_placement_and_all_receipts() {
-  struct Case {
-    placement::Policy policy;
-    std::size_t nodes;
-    cold::Geometry expected;
-  };
-  std::uint8_t identity = 10;
-  for (const auto& test :
-       std::array{Case{placement::Policy::raid5, 3, cold::kCold2Plus1},
-                  Case{placement::Policy::raid5, 4, cold::kCold3Plus1},
-                  Case{placement::Policy::raid6, 4, cold::kCold2Plus2}}) {
-    auto map = placement_map(test.nodes);
-    auto created = cold::ColdRecordStore::create({test.policy, map});
-    CHECK(created);
-    if (!created) continue;
-    auto store = std::move(created).value();
-    CHECK(store.geometry() == test.expected);
-    const std::string payload =
-        "nonempty-cold-" + std::to_string(test.expected.k) + "+" +
-        std::to_string(test.expected.m);
-    const auto record = key(identity++);
-    auto staged = store.stage(request(record, 13, payload));
-    CHECK(staged);
-    if (!staged) continue;
-    CHECK(staged.value().layout.geometry == test.expected);
-    CHECK(staged.value().shards.size() == test.expected.width());
-    CHECK(!staged.value().fully_protected());
-    CHECK(!store.read(record));
-    std::set<cold::Uuid> nodes;
-    std::set<cold::Uuid> devices;
-    for (const auto& shard : staged.value().shards) {
-      nodes.insert(shard.target.storage_node_uuid);
-      devices.insert(shard.target.device_uuid);
-      CHECK(!shard.payload.empty());
-    }
-    CHECK(nodes.size() == test.expected.width());
-    CHECK(devices.size() == test.expected.width());
-
-    for (std::size_t shard = 0; shard != test.expected.width(); ++shard) {
-      auto early = store.publish(staged.value().stage, map.placement_epoch);
-      CHECK(!early);
-      CHECK(early.error().code == cold::ColdErrc::incomplete_receipts);
-      CHECK(early.error().actual == shard);
-      CHECK(store.record_receipt(staged.value().stage,
-                                 receipt_for(map, staged.value(), shard)));
-    }
-    auto published = store.publish(staged.value().stage, map.placement_epoch);
-    CHECK(published);
-    CHECK(!store.stage_state(staged.value().stage));
-    CHECK(published.value().readable_with(test.expected.k));
-    CHECK(!published.value().readable_with(test.expected.k - 1));
-    CHECK(published.value().fully_writable_with(test.expected.width()));
-    CHECK(!published.value().fully_writable_with(test.expected.width() - 1));
-    auto read = store.read(record);
-    CHECK(read && read.value() == bytes(payload));
-  }
-}
-
-void under_policy_parity_and_epoch_substitutions_fail_closed() {
-  auto map = placement_map(4, 20);
-  auto created = cold::ColdRecordStore::create(
-      {placement::Policy::raid6, map});
-  CHECK(created);
-  if (!created) return;
-  auto store = std::move(created).value();
-  auto layout = store.layout_for(1, 4);
-  CHECK(layout);
-  if (!layout) return;
-
-  auto narrow_targets = layout.value().targets;
-  narrow_targets.pop_back();
-  auto narrow = store.stage_on(request(key(30), 1, "narrow"), narrow_targets);
-  CHECK(!narrow && narrow.error().code == cold::ColdErrc::under_policy);
-  auto duplicate_targets = layout.value().targets;
-  duplicate_targets.back() = duplicate_targets.front();
-  auto collapsed =
-      store.stage_on(request(key(31), 1, "duplicate"), duplicate_targets);
-  CHECK(!collapsed && collapsed.error().code == cold::ColdErrc::under_policy);
-
-  auto staged = store.stage(request(key(32), 1, "protected"));
-  CHECK(staged);
-  if (!staged) return;
-  auto lowered = receipt_for(map, staged.value(), 0);
-  lowered.m = 1;
-  auto lowered_result = store.record_receipt(staged.value().stage, lowered);
-  CHECK(!lowered_result);
-  CHECK(lowered_result.error().code == cold::ColdErrc::receipt_mismatch);
-  auto stale = receipt_for(map, staged.value(), 0);
-  stale.layout_epoch = 19;
-  auto stale_result = store.record_receipt(staged.value().stage, stale);
-  CHECK(!stale_result);
-  CHECK(stale_result.error().code == cold::ColdErrc::stale_layout_epoch);
-  CHECK(!store.publish(staged.value().stage, 19));
-
-  protect(store, map, staged.value());
-  auto advanced = map;
-  advanced.placement_epoch = 21;
-  advanced.committed_raft_index = 210;
-  CHECK(store.install_placement(advanced));
-  auto fenced = store.publish(staged.value().stage, 21);
-  CHECK(!fenced &&
-        fenced.error().code == cold::ColdErrc::stale_layout_epoch);
-  CHECK(!store.read(staged.value().key));
-  CHECK(store.discard(staged.value().stage));
-
-  advanced.entries.back().state = format::PlacementState::unavailable;
-  auto next = advanced;
-  next.placement_epoch = 22;
-  next.committed_raft_index = 220;
-  CHECK(store.install_placement(next));
-  auto under_policy = store.stage(request(key(33), 1, "blocked"));
-  CHECK(!under_policy);
-  CHECK(under_policy.error().code == cold::ColdErrc::under_policy);
-  CHECK(under_policy.error().expected == 4 && under_policy.error().actual == 3);
-}
-
-void only_verified_shards_reach_reconstruction() {
-  auto map = placement_map(4);
-  auto created = cold::ColdRecordStore::create(
-      {placement::Policy::raid6, map});
-  CHECK(created);
-  if (!created) return;
-  auto store = std::move(created).value();
-  auto staged = store.stage(request(key(40), 0, "verified-read-payload"));
-  CHECK(staged);
-  if (!staged) return;
-  protect(store, map, staged.value());
-  CHECK(store.publish(staged.value().stage, map.placement_epoch));
-
-  std::vector<std::optional<cold::ReadShard>> candidates;
-  for (std::size_t index = 0; index != staged.value().shards.size(); ++index) {
-    candidates.emplace_back(cold::ReadShard{
-        receipt_for(map, staged.value(), index),
-        staged.value().shards[index].payload});
-  }
-  candidates[0]->payload[0] ^= 0xffU;
-  auto one_corrupt = store.read_from(staged.value().key, candidates);
-  CHECK(one_corrupt && one_corrupt.value() == bytes("verified-read-payload"));
-  candidates[1]->receipt.layout_epoch = map.placement_epoch - 1;
-  auto two_corrupt = store.read_from(staged.value().key, candidates);
-  // Two valid shards remain in 2+2, so this is still readable.
-  CHECK(two_corrupt &&
-        two_corrupt.value() == bytes("verified-read-payload"));
-
-  candidates[2]->receipt.m = 1;
-  auto three_corrupt = store.read_from(staged.value().key, candidates);
-  CHECK(!three_corrupt);
-  CHECK(three_corrupt.error().code ==
-        cold::ColdErrc::insufficient_verified_shards);
-  CHECK(three_corrupt.error().expected == 2 && three_corrupt.error().actual == 1);
-  candidates.pop_back();
-  auto wrong_width = store.read_from(staged.value().key, candidates);
-  CHECK(!wrong_width &&
-        wrong_width.error().code == cold::ColdErrc::shard_count_mismatch);
-}
-
 }  // namespace
 
 int main() {
-  frozen_geometry_table_is_exact_and_unavailable_is_explicit();
-  every_geometry_requires_exact_placement_and_all_receipts();
-  under_policy_parity_and_epoch_substitutions_fail_closed();
-  only_verified_shards_reach_reconstruction();
-  if (failures != 0) {
-    std::cerr << failures << " COLD record contract checks failed\n";
-    return 1;
-  }
+  default_raid5_placement_sig_and_features_enforced();
+  auth_receipt_v2_disk_targets_transition_and_1gib_extent();
+  repair_reserve_atomic_hold_commit_and_rollback();
+  if (failures != 0) { std::cerr << failures << " COLD record contract checks failed\n"; return 1; }
   std::cout << "COLD record contract checks passed\n";
   return 0;
 }

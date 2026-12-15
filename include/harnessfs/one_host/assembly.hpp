@@ -1,7 +1,5 @@
 #pragma once
 
-#include <harnessfs/client/core/core.hpp>
-
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -9,6 +7,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+namespace harnessfs::client::core {
+class FileModel;
+}  // namespace harnessfs::client::core
 
 namespace harnessfs::one_host {
 
@@ -72,10 +74,59 @@ struct StoreInfo {
   std::size_t files{};
 };
 
-// The device contains two independently checksummed snapshots.  Publishing a
-// snapshot clears and syncs the inactive header before writing its payload and
-// final header, so a forced restart observes either the prior commit or all of
-// the new commit.  A nonempty malformed slot is corruption, never a fallback.
+struct LegacyProbeResult {
+  bool detected{false};
+  std::uint64_t offset{0};
+
+  friend constexpr bool operator==(const LegacyProbeResult&,
+                                   const LegacyProbeResult&) = default;
+};
+
+struct V01InodeAttrs {
+  std::uint32_t mode{};
+  std::uint32_t uid{};
+  std::uint32_t gid{};
+  std::uint64_t size{};
+  std::int64_t atime_ns{};
+  std::int64_t mtime_ns{};
+  std::int64_t ctime_ns{};
+  std::uint64_t data_generation{1};
+
+  friend constexpr bool operator==(const V01InodeAttrs&,
+                                   const V01InodeAttrs&) = default;
+};
+
+struct V01SetattrDelta {
+  static constexpr std::uint32_t kMode = 1U << 0U;
+  static constexpr std::uint32_t kUid = 1U << 1U;
+  static constexpr std::uint32_t kGid = 1U << 2U;
+  static constexpr std::uint32_t kSize = 1U << 3U;
+  static constexpr std::uint32_t kAtime = 1U << 4U;
+  static constexpr std::uint32_t kMtime = 1U << 5U;
+
+  std::uint32_t fields{};
+  V01InodeAttrs values{};
+};
+
+// Probes {0, 1 MiB, 129 MiB} read-only for legacy v0.1 HFS1HOSTSNAP0001 magic.
+[[nodiscard]] Result<LegacyProbeResult> probe_legacy_v01_format(
+    const std::filesystem::path& device);
+[[nodiscard]] bool v01_lock_ranges_overlap(
+    std::uint64_t left_start, std::uint64_t left_length,
+    std::uint64_t right_start, std::uint64_t right_length) noexcept;
+[[nodiscard]] std::uint64_t v01_statfs_free_inodes(
+    std::size_t file_count,
+    std::uint64_t max_files = 1'000'000ULL) noexcept;
+[[nodiscard]] std::size_t v01_bounded_read_length(
+    std::uint64_t file_size, std::size_t actual_data_size,
+    std::uint64_t offset, std::size_t requested) noexcept;
+[[nodiscard]] Result<V01InodeAttrs> v01_validate_and_apply_setattr(
+    V01InodeAttrs& target, const V01SetattrDelta& delta,
+    std::uint64_t max_size, bool persist_succeeds) noexcept;
+
+// v0.1 write path is retired in v2.0. initialize/promote_serving/open_model
+// probe for HFS1HOSTSNAP0001 and fail closed; inspect() remains read-only for
+// v0.1 -> v2.0 migration.
 [[nodiscard]] Result<bool> initialize(const std::filesystem::path& device,
                                       std::string_view cluster_id);
 [[nodiscard]] Result<bool> promote_serving(

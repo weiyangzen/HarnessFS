@@ -1,11 +1,12 @@
 #pragma once
 
-#include <harnessfs/format/formats.hpp>
-#include <harnessfs/placement/planner.hpp>
+#include <harnessfs/format/v2.hpp>
+#include <harnessfs/platform/ports/ports.hpp>
 
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -19,7 +20,9 @@ using Byte = format::Byte;
 using Bytes = format::Bytes;
 using Digest256 = format::Digest256;
 using DurableReceipt = format::DurableReceipt;
+using DurableReceiptV2 = format::DurableReceiptV2;
 using PlacementMap = format::PlacementMap;
+using Policy = platform::ports::PlacementPolicy;
 using Uuid = format::Uuid;
 
 enum class Protection : std::uint8_t {
@@ -49,6 +52,11 @@ enum class HotErrc : std::uint8_t {
   no_published_record,
   checksum_mismatch,
   counter_exhausted,
+  unsupported_feature,
+  unauthenticated_placement,
+  repair_reserve_protected,
+  unreferenced_object,
+  invalid_transition,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(HotErrc error) noexcept {
@@ -75,6 +83,13 @@ enum class HotErrc : std::uint8_t {
     case HotErrc::no_published_record: return "no_published_record";
     case HotErrc::checksum_mismatch: return "checksum_mismatch";
     case HotErrc::counter_exhausted: return "counter_exhausted";
+    case HotErrc::unsupported_feature: return "unsupported_feature";
+    case HotErrc::unauthenticated_placement:
+      return "unauthenticated_placement";
+    case HotErrc::repair_reserve_protected:
+      return "repair_reserve_protected";
+    case HotErrc::unreferenced_object: return "unreferenced_object";
+    case HotErrc::invalid_transition: return "invalid_transition";
   }
   return "unknown";
 }
@@ -150,11 +165,32 @@ struct Status {
   }
 };
 
+struct HotPorts {
+  platform::ports::PlacementResolverPort* placement{nullptr};
+  platform::ports::CapabilityAuthPort* auth{nullptr};
+  platform::ports::MetricsAndBudgetPort* metrics_budget{nullptr};
+  platform::ports::StorageTargetPort* storage{nullptr};
+  platform::ports::RpcTransportPort* rpc{nullptr};
+  platform::ports::ManifestReader* manifest{nullptr};
+  platform::ports::ErasureCodecPort* codec{nullptr};
+  std::function<platform::ports::StorageTargetPort*(const ReplicaTarget&)>
+      target_resolver{};
+};
+
 struct HotConfig {
-  placement::Policy policy{placement::Policy::raid6};
+  Policy policy{Policy::raid5};
   PlacementMap placement;
   std::size_t maximum_staged_records{65'536};
   std::size_t maximum_published_records{4'000'000};
+  HotPorts ports{};
+  std::optional<platform::ports::Ed25519PublicKey>
+      placement_signer_public_key{};
+  bool require_signed_placement{true};
+  bool require_authenticated_receipts{true};
+  bool require_manifest_reference{false};
+  std::uint64_t supported_format_features{format::kCommunityV2FullMask};
+  std::uint64_t committed_format_features{format::kCommunityV2FullMask};
+  Uuid local_node_uuid{};
 };
 
 struct HotLayout {
@@ -176,6 +212,8 @@ struct StageRequest {
   RecordKey key;
   std::uint32_t pg_index{};
   Bytes payload;
+  platform::ports::QuotaChargeClass charge_class{
+      platform::ports::QuotaChargeClass::foreground};
 
   friend bool operator==(const StageRequest&, const StageRequest&) = default;
 };
@@ -186,13 +224,20 @@ struct PreparedRecord {
   HotLayout layout;
   std::uint32_t payload_length{};
   Digest256 payload_blake3{};
-  std::vector<std::optional<DurableReceipt>> receipts;
+  std::vector<std::optional<DurableReceiptV2>> receipts;
 
   [[nodiscard]] bool fully_protected() const noexcept;
   [[nodiscard]] std::vector<std::uint8_t> missing_replicas() const;
 
   friend bool operator==(const PreparedRecord&, const PreparedRecord&) =
       default;
+};
+
+struct ReadReplica {
+  DurableReceiptV2 receipt;
+  Bytes payload;
+
+  friend bool operator==(const ReadReplica&, const ReadReplica&) = default;
 };
 
 struct PublishedRecord {
@@ -237,9 +282,12 @@ class HotRecordStore {
       StageRequest request, std::span<const ReplicaTarget> targets);
 
   [[nodiscard]] Result<bool> record_receipt(
-      std::uint64_t stage, const DurableReceipt& receipt);
+      std::uint64_t stage, const DurableReceiptV2& receipt);
   [[nodiscard]] Result<bool> record_receipt(
       std::uint64_t stage, std::span<const Byte> encoded_receipt);
+  [[nodiscard]] Result<bool> record_sealed(
+      std::uint64_t stage, const platform::ports::SealedShardInfo& sealed);
+  [[nodiscard]] Result<bool> seal_with_targets(std::uint64_t stage);
 
   [[nodiscard]] Result<PublishedRecord> publish(
       std::uint64_t stage, std::uint64_t expected_layout_epoch);
@@ -250,6 +298,12 @@ class HotRecordStore {
   [[nodiscard]] std::optional<PublishedRecord> published(
       const RecordKey& key) const;
   [[nodiscard]] Result<Bytes> read(const RecordKey& key) const;
+  [[nodiscard]] Result<Bytes> read(
+      const RecordKey& key,
+      std::span<const std::uint8_t> unavailable_replicas) const;
+  [[nodiscard]] Result<Bytes> read_from(
+      const RecordKey& key,
+      std::span<const std::optional<ReadReplica>> candidate_replicas) const;
 
   // Installs only a structurally valid, same-cluster, strictly newer map.
   // Existing published records remain readable; old staged layouts are fenced.
