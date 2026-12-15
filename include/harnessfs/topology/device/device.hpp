@@ -1,6 +1,7 @@
 #pragma once
 
-#include <harnessfs/placement/planner.hpp>
+#include <harnessfs/platform/ports/placement_resolver_port.hpp>
+#include <harnessfs/platform/ports/port_types.hpp>
 
 #include <cstdint>
 #include <string>
@@ -29,7 +30,8 @@ struct Host {
 };
 
 struct CompileRequest {
-  placement::Policy policy{placement::Policy::raid6};
+  platform::ports::PlacementPolicy policy{
+      platform::ports::PlacementPolicy::raid6};
   std::vector<Host> hosts;
 
   friend bool operator==(const CompileRequest&, const CompileRequest&) =
@@ -70,13 +72,13 @@ struct Authority {
   friend bool operator==(const Authority&, const Authority&) = default;
 };
 
-// The report is also the device-accounting certificate. The embedded planner
-// table is retained so a consumer can verify every PG row, rather than trusting
-// aggregate counters that happen to add up.
+// The report is also the device-accounting certificate. The embedded placement
+// specification is retained so a consumer can verify every PG row via
+// PlacementResolverPort rather than trusting aggregate counters.
 struct Report {
   std::uint32_t schema_version{1};
   CompileRequest request;
-  placement::PlacementTable placement_certificate;
+  platform::ports::PlacementTableSpec placement_certificate;
   CapacityAccount capacity;
   std::uint64_t planner_stranded_bytes{};
   std::uint64_t ineligible_stranded_bytes{};
@@ -107,7 +109,7 @@ enum class TopologyErrc : std::uint8_t {
 struct CompileResult {
   Report report;
   TopologyErrc error{TopologyErrc::none};
-  placement::PlanErrc planner_error{placement::PlanErrc::none};
+  platform::ports::PortErrc planner_error{platform::ports::PortErrc::none};
 
   [[nodiscard]] explicit operator bool() const noexcept {
     return error == TopologyErrc::none;
@@ -116,19 +118,23 @@ struct CompileResult {
 
 [[nodiscard]] const char* to_string(TopologyErrc error) noexcept;
 
-// Compiles an exact placement certificate from all eligible devices and then
-// audits it into per-device and per-host accounting.
-[[nodiscard]] CompileResult compile(const CompileRequest& request);
-
-// Audits an externally supplied planner/PG certificate. The certificate must
-// be the canonical table for this exact inventory and eligibility set; a valid
-// table for a different topology is rejected.
+// Audits an externally supplied placement certificate using platform placement
+// validators and an injected PlacementResolverPort.
 [[nodiscard]] CompileResult audit(
     const CompileRequest& request,
-    const placement::PlacementTable& placement_certificate);
+    const platform::ports::PlacementTableSpec& placement_certificate,
+    const platform::ports::PlacementResolverPort& resolver);
 
-// Recomputes the canonical report, including the full placement certificate.
-[[nodiscard]] bool validate(const Report& report) noexcept;
+// Audits an externally supplied placement certificate using platform placement
+// validators (validate_placement_table_spec + verify_failure_domain_isolation).
+[[nodiscard]] CompileResult audit(
+    const CompileRequest& request,
+    const platform::ports::PlacementTableSpec& placement_certificate);
+
+// Recomputes the canonical report, including placement-certificate invariants.
+[[nodiscard]] bool validate(
+    const Report& report,
+    const platform::ports::PlacementResolverPort* resolver = nullptr) noexcept;
 
 // Canonical JSON. Host/device input order cannot change the output bytes.
 [[nodiscard]] std::string to_json(const Report& report);

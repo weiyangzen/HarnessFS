@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -12,6 +13,9 @@
 #include <vector>
 
 namespace harnessfs::plan {
+
+inline constexpr std::size_t kMaxReplayLedgerBytes = 16ULL * 1024ULL * 1024ULL;
+inline constexpr std::size_t kMaxPlanCatalogBytes = 64ULL * 1024ULL * 1024ULL;
 
 enum class Errc : std::uint8_t {
   none = 0,
@@ -181,29 +185,38 @@ class MemoryReplayLedger final : public ReplayLedger {
   std::map<std::string, bool, std::less<>> claimed_;
 };
 
-// The file ledger uses an advisory exclusive lock plus fdatasync. Sharing the
-// same file between processes preserves replay rejection across restarts.
+// The file ledger uses hfs_wal (O_NOFOLLOW | O_CLOEXEC, sidecar FileLock,
+// bounded pre-allocated reads, and 0600 CSPRNG atomic rewrite with full
+// barrier sync). Sharing the same file between processes preserves replay
+// rejection across restarts.
 class FileReplayLedger final : public ReplayLedger {
  public:
-  explicit FileReplayLedger(std::filesystem::path path);
+  explicit FileReplayLedger(
+      std::filesystem::path path,
+      std::size_t max_bytes = kMaxReplayLedgerBytes);
   [[nodiscard]] ClaimResult claim(std::string_view plan_id) override;
 
  private:
   std::filesystem::path path_;
+  std::size_t max_bytes_{kMaxReplayLedgerBytes};
   std::mutex process_mutex_;
 };
 
-// DurablePlanCatalog records the exact canonical bytes emitted to an operator.
-// check_staged() therefore distinguishes possession of a guessed/recomputed
-// digest from an operation that was actually planned before apply.
+// DurablePlanCatalog records the exact canonical bytes emitted to an operator
+// using hfs_wal durable atomic rewrites, O_NOFOLLOW | O_CLOEXEC, FileLock, and
+// bounded reads. check_staged() therefore distinguishes possession of a
+// guessed/recomputed digest from an operation that was actually planned.
 class DurablePlanCatalog {
  public:
-  explicit DurablePlanCatalog(std::filesystem::path path);
+  explicit DurablePlanCatalog(
+      std::filesystem::path path,
+      std::size_t max_bytes = kMaxPlanCatalogBytes);
   [[nodiscard]] Error stage(const OperationPlan& plan);
   [[nodiscard]] Error check_staged(const OperationPlan& plan);
 
  private:
   std::filesystem::path path_;
+  std::size_t max_bytes_{kMaxPlanCatalogBytes};
   std::mutex process_mutex_;
 };
 

@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME operation_plan
     TYPE STATIC_LIBRARY
     SOURCES operation_plan.cc
+    MODULE_DEPENDENCIES crypto wal
   )
 
   target_include_directories(

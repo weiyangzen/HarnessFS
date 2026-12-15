@@ -7,6 +7,13 @@ if(HFS_ENABLE_CPP)
   )
 
   hfs_add_cpp_module(
+    NAME operation_plan_security
+    TYPE TEST
+    SOURCES operation_plan_security_test.cc
+    MODULE_DEPENDENCIES operation_plan wal crypto
+  )
+
+  hfs_add_cpp_module(
     NAME planned_fsck_cli_contract
     TYPE TEST
     ROOT_RELATIVE
@@ -24,6 +31,14 @@ if(HFS_ENABLE_CPP)
     set_tests_properties(
       cpp.operation_plan_contract
       PROPERTIES LABELS "cpp;unit;control;plan-first;identity;replay"
+    )
+    target_include_directories(
+      hfs_operation_plan_security
+      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
+    )
+    set_tests_properties(
+      cpp.operation_plan_security
+      PROPERTIES LABELS "cpp;unit;security;control;plan-first;identity;replay"
     )
     target_include_directories(
       hfs_planned_fsck_cli_contract
