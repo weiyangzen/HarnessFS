@@ -1,13 +1,19 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <harnessfs/raft/core/core.hpp>
+
+namespace harnessfs::edition {
+struct ExtensionCandidate;
+}  // namespace harnessfs::edition
 
 namespace harnessfs::raft::membership {
 
@@ -94,6 +100,9 @@ enum class VoterRole : std::uint8_t { storage = 1, external_witness = 2 };
 enum class ClusterMode : std::uint8_t {
   three_storage_voters = 1,
   two_storage_and_witness = 2,
+  two_voter_cp = 3,
+  five_storage_voters = 4,
+  four_storage_and_witness = 5,
 };
 
 // These are physical failure-domain identities, not display labels.  A set is
@@ -118,13 +127,21 @@ struct Voter {
 class VoterSet {
  public:
   static constexpr std::size_t kVoterCount = 3;
+  static constexpr std::size_t kMaxVoterCount = 5;
   static constexpr std::size_t kQuorum = 2;
   static constexpr std::size_t kMaximumDomainBytes = 255;
 
   [[nodiscard]] static Result<VoterSet> create(std::vector<Voter> voters);
+  [[nodiscard]] static Result<VoterSet> create_for_mode(
+      std::vector<Voter> voters, bool edition_five_voter_admitted = false);
+  [[nodiscard]] static Result<VoterSet> create_edition_gated(
+      std::vector<Voter> voters,
+      const edition::ExtensionCandidate& extension);
 
   [[nodiscard]] const std::vector<Voter>& voters() const noexcept;
   [[nodiscard]] ClusterMode mode() const noexcept;
+  [[nodiscard]] std::size_t voter_count() const noexcept;
+  [[nodiscard]] std::size_t quorum_size() const noexcept;
   [[nodiscard]] bool service_ha_certified() const noexcept;
   [[nodiscard]] bool contains(NodeId id) const noexcept;
   [[nodiscard]] const Voter* find(NodeId id) const noexcept;
@@ -132,6 +149,9 @@ class VoterSet {
       const std::vector<NodeId>& acknowledgements) const noexcept;
   [[nodiscard]] LogIndex replication_quorum_index(
       const std::vector<std::pair<NodeId, LogIndex>>& matches) const noexcept;
+  [[nodiscard]] std::array<std::uint8_t, 32> config_digest() const noexcept;
+  [[nodiscard]] core::JournalIdentity to_journal_identity(
+      NodeId self_id) const noexcept;
 
   friend bool operator==(const VoterSet&, const VoterSet&) = default;
 
@@ -168,6 +188,8 @@ class Membership {
   [[nodiscard]] Status begin_change(VoterSet replacement,
                                     const ChangeReview& review,
                                     LogIndex committed_index);
+  [[nodiscard]] Status begin_joint_transition(VoterSet replacement,
+                                              std::uint64_t expected_epoch);
   [[nodiscard]] bool can_commit(
       const std::vector<NodeId>& acknowledgements) const noexcept;
   [[nodiscard]] LogIndex replication_quorum_index(
@@ -177,6 +199,11 @@ class Membership {
   [[nodiscard]] Status finalize_change(
       const std::vector<NodeId>& acknowledgements);
   [[nodiscard]] Status abort_uncommitted_change();
+
+  [[nodiscard]] core::Bytes encode_binary() const;
+  [[nodiscard]] static Result<Membership> decode_binary(
+      std::span<const std::uint8_t> bytes,
+      bool edition_five_voter_admitted = true);
 
  private:
   Membership(VoterSet initial, std::uint64_t epoch);

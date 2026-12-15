@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME raft_core
     TYPE STATIC_LIBRARY
     SOURCES core.cc
+    MODULE_DEPENDENCIES wal
   )
   target_include_directories(
     hfs_raft_core
