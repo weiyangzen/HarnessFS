@@ -1,0 +1,61 @@
+"""Shared opaque-box E2E harness for HarnessFS v2.2."""
+
+from .assertions import (
+    CRC32C_POLY,
+    assert_cli_v2_envelope,
+    assert_cli_v21_envelope,
+    assert_git_pktline_not_json,
+    check,
+    crc32c,
+    encode_hfs_frame,
+    parse_hfs_frame,
+)
+from .env import (
+    CmdResult,
+    E2EContext,
+    EphemeralKeys,
+    HostCapabilities,
+    MissingBinaryError,
+    UnqualifiedEnvError,
+    discover_binary,
+    probe_host_capabilities,
+)
+from .registry import (
+    EXIT_BAD_ARGS,
+    EXIT_FAIL,
+    EXIT_PASS,
+    EXIT_UNQUALIFIED_ENV,
+    VALID_FEATURES,
+    VALID_HW_TIERS,
+    VALID_TIERS,
+    E2ETestCase,
+    TestRegistry,
+)
+
+__all__ = [
+    "CRC32C_POLY",
+    "CmdResult",
+    "E2EContext",
+    "E2ETestCase",
+    "EXIT_BAD_ARGS",
+    "EXIT_FAIL",
+    "EXIT_PASS",
+    "EXIT_UNQUALIFIED_ENV",
+    "EphemeralKeys",
+    "HostCapabilities",
+    "MissingBinaryError",
+    "TestRegistry",
+    "UnqualifiedEnvError",
+    "VALID_FEATURES",
+    "VALID_HW_TIERS",
+    "VALID_TIERS",
+    "assert_cli_v21_envelope",
+    "assert_cli_v2_envelope",
+    "assert_git_pktline_not_json",
+    "check",
+    "crc32c",
+    "discover_binary",
+    "encode_hfs_frame",
+    "parse_hfs_frame",
+    "probe_host_capabilities",
+]
