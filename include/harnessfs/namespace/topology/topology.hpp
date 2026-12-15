@@ -1,6 +1,7 @@
 #pragma once
 
 #include <harnessfs/namespace/core/core.hpp>
+#include <harnessfs/namespace/core/metadata_state_machine.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -87,7 +88,16 @@ class Topology final {
  public:
   [[nodiscard]] static Result<std::shared_ptr<Topology>> open(
       std::shared_ptr<Storage> storage, RaftTerm initial_term = 1);
+  [[nodiscard]] static Result<std::shared_ptr<Topology>> open(
+      std::shared_ptr<namespace_core::KvEngine9Cf> kv,
+      RaftTerm initial_term = 1);
+  [[nodiscard]] static Result<std::shared_ptr<Topology>> open_state_machine(
+      std::shared_ptr<namespace_core::UnifiedMetadataStateMachine> sm,
+      RaftTerm initial_term = 1);
   ~Topology();
+
+  [[nodiscard]] std::shared_ptr<namespace_core::UnifiedMetadataStateMachine>
+  state_machine() const noexcept;
 
   Topology(const Topology&) = delete;
   Topology& operator=(const Topology&) = delete;

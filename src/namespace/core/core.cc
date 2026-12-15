@@ -1,6 +1,7 @@
 #include <harnessfs/namespace/core/core.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <limits>
 #include <map>
@@ -10,11 +11,13 @@
 namespace harnessfs::namespace_core {
 namespace {
 
+std::atomic<Crc32cProviderFn> g_crc32c_provider{nullptr};
+
 constexpr InodeHandle kRoot{1, 1};
 constexpr std::size_t kMaximumNameBytes = 255;
 constexpr std::size_t kMaximumCollectionEntries = 1U << 20;
 constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'N', 'M'};
-constexpr std::uint32_t kFormatVersion = 1;
+constexpr std::uint32_t kFormatVersion = 2;
 
 struct InodeVersion {
   RaftSequence sequence{};
@@ -24,7 +27,6 @@ struct InodeVersion {
 struct DentryKey {
   std::uint64_t parent{};
   std::string name;
-  friend bool operator==(const DentryKey&, const DentryKey&) = default;
   friend auto operator<=>(const DentryKey&, const DentryKey&) = default;
 };
 
@@ -68,12 +70,18 @@ int validate_name(std::string_view name) {
 }
 
 std::uint64_t checksum(std::span<const std::byte> bytes) {
-  std::uint64_t value = 1469598103934665603ULL;
-  for (const std::byte byte : bytes) {
-    value ^= std::to_integer<std::uint8_t>(byte);
-    value *= 1099511628211ULL;
+  if (const auto provider = g_crc32c_provider.load(std::memory_order_acquire);
+      provider != nullptr) {
+    const std::uint32_t crc = provider(bytes);
+    return (static_cast<std::uint64_t>(crc) << 32U) |
+           static_cast<std::uint64_t>(bytes.size() & 0xffffffffULL);
   }
-  return value;
+  std::uint64_t acc = static_cast<std::uint64_t>(bytes.size()) << 32U;
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    acc ^= (static_cast<std::uint64_t>(std::to_integer<std::uint8_t>(bytes[i]))
+            << ((i & 7U) * 8U));
+  }
+  return acc;
 }
 
 class Writer {
@@ -132,6 +140,22 @@ class Writer {
     u64(value.attribute_generation);
     u64(value.directory_generation);
     u64(value.changed_sequence);
+    raw(value.manifest_root);
+    raw(value.head_version_id);
+    raw(value.history_chain_root);
+    u64(value.retention_policy_id);
+    u64(value.retained_version_count);
+    u64(static_cast<std::uint64_t>(value.atime_ns));
+    u64(static_cast<std::uint64_t>(value.mtime_ns));
+    u64(static_cast<std::uint64_t>(value.ctime_ns));
+    u64(static_cast<std::uint64_t>(value.crtime_ns));
+    u64(value.xattrs.size());
+    for (const auto& [xk, xv] : value.xattrs) {
+      string(xk);
+      bytes(xv);
+    }
+    bytes(value.access_acl);
+    bytes(value.default_acl);
   }
 
   [[nodiscard]] const Bytes& view() const noexcept { return bytes_; }
@@ -214,7 +238,7 @@ class Reader {
     return true;
   }
 
-  bool inode(Inode& value) {
+  bool inode(Inode& value, std::uint32_t format_version = kFormatVersion) {
     std::uint8_t kind{};
     if (!handle(value.handle) || !u8(kind) ||
         kind > static_cast<std::uint8_t>(InodeKind::directory) ||
@@ -226,6 +250,43 @@ class Reader {
       return false;
     }
     value.kind = static_cast<InodeKind>(kind);
+    if (format_version >= 2) {
+      for (auto& b : value.manifest_root) {
+        if (!u8(b)) return false;
+      }
+      for (auto& b : value.head_version_id) {
+        if (!u8(b)) return false;
+      }
+      for (auto& b : value.history_chain_root) {
+        if (!u8(b)) return false;
+      }
+      std::uint64_t ts_tmp{};
+      if (!u64(value.retention_policy_id) ||
+          !u64(value.retained_version_count)) {
+        return false;
+      }
+      if (!u64(ts_tmp)) return false;
+      value.atime_ns = static_cast<std::int64_t>(ts_tmp);
+      if (!u64(ts_tmp)) return false;
+      value.mtime_ns = static_cast<std::int64_t>(ts_tmp);
+      if (!u64(ts_tmp)) return false;
+      value.ctime_ns = static_cast<std::int64_t>(ts_tmp);
+      if (!u64(ts_tmp)) return false;
+      value.crtime_ns = static_cast<std::int64_t>(ts_tmp);
+      std::uint64_t xcount{};
+      if (!u64(xcount) || xcount > 4096) return false;
+      value.xattrs.clear();
+      value.xattrs.reserve(static_cast<std::size_t>(xcount));
+      for (std::uint64_t i = 0; i < xcount; ++i) {
+        std::string xk;
+        Bytes xv;
+        if (!string(xk, 256) || !bytes(xv, 65536)) return false;
+        value.xattrs.emplace_back(std::move(xk), std::move(xv));
+      }
+      if (!bytes(value.access_acl, 65536) || !bytes(value.default_acl, 65536)) {
+        return false;
+      }
+    }
     return true;
   }
 
@@ -408,7 +469,7 @@ Result<State> decode_state(std::span<const std::byte> bytes) {
   }
   std::uint32_t version{};
   State state;
-  if (!reader.u32(version) || version != kFormatVersion ||
+  if (!reader.u32(version) || (version != 1 && version != kFormatVersion) ||
       !reader.u64(state.term) || !reader.u64(state.latest_sequence) ||
       !reader.u64(state.next_inode) ||
       !reader.u64(state.next_generation) || state.term == 0 ||
@@ -432,7 +493,7 @@ Result<State> decode_state(std::span<const std::byte> bytes) {
     for (std::uint64_t item = 0; item < version_count; ++item) {
       InodeVersion inode_version;
       if (!reader.u64(inode_version.sequence) ||
-          !reader.inode(inode_version.inode) ||
+          !reader.inode(inode_version.inode, version) ||
           inode_version.inode.handle.inode != number) {
         return Result<State>::failure(EIO);
       }
@@ -497,7 +558,7 @@ Result<State> decode_state(std::span<const std::byte> bytes) {
         !reader.bytes(result.fingerprint, 2048) ||
         !reader.u32(error) || !reader.u64(result.sequence) ||
         result.sequence == 0 || result.sequence > state.latest_sequence ||
-        !reader.inode(result.inode)) {
+        !reader.inode(result.inode, version)) {
       return Result<State>::failure(EIO);
     }
     result.kind = static_cast<StoredKind>(kind);
@@ -575,6 +636,10 @@ int validate_request_sequence(const State& state, RequestId request) {
 }
 
 }  // namespace
+
+void register_crc32c_provider(Crc32cProviderFn fn) noexcept {
+  g_crc32c_provider.store(fn, std::memory_order_release);
+}
 
 struct MemoryStorage::Impl {
   mutable std::mutex mutex;
@@ -773,7 +838,8 @@ MutationResult<VersionedInode> MvccNamespace::create_at(
   constexpr std::uint64_t maximum =
       std::numeric_limits<std::uint64_t>::max();
   if (error == 0 &&
-      (staged.next_inode == maximum || staged.next_generation == maximum ||
+      (staged.next_inode > kCanonicalInodeMax ||
+       staged.next_generation == maximum ||
        parent_version->inode.attribute_generation == maximum ||
        parent_version->inode.directory_generation == maximum ||
        (command.inode.kind == InodeKind::directory &&

@@ -2,7 +2,7 @@ hfs_add_cpp_module(
   NAME namespace_core_contract
   TYPE TEST
   SOURCES namespace_core_contract_test.cc
-  MODULE_DEPENDENCIES namespace_core client_namespace_backend client_core
+  MODULE_DEPENDENCIES namespace_core
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)

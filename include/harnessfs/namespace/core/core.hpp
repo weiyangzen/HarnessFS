@@ -78,6 +78,26 @@ enum class InodeKind : std::uint8_t {
   directory,
 };
 
+inline constexpr std::uint64_t kCanonicalInodeMax = (1ULL << 62U) - 1ULL;
+inline constexpr std::uint64_t kOverlayExposedBit = (1ULL << 62U);
+inline constexpr std::uint64_t kVirtualInodeBit = (1ULL << 63U);
+
+[[nodiscard]] constexpr bool is_canonical_inode(std::uint64_t ino) noexcept {
+  return ino >= 1ULL && ino <= kCanonicalInodeMax;
+}
+
+[[nodiscard]] constexpr bool is_overlay_exposed_inode(
+    std::uint64_t ino) noexcept {
+  return (ino >> 62U) == 1ULL;
+}
+
+[[nodiscard]] constexpr bool is_virtual_inode(std::uint64_t ino) noexcept {
+  return (ino >> 63U) == 1ULL;
+}
+
+using Crc32cProviderFn = std::uint32_t (*)(std::span<const std::byte>) noexcept;
+void register_crc32c_provider(Crc32cProviderFn fn) noexcept;
+
 struct Inode {
   InodeHandle handle{};
   InodeKind kind{InodeKind::regular};
@@ -90,15 +110,27 @@ struct Inode {
   std::uint64_t attribute_generation{1};
   std::uint64_t directory_generation{};
   RaftSequence changed_sequence{};
-  friend constexpr bool operator==(const Inode&, const Inode&) = default;
+  std::array<std::uint8_t, 32> manifest_root{};
+  std::array<std::uint8_t, 32> head_version_id{};
+  std::array<std::uint8_t, 32> history_chain_root{};
+  std::uint64_t retention_policy_id{};
+  std::uint64_t retained_version_count{};
+  std::int64_t atime_ns{};
+  std::int64_t mtime_ns{};
+  std::int64_t ctime_ns{};
+  std::int64_t crtime_ns{};
+  std::vector<std::pair<std::string, Bytes>> xattrs{};
+  Bytes access_acl{};
+  Bytes default_acl{};
+  friend bool operator==(const Inode&, const Inode&) = default;
 };
 
 struct VersionedInode {
   Inode inode{};
   RaftSequence version_sequence{};
   RaftSequence visible_sequence{};
-  friend constexpr bool operator==(const VersionedInode&,
-                                   const VersionedInode&) = default;
+  friend bool operator==(const VersionedInode&,
+                         const VersionedInode&) = default;
 };
 
 struct Snapshot {

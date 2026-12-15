@@ -1,4 +1,6 @@
 #include <harnessfs/namespace/topology/topology.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/crc32c.hpp>
 
 #include <algorithm>
 #include <array>
@@ -87,12 +89,9 @@ int validate_name(std::string_view name) {
 }
 
 std::uint64_t checksum(std::span<const std::byte> bytes) {
-  std::uint64_t value = 1469598103934665603ULL;
-  for (const std::byte byte : bytes) {
-    value ^= std::to_integer<std::uint8_t>(byte);
-    value *= 1099511628211ULL;
-  }
-  return value;
+  const std::uint32_t crc = platform::crypto::crc32c(bytes);
+  return (static_cast<std::uint64_t>(crc) << 32U) |
+         static_cast<std::uint64_t>(bytes.size() & 0xffffffffULL);
 }
 
 class Writer {
@@ -858,12 +857,136 @@ int validate_state(const State& state) {
 
 struct Topology::Impl {
   std::shared_ptr<Storage> storage;
+  std::shared_ptr<namespace_core::UnifiedMetadataStateMachine> unified;
   mutable std::mutex mutex;
   State state;
 };
 
+namespace {
+
+Inode to_v1_inode(const namespace_core::InodeRecordV2& r) {
+  Inode out;
+  out.handle = {r.ino, r.inode_gen};
+  out.kind = r.kind == namespace_core::InodeKindV2::directory
+                 ? InodeKind::directory
+                 : InodeKind::regular;
+  out.mode = r.mode;
+  out.uid = r.uid;
+  out.gid = r.gid;
+  out.nlink = r.nlink;
+  out.size = r.size_bytes;
+  out.data_generation = r.data_generation;
+  out.attribute_generation = r.attribute_generation;
+  out.directory_generation = r.directory_generation;
+  out.changed_sequence = r.changed_seq;
+  out.manifest_root = r.manifest_root;
+  out.head_version_id = r.head_version_id;
+  out.history_chain_root = r.history_chain_root;
+  for (int i = 0; i < 8; ++i) {
+    out.retention_policy_id |=
+        static_cast<std::uint64_t>(r.retention_policy_id[i]) << (i * 8);
+  }
+  out.retained_version_count = r.retained_version_count;
+  out.atime_ns = r.atime_ns;
+  out.mtime_ns = r.mtime_ns;
+  out.ctime_ns = r.ctime_ns;
+  out.crtime_ns = r.crtime_ns;
+  return out;
+}
+
+int port_err_to_errno(const platform::ports::PortError& err,
+                      int fallback = EIO) {
+  return err.sys_errno != 0 ? err.sys_errno : fallback;
+}
+
+namespace_core::KvBytes topo_idem_key(RequestId req) {
+  namespace_core::KvBytes k;
+  namespace_core::kv_codec::append_u8(k, 0x08);
+  namespace_core::kv_codec::append_raw(k, req.client.bytes);
+  namespace_core::kv_codec::append_be64(k, req.sequence);
+  return k;
+}
+std::optional<StoredResult> load_unified_result(const State& st, const namespace_core::UnifiedMetadataStateMachine& sm, RequestId req) {
+  if (auto it = st.results.find(req); it != st.results.end()) return it->second;
+  auto raw = sm.kv_engine()->get(namespace_core::CfId::cf_inodes, topo_idem_key(req));
+  if (!raw || !raw.value().has_value()) return std::nullopt;
+  Reader rd(*raw.value(), raw.value()->size());
+  StoredResult r; std::uint8_t kd = 0, fl = 0; std::uint32_t err = 0;
+  if (!rd.u8(kd) || kd > static_cast<std::uint8_t>(OperationKind::close) || !rd.bytes(r.fingerprint, 4096) ||
+      !rd.u32(err) || !rd.u64(r.sequence) || !rd.inode(r.inode) || !rd.handle(r.primary) ||
+      !rd.optional_handle(r.secondary) || !rd.u64(r.pin_id) || !rd.u8(fl) || fl > 1 || !rd.finished()) return std::nullopt;
+  r.kind = static_cast<OperationKind>(kd); r.error = static_cast<int>(err); r.flag = (fl != 0);
+  return r;
+}
+void save_unified_result(State& st, namespace_core::UnifiedMetadataStateMachine& sm, RequestId req, StoredResult res) {
+  Writer w;
+  w.u8(static_cast<std::uint8_t>(res.kind)); w.bytes(res.fingerprint); w.u32(static_cast<std::uint32_t>(res.error));
+  w.u64(res.sequence); w.inode(res.inode); w.handle(res.primary); w.optional_handle(res.secondary);
+  w.u64(res.pin_id); w.u8(res.flag ? 1 : 0);
+  namespace_core::KvWriteBatch b;
+  b.put(namespace_core::CfId::cf_inodes, topo_idem_key(req), std::move(w).take());
+  (void)sm.kv_engine()->write_batch(b, false);
+  st.results.emplace(req, std::move(res));
+}
+int unified_precheck(const State& st, const namespace_core::UnifiedMetadataStateMachine& sm,
+                     RaftTerm term, std::optional<RaftSequence> committed, RequestId req,
+                     OperationKind kind, const Bytes& fp, std::optional<StoredResult>& replay_out) {
+  if (req.sequence == 0) return EINVAL;
+  if (auto prior = load_unified_result(st, sm, req)) {
+    if (prior->kind != kind || prior->fingerprint != fp) return EPROTO;
+    replay_out = std::move(*prior);
+    return 0;
+  }
+  if (term != st.term) return EAGAIN;
+  if (st.latest_sequence == std::numeric_limits<RaftSequence>::max()) return EOVERFLOW;
+  if (committed && *committed <= st.latest_sequence) return ERANGE;
+  return 0;
+}
+bool check_handle_gen(const namespace_core::UnifiedMetadataStateMachine& sm, InodeHandle h) {
+  auto r = sm.read_inode(h.inode); return r && r.value().inode_gen == h.generation;
+}
+
+}  // namespace
+
 Topology::Topology(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Topology::~Topology() = default;
+
+std::shared_ptr<namespace_core::UnifiedMetadataStateMachine>
+Topology::state_machine() const noexcept {
+  return impl_->unified;
+}
+
+Result<std::shared_ptr<Topology>> Topology::open_state_machine(
+    std::shared_ptr<namespace_core::UnifiedMetadataStateMachine> sm,
+    RaftTerm initial_term) {
+  if (!sm || initial_term == 0) {
+    return Result<std::shared_ptr<Topology>>::failure(EINVAL);
+  }
+  auto impl = std::make_unique<Impl>();
+  impl->unified = std::move(sm);
+  impl->state = initial_state(initial_term);
+  const auto ss = impl->unified->super_state();
+  impl->state.term = std::max<RaftTerm>(initial_term, ss.last_applied_term);
+  impl->state.latest_sequence = ss.last_applied_index;
+  return Result<std::shared_ptr<Topology>>::success(
+      std::shared_ptr<Topology>(new Topology(std::move(impl))));
+}
+
+Result<std::shared_ptr<Topology>> Topology::open(
+    std::shared_ptr<namespace_core::KvEngine9Cf> kv, RaftTerm initial_term) {
+  if (!kv || initial_term == 0) {
+    return Result<std::shared_ptr<Topology>>::failure(EINVAL);
+  }
+  platform::ports::AuthorityScope scope;
+  scope.cluster_uuid[0] = 1;
+  auto sm = namespace_core::UnifiedMetadataStateMachine::open(std::move(kv),
+                                                              scope);
+  if (!sm) {
+    return Result<std::shared_ptr<Topology>>::failure(
+        port_err_to_errno(sm.error()));
+  }
+  return open_state_machine(std::move(sm).value(), initial_term);
+}
 
 Result<std::shared_ptr<Topology>> Topology::open(
     std::shared_ptr<Storage> storage, RaftTerm initial_term) {
@@ -911,6 +1034,12 @@ int Topology::elect(RaftTerm term) {
   std::lock_guard lock(impl_->mutex);
   if (term == 0 || term < impl_->state.term) return EINVAL;
   if (term == impl_->state.term) return 0;
+  if (impl_->unified) {
+    auto st = impl_->unified->set_term(term);
+    if (!st) return port_err_to_errno(st.error(), EIO);
+    impl_->state.term = term;
+    return 0;
+  }
   State staged = impl_->state;
   staged.term = term;
   const int error = impl_->storage->replace(encode_state(staged));
@@ -934,6 +1063,37 @@ MutationResult<VersionedInode> Topology::create_at(
     const CreateCommand& command) {
   const Bytes fingerprint = create_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::create, fingerprint, replay);
+        pe != 0) return transient<VersionedInode>(pe);
+    if (replay) return {{replay->inode, replay->sequence, replay->sequence}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    if (validate_name(command.name) != 0 || command.inode.data_generation == 0 ||
+        (command.inode.kind != InodeKind::regular && command.inode.kind != InodeKind::directory) ||
+        (command.inode.kind == InodeKind::directory && command.inode.size != 0)) {
+      return {{}, EINVAL, seq, false};
+    }
+    auto p_res = impl_->unified->read_inode(command.parent.inode);
+    if (!p_res || p_res.value().inode_gen != command.parent.generation) return {{}, ESTALE, seq, false};
+    if (p_res.value().kind != namespace_core::InodeKindV2::directory) return {{}, ENOTDIR, seq, false};
+    if (command.expected_parent_version && *command.expected_parent_version != p_res.value().changed_seq) {
+      return {{}, EAGAIN, seq, false};
+    }
+    const auto kind = command.inode.kind == InodeKind::directory
+                          ? namespace_core::InodeKindV2::directory
+                          : namespace_core::InodeKindV2::regular;
+    auto res = impl_->unified->create_node(
+        command.parent.inode, command.name, kind, command.inode.mode,
+        command.inode.uid, command.inode.gid, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), EINVAL), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    Inode created = to_v1_inode(res.value());
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::create, fingerprint, 0, seq, created, created.handle, std::nullopt, 0, false});
+    return {{created, seq, seq}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::create ||
@@ -980,7 +1140,7 @@ MutationResult<VersionedInode> Topology::create_at(
   const DentryKey key{command.parent.inode, command.name};
   if (error == 0 && child_at(staged, key, before)) error = EEXIST;
   if (error == 0 &&
-      (staged.next_inode == std::numeric_limits<std::uint64_t>::max() ||
+      (staged.next_inode > namespace_core::kCanonicalInodeMax ||
        staged.next_generation == std::numeric_limits<std::uint64_t>::max())) {
     error = EOVERFLOW;
   }
@@ -1034,6 +1194,26 @@ MutationResult<VersionedInode> Topology::link_at(
     const LinkCommand& command) {
   const Bytes fingerprint = link_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::link, fingerprint, replay);
+        pe != 0) return transient<VersionedInode>(pe);
+    if (replay) return {{replay->inode, replay->sequence, replay->sequence}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    if (!check_handle_gen(*impl_->unified, command.inode) ||
+        !check_handle_gen(*impl_->unified, command.parent)) {
+      return {{}, ESTALE, seq, false};
+    }
+    auto res = impl_->unified->link_node(
+        command.inode.inode, command.parent.inode, command.name, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), EINVAL), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    Inode updated = to_v1_inode(res.value());
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::link, fingerprint, 0, seq, updated, command.inode, std::nullopt, 0, false});
+    return {{updated, seq, seq}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::link ||
@@ -1109,6 +1289,22 @@ MutationResult<Removal> Topology::unlink_at(
     const UnlinkCommand& command) {
   const Bytes fingerprint = unlink_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::unlink, fingerprint, replay);
+        pe != 0) return transient<Removal>(pe);
+    if (replay) return {{replay->primary, replay->flag}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    if (!check_handle_gen(*impl_->unified, command.parent)) return {{}, ESTALE, seq, false};
+    auto res = impl_->unified->unlink_node(
+        command.parent.inode, command.name, command.expected, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), EINVAL), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::unlink, fingerprint, 0, seq, {}, res.value().inode, std::nullopt, 0, res.value().reclaimed});
+    return {{res.value().inode, res.value().reclaimed}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::unlink ||
@@ -1216,6 +1412,26 @@ MutationResult<RenameResult> Topology::rename_at(
     const RenameCommand& command) {
   const Bytes fingerprint = rename_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::rename, fingerprint, replay);
+        pe != 0) return transient<RenameResult>(pe);
+    if (replay) return {{replay->primary, replay->secondary, replay->flag}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    if (!check_handle_gen(*impl_->unified, command.old_parent) ||
+        !check_handle_gen(*impl_->unified, command.new_parent)) {
+      return {{}, ESTALE, seq, false};
+    }
+    auto res = impl_->unified->renameat2_nodes(
+        command.old_parent.inode, command.old_name, command.new_parent.inode,
+        command.new_name, command.flags, command.expected_source, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), EINVAL), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::rename, fingerprint, 0, seq, {}, res.value().inode, res.value().replaced, 0, res.value().replaced_reclaimed});
+    return {{res.value().inode, res.value().replaced, res.value().replaced_reclaimed}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::rename ||
@@ -1403,6 +1619,21 @@ MutationResult<OpenPin> Topology::open_at(
     const OpenCommand& command) {
   const Bytes fingerprint = open_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::open, fingerprint, replay);
+        pe != 0) return transient<OpenPin>(pe);
+    if (replay) return {{replay->pin_id, replay->primary}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    if (!check_handle_gen(*impl_->unified, command.inode)) return {{}, ESTALE, seq, false};
+    auto res = impl_->unified->open_pin(command.request.client.bytes, command.inode.inode, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), ESTALE), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::open, fingerprint, 0, seq, {}, res.value().inode, std::nullopt, res.value().pin_id, false});
+    return {{res.value().pin_id, res.value().inode}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::open ||
@@ -1460,6 +1691,20 @@ MutationResult<Removal> Topology::close_at(
     const CloseCommand& command) {
   const Bytes fingerprint = close_fingerprint(command);
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    std::optional<StoredResult> replay;
+    if (int pe = unified_precheck(impl_->state, *impl_->unified, term, committed,
+                                  command.request, OperationKind::close, fingerprint, replay);
+        pe != 0) return transient<Removal>(pe);
+    if (replay) return {{replay->primary, replay->flag}, replay->error, replay->sequence, true};
+    const RaftSequence seq = committed.value_or(impl_->state.latest_sequence + 1);
+    auto res = impl_->unified->close_pin(command.pin.id, command.pin.inode, seq, false);
+    if (!res) return {{}, port_err_to_errno(res.error(), EBADF), seq, false};
+    impl_->state.latest_sequence = std::max(impl_->state.latest_sequence, seq);
+    save_unified_result(impl_->state, *impl_->unified, command.request,
+                        {OperationKind::close, fingerprint, 0, seq, {}, res.value().inode, std::nullopt, command.pin.id, res.value().reclaimed});
+    return {{res.value().inode, res.value().reclaimed}, 0, seq, false};
+  }
   const auto prior = impl_->state.results.find(command.request);
   if (prior != impl_->state.results.end()) {
     if (prior->second.kind != OperationKind::close ||
@@ -1517,6 +1762,30 @@ MutationResult<Removal> Topology::close_at(
 Result<VersionedInode> Topology::lookup(InodeHandle parent,
                                         std::string_view name) const {
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    const int err = validate_name(name);
+    if (err != 0) return Result<VersionedInode>::failure(err);
+    auto p_res = impl_->unified->read_inode(parent.inode);
+    if (!p_res || p_res.value().inode_gen != parent.generation) {
+      return Result<VersionedInode>::failure(ESTALE);
+    }
+    if (p_res.value().kind != namespace_core::InodeKindV2::directory) {
+      return Result<VersionedInode>::failure(ENOTDIR);
+    }
+    auto id_res = impl_->unified->lookup(parent.inode, name);
+    if (!id_res) {
+      return Result<VersionedInode>::failure(
+          port_err_to_errno(id_res.error(), ENOENT));
+    }
+    auto r_res = impl_->unified->read_inode(id_res.value());
+    if (!r_res) {
+      return Result<VersionedInode>::failure(
+          port_err_to_errno(r_res.error(), ESTALE));
+    }
+    const auto seq = impl_->state.latest_sequence;
+    return Result<VersionedInode>::success(
+        {to_v1_inode(r_res.value()), r_res.value().changed_seq, seq});
+  }
   const RaftSequence sequence = impl_->state.latest_sequence;
   const int error = validate_name(name);
   if (error != 0) return Result<VersionedInode>::failure(error);
@@ -1540,6 +1809,16 @@ Result<VersionedInode> Topology::lookup(InodeHandle parent,
   }
   const int error = validate_name(name);
   if (error != 0) return Result<VersionedInode>::failure(error);
+  if (impl_->unified) {
+    auto p_res = impl_->unified->getattr_at_sequence(parent.inode, snapshot_value.sequence);
+    if (!p_res || p_res.value().inode_gen != parent.generation) return Result<VersionedInode>::failure(ESTALE);
+    if (p_res.value().kind != namespace_core::InodeKindV2::directory) return Result<VersionedInode>::failure(ENOTDIR);
+    auto id_res = impl_->unified->lookup_at_sequence(parent.inode, name, snapshot_value.sequence);
+    if (!id_res) return Result<VersionedInode>::failure(port_err_to_errno(id_res.error(), ENOENT));
+    auto r_res = impl_->unified->getattr_at_sequence(id_res.value(), snapshot_value.sequence);
+    if (!r_res) return Result<VersionedInode>::failure(port_err_to_errno(r_res.error(), ESTALE));
+    return Result<VersionedInode>::success({to_v1_inode(r_res.value()), r_res.value().changed_seq, snapshot_value.sequence});
+  }
   const Inode* parent_inode =
       inode_at(impl_->state, parent, snapshot_value.sequence);
   if (parent_inode == nullptr) return Result<VersionedInode>::failure(ESTALE);
@@ -1555,6 +1834,15 @@ Result<VersionedInode> Topology::lookup(InodeHandle parent,
 
 Result<VersionedInode> Topology::getattr(InodeHandle inode) const {
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    auto r_res = impl_->unified->read_inode(inode.inode);
+    if (!r_res || r_res.value().inode_gen != inode.generation) {
+      return Result<VersionedInode>::failure(ESTALE);
+    }
+    return Result<VersionedInode>::success(
+        {to_v1_inode(r_res.value()), r_res.value().changed_seq,
+         impl_->state.latest_sequence});
+  }
   return getattr_at(impl_->state, inode, impl_->state.latest_sequence);
 }
 
@@ -1564,11 +1852,25 @@ Result<VersionedInode> Topology::getattr(
   if (snapshot_value.sequence > impl_->state.latest_sequence) {
     return Result<VersionedInode>::failure(EINVAL);
   }
+  if (impl_->unified) {
+    auto r_res = impl_->unified->getattr_at_sequence(inode.inode, snapshot_value.sequence);
+    if (!r_res || r_res.value().inode_gen != inode.generation) return Result<VersionedInode>::failure(ESTALE);
+    return Result<VersionedInode>::success({to_v1_inode(r_res.value()), r_res.value().changed_seq, snapshot_value.sequence});
+  }
   return getattr_at(impl_->state, inode, snapshot_value.sequence);
 }
 
 Result<std::uint64_t> Topology::open_pin_count(InodeHandle inode) const {
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    auto r_res = impl_->unified->read_inode(inode.inode);
+    if (!r_res || r_res.value().inode_gen != inode.generation) {
+      return Result<std::uint64_t>::failure(ESTALE);
+    }
+    auto cnt = impl_->unified->open_pin_count(inode.inode);
+    if (!cnt) return Result<std::uint64_t>::failure(EIO);
+    return Result<std::uint64_t>::success(cnt.value());
+  }
   if (inode_at(impl_->state, inode, impl_->state.latest_sequence) == nullptr) {
     return Result<std::uint64_t>::failure(ESTALE);
   }
@@ -1577,6 +1879,10 @@ Result<std::uint64_t> Topology::open_pin_count(InodeHandle inode) const {
 
 int Topology::validate() const {
   std::lock_guard lock(impl_->mutex);
+  if (impl_->unified) {
+    auto st = impl_->unified->validate_topology();
+    return st ? 0 : port_err_to_errno(st.error(), EIO);
+  }
   return validate_state(impl_->state);
 }
 

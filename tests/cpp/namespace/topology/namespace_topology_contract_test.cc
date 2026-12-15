@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -387,6 +388,84 @@ void concurrent_conflicting_renames_have_one_winner_and_no_lost_name() {
          "concurrent conflict leaves no cycle, lost name, or link mismatch");
 }
 
+void unified_9cf_topology_persists_pins_and_rejects_cycles() {
+  const auto dir =
+      std::filesystem::temp_directory_path() / "hfs_ver001_topo9cf_test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+
+  core::InodeHandle pinned_file{};
+  topology::OpenPin pin{};
+  {
+    auto kv = core::KvEngine9Cf::open_durable(dir).value();
+    auto model = topology::Topology::open(kv).value();
+    const auto root = model->root();
+    const auto d1 = created(
+        model->create(1, create_command(10, 1, root, "d1",
+                                        core::InodeKind::directory)),
+        "9-CF dir d1 commits");
+    const auto d2 = created(
+        model->create(1, create_command(10, 2, d1, "d2",
+                                        core::InodeKind::directory)),
+        "9-CF dir d2 commits");
+    pinned_file = created(
+        model->create(1, create_command(10, 3, d2, "temp")),
+        "9-CF file commits");
+
+    expect_mutation_error(
+        model->renameat2(1, {request(10, 4), root, "d1", d2, "bad", 0, d1}),
+        EINVAL, true, "9-CF topology rejects directory cycle");
+
+    auto opened = model->open_inode(1, {request(10, 5), pinned_file});
+    expect(static_cast<bool>(opened), "9-CF open pin created");
+    pin = opened.value;
+
+    auto unlinked =
+        model->unlink(1, {request(10, 6), d2, "temp", pinned_file});
+    expect(unlinked && !unlinked.value.reclaimed,
+           "9-CF unlink retains open-pinned inode");
+    const auto snap_unlinked = model->snapshot();
+    expect(model->lookup(d2, "temp", core::Snapshot{3}).value().inode.handle == pinned_file &&
+               !model->lookup(d2, "temp", snap_unlinked),
+           "9-CF Topology Snapshot lookup reflects pre/post-unlink history");
+    expect(model->getattr(pinned_file, core::Snapshot{3}).value().inode.nlink == 1 &&
+               model->getattr(pinned_file, snap_unlinked).value().inode.nlink == 0,
+           "9-CF Topology Snapshot getattr reflects nlink 1->0");
+    const auto seq_before_fail = model->latest_sequence();
+    expect_mutation_error(model->create(1, create_command(10, 99, {d2.inode, d2.generation + 1}, "badgen")),
+                          ESTALE, true, "9-CF stale parent generation rejected");
+    auto bad_epv = create_command(10, 98, d2, "badepv"); bad_epv.expected_parent_version = 9999;
+    expect_mutation_error(model->create(1, bad_epv), EAGAIN, true, "9-CF expected_parent_version mismatch rejected");
+    expect(model->latest_sequence() == seq_before_fail, "9-CF failed ops do not advance latest_sequence");
+    expect_mutation_error(model->apply_create(1, seq_before_fail, create_command(10, 97, d2, "reg")),
+                          ERANGE, false, "9-CF regressed committed sequence fails ERANGE");
+    auto retry_open = model->open_inode(1, {request(10, 5), pinned_file});
+    expect(retry_open && retry_open.replayed && retry_open.value.id == pin.id, "9-CF RequestId idempotent replay");
+    expect_mutation_error(model->unlink(1, {request(10, 5), d2, "temp", pinned_file}),
+                          EPROTO, false, "9-CF RequestId conflict fails EPROTO");
+    expect(model->elect(7) == 0 && model->leader_term() == 7, "9-CF elect(7) updates leader_term");
+    expect(model->validate() == 0, "9-CF topology validates");
+  }
+
+  {
+    auto kv = core::KvEngine9Cf::open_durable(dir).value();
+    auto model = topology::Topology::open(kv).value();
+    expect(model->leader_term() == 7, "9-CF restart preserves elected leader term");
+    expect(model->getattr(pinned_file) &&
+               model->open_pin_count(pinned_file).value() == 1,
+           "9-CF restart restores unlinked pinned inode and open pin");
+    auto closed = model->close_inode(7, {request(10, 7), pin});
+    expect(closed && closed.value.reclaimed,
+           "9-CF final close reclaims unlinked inode");
+    expect_error(model->getattr(pinned_file), ESTALE,
+                 "9-CF reclaimed inode returns ESTALE");
+    expect(model->getattr(pinned_file, core::Snapshot{3}).value().inode.nlink == 1,
+           "9-CF pre-reclaim Snapshot getattr still resolves after reclaim");
+    expect(model->validate() == 0, "9-CF post-reclaim topology validates");
+  }
+  std::filesystem::remove_all(dir, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -396,6 +475,7 @@ int main() {
   open_pin_retains_unlinked_inode_across_restart_until_final_close();
   lost_reply_election_explicit_apply_and_storage_failure_are_idempotent();
   concurrent_conflicting_renames_have_one_winner_and_no_lost_name();
+  unified_9cf_topology_persists_pins_and_rejects_cycles();
   if (failures != 0) {
     std::cerr << failures << " namespace topology contract assertion(s) failed\n";
     return 1;
