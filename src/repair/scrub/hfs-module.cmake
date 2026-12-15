@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME repair_scrub
     TYPE STATIC_LIBRARY
     SOURCES scrub.cc
-    MODULE_DEPENDENCIES repair_verify
+    MODULE_DEPENDENCIES repair_verify platform_ports wal crypto format
   )
   target_include_directories(
     hfs_repair_scrub

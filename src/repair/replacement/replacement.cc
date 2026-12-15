@@ -1,20 +1,17 @@
 #include <harnessfs/repair/replacement/replacement.hpp>
 
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/wal/wal.hpp>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <cerrno>
-#include <fcntl.h>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
-#include <sys/stat.h>
 #include <tuple>
-#include <unistd.h>
 
 namespace harnessfs::repair::replacement {
 namespace {
@@ -30,6 +27,10 @@ bool all_zero(const std::array<verify::Byte, Size>& value) noexcept {
 class Writer {
  public:
   void u8(std::uint8_t value) { bytes_.push_back(value); }
+  void u16(std::uint16_t value) {
+    u8(static_cast<std::uint8_t>(value));
+    u8(static_cast<std::uint8_t>(value >> 8));
+  }
   void u32(std::uint32_t value) {
     for (unsigned shift = 0; shift != 32; shift += 8) {
       u8(static_cast<std::uint8_t>(value >> shift));
@@ -106,10 +107,21 @@ void append_record(Writer& output, const verify::RecordId& record) {
   output.u64(record.extent_index);
 }
 
+void append_geometry(Writer& output,
+                     const platform::ports::CodecGeometry& geometry) {
+  output.u8(static_cast<std::uint8_t>(geometry.family));
+  output.u16(geometry.k);
+  output.u16(geometry.m);
+  output.u32(static_cast<std::uint32_t>(geometry.axis_widths.size()));
+  for (const auto width : geometry.axis_widths) output.u16(width);
+  output.u32(static_cast<std::uint32_t>(geometry.axis_parities.size()));
+  for (const auto parity : geometry.axis_parities) output.u16(parity);
+}
+
 void append_affected(Writer& output, const AffectedShard& affected) {
   append_record(output, affected.record);
   output.u64(affected.layout_epoch);
-  output.u32(static_cast<std::uint32_t>(affected.matrix_id));
+  append_geometry(output, affected.geometry);
   output.u8(affected.shard_index);
   output.u32(affected.payload_length);
 }
@@ -119,7 +131,7 @@ void append_expectation(Writer& output,
   output.fixed(expected.cluster_uuid);
   append_record(output, expected.record);
   output.u64(expected.layout_epoch);
-  output.u32(static_cast<std::uint32_t>(expected.matrix_id));
+  append_geometry(output, expected.geometry);
   output.u32(expected.logical_length);
   output.fixed(expected.content_root);
   output.u32(static_cast<std::uint32_t>(expected.shards.size()));
@@ -133,13 +145,21 @@ void append_expectation(Writer& output,
 }
 
 using IdentityKey = std::tuple<Uuid, Uuid, std::uint64_t>;
+using GeometryKey =
+    std::tuple<std::uint8_t, std::uint16_t, std::uint16_t,
+               std::vector<std::uint16_t>, std::vector<std::uint16_t>>;
 using AffectedKey =
     std::tuple<Digest256, std::uint64_t, std::uint64_t, std::uint64_t,
-               std::uint32_t, std::uint8_t, std::uint32_t>;
+               GeometryKey, std::uint8_t, std::uint32_t>;
 
 IdentityKey key(const DeviceIdentity& identity) {
   return {identity.storage_node_uuid, identity.device_uuid,
           identity.incarnation};
+}
+
+GeometryKey geometry_key(const platform::ports::CodecGeometry& geometry) {
+  return {static_cast<std::uint8_t>(geometry.family), geometry.k, geometry.m,
+          geometry.axis_widths, geometry.axis_parities};
 }
 
 AffectedKey key(const AffectedShard& affected) {
@@ -147,7 +167,7 @@ AffectedKey key(const AffectedShard& affected) {
           affected.record.data_generation,
           affected.record.extent_index,
           affected.layout_epoch,
-          static_cast<std::uint32_t>(affected.matrix_id),
+          geometry_key(affected.geometry),
           affected.shard_index,
           affected.payload_length};
 }
@@ -161,7 +181,7 @@ AffectedKey key(const reconstruction::RepairTask& task) {
           task.expected.record.data_generation,
           task.expected.record.extent_index,
           task.expected.layout_epoch,
-          static_cast<std::uint32_t>(task.expected.matrix_id),
+          geometry_key(task.expected.geometry),
           task.repair_shard,
           payload_length};
 }
@@ -208,13 +228,11 @@ struct LedgerEntry {
   bool complete{};
 };
 
-Result<BeginState> begin_entry(std::map<Digest256, LedgerEntry>& entries,
-                               std::map<Digest256, Digest256>& actions,
-                               const Digest256& plan_id,
-                               const Digest256& plan_fingerprint_value,
-                               const Digest256& action_fingerprint_value,
-                               bool& inserted) {
-  inserted = false;
+Result<BeginState> peek_entry(const std::map<Digest256, LedgerEntry>& entries,
+                              const std::map<Digest256, Digest256>& actions,
+                              const Digest256& plan_id,
+                              const Digest256& plan_fingerprint_value,
+                              const Digest256& action_fingerprint_value) {
   const auto found = entries.find(plan_id);
   if (found != entries.end()) {
     if (found->second.plan_fingerprint != plan_fingerprint_value ||
@@ -229,6 +247,19 @@ Result<BeginState> begin_entry(std::map<Digest256, LedgerEntry>& entries,
   if (action != actions.end() && action->second != plan_id) {
     return Result<BeginState>::success(BeginState::replayed);
   }
+  return Result<BeginState>::success(BeginState::started);
+}
+
+Result<BeginState> begin_entry(std::map<Digest256, LedgerEntry>& entries,
+                               std::map<Digest256, Digest256>& actions,
+                               const Digest256& plan_id,
+                               const Digest256& plan_fingerprint_value,
+                               const Digest256& action_fingerprint_value,
+                               bool& inserted) {
+  inserted = false;
+  auto current = peek_entry(entries, actions, plan_id, plan_fingerprint_value,
+                            action_fingerprint_value);
+  if (current.value() != BeginState::started) return current;
   entries.emplace(plan_id,
                   LedgerEntry{plan_id, plan_fingerprint_value,
                               action_fingerprint_value, false});
@@ -245,7 +276,7 @@ Bytes encode_entry(const LedgerEntry& entry) {
   output.fixed(entry.plan_fingerprint);
   output.fixed(entry.action_fingerprint);
   output.u8(entry.complete ? 1 : 0);
-  const auto checksum = manifest::blake3_256(output.bytes());
+  const auto checksum = platform::crypto::blake3_256(output.bytes());
   output.fixed(checksum);
   return std::move(output).take();
 }
@@ -262,8 +293,8 @@ std::optional<LedgerEntry> decode_entry(std::span<const verify::Byte> bytes) {
       !input.fixed(entry.plan_fingerprint) ||
       !input.fixed(entry.action_fingerprint) || !input.u8(complete) ||
       complete > 1 || !input.fixed(checksum) || input.remaining() != 0 ||
-      checksum != manifest::blake3_256(bytes.first(bytes.size() -
-                                                   kChecksumSize)) ||
+      checksum != platform::crypto::blake3_256(bytes.first(bytes.size() -
+                                                           kChecksumSize)) ||
       all_zero(entry.plan_id) || all_zero(entry.plan_fingerprint) ||
       all_zero(entry.action_fingerprint)) {
     return std::nullopt;
@@ -272,86 +303,68 @@ std::optional<LedgerEntry> decode_entry(std::span<const verify::Byte> bytes) {
   return entry;
 }
 
-std::string hex(const Digest256& value) {
-  constexpr char digits[] = "0123456789abcdef";
-  std::string result;
-  result.reserve(value.size() * 2);
-  for (const auto byte : value) {
-    result.push_back(digits[byte >> 4]);
-    result.push_back(digits[byte & 0x0f]);
+inline constexpr std::uint32_t kWalRecordPlanEntry = 1;
+inline constexpr std::uint64_t kPlanWalCompactionBytes = 64ULL * 1024ULL;
+
+Bytes encode_ledger_checkpoint(const std::map<Digest256, LedgerEntry>& entries) {
+  Writer output;
+  output.text("HFSPLNC1");
+  output.u32(1);
+  output.u32(static_cast<std::uint32_t>(entries.size()));
+  for (const auto& [plan_id, entry] : entries) {
+    (void)plan_id;
+    const auto enc = encode_entry(entry);
+    output.u32(static_cast<std::uint32_t>(enc.size()));
+    output.fixed(entry.plan_id);
+    output.fixed(entry.plan_fingerprint);
+    output.fixed(entry.action_fingerprint);
+    output.u8(entry.complete ? 1 : 0);
   }
-  return result;
+  output.fixed(platform::crypto::blake3_256(output.bytes()));
+  return std::move(output).take();
 }
 
-std::string entry_name(const Digest256& plan_id) {
-  return "replacement-plan-" + hex(plan_id) + ".state";
-}
-
-LedgerErrc read_file(const std::filesystem::path& path, Bytes& bytes) {
-  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC |
-                                                  O_NOFOLLOW);
-  if (descriptor < 0) return LedgerErrc::io_error;
-  struct stat metadata {};
-  if (::fstat(descriptor, &metadata) != 0 ||
-      !S_ISREG(metadata.st_mode) || metadata.st_size < 0 ||
-      metadata.st_size > 4096) {
-    ::close(descriptor);
-    return LedgerErrc::corrupt_state;
+bool decode_ledger_checkpoint(std::span<const std::byte> raw,
+                              std::map<Digest256, LedgerEntry>& entries,
+                              std::map<Digest256, Digest256>& actions) {
+  const auto bytes = std::span<const verify::Byte>(
+      reinterpret_cast<const verify::Byte*>(raw.data()), raw.size());
+  if (bytes.size() < 8 + 4 + 4 + 32) return false;
+  const auto body = bytes.first(bytes.size() - 32);
+  Digest256 checksum{};
+  std::copy(bytes.end() - 32, bytes.end(), checksum.begin());
+  if (platform::crypto::blake3_256(body) != checksum) return false;
+  Reader input(body);
+  std::uint32_t version = 0;
+  std::uint32_t count = 0;
+  if (!input.text("HFSPLNC1") || !input.u32(version) || version != 1 ||
+      !input.u32(count)) {
+    return false;
   }
-  bytes.resize(static_cast<std::size_t>(metadata.st_size));
-  std::size_t offset = 0;
-  while (offset != bytes.size()) {
-    const auto count = ::read(descriptor, bytes.data() + offset,
-                              bytes.size() - offset);
-    if (count <= 0) {
-      ::close(descriptor);
-      return LedgerErrc::io_error;
+  entries.clear();
+  actions.clear();
+  for (std::uint32_t i = 0; i != count; ++i) {
+    std::uint32_t dummy_len = 0;
+    LedgerEntry entry;
+    std::uint8_t complete = 0;
+    if (!input.u32(dummy_len) || !input.fixed(entry.plan_id) ||
+        !input.fixed(entry.plan_fingerprint) ||
+        !input.fixed(entry.action_fingerprint) || !input.u8(complete) ||
+        complete > 1 || all_zero(entry.plan_id) ||
+        all_zero(entry.plan_fingerprint) ||
+        all_zero(entry.action_fingerprint)) {
+      return false;
     }
-    offset += static_cast<std::size_t>(count);
-  }
-  if (::close(descriptor) != 0) return LedgerErrc::io_error;
-  return LedgerErrc::none;
-}
-
-LedgerErrc write_atomic(const std::filesystem::path& directory,
-                        const std::string& name,
-                        std::span<const verify::Byte> bytes) {
-  static std::atomic<std::uint64_t> serial{1};
-  const auto temporary =
-      directory /
-      (".replacement-plan.tmp-" + std::to_string(::getpid()) + "-" +
-       std::to_string(serial.fetch_add(1, std::memory_order_relaxed)));
-  const int descriptor = ::open(temporary.c_str(), O_WRONLY | O_CREAT |
-                                                        O_EXCL | O_CLOEXEC |
-                                                        O_NOFOLLOW,
-                                0600);
-  if (descriptor < 0) return LedgerErrc::io_error;
-  std::size_t offset = 0;
-  while (offset != bytes.size()) {
-    const auto count = ::write(descriptor, bytes.data() + offset,
-                               bytes.size() - offset);
-    if (count <= 0) {
-      ::close(descriptor);
-      ::unlink(temporary.c_str());
-      return LedgerErrc::io_error;
+    entry.complete = complete != 0;
+    if (entries.contains(entry.plan_id) ||
+        (actions.contains(entry.action_fingerprint) &&
+         actions.at(entry.action_fingerprint) != entry.plan_id)) {
+      return false;
     }
-    offset += static_cast<std::size_t>(count);
+    entries.emplace(entry.plan_id, entry);
+    actions.emplace(entry.action_fingerprint, entry.plan_id);
   }
-  if (::fdatasync(descriptor) != 0 || ::close(descriptor) != 0) {
-    ::unlink(temporary.c_str());
-    return LedgerErrc::io_error;
-  }
-  if (::rename(temporary.c_str(), (directory / name).c_str()) != 0) {
-    ::unlink(temporary.c_str());
-    return LedgerErrc::io_error;
-  }
-  const int directory_fd =
-      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC |
-                                      O_NOFOLLOW);
-  if (directory_fd < 0) return LedgerErrc::io_error;
-  const bool synced = ::fsync(directory_fd) == 0;
-  const bool closed = ::close(directory_fd) == 0;
-  return synced && closed ? LedgerErrc::none : LedgerErrc::io_error;
+  return input.remaining() == 0;
 }
 
 }  // namespace
@@ -390,7 +403,7 @@ Digest256 fingerprint(const TopologySnapshot& snapshot) {
   for (const auto* shard : affected) {
     append_affected(output, *shard);
   }
-  return manifest::blake3_256(output.bytes());
+  return platform::crypto::blake3_256(output.bytes());
 }
 
 Digest256 action_fingerprint(const Plan& plan) {
@@ -416,7 +429,7 @@ Digest256 action_fingerprint(const Plan& plan) {
     output.fixed(task->target.device_uuid);
     output.u64(task->target.layout_epoch);
   }
-  return manifest::blake3_256(output.bytes());
+  return platform::crypto::blake3_256(output.bytes());
 }
 
 Digest256 fingerprint(const Plan& plan) {
@@ -429,10 +442,11 @@ Digest256 fingerprint(const Plan& plan) {
     output.u64(task.operation_id);
     output.fixed(reconstruction::fingerprint(task));
   }
-  return manifest::blake3_256(output.bytes());
+  return platform::crypto::blake3_256(output.bytes());
 }
 
-Validation validate(const Plan& plan, const TopologySnapshot& snapshot) {
+Validation validate(const Plan& plan, const TopologySnapshot& snapshot,
+                    const platform::ports::ErasureCodecPort& codec) {
   Validation result;
   if (all_zero(snapshot.cluster_uuid) || snapshot.topology_epoch == 0 ||
       snapshot.devices.empty() || snapshot.affected_shards.empty()) {
@@ -533,9 +547,12 @@ Validation validate(const Plan& plan, const TopologySnapshot& snapshot) {
       result.error = Errc::task_mismatch;
       return result;
     }
-    const auto geometry = codec::geometry(task.expected.matrix_id);
-    if (!geometry ||
-        task.expected.shards.size() != geometry->total_shards()) {
+    const auto total_shards =
+        static_cast<std::size_t>(task.expected.geometry.k) +
+        task.expected.geometry.m;
+    if (!platform::ports::validate_codec_geometry(task.expected.geometry)
+             .ok() ||
+        task.expected.shards.size() != total_shards) {
       result.error = Errc::policy_mismatch;
       return result;
     }
@@ -550,14 +567,14 @@ Validation validate(const Plan& plan, const TopologySnapshot& snapshot) {
       }
     }
     const auto sources = verify::select_repair_sources(
-        task.expected, task.candidates, task.repair_shard);
+        task.expected, task.candidates, task.repair_shard, codec);
     if (!sources) {
       result.error = Errc::source_verification_failed;
       return result;
     }
     const AffectedShard item{task.expected.record,
                              task.expected.layout_epoch,
-                             task.expected.matrix_id,
+                             task.expected.geometry,
                              task.repair_shard,
                              lost.payload_length};
     if (!affected.contains(key(item)) || !planned.insert(key(item)).second) {
@@ -586,6 +603,173 @@ Validation validate(const Plan& plan, const TopologySnapshot& snapshot) {
   return result;
 }
 
+Validation validate_resume(const Plan& plan, const TopologySnapshot& snapshot,
+                           reconstruction::Executor& executor,
+                           const platform::ports::ErasureCodecPort& codec) {
+  Validation result;
+  if (all_zero(snapshot.cluster_uuid) || snapshot.topology_epoch == 0 ||
+      snapshot.devices.empty()) {
+    result.error = Errc::invalid_snapshot;
+    return result;
+  }
+  std::set<IdentityKey> identities;
+  for (const auto& device : snapshot.devices) {
+    if (all_zero(device.identity.storage_node_uuid) ||
+        all_zero(device.identity.device_uuid) ||
+        device.identity.incarnation == 0 ||
+        !identities.insert(key(device.identity)).second) {
+      result.error = Errc::invalid_snapshot;
+      return result;
+    }
+  }
+  std::set<AffectedKey> affected;
+  for (const auto& shard : snapshot.affected_shards) {
+    if (all_zero(shard.record.object_id) || shard.layout_epoch == 0 ||
+        shard.payload_length == 0 || !affected.insert(key(shard)).second) {
+      result.error = Errc::invalid_snapshot;
+      return result;
+    }
+  }
+  if (all_zero(plan.plan_id) || plan.topology_epoch == 0 ||
+      plan.tasks.empty()) {
+    result.error = Errc::invalid_plan;
+    return result;
+  }
+  if (snapshot.topology_epoch < plan.topology_epoch) {
+    result.error = Errc::stale_topology;
+    return result;
+  }
+  if (plan.cluster_uuid != snapshot.cluster_uuid) {
+    result.error = Errc::cluster_mismatch;
+    return result;
+  }
+  if (plan.old_identity == plan.new_identity ||
+      plan.old_identity.device_uuid == plan.new_identity.device_uuid) {
+    result.error = Errc::identity_reuse;
+    return result;
+  }
+  const DeviceState* old_state = nullptr;
+  const DeviceState* new_state = nullptr;
+  for (const auto& device : snapshot.devices) {
+    if (device.identity == plan.old_identity) old_state = &device;
+    if (device.identity == plan.new_identity) new_state = &device;
+  }
+  if (old_state != nullptr && old_state->present && !old_state->frozen) {
+    result.error = Errc::old_identity_not_frozen;
+    return result;
+  }
+  if (new_state == nullptr || !new_state->present) {
+    result.error = Errc::new_identity_mismatch;
+    return result;
+  }
+  if (!new_state->eligible || new_state->frozen) {
+    result.error = Errc::target_ineligible;
+    return result;
+  }
+
+  std::set<OperationId> operations;
+  std::set<AffectedKey> planned;
+  for (const auto& task : plan.tasks) {
+    if (task.operation_id == 0 ||
+        !operations.insert(task.operation_id).second) {
+      result.error = Errc::duplicate_operation;
+      return result;
+    }
+    if (verify::validate_expectation(task.expected) !=
+            verify::VerificationErrc::none ||
+        task.expected.cluster_uuid != plan.cluster_uuid ||
+        task.candidates.size() != task.expected.shards.size() ||
+        task.repair_shard >= task.expected.shards.size()) {
+      result.error = Errc::task_mismatch;
+      return result;
+    }
+    const auto& lost = task.expected.shards[task.repair_shard];
+    if (lost.storage_node_uuid != plan.old_identity.storage_node_uuid ||
+        lost.device_uuid != plan.old_identity.device_uuid ||
+        task.candidates[task.repair_shard].has_value() ||
+        task.target.storage_node_uuid !=
+            plan.new_identity.storage_node_uuid ||
+        task.target.device_uuid != plan.new_identity.device_uuid ||
+        !task.target.eligible ||
+        task.expected.layout_epoch ==
+            std::numeric_limits<std::uint64_t>::max() ||
+        task.target.layout_epoch != task.expected.layout_epoch + 1) {
+      result.error = Errc::task_mismatch;
+      return result;
+    }
+    const auto total_shards =
+        static_cast<std::size_t>(task.expected.geometry.k) +
+        task.expected.geometry.m;
+    if (!platform::ports::validate_codec_geometry(task.expected.geometry)
+             .ok() ||
+        task.expected.shards.size() != total_shards) {
+      result.error = Errc::policy_mismatch;
+      return result;
+    }
+    const auto phase_res = executor.phase_of(task);
+    if (!phase_res) {
+      result.error = map_executor_error(phase_res.error());
+      return result;
+    }
+    const auto phase = phase_res.value();
+    const AffectedShard item{task.expected.record,
+                             task.expected.layout_epoch,
+                             task.expected.geometry,
+                             task.repair_shard,
+                             lost.payload_length};
+    if (!planned.insert(key(item)).second) {
+      result.error = Errc::affected_set_mismatch;
+      return result;
+    }
+    if (phase == reconstruction::Phase::committed ||
+        phase == reconstruction::Phase::stopped) {
+      continue;
+    }
+    for (std::size_t index = 0; index != task.expected.shards.size(); ++index) {
+      if (index == task.repair_shard) continue;
+      const auto& survivor = task.expected.shards[index];
+      if (survivor.storage_node_uuid ==
+              plan.new_identity.storage_node_uuid ||
+          survivor.device_uuid == plan.new_identity.device_uuid) {
+        result.error = Errc::failure_domain_conflict;
+        return result;
+      }
+    }
+    if (phase == reconstruction::Phase::pending) {
+      const auto sources = verify::select_repair_sources(
+          task.expected, task.candidates, task.repair_shard, codec);
+      if (!sources) {
+        result.error = Errc::source_verification_failed;
+        return result;
+      }
+    }
+    if (phase == reconstruction::Phase::pending ||
+        phase == reconstruction::Phase::reconstructed) {
+      if (add_overflows(result.required_bytes, lost.payload_length)) {
+        result.error = Errc::invalid_plan;
+        return result;
+      }
+      result.required_bytes += lost.payload_length;
+    }
+  }
+  for (const auto& remaining_affected : affected) {
+    if (!planned.contains(remaining_affected)) {
+      result.error = Errc::affected_set_mismatch;
+      return result;
+    }
+  }
+  result.affected_records = affected.size();
+  if (new_state->free_bytes < result.required_bytes) {
+    result.error = Errc::insufficient_capacity;
+    return result;
+  }
+  if (new_state->urgent_repair_bytes < result.required_bytes) {
+    result.error = Errc::insufficient_repair_reserve;
+    return result;
+  }
+  return result;
+}
+
 struct MemoryPlanLedger::Impl {
   std::mutex mutex;
   std::map<Digest256, LedgerEntry> entries;
@@ -597,6 +781,14 @@ MemoryPlanLedger::~MemoryPlanLedger() = default;
 MemoryPlanLedger::MemoryPlanLedger(MemoryPlanLedger&&) noexcept = default;
 MemoryPlanLedger& MemoryPlanLedger::operator=(MemoryPlanLedger&&) noexcept =
     default;
+
+Result<BeginState> MemoryPlanLedger::peek(
+    const Digest256& plan_id, const Digest256& plan_fingerprint_value,
+    const Digest256& action_fingerprint_value) const {
+  std::lock_guard lock(impl_->mutex);
+  return peek_entry(impl_->entries, impl_->actions, plan_id,
+                    plan_fingerprint_value, action_fingerprint_value);
+}
 
 Result<BeginState> MemoryPlanLedger::begin(
     const Digest256& plan_id, const Digest256& plan_fingerprint_value,
@@ -623,9 +815,29 @@ LedgerErrc MemoryPlanLedger::complete(
 struct FilePlanLedger::Impl {
   explicit Impl(std::filesystem::path value) : directory(std::move(value)) {}
   std::filesystem::path directory;
-  std::mutex mutex;
+  mutable std::mutex mutex;
+  std::unique_ptr<platform::wal::WalLog> wal;
+  std::unique_ptr<platform::wal::CheckpointStore> checkpoint;
   std::map<Digest256, LedgerEntry> entries;
   std::map<Digest256, Digest256> actions;
+  std::uint64_t checkpoint_epoch{1};
+
+  LedgerErrc maybe_compact_locked() {
+    if (!wal || !checkpoint || wal->file_size() <= kPlanWalCompactionBytes) {
+      return LedgerErrc::none;
+    }
+    const auto snap = encode_ledger_checkpoint(entries);
+    const auto span = std::span<const std::byte>(
+        reinterpret_cast<const std::byte*>(snap.data()), snap.size());
+    if (!checkpoint->store(wal->last_lsn(), checkpoint_epoch, span)) {
+      return LedgerErrc::io_error;
+    }
+    ++checkpoint_epoch;
+    if (!wal->reset_for_checkpoint(wal->last_lsn())) {
+      return LedgerErrc::io_error;
+    }
+    return LedgerErrc::none;
+  }
 };
 
 FilePlanLedger::FilePlanLedger(std::unique_ptr<Impl> implementation) noexcept
@@ -640,46 +852,122 @@ Result<std::unique_ptr<FilePlanLedger>> FilePlanLedger::open(
     return Result<std::unique_ptr<FilePlanLedger>>::failure(
         LedgerErrc::io_error);
   }
-  std::error_code error;
-  std::filesystem::create_directories(directory, error);
-  if (error || !std::filesystem::is_directory(directory, error) || error) {
+  platform::wal::WalOptions wal_opts;
+  wal_opts.lock_filename = "replacement.lock";
+  wal_opts.wal_filename = "replacement.wal";
+  wal_opts.recovery_policy =
+      platform::wal::RecoveryPolicy::salvage_corrupt_tail;
+  wal_opts.sweep_orphans_on_open = true;
+  wal_opts.group_commit.mode = platform::wal::CoalesceMode::immediate;
+  auto wal_res = platform::wal::WalLog::open(directory, wal_opts);
+  if (!wal_res) {
+    const auto err =
+        wal_res.error().code == platform::wal::WalErrc::corrupt_wal
+            ? LedgerErrc::corrupt_state
+            : LedgerErrc::io_error;
+    return Result<std::unique_ptr<FilePlanLedger>>::failure(err);
+  }
+  platform::wal::CheckpointOptions ckpt_opts;
+  ckpt_opts.checkpoint_filename = "replacement.ckpt";
+  ckpt_opts.acquire_lock = false;
+  ckpt_opts.sweep_orphans_on_open = false;
+  auto ckpt_res = platform::wal::CheckpointStore::open(directory, ckpt_opts);
+  if (!ckpt_res) {
     return Result<std::unique_ptr<FilePlanLedger>>::failure(
         LedgerErrc::io_error);
   }
+
   auto implementation = std::make_unique<Impl>(std::move(directory));
-  for (std::filesystem::directory_iterator iterator(implementation->directory,
-                                                     error),
-       end;
-       !error && iterator != end; iterator.increment(error)) {
-    const auto name = iterator->path().filename().string();
-    if (!name.starts_with("replacement-plan-") ||
-        !name.ends_with(".state")) {
-      continue;
-    }
-    Bytes bytes;
-    if (read_file(iterator->path(), bytes) != LedgerErrc::none) {
-      return Result<std::unique_ptr<FilePlanLedger>>::failure(
-          LedgerErrc::io_error);
-    }
-    const auto entry = decode_entry(bytes);
-    if (!entry || implementation->entries.contains(entry->plan_id) ||
-        (implementation->actions.contains(entry->action_fingerprint) &&
-         implementation->actions.at(entry->action_fingerprint) !=
-             entry->plan_id)) {
+  implementation->wal = std::move(wal_res).value();
+  implementation->checkpoint = std::move(ckpt_res).value();
+
+  auto loaded_ckpt = implementation->checkpoint->load();
+  if (!loaded_ckpt) {
+    const auto err =
+        loaded_ckpt.error().code == platform::wal::WalErrc::corrupt_checkpoint
+            ? LedgerErrc::corrupt_state
+            : LedgerErrc::io_error;
+    return Result<std::unique_ptr<FilePlanLedger>>::failure(err);
+  }
+  const bool has_ckpt = loaded_ckpt.value().has_value();
+  const std::uint64_t checkpoint_lsn =
+      has_ckpt ? loaded_ckpt.value()->lsn : 0;
+  if (has_ckpt) {
+    if (!decode_ledger_checkpoint(loaded_ckpt.value()->payload,
+                                  implementation->entries,
+                                  implementation->actions)) {
       return Result<std::unique_ptr<FilePlanLedger>>::failure(
           LedgerErrc::corrupt_state);
     }
-    implementation->entries.emplace(entry->plan_id, *entry);
-    implementation->actions.emplace(entry->action_fingerprint,
-                                    entry->plan_id);
+    implementation->checkpoint_epoch = loaded_ckpt.value()->epoch + 1;
   }
-  if (error) {
+
+  bool corrupt_record = false;
+  const auto replay_st = implementation->wal->replay(
+      [&](const platform::wal::WalRecordView& rec) -> platform::wal::Status {
+        if (has_ckpt && rec.lsn <= checkpoint_lsn) {
+          return platform::wal::Status::success();
+        }
+        const auto bytes = std::span<const verify::Byte>(
+            reinterpret_cast<const verify::Byte*>(rec.payload.data()),
+            rec.payload.size());
+        if (rec.record_type != kWalRecordPlanEntry) {
+          corrupt_record = true;
+          return platform::wal::Status::failure(
+              platform::wal::WalErrc::corrupt_wal);
+        }
+        const auto entry = decode_entry(bytes);
+        if (!entry) {
+          corrupt_record = true;
+          return platform::wal::Status::failure(
+              platform::wal::WalErrc::corrupt_wal);
+        }
+        const auto existing = implementation->entries.find(entry->plan_id);
+        if (existing != implementation->entries.end()) {
+          if (existing->second.plan_fingerprint != entry->plan_fingerprint ||
+              existing->second.action_fingerprint !=
+                  entry->action_fingerprint ||
+              (existing->second.complete && !entry->complete)) {
+            corrupt_record = true;
+            return platform::wal::Status::failure(
+                platform::wal::WalErrc::corrupt_wal);
+          }
+          existing->second.complete = entry->complete;
+          return platform::wal::Status::success();
+        }
+        if (implementation->actions.contains(entry->action_fingerprint) &&
+            implementation->actions.at(entry->action_fingerprint) !=
+                entry->plan_id) {
+          corrupt_record = true;
+          return platform::wal::Status::failure(
+              platform::wal::WalErrc::corrupt_wal);
+        }
+        implementation->entries.emplace(entry->plan_id, *entry);
+        implementation->actions.emplace(entry->action_fingerprint,
+                                        entry->plan_id);
+        return platform::wal::Status::success();
+      });
+  if (!replay_st) {
     return Result<std::unique_ptr<FilePlanLedger>>::failure(
-        LedgerErrc::io_error);
+        corrupt_record ? LedgerErrc::corrupt_state : LedgerErrc::io_error);
+  }
+  if (has_ckpt && implementation->wal->last_lsn() < checkpoint_lsn) {
+    if (!implementation->wal->reset_for_checkpoint(checkpoint_lsn)) {
+      return Result<std::unique_ptr<FilePlanLedger>>::failure(
+          LedgerErrc::io_error);
+    }
   }
   return Result<std::unique_ptr<FilePlanLedger>>::success(
       std::unique_ptr<FilePlanLedger>(
           new FilePlanLedger(std::move(implementation))));
+}
+
+Result<BeginState> FilePlanLedger::peek(
+    const Digest256& plan_id, const Digest256& plan_fingerprint_value,
+    const Digest256& action_fingerprint_value) const {
+  std::lock_guard lock(impl_->mutex);
+  return peek_entry(impl_->entries, impl_->actions, plan_id,
+                    plan_fingerprint_value, action_fingerprint_value);
 }
 
 Result<BeginState> FilePlanLedger::begin(
@@ -691,13 +979,13 @@ Result<BeginState> FilePlanLedger::begin(
                             plan_fingerprint_value, action_fingerprint_value,
                             inserted);
   if (!result || !inserted) return result;
-  const auto& entry = impl_->entries.at(plan_id);
-  const auto status = write_atomic(impl_->directory, entry_name(plan_id),
-                                   encode_entry(entry));
-  if (status != LedgerErrc::none) {
+  const auto encoded = encode_entry(impl_->entries.at(plan_id));
+  const auto payload = std::span<const std::byte>(
+      reinterpret_cast<const std::byte*>(encoded.data()), encoded.size());
+  if (!impl_->wal->append(kWalRecordPlanEntry, payload)) {
     impl_->entries.erase(plan_id);
     impl_->actions.erase(action_fingerprint_value);
-    return Result<BeginState>::failure(status);
+    return Result<BeginState>::failure(LedgerErrc::io_error);
   }
   return result;
 }
@@ -713,28 +1001,56 @@ LedgerErrc FilePlanLedger::complete(
   if (found->second.complete) return LedgerErrc::none;
   auto replacement = found->second;
   replacement.complete = true;
-  const auto status = write_atomic(impl_->directory, entry_name(plan_id),
-                                   encode_entry(replacement));
-  if (status == LedgerErrc::none) found->second = replacement;
-  return status;
+  const auto encoded = encode_entry(replacement);
+  const auto payload = std::span<const std::byte>(
+      reinterpret_cast<const std::byte*>(encoded.data()), encoded.size());
+  if (!impl_->wal->append(kWalRecordPlanEntry, payload)) {
+    return LedgerErrc::io_error;
+  }
+  found->second = replacement;
+  return impl_->maybe_compact_locked();
 }
 
 Coordinator::Coordinator(PlanLedger& plan_ledger,
-                         reconstruction::Executor& executor) noexcept
-    : plan_ledger_(&plan_ledger), executor_(&executor) {}
+                         reconstruction::Executor& executor,
+                         const platform::ports::ErasureCodecPort& codec) noexcept
+    : plan_ledger_(&plan_ledger), executor_(&executor), codec_(&codec) {}
 
 AdvanceReport Coordinator::advance(
     const Plan& plan, const TopologySnapshot& snapshot,
     const reconstruction::ResourceGrant& grant) {
   AdvanceReport report;
   report.total_tasks = plan.tasks.size();
-  const auto validation = validate(plan, snapshot);
+  const auto plan_identity = fingerprint(plan);
+  const auto action_identity = action_fingerprint(plan);
+  auto peeked = plan_ledger_->peek(plan.plan_id, plan_identity,
+                                   action_identity);
+  if (!peeked) {
+    report.error = Errc::ledger_failure;
+    return report;
+  }
+  if (peeked.value() == BeginState::already_complete) {
+    report.outcome = Outcome::already_complete;
+    report.completed_tasks = plan.tasks.size();
+    report.exact_policy_restored = true;
+    return report;
+  }
+  if (peeked.value() == BeginState::replayed) {
+    report.error = Errc::replayed_plan;
+    return report;
+  }
+  if (peeked.value() == BeginState::conflict) {
+    report.error = Errc::plan_conflict;
+    return report;
+  }
+  const auto validation =
+      peeked.value() == BeginState::resumed
+          ? validate_resume(plan, snapshot, *executor_, *codec_)
+          : validate(plan, snapshot, *codec_);
   if (!validation) {
     report.error = validation.error;
     return report;
   }
-  const auto plan_identity = fingerprint(plan);
-  const auto action_identity = action_fingerprint(plan);
   auto begun = plan_ledger_->begin(plan.plan_id, plan_identity,
                                    action_identity);
   if (!begun) {

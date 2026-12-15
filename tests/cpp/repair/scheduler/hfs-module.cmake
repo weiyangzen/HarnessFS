@@ -2,7 +2,7 @@ hfs_add_cpp_module(
   NAME repair_scheduler_contract
   TYPE TEST
   SOURCES scheduler_contract_test.cc
-  MODULE_DEPENDENCIES repair_scheduler repair_reconstruction repair_verify codec manifest format
+  MODULE_DEPENDENCIES repair_scheduler repair_reconstruction repair_verify codec platform_ports wal crypto format
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)

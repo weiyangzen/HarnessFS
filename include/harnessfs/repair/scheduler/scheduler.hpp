@@ -2,6 +2,7 @@
 
 #include <harnessfs/repair/reconstruction/reconstruction.hpp>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -12,11 +13,11 @@
 namespace harnessfs::repair::scheduler {
 
 inline constexpr std::uint64_t kMaximumRecordBytes =
-    codec::kMaximumLogicalExtent;
+    format::kMaximumLogicalRecord;
 inline constexpr std::uint64_t kMinimumProgressBytesPerWindow =
     3U * kMaximumRecordBytes;
 inline constexpr std::uint32_t kMinimumProgressReadIos =
-    static_cast<std::uint32_t>(codec::kMaximumShards);
+    static_cast<std::uint32_t>(verify::kMaximumShards);
 
 // These limits are fingerprinted into the durable budget journal. They cannot
 // change until all work from the old configuration is drained in a new journal.
@@ -141,8 +142,10 @@ class Scheduler {
       FrozenLimits limits, reconstruction::Executor& executor,
       reconstruction::Journal& journal);
 
-  // Tasks are ordered by stable operation id, then walked round-robin from the
-  // durable last id. A job that cannot currently fit never blocks a later job.
+  // Tasks are prioritized by ascending remaining parity (0-remaining-parity
+  // stripes first), then ordered by stable operation id and walked round-robin
+  // within each parity tier. A job that cannot currently fit never blocks a
+  // later job.
   [[nodiscard]] Result<RunReport> run(
       std::span<const reconstruction::RepairTask> tasks,
       const ResourceSnapshot& resources);
@@ -154,10 +157,16 @@ class Scheduler {
             reconstruction::Journal& journal,
             reconstruction::Digest256 limits_fingerprint) noexcept;
 
+  struct BudgetState {
+    std::array<reconstruction::OperationId, verify::kMaximumShards + 1>
+        last_operation_id_by_tier{};
+  };
+
   FrozenLimits limits_;
   reconstruction::Executor* executor_;
   reconstruction::Journal* journal_;
   reconstruction::Digest256 limits_fingerprint_;
+  BudgetState tier_cursors_{};
 };
 
 [[nodiscard]] reconstruction::Digest256 fingerprint(

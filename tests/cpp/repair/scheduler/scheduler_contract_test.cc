@@ -53,7 +53,9 @@ void available_resources_gate_progress_without_losing_work() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto created = scheduler::Scheduler::create(limits(), executor, journal);
   CHECK(created);
   if (!created) return;
@@ -98,7 +100,9 @@ void frozen_rate_and_concurrency_never_exceed_their_ceilings() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto two_at_once = std::move(
       scheduler::Scheduler::create(limits(2), executor, journal)).value();
   auto first = two_at_once.run(tasks, resources());
@@ -115,7 +119,9 @@ void frozen_rate_and_concurrency_never_exceed_their_ceilings() {
   support::IdempotentShardStore rate_store;
   support::IdempotentLocator rate_locator;
   reconstruction::Executor rate_executor(rate_journal, rate_store,
-                                         rate_locator);
+                                         rate_locator,
+                                         harnessfs::repair::verify::
+                                             test_support::erasure_codec());
   auto rate_limits = limits(4);
   rate_limits.maximum_read_ios_per_window = 6;
   auto rate_scheduler = std::move(scheduler::Scheduler::create(
@@ -146,7 +152,9 @@ void reserve_is_required_before_any_seal() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto repair_scheduler = std::move(
       scheduler::Scheduler::create(limits(1), executor, journal)).value();
   CHECK(repair_scheduler.run(
@@ -180,13 +188,15 @@ void a_large_waiter_does_not_block_fitting_work() {
   const std::string large_payload(1024, 'x');
   auto large = support::task(harnessfs::codec::MatrixId::rep3_v1,
                              7, 1301, 0, large_payload);
-  auto small = support::task(harnessfs::codec::MatrixId::rep2_v1,
+  auto small = support::task(harnessfs::codec::MatrixId::rep3_v1,
                              8, 1302, 0, "tiny");
   std::array tasks{large.task, small.task};
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto repair_scheduler = std::move(
       scheduler::Scheduler::create(limits(2), executor, journal)).value();
   auto constrained = resources(30, 2);
@@ -214,7 +224,9 @@ void frozen_inflight_bytes_bound_each_dispatch_batch() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto bounded = limits(2);
   bounded.maximum_inflight_bytes = scheduler::kMaximumRecordBytes;
   auto repair_scheduler = std::move(scheduler::Scheduler::create(
@@ -233,7 +245,9 @@ void restart_is_idempotent_and_configuration_is_frozen() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto configured = limits(1);
   {
     auto daemon = std::move(scheduler::Scheduler::create(
@@ -281,7 +295,9 @@ void malformed_ceilings_and_task_sets_fail_closed() {
   reconstruction::MemoryJournal journal;
   support::IdempotentShardStore store;
   support::IdempotentLocator locator;
-  reconstruction::Executor executor(journal, store, locator);
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
   auto too_slow = limits();
   too_slow.maximum_bytes_per_window =
       scheduler::kMinimumProgressBytesPerWindow - 1;
@@ -299,6 +315,92 @@ void malformed_ceilings_and_task_sets_fail_closed() {
   CHECK(rejected.error() == scheduler::Errc::invalid_task_set);
 }
 
+void zero_remaining_parity_preempts_protected_stripes() {
+  // protected_task (rep3_v1, 1 lost -> 1 remaining parity) has lower op id
+  // than critical_task (pq_2_2_v1, 2 lost -> 0 remaining parity).
+  auto protected_task = support::task(harnessfs::codec::MatrixId::rep3_v1,
+                                      13, 1601, 0);
+  auto critical_task = support::task(harnessfs::codec::MatrixId::pq_2_2_v1,
+                                     14, 1602, 0);
+  critical_task.task.candidates[1].reset();
+  auto second_critical = support::task(harnessfs::codec::MatrixId::rep2_v1,
+                                       15, 1603, 0);
+
+  std::array tasks{protected_task.task, critical_task.task,
+                   second_critical.task};
+  reconstruction::MemoryJournal journal;
+  support::IdempotentShardStore store;
+  support::IdempotentLocator locator;
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
+  auto repair_scheduler =
+      std::move(scheduler::Scheduler::create(limits(1), executor, journal))
+          .value();
+
+  auto first = repair_scheduler.run(tasks, resources(60, 1));
+  CHECK(first);
+  CHECK(first.value().advanced_jobs == 1);
+  CHECK(first.value().dispatches[0].operation_id ==
+        critical_task.task.operation_id);
+  CHECK(first.value().dispatches[0].result);
+  CHECK(first.value().dispatches.back().operation_id ==
+        protected_task.task.operation_id);
+  CHECK(first.value().dispatches.back().wait_reason ==
+        scheduler::WaitReason::concurrency_ceiling);
+
+  // Round-robin within the 0-parity tier advances second_critical next, still
+  // ahead of the 1-parity protected_task.
+  auto second = repair_scheduler.run(tasks, resources(61, 1));
+  CHECK(second);
+  CHECK(second.value().advanced_jobs == 1);
+  CHECK(second.value().dispatches[0].operation_id ==
+        second_critical.task.operation_id);
+  CHECK(second.value().dispatches[0].result);
+}
+
+void cross_tier_opportunistic_dispatch_preserves_zero_parity_round_robin() {
+  const std::string big_payload(1000, 'b');
+  const std::string small_payload(10, 's');
+  // 0-parity tier: op=100 (1000B), op=200 (1000B); 1-parity tier: op=50 (10B).
+  auto zero_a = support::task(harnessfs::codec::MatrixId::rep2_v1, 20, 100, 0,
+                              big_payload);
+  auto zero_b = support::task(harnessfs::codec::MatrixId::rep2_v1, 21, 200, 0,
+                              big_payload);
+  auto one_p = support::task(harnessfs::codec::MatrixId::rep3_v1, 22, 50, 0,
+                             small_payload);
+
+  std::array tasks{zero_a.task, zero_b.task, one_p.task};
+  reconstruction::MemoryJournal journal;
+  support::IdempotentShardStore store;
+  support::IdempotentLocator locator;
+  reconstruction::Executor executor(journal, store, locator,
+                                   harnessfs::repair::verify::test_support::
+                                       erasure_codec());
+  auto repair_scheduler =
+      std::move(scheduler::Scheduler::create(limits(2), executor, journal))
+          .value();
+
+  auto snap = resources(70, 2);
+  snap.available_bytes = 1500;
+  auto tick1 = repair_scheduler.run(tasks, snap);
+  CHECK(tick1);
+  CHECK(tick1.value().advanced_jobs == 2);
+  CHECK(tick1.value().dispatches[0].operation_id == 100);
+  CHECK(tick1.value().dispatches[0].result);
+  CHECK(tick1.value().dispatches[1].operation_id == 200);
+  CHECK(!tick1.value().dispatches[1].result);
+  CHECK(tick1.value().dispatches[2].operation_id == 50);
+  CHECK(tick1.value().dispatches[2].result);
+
+  snap.now_tick = 71 * limits(2).window_duration_ticks;
+  auto tick2 = repair_scheduler.run(tasks, snap);
+  CHECK(tick2);
+  CHECK(tick2.value().dispatches.size() == 3);
+  CHECK(tick2.value().dispatches[0].operation_id == 200);
+  CHECK(tick2.value().dispatches[0].result);
+}
+
 }  // namespace
 
 int main() {
@@ -309,5 +411,7 @@ int main() {
   frozen_inflight_bytes_bound_each_dispatch_batch();
   restart_is_idempotent_and_configuration_is_frozen();
   malformed_ceilings_and_task_sets_fail_closed();
+  zero_remaining_parity_preempts_protected_stripes();
+  cross_tier_opportunistic_dispatch_preserves_zero_parity_round_robin();
   return failures == 0 ? 0 : 1;
 }

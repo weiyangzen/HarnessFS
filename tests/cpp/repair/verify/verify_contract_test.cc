@@ -39,7 +39,8 @@ void every_frozen_hot_cold_loss_has_verified_sources() {
     const auto geometry = harnessfs::codec::geometry(matrix).value();
     CHECK(verify::validate_expectation(intact.expected) ==
           verify::VerificationErrc::none);
-    auto healthy = verify::verify_record(intact.expected, intact.candidates);
+    auto healthy = verify::verify_record(intact.expected, intact.candidates,
+                                         support::erasure_codec());
     CHECK(healthy);
     CHECK(healthy.sources.size() == geometry.data_shards);
     for (std::size_t lost = 0; lost != intact.candidates.size(); ++lost) {
@@ -47,7 +48,7 @@ void every_frozen_hot_cold_loss_has_verified_sources() {
       damaged.candidates[lost].reset();
       auto selected = verify::select_repair_sources(
           damaged.expected, damaged.candidates,
-          static_cast<std::uint8_t>(lost));
+          static_cast<std::uint8_t>(lost), support::erasure_codec());
       CHECK(selected);
       CHECK(selected.sources.size() == geometry.data_shards);
       CHECK(selected.repaired_payload == intact.stripe.shards[lost]);
@@ -71,7 +72,8 @@ void every_within_tolerance_multi_loss_reconstructs() {
     damaged.candidates[1].reset();
     for (std::uint8_t lost : {std::uint8_t{0}, std::uint8_t{1}}) {
       auto selected = verify::select_repair_sources(
-          damaged.expected, damaged.candidates, lost);
+          damaged.expected, damaged.candidates, lost,
+          support::erasure_codec());
       CHECK(selected);
       CHECK(selected.repaired_payload == intact.stripe.shards[lost]);
     }
@@ -89,7 +91,7 @@ void beyond_tolerance_is_exact_and_never_fabricates_a_source() {
       damaged.candidates[index].reset();
     }
     auto selected = verify::select_repair_sources(
-        damaged.expected, damaged.candidates, 0);
+        damaged.expected, damaged.candidates, 0, support::erasure_codec());
     CHECK(!selected);
     CHECK(selected.error ==
           verify::VerificationErrc::insufficient_verified_sources);
@@ -103,7 +105,8 @@ void corrupt_and_unsealed_candidates_are_rejected() {
   auto damaged = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 60);
   damaged.candidates[0]->payload[0] ^= 0x80U;
   damaged.candidates[1]->receipt.object_id = support::digest(99);
-  auto verified = verify::verify_record(damaged.expected, damaged.candidates);
+  auto verified = verify::verify_record(damaged.expected, damaged.candidates,
+                                        support::erasure_codec());
   CHECK(verified);
   CHECK(verified.candidates[0].reason ==
         verify::CandidateRejectReason::checksum_mismatch);
@@ -115,7 +118,8 @@ void corrupt_and_unsealed_candidates_are_rejected() {
   auto stale = support::fixture(harnessfs::codec::MatrixId::rep3_v1, 61);
   --stale.candidates[0]->receipt.layout_epoch;
   stale.candidates[1]->receipt.seal_sequence = 0;
-  auto inspected = verify::verify_record(stale.expected, stale.candidates);
+  auto inspected = verify::verify_record(stale.expected, stale.candidates,
+                                         support::erasure_codec());
   CHECK(inspected);
   CHECK(inspected.candidates[0].reason ==
         verify::CandidateRejectReason::layout_mismatch);
@@ -131,7 +135,8 @@ void logical_root_is_required_in_addition_to_shard_checksum() {
   support::replace_candidate_payload(forged, 0, std::move(wrong_payload));
   forged.candidates[1].reset();
   auto selected = verify::select_repair_sources(forged.expected,
-                                                forged.candidates, 1);
+                                                forged.candidates, 1,
+                                                support::erasure_codec());
   CHECK(!selected);
   CHECK(selected.candidates.size() == 2);
   if (selected.candidates.size() == 2) {
@@ -147,7 +152,8 @@ void reconstructed_target_must_match_its_frozen_checksum() {
   damaged.candidates[0].reset();
   damaged.expected.shards[0].payload_blake3 = support::digest(0xa5);
   auto selected = verify::select_repair_sources(damaged.expected,
-                                                damaged.candidates, 0);
+                                                damaged.candidates, 0,
+                                                support::erasure_codec());
   CHECK(!selected);
   CHECK(selected.error ==
         verify::VerificationErrc::repaired_shard_checksum_mismatch);
@@ -160,15 +166,18 @@ void malformed_frozen_contracts_fail_closed() {
       invalid.expected.shards[0].storage_node_uuid;
   CHECK(verify::validate_expectation(invalid.expected) ==
         verify::VerificationErrc::invalid_expectation);
-  CHECK(verify::verify_record(invalid.expected, invalid.candidates).error ==
-        verify::VerificationErrc::invalid_expectation);
+  CHECK(verify::verify_record(invalid.expected, invalid.candidates,
+                              support::erasure_codec())
+            .error == verify::VerificationErrc::invalid_expectation);
 
   auto wrong_count = support::fixture(harnessfs::codec::MatrixId::rep2_v1, 81);
   wrong_count.candidates.pop_back();
-  CHECK(verify::verify_record(wrong_count.expected, wrong_count.candidates)
+  CHECK(verify::verify_record(wrong_count.expected, wrong_count.candidates,
+                              support::erasure_codec())
             .error == verify::VerificationErrc::candidate_count_mismatch);
   CHECK(verify::select_repair_sources(wrong_count.expected,
-                                     wrong_count.candidates, 9)
+                                     wrong_count.candidates, 9,
+                                     support::erasure_codec())
             .error == verify::VerificationErrc::candidate_count_mismatch);
 }
 

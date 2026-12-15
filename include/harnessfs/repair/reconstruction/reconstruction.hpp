@@ -1,5 +1,6 @@
 #pragma once
 
+#include <harnessfs/platform/ports/metadata_state_machine_port.hpp>
 #include <harnessfs/repair/verify/verify.hpp>
 
 #include <cstddef>
@@ -199,7 +200,7 @@ struct BudgetCheckpoint {
 };
 
 // Implementations must make each store durable before returning success.
-// FileJournal uses write-fdatasync-rename-directory-fsync transactions.
+// FileJournal uses hfs_wal (WalLog + CheckpointStore) durable transactions.
 class Journal {
  public:
   virtual ~Journal() = default;
@@ -296,8 +297,14 @@ struct AdvanceResult {
 class Executor {
  public:
   Executor(Journal& journal, ShardStore& shard_store,
-           LocatorCommitter& locator) noexcept;
+           LocatorCommitter& locator,
+           const platform::ports::ErasureCodecPort& codec,
+           const platform::ports::ManifestReader* manifest = nullptr) noexcept;
 
+  [[nodiscard]] const platform::ports::ErasureCodecPort& codec() const noexcept {
+    return *codec_;
+  }
+  [[nodiscard]] Result<Phase> phase_of(const RepairTask& task);
   [[nodiscard]] Result<ResourceCost> next_cost(const RepairTask& task);
   // Performs at most one durable phase transition. Semantic impossibility is
   // checkpointed as stopped; transient service errors remain retryable.
@@ -308,6 +315,8 @@ class Executor {
   Journal* journal_;
   ShardStore* shard_store_;
   LocatorCommitter* locator_;
+  const platform::ports::ErasureCodecPort* codec_;
+  const platform::ports::ManifestReader* manifest_;
 };
 
 [[nodiscard]] Digest256 fingerprint(const RepairTask& task);

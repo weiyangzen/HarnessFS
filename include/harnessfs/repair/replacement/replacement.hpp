@@ -45,12 +45,12 @@ struct DeviceState {
 struct AffectedShard {
   verify::RecordId record;
   std::uint64_t layout_epoch{};
-  codec::MatrixId matrix_id{codec::MatrixId::rep2_v1};
+  platform::ports::CodecGeometry geometry{
+      platform::ports::CodecFamily::rep2, 1, 1, {}, {}};
   std::uint8_t shard_index{};
   std::uint32_t payload_length{};
 
-  friend constexpr bool operator==(const AffectedShard&,
-                                   const AffectedShard&) = default;
+  friend bool operator==(const AffectedShard&, const AffectedShard&) = default;
 };
 
 struct TopologySnapshot {
@@ -147,8 +147,13 @@ struct Validation {
 [[nodiscard]] Digest256 fingerprint(const TopologySnapshot& snapshot);
 [[nodiscard]] Digest256 action_fingerprint(const Plan& plan);
 [[nodiscard]] Digest256 fingerprint(const Plan& plan);
-[[nodiscard]] Validation validate(const Plan& plan,
-                                  const TopologySnapshot& snapshot);
+[[nodiscard]] Validation validate(
+    const Plan& plan, const TopologySnapshot& snapshot,
+    const platform::ports::ErasureCodecPort& codec);
+[[nodiscard]] Validation validate_resume(
+    const Plan& plan, const TopologySnapshot& snapshot,
+    reconstruction::Executor& executor,
+    const platform::ports::ErasureCodecPort& codec);
 
 enum class BeginState : std::uint8_t {
   started = 1,
@@ -194,6 +199,9 @@ class Result {
 class PlanLedger {
  public:
   virtual ~PlanLedger() = default;
+  [[nodiscard]] virtual Result<BeginState> peek(
+      const Digest256& plan_id, const Digest256& plan_fingerprint,
+      const Digest256& action_fingerprint) const = 0;
   // begin atomically binds both identifiers. The same plan is a resume, while
   // a different plan for an already-bound action is a rejected replay.
   [[nodiscard]] virtual Result<BeginState> begin(
@@ -212,6 +220,9 @@ class MemoryPlanLedger final : public PlanLedger {
   MemoryPlanLedger(const MemoryPlanLedger&) = delete;
   MemoryPlanLedger& operator=(const MemoryPlanLedger&) = delete;
 
+  [[nodiscard]] Result<BeginState> peek(
+      const Digest256& plan_id, const Digest256& plan_fingerprint,
+      const Digest256& action_fingerprint) const override;
   [[nodiscard]] Result<BeginState> begin(
       const Digest256& plan_id, const Digest256& plan_fingerprint,
       const Digest256& action_fingerprint) override;
@@ -234,6 +245,9 @@ class FilePlanLedger final : public PlanLedger {
 
   [[nodiscard]] static Result<std::unique_ptr<FilePlanLedger>> open(
       std::filesystem::path directory);
+  [[nodiscard]] Result<BeginState> peek(
+      const Digest256& plan_id, const Digest256& plan_fingerprint,
+      const Digest256& action_fingerprint) const override;
   [[nodiscard]] Result<BeginState> begin(
       const Digest256& plan_id, const Digest256& plan_fingerprint,
       const Digest256& action_fingerprint) override;
@@ -275,7 +289,8 @@ struct AdvanceReport {
 class Coordinator {
  public:
   Coordinator(PlanLedger& plan_ledger,
-              reconstruction::Executor& executor) noexcept;
+              reconstruction::Executor& executor,
+              const platform::ports::ErasureCodecPort& codec) noexcept;
 
   [[nodiscard]] AdvanceReport advance(
       const Plan& plan, const TopologySnapshot& snapshot,
@@ -284,6 +299,7 @@ class Coordinator {
  private:
   PlanLedger* plan_ledger_;
   reconstruction::Executor* executor_;
+  const platform::ports::ErasureCodecPort* codec_;
 };
 
 }  // namespace harnessfs::repair::replacement

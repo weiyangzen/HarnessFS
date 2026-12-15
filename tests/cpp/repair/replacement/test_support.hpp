@@ -60,8 +60,8 @@ inline Fixture fixture(codec::MatrixId matrix, std::uint8_t seed,
          1'000'000, 1'000'000});
   }
   result.snapshot.affected_shards.push_back(
-      {source.expected.record, source.expected.layout_epoch, matrix, lost_shard,
-       lost.payload_length});
+      {source.expected.record, source.expected.layout_epoch,
+       verify_support::to_geometry(matrix), lost_shard, lost.payload_length});
 
   result.plan.plan_id = verify_support::digest(plan_seed);
   result.plan.cluster_uuid = result.snapshot.cluster_uuid;
@@ -88,12 +88,11 @@ class PolicyLocator final : public reconstruction::LocatorCommitter {
 
   void register_plan(const Plan& plan) {
     for (const auto& task : plan.tasks) {
-      const auto geometry = codec::geometry(task.expected.matrix_id).value();
       expected.emplace(task.operation_id,
                        Expected{task.expected.record,
                                 task.expected.layout_epoch,
-                                geometry.data_shards,
-                                geometry.parity_shards});
+                                static_cast<std::uint8_t>(task.expected.geometry.k),
+                                static_cast<std::uint8_t>(task.expected.geometry.m)});
     }
   }
 

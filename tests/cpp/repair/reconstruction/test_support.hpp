@@ -1,6 +1,6 @@
 #pragma once
 
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
 #include <harnessfs/repair/reconstruction/reconstruction.hpp>
 
 #include "../verify/test_support.hpp"
@@ -55,7 +55,6 @@ class IdempotentShardStore final : public ShardStore {
     ++calls;
     auto found = receipts.find(operation_id);
     if (found == receipts.end()) {
-      const auto geometry = codec::geometry(expected.matrix_id).value();
       DurableReceipt receipt;
       receipt.cluster_uuid = expected.cluster_uuid;
       receipt.object_id = expected.record.object_id;
@@ -65,10 +64,10 @@ class IdempotentShardStore final : public ShardStore {
       receipt.storage_node_uuid = target.storage_node_uuid;
       receipt.device_uuid = target.device_uuid;
       receipt.shard_index = repair_shard;
-      receipt.k = geometry.data_shards;
-      receipt.m = geometry.parity_shards;
+      receipt.k = static_cast<std::uint8_t>(expected.geometry.k);
+      receipt.m = static_cast<std::uint8_t>(expected.geometry.m);
       receipt.payload_length = static_cast<std::uint32_t>(payload.size());
-      receipt.payload_blake3 = manifest::blake3_256(payload);
+      receipt.payload_blake3 = platform::crypto::blake3_256(payload);
       receipt.seal_sequence = 10'000 + operation_id;
       receipts.emplace(operation_id, receipt);
       payloads.emplace(operation_id,

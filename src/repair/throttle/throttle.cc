@@ -1,4 +1,4 @@
-#include <harnessfs/metrics/repair_throttle.hpp>
+#include <harnessfs/repair/throttle/throttle.hpp>
 
 #include <algorithm>
 #include <limits>
@@ -17,87 +17,119 @@ void saturating_increment(std::uint64_t& value) noexcept {
   if (value != std::numeric_limits<std::uint64_t>::max()) ++value;
 }
 
-bool valid(const Config& config, std::uint64_t guard,
-           std::uint64_t recovery) noexcept {
-  return config.foreground_p99_admission_threshold_nanoseconds > 1 &&
-         config.backoff_guard_parts_per_million > 0 &&
-         config.backoff_guard_parts_per_million < kPartsPerMillion &&
-         config.recovery_parts_per_million > 0 &&
-         config.recovery_parts_per_million <
-             config.backoff_guard_parts_per_million &&
-         config.minimum_repair_share_parts_per_million <=
-             config.initial_repair_share_parts_per_million &&
-         config.initial_repair_share_parts_per_million <=
-             config.maximum_repair_share_parts_per_million &&
-         config.maximum_repair_share_parts_per_million <= kPartsPerMillion &&
-         config.multiplicative_decrease_parts_per_million > 0 &&
-         config.multiplicative_decrease_parts_per_million < kPartsPerMillion &&
-         config.additive_increase_parts_per_million > 0 &&
-         config.safe_windows_before_increase > 0 &&
-         config.minimum_latency_samples > 0 && recovery < guard &&
-         guard < config.foreground_p99_admission_threshold_nanoseconds;
-}
-
 }  // namespace
 
 Controller::Controller(Config config, std::uint64_t backoff_guard_nanoseconds,
-                       std::uint64_t recovery_watermark_nanoseconds) noexcept
+                       std::uint64_t recovery_watermark_nanoseconds,
+                       platform::ports::SchedulerBudgetPort* budget_port,
+                       platform::ports::MetricsSink* metrics_sink) noexcept
     : config_(config),
       backoff_guard_nanoseconds_(backoff_guard_nanoseconds),
       recovery_watermark_nanoseconds_(recovery_watermark_nanoseconds),
+      budget_port_(budget_port),
+      metrics_sink_(metrics_sink),
       repair_share_parts_per_million_(
           config.initial_repair_share_parts_per_million) {}
 
-std::optional<Controller> Controller::create(Config config) noexcept {
+std::optional<Controller> Controller::create(
+    Config config, platform::ports::SchedulerBudgetPort* budget_port,
+    platform::ports::MetricsSink* metrics_sink) noexcept {
+  if (!platform::ports::validate_repair_throttle_config(config).ok() ||
+      config.foreground_p99_admission_threshold_nanoseconds <= 1) {
+    return std::nullopt;
+  }
   const auto guard = scale_down(
       config.foreground_p99_admission_threshold_nanoseconds,
       config.backoff_guard_parts_per_million);
   const auto recovery = scale_down(
       config.foreground_p99_admission_threshold_nanoseconds,
       config.recovery_parts_per_million);
-  if (!valid(config, guard, recovery)) return std::nullopt;
-  return Controller(config, guard, recovery);
+  if (!(recovery < guard &&
+        guard < config.foreground_p99_admission_threshold_nanoseconds)) {
+    return std::nullopt;
+  }
+  return Controller(config, guard, recovery, budget_port, metrics_sink);
 }
 
-Decision Controller::update(
-    const metrics::LatencyQuantiles& foreground) noexcept {
+Decision Controller::update(const LatencyQuantiles& foreground,
+                            const ResourceView& resources) noexcept {
   saturating_increment(sequence_);
   const auto previous = repair_share_parts_per_million_;
-  const bool signal_valid =
-      foreground.sample_count >= config_.minimum_latency_samples &&
+  auto publish = [&](Decision d) noexcept {
+    if (metrics_sink_ != nullptr) {
+      (void)metrics_sink_->replace_throttle(d);
+    }
+    return d;
+  };
+
+  const bool quantiles_valid =
       foreground.p50_nanoseconds <= foreground.p95_nanoseconds &&
       foreground.p95_nanoseconds <= foreground.p99_nanoseconds;
-  if (!signal_valid) {
+  if (!quantiles_valid) {
     consecutive_safe_windows_ = 0;
-    return {metrics::RepairThrottleState::no_signal,
-            sequence_,
-            previous,
-            0,
-            foreground.p99_nanoseconds,
-            backoff_guard_nanoseconds_,
-            recovery_watermark_nanoseconds_,
-            config_.foreground_p99_admission_threshold_nanoseconds,
-            backoff_events_total_,
-            pre_admission_backoff_events_total_,
-            admission_stops_total_,
-            false,
-            false};
+    return publish({State::no_signal,
+                    sequence_,
+                    previous,
+                    0,
+                    foreground.p99_nanoseconds,
+                    backoff_guard_nanoseconds_,
+                    recovery_watermark_nanoseconds_,
+                    config_.foreground_p99_admission_threshold_nanoseconds,
+                    backoff_events_total_,
+                    pre_admission_backoff_events_total_,
+                    admission_stops_total_,
+                    false,
+                    false});
   }
 
-  auto state = metrics::RepairThrottleState::steady;
+  if (foreground.sample_count < config_.minimum_latency_samples &&
+      (foreground.sample_count == 0 ||
+       foreground.p99_nanoseconds < backoff_guard_nanoseconds_)) {
+    repair_share_parts_per_million_ = kPartsPerMillion;
+    consecutive_safe_windows_ = 0;
+    return publish({State::steady,
+                    sequence_,
+                    previous,
+                    kPartsPerMillion,
+                    foreground.p99_nanoseconds,
+                    backoff_guard_nanoseconds_,
+                    recovery_watermark_nanoseconds_,
+                    config_.foreground_p99_admission_threshold_nanoseconds,
+                    backoff_events_total_,
+                    pre_admission_backoff_events_total_,
+                    admission_stops_total_,
+                    true,
+                    false});
+  }
+
+  if (budget_port_ != nullptr &&
+      foreground.sample_count >= config_.minimum_latency_samples) {
+    auto delegated =
+        budget_port_->evaluate_throttle(config_, foreground, resources);
+    if (delegated) {
+      auto decision = delegated.value();
+      if (decision.sequence == 0) decision.sequence = sequence_;
+      repair_share_parts_per_million_ = decision.repair_share_parts_per_million;
+      return publish(decision);
+    }
+  }
+
+  auto state = State::steady;
   bool pre_admission_backoff = false;
   if (foreground.p99_nanoseconds >=
       config_.foreground_p99_admission_threshold_nanoseconds) {
     repair_share_parts_per_million_ = 0;
     consecutive_safe_windows_ = 0;
     saturating_increment(admission_stops_total_);
-    state = metrics::RepairThrottleState::admission_stop;
+    state = State::admission_stop;
   } else if (foreground.p99_nanoseconds >= backoff_guard_nanoseconds_) {
-    auto reduced = static_cast<std::uint32_t>(scale_down(
+    const std::uint32_t current = std::clamp(
         repair_share_parts_per_million_,
-        config_.multiplicative_decrease_parts_per_million));
-    reduced = std::max(reduced,
-                       config_.minimum_repair_share_parts_per_million);
+        config_.minimum_repair_share_parts_per_million,
+        config_.maximum_repair_share_parts_per_million);
+    auto reduced = static_cast<std::uint32_t>(scale_down(
+        current, config_.multiplicative_decrease_parts_per_million));
+    reduced = std::max(reduced, config_.minimum_repair_share_parts_per_million);
     repair_share_parts_per_million_ = reduced;
     consecutive_safe_windows_ = 0;
     if (repair_share_parts_per_million_ < previous) {
@@ -105,15 +137,19 @@ Decision Controller::update(
       saturating_increment(pre_admission_backoff_events_total_);
       pre_admission_backoff = true;
     }
-    state = metrics::RepairThrottleState::backing_off;
-  } else if (foreground.p99_nanoseconds <=
-             recovery_watermark_nanoseconds_) {
+    state = State::backing_off;
+  } else if (foreground.p99_nanoseconds <= recovery_watermark_nanoseconds_) {
+    if (repair_share_parts_per_million_ == 0 ||
+        repair_share_parts_per_million_ >
+            config_.maximum_repair_share_parts_per_million) {
+      repair_share_parts_per_million_ =
+          config_.initial_repair_share_parts_per_million;
+    }
     if (consecutive_safe_windows_ !=
         std::numeric_limits<std::uint32_t>::max()) {
       ++consecutive_safe_windows_;
     }
-    if (consecutive_safe_windows_ >=
-            config_.safe_windows_before_increase &&
+    if (consecutive_safe_windows_ >= config_.safe_windows_before_increase &&
         repair_share_parts_per_million_ <
             config_.maximum_repair_share_parts_per_million) {
       const auto room = config_.maximum_repair_share_parts_per_million -
@@ -121,26 +157,32 @@ Decision Controller::update(
       repair_share_parts_per_million_ +=
           std::min(room, config_.additive_increase_parts_per_million);
       consecutive_safe_windows_ = 0;
-      state = metrics::RepairThrottleState::recovering;
+      state = State::recovering;
     }
   } else {
+    if (repair_share_parts_per_million_ == 0 ||
+        repair_share_parts_per_million_ >
+            config_.maximum_repair_share_parts_per_million) {
+      repair_share_parts_per_million_ =
+          config_.initial_repair_share_parts_per_million;
+    }
     consecutive_safe_windows_ = 0;
-    state = metrics::RepairThrottleState::holding;
+    state = State::holding;
   }
 
-  return {state,
-          sequence_,
-          previous,
-          repair_share_parts_per_million_,
-          foreground.p99_nanoseconds,
-          backoff_guard_nanoseconds_,
-          recovery_watermark_nanoseconds_,
-          config_.foreground_p99_admission_threshold_nanoseconds,
-          backoff_events_total_,
-          pre_admission_backoff_events_total_,
-          admission_stops_total_,
-          repair_share_parts_per_million_ != 0,
-          pre_admission_backoff};
+  return publish({state,
+                  sequence_,
+                  previous,
+                  repair_share_parts_per_million_,
+                  foreground.p99_nanoseconds,
+                  backoff_guard_nanoseconds_,
+                  recovery_watermark_nanoseconds_,
+                  config_.foreground_p99_admission_threshold_nanoseconds,
+                  backoff_events_total_,
+                  pre_admission_backoff_events_total_,
+                  admission_stops_total_,
+                  repair_share_parts_per_million_ != 0,
+                  pre_admission_backoff});
 }
 
 scheduler::ResourceSnapshot apply(
@@ -162,25 +204,13 @@ scheduler::ResourceSnapshot apply(
   if (resources.available_concurrency < resources.active_jobs) {
     result.available_concurrency = resources.available_concurrency;
   } else {
-    const auto additional = resources.available_concurrency -
-                            resources.active_jobs;
+    const auto additional =
+        resources.available_concurrency - resources.active_jobs;
     result.available_concurrency =
-        resources.active_jobs + static_cast<std::uint32_t>(
-                                    scale_down(additional, share));
+        resources.active_jobs +
+        static_cast<std::uint32_t>(scale_down(additional, share));
   }
   return result;
-}
-
-metrics::RepairThrottleObservation to_observation(
-    const Decision& decision) noexcept {
-  return {decision.state,
-          decision.repair_share_parts_per_million,
-          decision.foreground_p99_nanoseconds,
-          decision.backoff_guard_nanoseconds,
-          decision.admission_threshold_nanoseconds,
-          decision.backoff_events_total,
-          decision.pre_admission_backoff_events_total,
-          decision.admission_stops_total};
 }
 
 }  // namespace harnessfs::repair::throttle

@@ -1,6 +1,6 @@
 #include <harnessfs/repair/scheduler/scheduler.hpp>
 
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
 
 #include <algorithm>
 #include <array>
@@ -94,6 +94,19 @@ bool has_cost(const reconstruction::ResourceCost& cost) noexcept {
          cost.concurrency != 0 || cost.inflight_bytes != 0;
 }
 
+// Scheduler intentionally inspects only missing candidates (!candidate) so
+// every scheduling tick stays O(tasks * width) without hashing up to 4 MiB
+// payloads across the whole queue; Executor runs full cryptographic candidate
+// verification via verify::select_repair_sources when a task is dispatched.
+std::uint32_t remaining_parity(const reconstruction::RepairTask& task) noexcept {
+  std::uint32_t unavailable = 0;
+  for (const auto& candidate : task.candidates) {
+    if (!candidate) ++unavailable;
+  }
+  const std::uint32_t m = task.expected.geometry.m;
+  return m > unavailable ? (m - unavailable) : 0U;
+}
+
 }  // namespace
 
 reconstruction::Digest256 fingerprint(const FrozenLimits& limits) {
@@ -106,7 +119,7 @@ reconstruction::Digest256 fingerprint(const FrozenLimits& limits) {
   output.u64(limits.maximum_concurrent_jobs);
   output.u64(limits.maximum_inflight_bytes);
   output.u64(limits.urgent_reserve_ceiling_bytes);
-  return manifest::blake3_256(output.bytes());
+  return platform::crypto::blake3_256(output.bytes());
 }
 
 Scheduler::Scheduler(FrozenLimits limits, reconstruction::Executor& executor,
@@ -154,6 +167,12 @@ Result<RunReport> Scheduler::run(
                          }) != ordered.end()) {
     return Result<RunReport>::failure(Errc::invalid_task_set);
   }
+  std::sort(ordered.begin(), ordered.end(), [](const auto* left,
+                                                const auto* right) {
+    const auto lp = remaining_parity(*left);
+    const auto rp = remaining_parity(*right);
+    return lp < rp || (lp == rp && left->operation_id < right->operation_id);
+  });
 
   auto loaded = journal_->load_budget();
   if (!loaded) return Result<RunReport>::failure(Errc::journal_failure);
@@ -194,13 +213,33 @@ Result<RunReport> Scheduler::run(
     }
   }
 
-  if (!ordered.empty() && budget.last_operation_id != 0) {
-    const auto start = std::upper_bound(
-        ordered.begin(), ordered.end(), budget.last_operation_id,
-        [](reconstruction::OperationId id, const auto* task) {
-          return id < task->operation_id;
-        });
-    std::rotate(ordered.begin(), start, ordered.end());
+  if (!ordered.empty()) {
+    const bool has_tier_cursor = std::any_of(
+        tier_cursors_.last_operation_id_by_tier.begin(),
+        tier_cursors_.last_operation_id_by_tier.end(),
+        [](reconstruction::OperationId id) { return id != 0; });
+    auto tier_begin = ordered.begin();
+    while (tier_begin != ordered.end()) {
+      const auto tier_parity = remaining_parity(**tier_begin);
+      auto tier_end =
+          std::find_if(tier_begin, ordered.end(), [&](const auto* task) {
+            return remaining_parity(*task) != tier_parity;
+          });
+      const auto tier =
+          std::min<std::size_t>(tier_parity, verify::kMaximumShards);
+      const auto cursor =
+          has_tier_cursor ? tier_cursors_.last_operation_id_by_tier[tier]
+                          : budget.last_operation_id;
+      if (cursor != 0) {
+        const auto start = std::upper_bound(
+            tier_begin, tier_end, cursor,
+            [](reconstruction::OperationId id, const auto* task) {
+              return id < task->operation_id;
+            });
+        std::rotate(tier_begin, start, tier_end);
+      }
+      tier_begin = tier_end;
+    }
   }
 
   Available available{
@@ -255,6 +294,8 @@ Result<RunReport> Scheduler::run(
 
     // Reserve durably before the side effect. A crash is conservative rather
     // than allowing the replacement leader to spend the same capacity twice.
+    const auto tier = std::min<std::size_t>(remaining_parity(*task),
+                                            verify::kMaximumShards);
     budget.bytes_used += dispatch.cost.bytes;
     budget.read_ios_used += dispatch.cost.read_ios;
     budget.write_ios_used += dispatch.cost.write_ios;
@@ -264,6 +305,7 @@ Result<RunReport> Scheduler::run(
     if (const auto status = journal_->store_budget(budget); !status) {
       return Result<RunReport>::failure(Errc::journal_failure);
     }
+    tier_cursors_.last_operation_id_by_tier[tier] = task->operation_id;
 
     available.bytes -= dispatch.cost.bytes;
     available.read_ios -= dispatch.cost.read_ios;

@@ -1,6 +1,6 @@
 #include <harnessfs/repair/verify/verify.hpp>
 
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -18,10 +18,19 @@ bool all_zero(const std::array<Byte, Size>& value) noexcept {
                      [](Byte byte) { return byte == 0; });
 }
 
+bool is_supported_community_geometry(
+    const platform::ports::CodecGeometry& geometry) noexcept {
+  return platform::ports::validate_codec_geometry(geometry).ok() &&
+         geometry.family != platform::ports::CodecFamily::product_gf256 &&
+         geometry.axis_widths.empty() && geometry.axis_parities.empty() &&
+         geometry.k >= 1 && geometry.k <= 4 && geometry.m >= 1 &&
+         geometry.m <= 2 &&
+         static_cast<std::size_t>(geometry.k) + geometry.m <= kMaximumShards;
+}
+
 std::vector<CandidateAssessment> assess_candidates(
     const RecordExpectation& expected,
     std::span<const std::optional<Candidate>> candidates) {
-  const auto geometry = codec::geometry(expected.matrix_id).value();
   std::vector<CandidateAssessment> assessments;
   assessments.reserve(candidates.size());
   for (std::size_t index = 0; index != candidates.size(); ++index) {
@@ -40,8 +49,8 @@ std::vector<CandidateAssessment> assess_candidates(
       reason = CandidateRejectReason::identity_mismatch;
     } else if (candidate->receipt.layout_epoch != expected.layout_epoch) {
       reason = CandidateRejectReason::layout_mismatch;
-    } else if (candidate->receipt.k != geometry.data_shards ||
-               candidate->receipt.m != geometry.parity_shards) {
+    } else if (candidate->receipt.k != expected.geometry.k ||
+               candidate->receipt.m != expected.geometry.m) {
       reason = CandidateRejectReason::geometry_mismatch;
     } else if (candidate->receipt.shard_index != shard.shard_index) {
       reason = CandidateRejectReason::shard_index_mismatch;
@@ -53,7 +62,7 @@ std::vector<CandidateAssessment> assess_candidates(
                candidate->payload.size() != shard.payload_length) {
       reason = CandidateRejectReason::length_mismatch;
     } else if (candidate->receipt.payload_blake3 != shard.payload_blake3 ||
-               manifest::blake3_256(candidate->payload) !=
+               platform::crypto::blake3_256(candidate->payload) !=
                    shard.payload_blake3) {
       reason = CandidateRejectReason::checksum_mismatch;
     }
@@ -66,15 +75,15 @@ std::vector<CandidateAssessment> assess_candidates(
 struct SourceSet {
   VerificationErrc error{VerificationErrc::none};
   std::vector<std::uint8_t> indices;
-  codec::EncodedStripe stripe;
+  Bytes logical;
 };
 
 SourceSet find_root_verified_sources(
     const RecordExpectation& expected,
     std::span<const std::optional<Candidate>> candidates,
     std::span<const CandidateAssessment> assessments,
-    std::optional<std::uint8_t> excluded) {
-  const auto geometry = codec::geometry(expected.matrix_id).value();
+    std::optional<std::uint8_t> excluded,
+    const platform::ports::ErasureCodecPort& codec) {
   const auto width = expected.shards.size();
   std::size_t available = 0;
   for (std::size_t index = 0; index != width; ++index) {
@@ -83,15 +92,17 @@ SourceSet find_root_verified_sources(
       ++available;
     }
   }
-  if (available < geometry.data_shards) {
+  if (available < expected.geometry.k) {
     return {VerificationErrc::insufficient_verified_sources, {}, {}};
   }
 
   bool reconstructed_any = false;
   const auto limit = std::uint32_t{1} << width;
   for (std::uint32_t mask = 0; mask != limit; ++mask) {
-    if (std::popcount(mask) != geometry.data_shards) continue;
-    std::vector<std::optional<codec::Shard>> selected(width);
+    if (static_cast<std::uint16_t>(std::popcount(mask)) != expected.geometry.k) {
+      continue;
+    }
+    std::vector<std::optional<Bytes>> selected(width);
     std::vector<std::uint8_t> indices;
     bool usable = true;
     for (std::size_t index = 0; index != width; ++index) {
@@ -105,18 +116,15 @@ SourceSet find_root_verified_sources(
       indices.push_back(static_cast<std::uint8_t>(index));
     }
     if (!usable) continue;
-    auto stripe = codec::reconstruct(expected.matrix_id,
-                                     expected.logical_length, selected);
-    if (!stripe) continue;
-    auto logical = codec::decode(expected.matrix_id, expected.logical_length,
-                                 selected);
+    auto logical = codec.decode(expected.geometry, expected.logical_length,
+                                selected);
     if (!logical) continue;
     reconstructed_any = true;
-    if (manifest::blake3_256(logical.value()) != expected.content_root) {
+    if (platform::crypto::blake3_256(logical.value()) != expected.content_root) {
       continue;
     }
     return {VerificationErrc::none, std::move(indices),
-            std::move(stripe).value()};
+            std::move(logical).value()};
   }
   return {reconstructed_any ? VerificationErrc::content_root_mismatch
                             : VerificationErrc::reconstruction_failed,
@@ -140,21 +148,26 @@ std::vector<VerifiedSource> source_proofs(
 
 VerificationErrc validate_expectation(
     const RecordExpectation& expected) noexcept {
-  const auto geometry = codec::geometry(expected.matrix_id);
-  if (!geometry || all_zero(expected.cluster_uuid) ||
+  const auto total_shards =
+      static_cast<std::size_t>(expected.geometry.k) + expected.geometry.m;
+  if (!is_supported_community_geometry(expected.geometry) ||
+      all_zero(expected.cluster_uuid) ||
       all_zero(expected.record.object_id) ||
       expected.record.data_generation == 0 || expected.layout_epoch == 0 ||
       expected.logical_length == 0 ||
-      expected.logical_length > codec::kMaximumLogicalExtent ||
+      expected.logical_length > format::kMaximumLogicalRecord ||
       all_zero(expected.content_root) ||
-      expected.shards.size() != geometry->total_shards()) {
+      expected.shards.size() != total_shards) {
     return VerificationErrc::invalid_expectation;
   }
-  const auto expected_payload = geometry->replicated()
+  const bool replicated =
+      expected.geometry.family == platform::ports::CodecFamily::rep2 ||
+      expected.geometry.family == platform::ports::CodecFamily::rep3;
+  const auto expected_payload = replicated
                                     ? expected.logical_length
                                     : (expected.logical_length +
-                                       geometry->data_shards - 1U) /
-                                          geometry->data_shards;
+                                       expected.geometry.k - 1U) /
+                                          expected.geometry.k;
   std::set<Uuid> nodes;
   std::set<Uuid> devices;
   for (std::size_t index = 0; index != expected.shards.size(); ++index) {
@@ -173,7 +186,8 @@ VerificationErrc validate_expectation(
 
 RecordVerification verify_record(
     const RecordExpectation& expected,
-    std::span<const std::optional<Candidate>> candidates) {
+    std::span<const std::optional<Candidate>> candidates,
+    const platform::ports::ErasureCodecPort& codec) {
   RecordVerification result;
   result.error = validate_expectation(expected);
   if (result.error != VerificationErrc::none) return result;
@@ -183,7 +197,8 @@ RecordVerification verify_record(
   }
   result.candidates = assess_candidates(expected, candidates);
   auto selected = find_root_verified_sources(expected, candidates,
-                                              result.candidates, std::nullopt);
+                                              result.candidates, std::nullopt,
+                                              codec);
   result.error = selected.error;
   if (selected.error == VerificationErrc::none) {
     result.sources = source_proofs(expected, selected.indices);
@@ -195,7 +210,8 @@ RecordVerification verify_record(
 RepairSourceSelection select_repair_sources(
     const RecordExpectation& expected,
     std::span<const std::optional<Candidate>> candidates,
-    std::uint8_t repair_shard) {
+    std::uint8_t repair_shard,
+    const platform::ports::ErasureCodecPort& codec) {
   RepairSourceSelection result;
   result.repair_shard = repair_shard;
   result.error = validate_expectation(expected);
@@ -210,16 +226,18 @@ RepairSourceSelection select_repair_sources(
   }
   result.candidates = assess_candidates(expected, candidates);
   auto selected = find_root_verified_sources(expected, candidates,
-                                              result.candidates, repair_shard);
+                                              result.candidates, repair_shard,
+                                              codec);
   result.error = selected.error;
   if (selected.error != VerificationErrc::none) return result;
-  if (repair_shard >= selected.stripe.shards.size()) {
+  auto encoded = codec.encode(expected.geometry, selected.logical);
+  if (!encoded || repair_shard >= encoded.value().shards.size()) {
     result.error = VerificationErrc::reconstruction_failed;
     return result;
   }
-  auto repaired = std::move(selected.stripe.shards[repair_shard]);
+  auto repaired = std::move(encoded.value().shards[repair_shard]);
   if (repaired.size() != expected.shards[repair_shard].payload_length ||
-      manifest::blake3_256(repaired) !=
+      platform::crypto::blake3_256(repaired) !=
           expected.shards[repair_shard].payload_blake3) {
     result.error = VerificationErrc::repaired_shard_checksum_mismatch;
     return result;

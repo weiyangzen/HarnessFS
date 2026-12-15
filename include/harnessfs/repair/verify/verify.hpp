@@ -1,7 +1,7 @@
 #pragma once
 
-#include <harnessfs/codec/codec.hpp>
 #include <harnessfs/format/formats.hpp>
+#include <harnessfs/platform/ports/erasure_codec_port.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +17,8 @@ using Bytes = format::Bytes;
 using Digest256 = format::Digest256;
 using DurableReceipt = format::DurableReceipt;
 using Uuid = format::Uuid;
+
+inline constexpr std::size_t kMaximumShards = 6;
 
 struct RecordId {
   Digest256 object_id{};
@@ -45,7 +47,8 @@ struct RecordExpectation {
   Uuid cluster_uuid{};
   RecordId record;
   std::uint64_t layout_epoch{};
-  codec::MatrixId matrix_id{codec::MatrixId::rep2_v1};
+  platform::ports::CodecGeometry geometry{
+      platform::ports::CodecFamily::rep2, 1, 1, {}, {}};
   std::uint32_t logical_length{};
   Digest256 content_root{};
   std::vector<ShardExpectation> shards;
@@ -185,7 +188,8 @@ struct RepairSourceSelection {
 // It never treats a per-shard checksum alone as logical-root authority.
 [[nodiscard]] RecordVerification verify_record(
     const RecordExpectation& expected,
-    std::span<const std::optional<Candidate>> candidates);
+    std::span<const std::optional<Candidate>> candidates,
+    const platform::ports::ErasureCodecPort& codec);
 
 // The repair target is excluded from the source set. Success returns the exact
 // canonical bytes for that shard only after both source checksums and the
@@ -193,6 +197,7 @@ struct RepairSourceSelection {
 [[nodiscard]] RepairSourceSelection select_repair_sources(
     const RecordExpectation& expected,
     std::span<const std::optional<Candidate>> candidates,
-    std::uint8_t repair_shard);
+    std::uint8_t repair_shard,
+    const platform::ports::ErasureCodecPort& codec);
 
 }  // namespace harnessfs::repair::verify

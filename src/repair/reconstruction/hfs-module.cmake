@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME repair_reconstruction
     TYPE STATIC_LIBRARY
     SOURCES reconstruction.cc
-    MODULE_DEPENDENCIES repair_verify manifest format codec
+    MODULE_DEPENDENCIES repair_verify platform_ports wal crypto format
   )
   target_include_directories(
     hfs_repair_reconstruction

@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME repair_verify
     TYPE STATIC_LIBRARY
     SOURCES verify.cc
-    MODULE_DEPENDENCIES codec format manifest
+    MODULE_DEPENDENCIES platform_ports crypto format
   )
   target_include_directories(
     hfs_repair_verify

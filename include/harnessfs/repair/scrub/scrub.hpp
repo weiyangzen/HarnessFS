@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -110,6 +111,7 @@ enum class ScrubErrc : std::uint8_t {
   invalid_snapshot,
   not_due,
   counter_exhausted,
+  journal_failure,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(ScrubErrc error) noexcept {
@@ -119,6 +121,7 @@ enum class ScrubErrc : std::uint8_t {
     case ScrubErrc::invalid_snapshot: return "invalid_snapshot";
     case ScrubErrc::not_due: return "not_due";
     case ScrubErrc::counter_exhausted: return "counter_exhausted";
+    case ScrubErrc::journal_failure: return "journal_failure";
   }
   return "unknown";
 }
@@ -173,6 +176,63 @@ struct ScrubReport {
   friend bool operator==(const ScrubReport&, const ScrubReport&) = default;
 };
 
+struct ScrubCheckpoint {
+  std::uint64_t catalog_epoch{};
+  std::uint64_t catalog_size{};
+  std::uint64_t cursor{};
+  std::uint64_t next_due{};
+  std::uint64_t sequence{};
+
+  friend constexpr bool operator==(const ScrubCheckpoint&,
+                                   const ScrubCheckpoint&) = default;
+};
+
+class ScrubCursorStore {
+ public:
+  virtual ~ScrubCursorStore() = default;
+  [[nodiscard]] virtual Result<std::optional<ScrubCheckpoint>> load() = 0;
+  [[nodiscard]] virtual Result<bool> store(
+      const ScrubCheckpoint& checkpoint) = 0;
+};
+
+class MemoryScrubCursorStore final : public ScrubCursorStore {
+ public:
+  MemoryScrubCursorStore();
+  ~MemoryScrubCursorStore() override;
+  MemoryScrubCursorStore(MemoryScrubCursorStore&&) noexcept;
+  MemoryScrubCursorStore& operator=(MemoryScrubCursorStore&&) noexcept;
+  MemoryScrubCursorStore(const MemoryScrubCursorStore&) = delete;
+  MemoryScrubCursorStore& operator=(const MemoryScrubCursorStore&) = delete;
+
+  [[nodiscard]] Result<std::optional<ScrubCheckpoint>> load() override;
+  [[nodiscard]] Result<bool> store(
+      const ScrubCheckpoint& checkpoint) override;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+class WalScrubCursorStore final : public ScrubCursorStore {
+ public:
+  ~WalScrubCursorStore() override;
+  WalScrubCursorStore(WalScrubCursorStore&&) noexcept;
+  WalScrubCursorStore& operator=(WalScrubCursorStore&&) noexcept;
+  WalScrubCursorStore(const WalScrubCursorStore&) = delete;
+  WalScrubCursorStore& operator=(const WalScrubCursorStore&) = delete;
+
+  [[nodiscard]] static Result<std::unique_ptr<WalScrubCursorStore>> open(
+      std::filesystem::path directory);
+  [[nodiscard]] Result<std::optional<ScrubCheckpoint>> load() override;
+  [[nodiscard]] Result<bool> store(
+      const ScrubCheckpoint& checkpoint) override;
+
+ private:
+  struct Impl;
+  explicit WalScrubCursorStore(std::unique_ptr<Impl> implementation) noexcept;
+  std::unique_ptr<Impl> impl_;
+};
+
 // One cursor is shared by scheduled and operator requests so either invocation
 // advances the bounded walk. A new frozen catalog epoch restarts at record 0.
 // Calls are serialized and the supplied catalog is read through a const view.
@@ -185,7 +245,9 @@ class ScrubEngine {
   ScrubEngine(const ScrubEngine&) = delete;
   ScrubEngine& operator=(const ScrubEngine&) = delete;
 
-  [[nodiscard]] static Result<ScrubEngine> create(ScrubLimits limits = {});
+  [[nodiscard]] static Result<ScrubEngine> create(
+      ScrubLimits limits, const platform::ports::ErasureCodecPort& codec,
+      ScrubCursorStore* store = nullptr);
 
   [[nodiscard]] Result<ScrubReport> run_scheduled(
       const FrozenCatalog& catalog, std::uint64_t now_tick);
@@ -193,6 +255,7 @@ class ScrubEngine {
       const FrozenCatalog& catalog);
 
   [[nodiscard]] std::size_t cursor() const noexcept;
+  [[nodiscard]] std::uint64_t catalog_epoch() const noexcept;
   [[nodiscard]] std::uint64_t next_scheduled_tick() const noexcept;
 
  private:

@@ -1,23 +1,18 @@
 #include <harnessfs/repair/reconstruction/reconstruction.hpp>
 
-#include <harnessfs/codec/codec.hpp>
 #include <harnessfs/format/formats.hpp>
-#include <harnessfs/manifest/manifest.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/wal/wal.hpp>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <cerrno>
-#include <fcntl.h>
-#include <iomanip>
+#include <cstddef>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <system_error>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace harnessfs::repair::reconstruction {
 namespace {
@@ -33,6 +28,10 @@ bool all_zero(const std::array<verify::Byte, Size>& value) noexcept {
 class Writer {
  public:
   void u8(std::uint8_t value) { bytes_.push_back(value); }
+  void u16(std::uint16_t value) {
+    u8(static_cast<std::uint8_t>(value));
+    u8(static_cast<std::uint8_t>(value >> 8));
+  }
   void u32(std::uint32_t value) {
     for (unsigned shift = 0; shift != 32; shift += 8) {
       u8(static_cast<std::uint8_t>(value >> shift));
@@ -66,6 +65,13 @@ class Reader {
   bool u8(std::uint8_t& value) {
     if (remaining() < 1) return false;
     value = bytes_[offset_++];
+    return true;
+  }
+  bool u16(std::uint16_t& value) {
+    if (remaining() < 2) return false;
+    value = static_cast<std::uint16_t>(bytes_[offset_]) |
+            (static_cast<std::uint16_t>(bytes_[offset_ + 1]) << 8);
+    offset_ += 2;
     return true;
   }
   bool u32(std::uint32_t& value) {
@@ -115,6 +121,17 @@ class Reader {
   std::size_t offset_{};
 };
 
+void append_geometry(Writer& output,
+                     const platform::ports::CodecGeometry& geometry) {
+  output.u8(static_cast<std::uint8_t>(geometry.family));
+  output.u16(geometry.k);
+  output.u16(geometry.m);
+  output.u32(static_cast<std::uint32_t>(geometry.axis_widths.size()));
+  for (const auto width : geometry.axis_widths) output.u16(width);
+  output.u32(static_cast<std::uint32_t>(geometry.axis_parities.size()));
+  for (const auto parity : geometry.axis_parities) output.u16(parity);
+}
+
 void append_expectation_identity(Writer& output,
                                  const verify::RecordExpectation& expected) {
   output.fixed(expected.cluster_uuid);
@@ -122,7 +139,7 @@ void append_expectation_identity(Writer& output,
   output.u64(expected.record.data_generation);
   output.u64(expected.record.extent_index);
   output.u64(expected.layout_epoch);
-  output.u32(static_cast<std::uint32_t>(expected.matrix_id));
+  append_geometry(output, expected.geometry);
   output.u32(expected.logical_length);
   output.fixed(expected.content_root);
   output.u32(static_cast<std::uint32_t>(expected.shards.size()));
@@ -215,8 +232,9 @@ Result<AdvanceResult> stop(Journal& journal, Progress progress, StopCause cause,
 
 bool receipt_matches(const RepairTask& task, std::span<const verify::Byte> data,
                      const DurableReceipt& receipt) {
-  const auto geometry = codec::geometry(task.expected.matrix_id);
-  if (!geometry) return false;
+  if (!platform::ports::validate_codec_geometry(task.expected.geometry).ok()) {
+    return false;
+  }
   return receipt.cluster_uuid == task.expected.cluster_uuid &&
          receipt.object_id == task.expected.record.object_id &&
          receipt.data_generation == task.expected.record.data_generation &&
@@ -225,10 +243,10 @@ bool receipt_matches(const RepairTask& task, std::span<const verify::Byte> data,
          receipt.storage_node_uuid == task.target.storage_node_uuid &&
          receipt.device_uuid == task.target.device_uuid &&
          receipt.shard_index == task.repair_shard &&
-         receipt.k == geometry->data_shards &&
-         receipt.m == geometry->parity_shards &&
+         receipt.k == task.expected.geometry.k &&
+         receipt.m == task.expected.geometry.m &&
          receipt.payload_length == data.size() &&
-         receipt.payload_blake3 == manifest::blake3_256(data) &&
+         receipt.payload_blake3 == platform::crypto::blake3_256(data) &&
          receipt.seal_sequence != 0;
 }
 
@@ -247,8 +265,8 @@ Bytes encode_progress(const Progress& progress) {
                            progress.phase == Phase::committed;
   if (progress.operation_id == 0 || all_zero(progress.task_fingerprint) ||
       !valid_phase(progress.phase) || !valid_stop(progress.stop_cause) ||
-      progress.sources.size() > codec::kMaximumShards ||
-      progress.repaired_payload.size() > codec::kMaximumLogicalExtent ||
+      progress.sources.size() > verify::kMaximumShards ||
+      progress.repaired_payload.size() > format::kMaximumLogicalRecord ||
       (progress.phase == Phase::reconstructed &&
        (progress.sources.empty() || progress.repaired_payload.empty())) ||
       (progress.phase == Phase::stopped) !=
@@ -279,13 +297,13 @@ Bytes encode_progress(const Progress& progress) {
     output.u32(static_cast<std::uint32_t>(encoded.value().size()));
     output.span(encoded.value());
   }
-  const auto checksum = manifest::blake3_256(output.bytes());
+  const auto checksum = platform::crypto::blake3_256(output.bytes());
   output.fixed(checksum);
   return std::move(output).take();
 }
 
 Result<Progress> decode_progress(std::span<const verify::Byte> bytes,
-                                 OperationId expected_operation) {
+                                 std::optional<OperationId> expected_operation) {
   if (bytes.size() < 8 + 4 + 8 + 32 + 4 + 4 + 1 + 32 ||
       bytes.size() > 32U * 1024U * 1024U) {
     return Result<Progress>::failure(Errc::corrupt_progress);
@@ -293,7 +311,7 @@ Result<Progress> decode_progress(std::span<const verify::Byte> bytes,
   const auto body = bytes.first(bytes.size() - 32);
   Digest256 stored_checksum{};
   std::copy(bytes.end() - 32, bytes.end(), stored_checksum.begin());
-  if (manifest::blake3_256(body) != stored_checksum) {
+  if (platform::crypto::blake3_256(body) != stored_checksum) {
     return Result<Progress>::failure(Errc::corrupt_progress);
   }
   Reader input(body);
@@ -305,11 +323,11 @@ Result<Progress> decode_progress(std::span<const verify::Byte> bytes,
   std::uint8_t reserved{};
   if (!input.text("HFSRPR01") || !input.u32(version) || version != 1 ||
       !input.u64(progress.operation_id) || progress.operation_id == 0 ||
-      progress.operation_id != expected_operation ||
+      (expected_operation && progress.operation_id != *expected_operation) ||
       !input.fixed(progress.task_fingerprint) ||
       all_zero(progress.task_fingerprint) || !input.u8(phase) ||
       !input.u8(cause) || !input.u8(source_count) || !input.u8(reserved) ||
-      reserved != 0 || source_count > codec::kMaximumShards) {
+      reserved != 0 || source_count > verify::kMaximumShards) {
     return Result<Progress>::failure(Errc::corrupt_progress);
   }
   progress.phase = static_cast<Phase>(phase);
@@ -328,7 +346,8 @@ Result<Progress> decode_progress(std::span<const verify::Byte> bytes,
     progress.sources.push_back(source);
   }
   std::uint32_t payload_size{};
-  if (!input.u32(payload_size) || payload_size > codec::kMaximumLogicalExtent ||
+  if (!input.u32(payload_size) ||
+      payload_size > format::kMaximumLogicalRecord ||
       !input.take(payload_size, progress.repaired_payload)) {
     return Result<Progress>::failure(Errc::corrupt_progress);
   }
@@ -374,7 +393,7 @@ Bytes encode_budget(const BudgetCheckpoint& checkpoint) {
   output.u64(checkpoint.reserve_bytes_used);
   output.u64(checkpoint.last_operation_id);
   output.u64(checkpoint.sequence);
-  output.fixed(manifest::blake3_256(output.bytes()));
+  output.fixed(platform::crypto::blake3_256(output.bytes()));
   return std::move(output).take();
 }
 
@@ -386,7 +405,7 @@ Result<BudgetCheckpoint> decode_budget(std::span<const verify::Byte> bytes) {
   const auto body = bytes.first(bytes.size() - 32);
   Digest256 checksum{};
   std::copy(bytes.end() - 32, bytes.end(), checksum.begin());
-  if (manifest::blake3_256(body) != checksum) {
+  if (platform::crypto::blake3_256(body) != checksum) {
     return Result<BudgetCheckpoint>::failure(Errc::corrupt_progress);
   }
   Reader input(body);
@@ -405,82 +424,91 @@ Result<BudgetCheckpoint> decode_budget(std::span<const verify::Byte> bytes) {
   return Result<BudgetCheckpoint>::success(value);
 }
 
-std::string progress_name(OperationId operation_id) {
-  std::ostringstream output;
-  output << "repair-" << std::hex << std::setw(16) << std::setfill('0')
-         << operation_id << ".state";
-  return output.str();
+inline constexpr std::uint32_t kWalRecordProgress = 1;
+inline constexpr std::uint32_t kWalRecordBudget = 2;
+inline constexpr std::uint64_t kWalCompactionBytes = 64ULL * 1024ULL;
+
+std::string legacy_progress_name(OperationId operation_id) {
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "repair-%016llx.state",
+                static_cast<unsigned long long>(operation_id));
+  return std::string(buf);
 }
 
-Status read_file(const std::filesystem::path& path, Bytes& output) {
-  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (descriptor < 0) {
-    return errno == ENOENT ? Status::success()
-                           : Status::failure(Errc::journal_failure);
+Bytes encode_checkpoint_snapshot(
+    const std::optional<BudgetCheckpoint>& budget,
+    const std::map<OperationId, Progress>& progress_map) {
+  Writer output;
+  output.text("HFSRCK01");
+  output.u32(1);
+  output.u8(budget ? 1 : 0);
+  if (budget) {
+    const auto enc = encode_budget(*budget);
+    if (enc.empty()) return {};
+    output.u32(static_cast<std::uint32_t>(enc.size()));
+    output.span(enc);
   }
-  struct stat metadata {};
-  if (::fstat(descriptor, &metadata) != 0 || metadata.st_size <= 0 ||
-      metadata.st_size > 32 * 1024 * 1024) {
-    ::close(descriptor);
+  output.u32(static_cast<std::uint32_t>(progress_map.size()));
+  for (const auto& [op_id, progress] : progress_map) {
+    (void)op_id;
+    const auto enc = encode_progress(progress);
+    if (enc.empty()) return {};
+    output.u32(static_cast<std::uint32_t>(enc.size()));
+    output.span(enc);
+  }
+  output.fixed(platform::crypto::blake3_256(output.bytes()));
+  return std::move(output).take();
+}
+
+Status decode_checkpoint_snapshot(
+    std::span<const std::byte> raw,
+    std::optional<BudgetCheckpoint>& budget_out,
+    std::map<OperationId, Progress>& progress_out) {
+  const auto bytes = std::span<const verify::Byte>(
+      reinterpret_cast<const verify::Byte*>(raw.data()), raw.size());
+  if (bytes.size() < 8 + 4 + 1 + 4 + 32) {
     return Status::failure(Errc::corrupt_progress);
   }
-  output.resize(static_cast<std::size_t>(metadata.st_size));
-  std::size_t offset = 0;
-  while (offset != output.size()) {
-    const auto count = ::read(descriptor, output.data() + offset,
-                              output.size() - offset);
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) {
-      ::close(descriptor);
-      return Status::failure(Errc::journal_failure);
+  const auto body = bytes.first(bytes.size() - 32);
+  Digest256 checksum{};
+  std::copy(bytes.end() - 32, bytes.end(), checksum.begin());
+  if (platform::crypto::blake3_256(body) != checksum) {
+    return Status::failure(Errc::corrupt_progress);
+  }
+  Reader input(body);
+  std::uint32_t version = 0;
+  std::uint8_t has_budget = 0;
+  if (!input.text("HFSRCK01") || !input.u32(version) || version != 1 ||
+      !input.u8(has_budget) || has_budget > 1) {
+    return Status::failure(Errc::corrupt_progress);
+  }
+  budget_out.reset();
+  if (has_budget != 0) {
+    std::uint32_t len = 0;
+    Bytes buf;
+    if (!input.u32(len) || !input.take(len, buf)) {
+      return Status::failure(Errc::corrupt_progress);
     }
-    offset += static_cast<std::size_t>(count);
+    auto dec = decode_budget(buf);
+    if (!dec) return Status::failure(dec.error());
+    budget_out = dec.value();
   }
-  if (::close(descriptor) != 0) {
-    return Status::failure(Errc::journal_failure);
-  }
-  return Status::success();
-}
-
-Status write_atomic(const std::filesystem::path& directory,
-                    std::string_view name,
-                    std::span<const verify::Byte> bytes) {
-  static std::atomic<std::uint64_t> nonce{};
-  const auto suffix = std::to_string(static_cast<unsigned long>(::getpid())) +
-                      "-" + std::to_string(++nonce);
-  const auto temporary = directory / (std::string(name) + ".tmp-" + suffix);
-  const auto destination = directory / name;
-  const int descriptor = ::open(temporary.c_str(),
-                                O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-  if (descriptor < 0) return Status::failure(Errc::journal_failure);
-  std::size_t offset = 0;
-  while (offset != bytes.size()) {
-    const auto count = ::write(descriptor, bytes.data() + offset,
-                               bytes.size() - offset);
-    if (count < 0 && errno == EINTR) continue;
-    if (count <= 0) {
-      ::close(descriptor);
-      ::unlink(temporary.c_str());
-      return Status::failure(Errc::journal_failure);
+  std::uint32_t count = 0;
+  if (!input.u32(count)) return Status::failure(Errc::corrupt_progress);
+  progress_out.clear();
+  for (std::uint32_t i = 0; i != count; ++i) {
+    std::uint32_t len = 0;
+    Bytes buf;
+    if (!input.u32(len) || !input.take(len, buf)) {
+      return Status::failure(Errc::corrupt_progress);
     }
-    offset += static_cast<std::size_t>(count);
+    auto dec = decode_progress(buf, std::nullopt);
+    if (!dec) return Status::failure(dec.error());
+    progress_out.insert_or_assign(dec.value().operation_id,
+                                  std::move(dec).value());
   }
-  const bool data_synced = ::fdatasync(descriptor) == 0;
-  const bool file_closed = ::close(descriptor) == 0;
-  if (!data_synced || !file_closed ||
-      ::rename(temporary.c_str(), destination.c_str()) != 0) {
-    ::unlink(temporary.c_str());
-    return Status::failure(Errc::journal_failure);
-  }
-  const int directory_fd =
-      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (directory_fd < 0) {
-    return Status::failure(Errc::journal_failure);
-  }
-  const bool directory_synced = ::fsync(directory_fd) == 0;
-  const bool directory_closed = ::close(directory_fd) == 0;
-  if (!directory_synced || !directory_closed) {
-    return Status::failure(Errc::journal_failure);
+  if (input.remaining() != 0) {
+    return Status::failure(Errc::corrupt_progress);
   }
   return Status::success();
 }
@@ -497,7 +525,7 @@ Digest256 fingerprint(const RepairTask& task) {
   output.fixed(task.target.device_uuid);
   output.u64(task.target.layout_epoch);
   output.u8(task.target.eligible ? 1 : 0);
-  return manifest::blake3_256(output.bytes());
+  return platform::crypto::blake3_256(output.bytes());
 }
 
 struct MemoryJournal::Impl {
@@ -542,6 +570,29 @@ struct FileJournal::Impl {
   explicit Impl(std::filesystem::path value) : directory(std::move(value)) {}
   std::filesystem::path directory;
   std::mutex mutex;
+  std::unique_ptr<platform::wal::WalLog> wal;
+  std::unique_ptr<platform::wal::CheckpointStore> checkpoint;
+  std::map<OperationId, Progress> progress;
+  std::optional<BudgetCheckpoint> budget;
+  std::uint64_t checkpoint_epoch{1};
+
+  Status compact_locked() {
+    if (!wal || !checkpoint || wal->file_size() <= kWalCompactionBytes) {
+      return Status::success();
+    }
+    const auto snap = encode_checkpoint_snapshot(budget, progress);
+    if (snap.empty()) return Status::failure(Errc::corrupt_progress);
+    const auto span = std::span<const std::byte>(
+        reinterpret_cast<const std::byte*>(snap.data()), snap.size());
+    if (!checkpoint->store(wal->last_lsn(), checkpoint_epoch, span)) {
+      return Status::failure(Errc::journal_failure);
+    }
+    ++checkpoint_epoch;
+    if (!wal->reset_for_checkpoint(wal->last_lsn())) {
+      return Status::failure(Errc::journal_failure);
+    }
+    return Status::success();
+  }
 };
 
 FileJournal::FileJournal(std::unique_ptr<Impl> implementation) noexcept
@@ -555,90 +606,175 @@ Result<std::unique_ptr<FileJournal>> FileJournal::open(
   if (directory.empty()) {
     return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
   }
-  std::error_code error;
-  const bool existed = std::filesystem::exists(directory, error);
-  if (error) {
+  platform::wal::WalOptions wal_opts;
+  wal_opts.lock_filename = "repair.lock";
+  wal_opts.wal_filename = "repair.wal";
+  wal_opts.recovery_policy =
+      platform::wal::RecoveryPolicy::salvage_corrupt_tail;
+  wal_opts.max_record_bytes = 32U * 1024U * 1024U;
+  wal_opts.sweep_orphans_on_open = true;
+  wal_opts.group_commit.mode = platform::wal::CoalesceMode::immediate;
+  auto wal_res = platform::wal::WalLog::open(directory, wal_opts);
+  if (!wal_res) {
+    const auto err =
+        wal_res.error().code == platform::wal::WalErrc::corrupt_wal
+            ? Errc::corrupt_progress
+            : Errc::journal_failure;
+    return Result<std::unique_ptr<FileJournal>>::failure(err);
+  }
+
+  platform::wal::CheckpointOptions ckpt_opts;
+  ckpt_opts.checkpoint_filename = "repair.ckpt";
+  ckpt_opts.acquire_lock = false;
+  ckpt_opts.sweep_orphans_on_open = false;
+  ckpt_opts.max_checkpoint_bytes = 64ULL * 1024ULL * 1024ULL;
+  auto ckpt_res = platform::wal::CheckpointStore::open(directory, ckpt_opts);
+  if (!ckpt_res) {
     return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
   }
-  std::filesystem::create_directories(directory, error);
-  if (error || !std::filesystem::is_directory(directory, error) || error) {
-    return Result<std::unique_ptr<FileJournal>>::failure(Errc::journal_failure);
+
+  auto impl = std::make_unique<Impl>(std::move(directory));
+  impl->wal = std::move(wal_res).value();
+  impl->checkpoint = std::move(ckpt_res).value();
+
+  auto loaded_ckpt = impl->checkpoint->load();
+  if (!loaded_ckpt) {
+    const auto err =
+        loaded_ckpt.error().code == platform::wal::WalErrc::corrupt_checkpoint
+            ? Errc::corrupt_progress
+            : Errc::journal_failure;
+    return Result<std::unique_ptr<FileJournal>>::failure(err);
   }
-  if (!existed) {
-    auto parent = directory.parent_path();
-    if (parent.empty()) parent = ".";
-    const int parent_fd =
-        ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (parent_fd < 0) {
+  const bool has_ckpt = loaded_ckpt.value().has_value();
+  const std::uint64_t checkpoint_lsn =
+      has_ckpt ? loaded_ckpt.value()->lsn : 0;
+  if (has_ckpt) {
+    const auto st = decode_checkpoint_snapshot(
+        loaded_ckpt.value()->payload, impl->budget, impl->progress);
+    if (!st) return Result<std::unique_ptr<FileJournal>>::failure(st.code);
+    impl->checkpoint_epoch = loaded_ckpt.value()->epoch + 1;
+  }
+
+  bool corrupt_record = false;
+  const auto replay_st = impl->wal->replay(
+      [&](const platform::wal::WalRecordView& rec) -> platform::wal::Status {
+        if (has_ckpt && rec.lsn <= checkpoint_lsn) {
+          return platform::wal::Status::success();
+        }
+        const auto bytes = std::span<const verify::Byte>(
+            reinterpret_cast<const verify::Byte*>(rec.payload.data()),
+            rec.payload.size());
+        if (rec.record_type == kWalRecordProgress) {
+          auto dec = decode_progress(bytes, std::nullopt);
+          if (!dec) {
+            corrupt_record = true;
+            return platform::wal::Status::failure(
+                platform::wal::WalErrc::corrupt_wal);
+          }
+          impl->progress.insert_or_assign(dec.value().operation_id,
+                                          std::move(dec).value());
+          return platform::wal::Status::success();
+        }
+        if (rec.record_type == kWalRecordBudget) {
+          auto dec = decode_budget(bytes);
+          if (!dec) {
+            corrupt_record = true;
+            return platform::wal::Status::failure(
+                platform::wal::WalErrc::corrupt_wal);
+          }
+          impl->budget = dec.value();
+          return platform::wal::Status::success();
+        }
+        corrupt_record = true;
+        return platform::wal::Status::failure(
+            platform::wal::WalErrc::corrupt_wal);
+      });
+  if (!replay_st) {
+    return Result<std::unique_ptr<FileJournal>>::failure(
+        corrupt_record ? Errc::corrupt_progress : Errc::journal_failure);
+  }
+  if (has_ckpt && impl->wal->last_lsn() < checkpoint_lsn) {
+    if (!impl->wal->reset_for_checkpoint(checkpoint_lsn)) {
       return Result<std::unique_ptr<FileJournal>>::failure(
           Errc::journal_failure);
     }
-    const bool parent_synced = ::fsync(parent_fd) == 0;
-    const bool parent_closed = ::close(parent_fd) == 0;
-    if (!parent_synced || !parent_closed) {
-      return Result<std::unique_ptr<FileJournal>>::failure(
-          Errc::journal_failure);
-    }
   }
+
   return Result<std::unique_ptr<FileJournal>>::success(
-      std::unique_ptr<FileJournal>(
-          new FileJournal(std::make_unique<Impl>(std::move(directory)))));
+      std::unique_ptr<FileJournal>(new FileJournal(std::move(impl))));
 }
 
 Result<std::optional<Progress>> FileJournal::load_progress(
     OperationId operation_id) {
   std::lock_guard lock(impl_->mutex);
-  Bytes bytes;
-  const auto status =
-      read_file(impl_->directory / progress_name(operation_id), bytes);
-  if (!status) return Result<std::optional<Progress>>::failure(status.code);
-  if (bytes.empty()) {
+  const auto found = impl_->progress.find(operation_id);
+  if (found == impl_->progress.end()) {
     return Result<std::optional<Progress>>::success(std::nullopt);
   }
-  auto decoded = decode_progress(bytes, operation_id);
-  if (!decoded) {
-    return Result<std::optional<Progress>>::failure(decoded.error());
-  }
-  return Result<std::optional<Progress>>::success(
-      std::move(decoded).value());
+  return Result<std::optional<Progress>>::success(found->second);
 }
 
 Status FileJournal::store_progress(const Progress& progress) {
   std::lock_guard lock(impl_->mutex);
-  auto bytes = encode_progress(progress);
+  Progress sanitized = progress;
+  if (sanitized.phase == Phase::sealed || sanitized.phase == Phase::committed ||
+      sanitized.phase == Phase::stopped) {
+    sanitized.repaired_payload.clear();
+  }
+  auto bytes = encode_progress(sanitized);
   if (bytes.empty()) return Status::failure(Errc::corrupt_progress);
-  return write_atomic(impl_->directory, progress_name(progress.operation_id),
-                      bytes);
+  const auto payload = std::span<const std::byte>(
+      reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+  if (!impl_->wal->append(kWalRecordProgress, payload)) {
+    return Status::failure(Errc::journal_failure);
+  }
+  impl_->progress.insert_or_assign(sanitized.operation_id,
+                                   std::move(sanitized));
+  if (progress.phase == Phase::committed || progress.phase == Phase::stopped) {
+    std::error_code ignored;
+    std::filesystem::remove(
+        impl_->directory / legacy_progress_name(progress.operation_id),
+        ignored);
+    if (const auto compact = impl_->compact_locked(); !compact) {
+      return compact;
+    }
+  }
+  return Status::success();
 }
 
 Result<std::optional<BudgetCheckpoint>> FileJournal::load_budget() {
   std::lock_guard lock(impl_->mutex);
-  Bytes bytes;
-  const auto status = read_file(impl_->directory / "repair-budget.state", bytes);
-  if (!status) {
-    return Result<std::optional<BudgetCheckpoint>>::failure(status.code);
-  }
-  if (bytes.empty()) {
-    return Result<std::optional<BudgetCheckpoint>>::success(std::nullopt);
-  }
-  auto decoded = decode_budget(bytes);
-  if (!decoded) {
-    return Result<std::optional<BudgetCheckpoint>>::failure(decoded.error());
-  }
-  return Result<std::optional<BudgetCheckpoint>>::success(
-      std::move(decoded).value());
+  return Result<std::optional<BudgetCheckpoint>>::success(impl_->budget);
 }
 
 Status FileJournal::store_budget(const BudgetCheckpoint& checkpoint) {
   std::lock_guard lock(impl_->mutex);
   const auto bytes = encode_budget(checkpoint);
   if (bytes.empty()) return Status::failure(Errc::corrupt_progress);
-  return write_atomic(impl_->directory, "repair-budget.state", bytes);
+  const auto payload = std::span<const std::byte>(
+      reinterpret_cast<const std::byte*>(bytes.data()), bytes.size());
+  if (!impl_->wal->append(kWalRecordBudget, payload)) {
+    return Status::failure(Errc::journal_failure);
+  }
+  impl_->budget = checkpoint;
+  return Status::success();
 }
 
 Executor::Executor(Journal& journal, ShardStore& shard_store,
-                   LocatorCommitter& locator) noexcept
-    : journal_(&journal), shard_store_(&shard_store), locator_(&locator) {}
+                   LocatorCommitter& locator,
+                   const platform::ports::ErasureCodecPort& codec,
+                   const platform::ports::ManifestReader* manifest) noexcept
+    : journal_(&journal),
+      shard_store_(&shard_store),
+      locator_(&locator),
+      codec_(&codec),
+      manifest_(manifest) {}
+
+Result<Phase> Executor::phase_of(const RepairTask& task) {
+  auto loaded = load_or_begin(*journal_, task);
+  if (!loaded) return Result<Phase>::failure(loaded.error());
+  return Result<Phase>::success(loaded.value().phase);
+}
 
 Result<ResourceCost> Executor::next_cost(const RepairTask& task) {
   auto loaded = load_or_begin(*journal_, task);
@@ -697,16 +833,33 @@ Result<AdvanceResult> Executor::advance(const RepairTask& task,
     if (!grant_covers(grant, cost)) {
       return Result<AdvanceResult>::failure(Errc::insufficient_grant);
     }
+    if (manifest_ != nullptr) {
+      auto referenced = manifest_->is_object_referenced(
+          task.expected.record.object_id, task.expected.record.data_generation);
+      if (!referenced) {
+        if (referenced.error().code == platform::ports::PortErrc::not_found) {
+          return stop(*journal_, std::move(progress),
+                      StopCause::invalid_record_contract, {});
+        }
+        return Result<AdvanceResult>::failure(Errc::locator_unavailable);
+      }
+      if (!referenced.value()) {
+        return stop(*journal_, std::move(progress),
+                    StopCause::invalid_record_contract, {});
+      }
+    }
     auto selected = verify::select_repair_sources(
-        task.expected, task.candidates, task.repair_shard);
+        task.expected, task.candidates, task.repair_shard, *codec_);
     if (!selected) {
       return stop(*journal_, std::move(progress),
                   map_verification_error(selected.error), cost);
     }
     const bool domain_conflict = std::any_of(
-        selected.sources.begin(), selected.sources.end(),
-        [&](const verify::VerifiedSource& source) {
-          return source.storage_node_uuid == task.target.storage_node_uuid;
+        task.expected.shards.begin(), task.expected.shards.end(),
+        [&](const verify::ShardExpectation& shard) {
+          return shard.shard_index != task.repair_shard &&
+                 (shard.storage_node_uuid == task.target.storage_node_uuid ||
+                  shard.device_uuid == task.target.device_uuid);
         });
     if (domain_conflict) {
       return stop(*journal_, std::move(progress),
@@ -737,6 +890,8 @@ Result<AdvanceResult> Executor::advance(const RepairTask& task,
                   StopCause::sealed_receipt_mismatch, cost);
     }
     progress.sealed_receipt = std::move(receipt).value();
+    progress.repaired_payload.clear();
+    progress.repaired_payload.shrink_to_fit();
     progress.phase = Phase::sealed;
     if (const auto status = journal_->store_progress(progress); !status) {
       return Result<AdvanceResult>::failure(Errc::journal_failure);
@@ -751,6 +906,8 @@ Result<AdvanceResult> Executor::advance(const RepairTask& task,
         !status) {
       return Result<AdvanceResult>::failure(Errc::locator_unavailable);
     }
+    progress.repaired_payload.clear();
+    progress.repaired_payload.shrink_to_fit();
     progress.phase = Phase::committed;
     if (const auto status = journal_->store_progress(progress); !status) {
       return Result<AdvanceResult>::failure(Errc::journal_failure);
