@@ -1,4 +1,6 @@
+#include <harnessfs/format/v2.hpp>
 #include <harnessfs/gc/cleaner/cleaner.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
 #include <harnessfs/store/recovery/recovery.hpp>
 #include <harnessfs/store/segment/segment.hpp>
 
@@ -10,7 +12,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -19,7 +23,9 @@
 #include <unistd.h>
 
 namespace cleaner = harnessfs::gc::cleaner;
-namespace index = harnessfs::store::index;
+namespace format = harnessfs::format;
+namespace ports = harnessfs::platform::ports;
+namespace store_index = harnessfs::store::index;
 namespace recovery = harnessfs::store::recovery;
 namespace segment = harnessfs::store::segment;
 
@@ -132,7 +138,7 @@ std::filesystem::path segment_path(const std::filesystem::path& directory,
                       ".hfsseg");
 }
 
-segment::Bytes read_current(index::DurableIndex& durable_index,
+segment::Bytes read_current(store_index::DurableIndex& durable_index,
                             const std::filesystem::path& directory,
                             const segment::RecordId& record_id) {
   auto location = durable_index.lookup(record_id);
@@ -167,7 +173,7 @@ void healthy_run_copies_only_live_records() {
   const auto replacement = payload(99, 211);
 
   {
-    auto opened = index::DurableIndex::open(temporary.index_state());
+    auto opened = store_index::DurableIndex::open(temporary.index_state());
     expect(static_cast<bool>(opened), "the durable locator index opens");
     if (!opened) return;
     auto& durable_index = opened.value();
@@ -227,7 +233,7 @@ void grace_gate_pauses_without_reclaiming() {
   TemporaryDirectory temporary;
   const auto record_id = id(21);
   const auto bytes = payload(31, 512);
-  auto opened = index::DurableIndex::open(temporary.index_state());
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
   if (!opened) std::exit(2);
   auto& durable_index = opened.value();
   const auto source = write_segment(temporary.segments(), 30,
@@ -266,7 +272,7 @@ void an_all_dead_segment_needs_no_target() {
   const auto record_id = id(41);
   const auto old_bytes = payload(51, 333);
   const auto new_bytes = payload(52, 444);
-  auto opened = index::DurableIndex::open(temporary.index_state());
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
   if (!opened) std::exit(2);
   auto& durable_index = opened.value();
   const auto old_segment = write_segment(temporary.segments(), 50,
@@ -296,7 +302,7 @@ void target_loss_blocks_source_reclamation() {
   TemporaryDirectory temporary;
   const auto record_id = id(55);
   const auto bytes = payload(65, 777);
-  auto opened = index::DurableIndex::open(temporary.index_state());
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
   if (!opened) std::exit(2);
   auto& durable_index = opened.value();
   const auto records = write_segment(temporary.segments(), 61,
@@ -322,7 +328,7 @@ void target_loss_blocks_source_reclamation() {
 void unsafe_requests_fail_before_writing_an_intent() {
   TemporaryDirectory temporary;
   const auto record_id = id(61);
-  auto opened = index::DurableIndex::open(temporary.index_state());
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
   if (!opened) std::exit(2);
   auto& durable_index = opened.value();
   const auto records = write_segment(temporary.segments(), 70,
@@ -349,7 +355,7 @@ void unsafe_requests_fail_before_writing_an_intent() {
 
 void source_scans_obey_caller_limits() {
   TemporaryDirectory temporary;
-  auto opened = index::DurableIndex::open(temporary.index_state());
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
   if (!opened) std::exit(2);
   auto& durable_index = opened.value();
   const auto records = write_segment(
@@ -371,6 +377,292 @@ void source_scans_obey_caller_limits() {
          "a bounded cleaner rejects an oversized source before copying");
 }
 
+class TestMetricsSink final : public ports::MetricsSink {
+ public:
+  ports::LatencyQuantiles latency{10, 100'000, 500'000, 1'000'000};
+  bool observe_workload(ports::WorkloadKind, std::uint64_t, std::uint64_t,
+                        std::uint64_t) override {
+    return true;
+  }
+  ports::LatencyQuantiles foreground_latency() const noexcept override {
+    return latency;
+  }
+  bool replace_protection(const ports::ProtectionObservation&) override {
+    return true;
+  }
+  bool replace_capacity(const ports::CapacityObservation&) override {
+    return true;
+  }
+  bool replace_repair(const ports::RepairObservation&) override { return true; }
+  bool replace_throttle(const ports::RepairThrottleDecision&) override {
+    return true;
+  }
+  std::string render_prometheus() const override { return {}; }
+  std::string render_status() const override { return {}; }
+};
+
+class TestSchedulerBudget final : public ports::SchedulerBudgetPort {
+ public:
+  std::uint64_t throttle_p99_ns{15'000'000};
+  std::mutex mu;
+  std::uint64_t next_id{1};
+  std::size_t active_leases{0};
+  std::size_t max_bytes_seen{0};
+  std::size_t cleaner_grants{0};
+
+  ports::Result<ports::BudgetGrant> try_acquire_budget(
+      const ports::BudgetGrantRequest& req) override {
+    std::lock_guard lock(mu);
+    if (req.tier == ports::BackgroundTier::cleaner_gc &&
+        req.foreground_p99_ns >= throttle_p99_ns) {
+      return ports::Result<ports::BudgetGrant>::failure(
+          ports::PortErrc::overloaded, "foreground p99 above threshold");
+    }
+    if (req.tier == ports::BackgroundTier::cleaner_gc) {
+      ++cleaner_grants;
+      max_bytes_seen = std::max<std::size_t>(max_bytes_seen, req.bytes);
+    }
+    ++active_leases;
+    return ports::Result<ports::BudgetGrant>::success(
+        {next_id++, req.tier, req.bytes, req.ops});
+  }
+  ports::Status release_budget(std::uint64_t) override {
+    std::lock_guard lock(mu);
+    if (active_leases > 0) --active_leases;
+    return ports::Status::success();
+  }
+  ports::Result<ports::RepairThrottleDecision> evaluate_throttle(
+      const ports::RepairThrottleConfig&, const ports::LatencyQuantiles&,
+      const ports::RepairResourceView&) override {
+    return ports::Result<ports::RepairThrottleDecision>::success({});
+  }
+};
+
+class TestQuotaStub final : public ports::QuotaReservePort {
+ public:
+  ports::Status check_reserve(const ports::QuotaDeviceCharge&) const override {
+    return ports::Status::success();
+  }
+  ports::Result<std::uint64_t> hold_reserve(
+      const ports::QuotaDeviceCharge&) override {
+    return ports::Result<std::uint64_t>::success(1);
+  }
+  ports::Status commit_hold(std::uint64_t) override {
+    return ports::Status::success();
+  }
+  ports::Status release_hold(std::uint64_t) override {
+    return ports::Status::success();
+  }
+  ports::Status reclaim_committed(const ports::QuotaDeviceCharge&) override {
+    return ports::Status::success();
+  }
+  ports::Result<ports::QuotaStatus> device_status(
+      const ports::Uuid&) const override {
+    return ports::Result<ports::QuotaStatus>::success({});
+  }
+};
+
+class TestMemoryStub final : public ports::MemoryBudgetPort {
+ public:
+  std::size_t limit_bytes() const noexcept override { return 64ULL << 20; }
+  std::size_t reserved_bytes() const noexcept override { return 0; }
+  std::size_t peak_bytes() const noexcept override { return 0; }
+  ports::Status try_reserve_bytes(std::size_t) noexcept override {
+    return ports::Status::success();
+  }
+  void release_bytes(std::size_t) noexcept override {}
+};
+
+class TestMetricsAndBudget final : public ports::MetricsAndBudgetPort {
+ public:
+  TestMetricsSink sink;
+  TestQuotaStub quota_stub;
+  TestMemoryStub mem_stub;
+  TestSchedulerBudget scheduler;
+  ports::MetricsSink& metrics() noexcept override { return sink; }
+  const ports::MetricsSink& metrics() const noexcept override { return sink; }
+  ports::QuotaReservePort& quota() noexcept override { return quota_stub; }
+  const ports::QuotaReservePort& quota() const noexcept override {
+    return quota_stub;
+  }
+  ports::MemoryBudgetPort& memory_budget() noexcept override { return mem_stub; }
+  const ports::MemoryBudgetPort& memory_budget() const noexcept override {
+    return mem_stub;
+  }
+  ports::SchedulerBudgetPort& scheduler_budget() noexcept override {
+    return scheduler;
+  }
+  const ports::SchedulerBudgetPort& scheduler_budget() const noexcept override {
+    return scheduler;
+  }
+};
+
+class TestManifestReader final : public ports::ManifestReader {
+ public:
+  ports::Digest256 referenced_object{};
+  std::uint64_t referenced_gen{};
+  std::size_t queries{0};
+
+  ports::Result<ports::Digest256> get_inode_manifest(
+      ports::InodeId) const override {
+    return ports::Result<ports::Digest256>::failure(ports::PortErrc::not_found);
+  }
+  ports::Result<ports::ManifestBlockLookup> read_manifest_block(
+      const ports::Digest256&, std::uint64_t) const override {
+    return ports::Result<ports::ManifestBlockLookup>::failure(
+        ports::PortErrc::not_found);
+  }
+  ports::Result<std::vector<ports::LiveObjectRef>> list_live_extents(
+      ports::InodeId) const override {
+    return ports::Result<std::vector<ports::LiveObjectRef>>::success({});
+  }
+  ports::Result<bool> is_object_referenced(
+      const ports::Digest256& object_id,
+      std::uint64_t data_generation) const override {
+    ++const_cast<TestManifestReader*>(this)->queries;
+    return ports::Result<bool>::success(object_id == referenced_object &&
+                                        data_generation == referenced_gen);
+  }
+  ports::Result<std::vector<ports::LiveObjectRef>> diff_manifest_roots(
+      const ports::Digest256&, const ports::Digest256&) const override {
+    return ports::Result<std::vector<ports::LiveObjectRef>>::success({});
+  }
+};
+
+void digest_binds_payload_and_offsets_with_blake3() {
+  TemporaryDirectory temporary;
+  const auto live_id = id(101);
+  const auto orig_bytes = payload(7, 256);
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
+  if (!opened) std::exit(2);
+  auto& durable_index = opened.value();
+  const auto source = write_segment(temporary.segments(), 110,
+                                    {{live_id, orig_bytes}});
+  if (!durable_index.commit_segment(110, source)) std::exit(2);
+
+  auto opened_cleaner = cleaner::SegmentCleaner::open(
+      temporary.segments(), temporary.cleaner_state(), durable_index);
+  if (!opened_cleaner) std::exit(2);
+  Gate gate;
+  gate.allow = false;
+  auto paused = opened_cleaner.value().clean({110, 120}, gate);
+  expect(paused && paused.value().phase == cleaner::CleanPhase::awaiting_grace,
+         "cleaner pauses at awaiting_grace with sealed target");
+
+  // Replace target segment 120 with a validly-checksummed segment carrying a
+  // different payload of identical length -> BLAKE3 digest_records detects it.
+  std::error_code ec;
+  std::filesystem::permissions(
+      segment_path(temporary.segments(), 120),
+      std::filesystem::perms::owner_write | std::filesystem::perms::owner_read,
+      std::filesystem::perm_options::replace, ec);
+  std::filesystem::remove(segment_path(temporary.segments(), 120), ec);
+  const auto tampered_records =
+      write_segment(temporary.segments(), 120, {{live_id, payload(8, 256)}});
+  expect(tampered_records.size() == 1, "tampered target written cleanly");
+
+  gate.allow = true;
+  auto resumed = opened_cleaner.value().resume(gate);
+  expect(!resumed &&
+             resumed.error().code == cleaner::CleanerErrc::target_conflict &&
+             std::filesystem::exists(segment_path(temporary.segments(), 110)),
+         "BLAKE3 digest_records rejects target payload/offset tampering");
+}
+
+void metrics_budget_throttles_and_resumes_cleanly() {
+  TemporaryDirectory temporary;
+  const auto live_id = id(111);
+  const auto bytes = payload(21, 1024);
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
+  if (!opened) std::exit(2);
+  auto& durable_index = opened.value();
+  const auto source = write_segment(temporary.segments(), 130,
+                                    {{live_id, bytes}});
+  if (!durable_index.commit_segment(130, source)) std::exit(2);
+
+  TestMetricsAndBudget mb;
+  mb.sink.latency.p99_nanoseconds = 20'000'000;
+  cleaner::CleanerDependencies deps;
+  deps.metrics_budget = &mb;
+
+  auto opened_cleaner = cleaner::SegmentCleaner::open(
+      temporary.segments(), temporary.cleaner_state(), durable_index, {}, deps);
+  if (!opened_cleaner) std::exit(2);
+  Gate gate;
+  gate.allow = true;
+
+  auto throttled = opened_cleaner.value().clean({130, 140}, gate);
+  expect(!throttled &&
+             throttled.error().code == cleaner::CleanerErrc::throttled &&
+             mb.scheduler.active_leases == 0 &&
+             opened_cleaner.value().pending() &&
+             std::filesystem::exists(segment_path(temporary.segments(), 130)),
+         "cleaner_gc throttles cleanly under foreground p99 pressure");
+
+  mb.sink.latency.p99_nanoseconds = 1'000'000;
+  auto resumed = opened_cleaner.value().resume(gate);
+  expect(resumed && resumed.value().reclaimed &&
+             mb.scheduler.cleaner_grants == 1 &&
+             mb.scheduler.active_leases == 0 &&
+             mb.scheduler.max_bytes_seen <= 4ULL * 1024ULL * 1024ULL &&
+             read_current(durable_index, temporary.segments(), live_id) == bytes,
+         "cleaner_gc resumes and completes once foreground p99 recovers");
+}
+
+void manifest_reader_skips_unreferenced_hfsp_records() {
+  TemporaryDirectory temporary;
+  auto make_hfsp_record = [](std::uint8_t seed) {
+    format::PersistentHeaderV2 hdr{};
+    hdr.cluster_uuid.fill(1);
+    hdr.object_id.fill(seed);
+    hdr.data_generation = seed;
+    hdr.extent_index = 0;
+    hdr.layout_epoch = 1;
+    hdr.k = 2;
+    hdr.m = 1;
+    hdr.shard_index = 0;
+    hdr.codec = format::Codec::xor_p;
+    hdr.logical_length = 128;
+    hdr.payload_length = 64;
+    auto body = payload(seed, 64);
+    hdr.payload_blake3 = harnessfs::platform::crypto::blake3_256(body);
+    auto encoded = format::encode_persistent_v2(hdr);
+    if (!encoded) std::exit(2);
+    segment::Bytes out = std::move(encoded).value();
+    out.insert(out.end(), body.begin(), body.end());
+    return std::make_pair(hdr, out);
+  };
+
+  const auto [hdr_a, rec_a] = make_hfsp_record(10);
+  const auto [hdr_b, rec_b] = make_hfsp_record(20);
+  const auto id_a = id(121);
+  const auto id_b = id(122);
+
+  auto opened = store_index::DurableIndex::open(temporary.index_state());
+  if (!opened) std::exit(2);
+  auto& durable_index = opened.value();
+  const auto source = write_segment(temporary.segments(), 150,
+                                    {{id_a, rec_a}, {id_b, rec_b}});
+  if (!durable_index.commit_segment(150, source)) std::exit(2);
+
+  TestManifestReader manifest;
+  manifest.referenced_object = hdr_a.object_id;
+  manifest.referenced_gen = hdr_a.data_generation;
+  cleaner::CleanerDependencies deps;
+  deps.manifest_reader = &manifest;
+
+  auto opened_cleaner = cleaner::SegmentCleaner::open(
+      temporary.segments(), temporary.cleaner_state(), durable_index, {}, deps);
+  if (!opened_cleaner) std::exit(2);
+  Gate gate;
+  gate.allow = true;
+  auto res = opened_cleaner.value().clean({150, 160}, gate);
+  expect(res && res.value().reclaimed && res.value().copied_records == 1 &&
+             res.value().skipped_records == 1 && manifest.queries >= 2 &&
+             read_current(durable_index, temporary.segments(), id_a) == rec_a,
+         "ManifestReader skips unreferenced HFSP records and retains live ones");
+}
+
 }  // namespace
 
 int main() {
@@ -380,6 +672,9 @@ int main() {
   target_loss_blocks_source_reclamation();
   unsafe_requests_fail_before_writing_an_intent();
   source_scans_obey_caller_limits();
+  digest_binds_payload_and_offsets_with_blake3();
+  metrics_budget_throttles_and_resumes_cleanly();
+  manifest_reader_skips_unreferenced_hfsp_records();
   if (failures != 0) {
     std::cerr << failures << " cleaner contract assertion(s) failed\n";
     return 1;

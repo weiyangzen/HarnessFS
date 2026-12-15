@@ -1,8 +1,12 @@
 #include <harnessfs/gc/cleaner/cleaner.hpp>
 
+#include <harnessfs/format/v2.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/crc32c.hpp>
+#include <harnessfs/platform/wal/wal.hpp>
+
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -14,15 +18,17 @@
 #include <sstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
+#if defined(__linux__)
 #include <sys/syscall.h>
+#endif
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -45,8 +51,8 @@ enum class DurablePhase : std::uint32_t {
   copied = 2,
   relocated = 3,
   authorized = 4,
-  retired = 5,
-  forgotten = 6,
+  forgotten = 5,
+  retired = 6,
   unlinked = 7,
 };
 
@@ -61,42 +67,21 @@ struct Intent {
   std::array<std::uint64_t, 4> digest{};
 };
 
-class FileDescriptor {
- public:
-  FileDescriptor() noexcept = default;
-  explicit FileDescriptor(int descriptor) noexcept : descriptor_(descriptor) {}
-  ~FileDescriptor() {
-    if (descriptor_ >= 0) ::close(descriptor_);
-  }
-  FileDescriptor(FileDescriptor&& other) noexcept
-      : descriptor_(std::exchange(other.descriptor_, -1)) {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      if (descriptor_ >= 0) ::close(descriptor_);
-      descriptor_ = std::exchange(other.descriptor_, -1);
-    }
-    return *this;
-  }
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-
-  [[nodiscard]] int get() const noexcept { return descriptor_; }
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return descriptor_ >= 0;
-  }
-
- private:
-  int descriptor_{-1};
-};
-
 struct RecordIdHash {
   std::size_t operator()(const RecordId& id) const noexcept {
-    std::size_t value = 1469598103934665603ULL;
-    for (Byte byte : id) {
-      value ^= byte;
-      value *= 1099511628211ULL;
+    return std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(id.data()), id.size()));
+  }
+};
+
+struct BudgetLeaseGuard {
+  platform::ports::SchedulerBudgetPort* scheduler{nullptr};
+  std::uint64_t lease_id{0};
+  bool active{false};
+  ~BudgetLeaseGuard() {
+    if (active && scheduler != nullptr) {
+      static_cast<void>(scheduler->release_budget(lease_id));
     }
-    return value;
   }
 };
 
@@ -141,44 +126,11 @@ std::uint64_t get_u64(std::span<const Byte> input, std::size_t offset) {
   return value;
 }
 
-std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (Byte byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
+CleanerError from_wal(const platform::wal::WalError& error) {
+  if (error.code == platform::wal::WalErrc::lock_busy) {
+    return {CleanerErrc::busy, error.sys_errno};
   }
-  return ~crc;
-}
-
-bool write_exact(int descriptor, std::span<const Byte> input,
-                 std::uint64_t offset) {
-  std::size_t written = 0;
-  while (written != input.size()) {
-    const auto result = ::pwrite(
-        descriptor, input.data() + written, input.size() - written,
-        static_cast<off_t>(offset + static_cast<std::uint64_t>(written)));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    written += static_cast<std::size_t>(result);
-  }
-  return true;
-}
-
-bool read_exact(int descriptor, std::span<Byte> output,
-                std::uint64_t offset) {
-  std::size_t read = 0;
-  while (read != output.size()) {
-    const auto result = ::pread(
-        descriptor, output.data() + read, output.size() - read,
-        static_cast<off_t>(offset + static_cast<std::uint64_t>(read)));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    read += static_cast<std::size_t>(result);
-  }
-  return true;
+  return {CleanerErrc::io_error, error.sys_errno};
 }
 
 std::string hexadecimal_id(std::uint64_t id) {
@@ -214,7 +166,8 @@ std::array<Byte, kIntentSize> encode_intent(const Intent& intent) {
     put_u64(output, 72 + index * 8, intent.digest[index]);
   }
   put_u32(output, kIntentChecksumOffset,
-          crc32c(std::span<const Byte>(output).first(kIntentChecksumOffset)));
+          platform::crypto::crc32c(
+              std::span<const Byte>(output).first(kIntentChecksumOffset)));
   return output;
 }
 
@@ -223,7 +176,7 @@ Result<Intent> decode_intent(std::span<const Byte> input,
   if (input.size() != kIntentSize ||
       !std::equal(kIntentMagic.begin(), kIntentMagic.end(), input.begin()) ||
       get_u32(input, kIntentChecksumOffset) !=
-          crc32c(input.first(kIntentChecksumOffset))) {
+          platform::crypto::crc32c(input.first(kIntentChecksumOffset))) {
     return Result<Intent>::failure(CleanerErrc::corrupt_intent);
   }
   if (get_u16(input, 4) != kIntentVersion) {
@@ -293,25 +246,30 @@ Result<T> failure(const CleanerError& error) {
                             error.cut_point);
 }
 
-std::array<std::uint64_t, 4> digest_records(
-    std::span<const RecordLocator> records) noexcept {
-  std::array<std::uint64_t, 4> digest{
-      0xcbf29ce484222325ULL, 0x9e3779b97f4a7c15ULL,
-      0x6a09e667f3bcc909ULL, 0xbb67ae8584caa73bULL};
+Result<std::array<std::uint64_t, 4>> digest_records(
+    const store::segment::SegmentReader& reader,
+    std::span<const RecordLocator> records) {
+  platform::crypto::Blake3Hasher hasher;
+  hasher.update(std::string_view{"HFS-CLEANER-DIGEST-V2"});
+  hasher.update_le64(records.size());
   for (const auto& record : records) {
-    for (std::size_t index = 0; index != record.id.size(); ++index) {
-      const auto lane = index % digest.size();
-      digest[lane] ^= record.id[index];
-      digest[lane] *= 1099511628211ULL + lane * 2;
-      digest[lane] ^= digest[(lane + 1) % digest.size()] >> 17U;
+    hasher.update(record.id);
+    hasher.update_le64(record.header_offset);
+    hasher.update_le64(record.payload_offset);
+    hasher.update_le32(record.payload_length);
+    auto payload = reader.read(record);
+    if (!payload) {
+      return failure<std::array<std::uint64_t, 4>>(
+          from_segment(payload.error()));
     }
-    for (unsigned shift = 0; shift != 32; shift += 8) {
-      const auto lane = shift / 8;
-      digest[lane] ^= static_cast<Byte>(record.payload_length >> shift);
-      digest[lane] *= 1099511628211ULL + lane * 2;
-    }
+    hasher.update(payload.value());
   }
-  return digest;
+  const auto raw = hasher.finalize();
+  std::array<std::uint64_t, 4> digest{};
+  for (std::size_t i = 0; i != digest.size(); ++i) {
+    digest[i] = get_u64(raw, i * 8);
+  }
+  return Result<std::array<std::uint64_t, 4>>::success(digest);
 }
 
 bool contains_segment(const store::index::DurableIndex& index,
@@ -331,12 +289,12 @@ struct SegmentCleaner::Impl {
   std::filesystem::path segments_path;
   std::filesystem::path state_path;
   CleanerLimits limits;
+  CleanerDependencies deps;
   store::index::DurableIndex* index{};
-  FileDescriptor segment_directory;
-  FileDescriptor state_directory;
-  FileDescriptor lock;
+  platform::wal::UniqueFd segment_directory;
+  platform::wal::UniqueFd state_directory;
+  platform::wal::FileLock lock;
   std::optional<Intent> intent;
-  std::atomic<std::uint64_t> temporary_sequence{0};
 
   [[nodiscard]] std::filesystem::path source_path() const {
     return segments_path / segment_name(intent->request.source_segment);
@@ -350,31 +308,11 @@ struct SegmentCleaner::Impl {
 
   [[nodiscard]] CleanerError persist() {
     const auto bytes = encode_intent(*intent);
-    const auto sequence = temporary_sequence.fetch_add(
-        1, std::memory_order_relaxed);
-    const auto temporary_name =
-        ".segment-cleaner.intent.tmp-" + std::to_string(::getpid()) + "-" +
-        std::to_string(sequence);
-    FileDescriptor output(::openat(
-        state_directory.get(), temporary_name.c_str(),
-        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
-    if (!output) return {CleanerErrc::io_error, errno};
-    if (!write_exact(output.get(), bytes, 0) ||
-        ::fdatasync(output.get()) != 0) {
-      const int error = errno;
-      static_cast<void>(::unlinkat(state_directory.get(),
-                                   temporary_name.c_str(), 0));
-      return {CleanerErrc::io_error, error};
-    }
-    if (::renameat(state_directory.get(), temporary_name.c_str(),
-                   state_directory.get(), kIntentName.data()) != 0 ||
-        ::fsync(state_directory.get()) != 0) {
-      const int error = errno;
-      static_cast<void>(::unlinkat(state_directory.get(),
-                                   temporary_name.c_str(), 0));
-      return {CleanerErrc::io_error, error};
-    }
-    return {};
+    const auto st = platform::wal::write_atomic_file(
+        state_directory.get(), kIntentName,
+        std::as_bytes(std::span<const Byte>(bytes)), "cln-intent",
+        platform::wal::SyncMode::full_barrier);
+    return st ? CleanerError{} : from_wal(st.error());
   }
 
   [[nodiscard]] CleanerError clear_intent() {
@@ -382,9 +320,9 @@ struct SegmentCleaner::Impl {
         errno != ENOENT) {
       return {CleanerErrc::io_error, errno};
     }
-    if (::fsync(state_directory.get()) != 0) {
-      return {CleanerErrc::io_error, errno};
-    }
+    const auto sync_st = platform::wal::sync_dir(
+        state_directory.get(), platform::wal::SyncMode::full_barrier);
+    if (!sync_st) return from_wal(sync_st.error());
     intent.reset();
     return {};
   }
@@ -398,9 +336,66 @@ struct SegmentCleaner::Impl {
     return std::nullopt;
   }
 
+  [[nodiscard]] Result<bool> is_record_manifest_referenced(
+      const RecordLocator& record,
+      const store::segment::SegmentReader* source) const {
+    if (deps.manifest_reader == nullptr) return Result<bool>::success(true);
+    std::optional<std::pair<format::Digest256, std::uint64_t>> obj_ref;
+    if (auto rcpt = index->lookup_receipt(record.id); rcpt) {
+      if (rcpt.value().data_generation != 0 &&
+          !std::all_of(rcpt.value().object_id.begin(),
+                       rcpt.value().object_id.end(),
+                       [](Byte b) { return b == 0; })) {
+        obj_ref = {rcpt.value().object_id, rcpt.value().data_generation};
+      }
+    }
+    if (!obj_ref && source != nullptr &&
+        record.payload_length >= format::kPersistentV2FrameSize) {
+      auto bytes = source->read(record);
+      if (!bytes) return failure<bool>(from_segment(bytes.error()));
+      if (std::equal(format::kPersistentMagic.begin(),
+                     format::kPersistentMagic.end(), bytes.value().begin())) {
+        auto hdr = format::decode_persistent_v2(
+            std::span<const Byte>(bytes.value())
+                .first(format::kPersistentV2FrameSize),
+            format::kWave6V22FullMask, format::kWave6V22FullMask);
+        if (hdr) {
+          obj_ref = {hdr.value().object_id, hdr.value().data_generation};
+        }
+      }
+    }
+    if (!obj_ref) return Result<bool>::success(true);
+    auto ref = deps.manifest_reader->is_object_referenced(
+        obj_ref->first, obj_ref->second);
+    if (!ref) {
+      if (ref.error().code == platform::ports::PortErrc::not_found) {
+        return Result<bool>::success(false);
+      }
+      return Result<bool>::failure(CleanerErrc::io_error, ref.error().sys_errno,
+                                   ref.error().detail);
+    }
+    return Result<bool>::success(ref.value());
+  }
+
   [[nodiscard]] CleanerError no_source_locators() const {
+    std::optional<store::segment::SegmentReader> source;
     for (const auto& entry : index->entries()) {
-      if (entry.segment_id == intent->request.source_segment) {
+      if (entry.segment_id != intent->request.source_segment) continue;
+      if (deps.manifest_reader == nullptr) {
+        return {CleanerErrc::locator_conflict, 0,
+                intent->request.source_segment};
+      }
+      if (!source &&
+          !index->lookup_receipt(entry.record.id) &&
+          entry.record.payload_length >= format::kPersistentV2FrameSize) {
+        auto opened = store::segment::SegmentReader::open(source_path());
+        if (!opened) return from_segment(opened.error());
+        source.emplace(std::move(opened).value());
+      }
+      auto ref = is_record_manifest_referenced(
+          entry.record, source ? &*source : nullptr);
+      if (!ref) return ref.error();
+      if (ref.value()) {
         return {CleanerErrc::locator_conflict, 0,
                 intent->request.source_segment};
       }
@@ -431,6 +426,11 @@ struct SegmentCleaner::Impl {
         return Result<std::vector<RecordLocator>>::failure(
             CleanerErrc::locator_conflict, 0,
             intent->request.source_segment);
+      }
+      if (deps.manifest_reader != nullptr) {
+        auto ref = is_record_manifest_referenced(record, &source);
+        if (!ref) return failure<std::vector<RecordLocator>>(ref.error());
+        if (!ref.value()) continue;
       }
       live.push_back(record);
     }
@@ -483,7 +483,20 @@ struct SegmentCleaner::Impl {
     return validate_target_payloads(source, target);
   }
 
+  [[nodiscard]] CleanerError check_live_limits(
+      std::span<const RecordLocator> records) const {
+    std::uint64_t bytes = 0;
+    for (const auto& record : records) {
+      if (record.payload_length > limits.maximum_live_bytes - bytes) {
+        return {CleanerErrc::resource_limit, 0, record.payload_length};
+      }
+      bytes += record.payload_length;
+    }
+    return {};
+  }
+
   [[nodiscard]] CleanerError set_copy_metrics(
+      const store::segment::SegmentReader& digest_reader,
       std::span<const RecordLocator> records,
       std::uint64_t source_record_count) {
     std::uint64_t bytes = 0;
@@ -493,10 +506,12 @@ struct SegmentCleaner::Impl {
       }
       bytes += record.payload_length;
     }
+    auto computed = digest_records(digest_reader, records);
+    if (!computed) return computed.error();
     intent->copied_records = records.size();
     intent->copied_bytes = bytes;
     intent->skipped_records = source_record_count - records.size();
-    intent->digest = digest_records(records);
+    intent->digest = computed.value();
     return {};
   }
 
@@ -509,9 +524,11 @@ struct SegmentCleaner::Impl {
     }
     std::uint64_t bytes = 0;
     for (const auto& record : target.records()) bytes += record.payload_length;
+    auto computed = digest_records(target, target.records());
+    if (!computed) return computed.error();
     if (target.records().size() != intent->copied_records ||
         bytes != intent->copied_bytes ||
-        digest_records(target.records()) != intent->digest) {
+        computed.value() != intent->digest) {
       return {CleanerErrc::target_conflict, 0,
               intent->request.target_segment};
     }
@@ -531,10 +548,12 @@ struct SegmentCleaner::Impl {
         return {CleanerErrc::locator_conflict, 0, target.segment_id()};
       }
     }
+    auto computed = digest_records(target, target.records());
+    if (!computed) return computed.error();
     if (target.segment_id() != intent->request.target_segment ||
         target.records().size() != intent->copied_records ||
         bytes != intent->copied_bytes ||
-        digest_records(target.records()) != intent->digest) {
+        computed.value() != intent->digest) {
       return {CleanerErrc::target_conflict, 0,
               intent->request.target_segment};
     }
@@ -575,8 +594,30 @@ struct SegmentCleaner::Impl {
         return {CleanerErrc::io_error, filesystem_error.value()};
       }
     }
-    if (removed && ::fsync(segment_directory.get()) != 0) {
-      return {CleanerErrc::io_error, errno};
+    if (removed) {
+      const auto sync_st = platform::wal::sync_dir(
+          segment_directory.get(), platform::wal::SyncMode::full_barrier);
+      if (!sync_st) return from_wal(sync_st.error());
+    }
+    return {};
+  }
+
+  [[nodiscard]] CleanerError forget_and_evict_source(std::uint64_t source_segment) {
+    if (contains_segment(*index, source_segment)) {
+      const auto status = index->forget_segment(source_segment);
+      if (!status) return from_index(status.error);
+    }
+    if (deps.on_forget_evict_readers) {
+      if (auto err = deps.on_forget_evict_readers(source_segment);
+          err.code != CleanerErrc::none) {
+        return err;
+      }
+    }
+    if (deps.storage_target != nullptr) {
+      const auto st = deps.storage_target->forget_segment(source_segment);
+      if (!st && st.error().code != platform::ports::PortErrc::not_found) {
+        return {CleanerErrc::io_error, st.error().sys_errno, st.error().detail};
+      }
     }
     return {};
   }
@@ -604,16 +645,17 @@ struct SegmentCleaner::Impl {
           source_metadata.st_ino != retired_metadata.st_ino) {
         return {CleanerErrc::target_conflict};
       }
-      if (::unlinkat(segment_directory.get(), source.c_str(), 0) != 0 ||
-          ::fsync(segment_directory.get()) != 0) {
+      if (::unlinkat(segment_directory.get(), source.c_str(), 0) != 0) {
         return {CleanerErrc::io_error, errno};
       }
-      return {};
+      const auto sync_st = platform::wal::sync_dir(
+          segment_directory.get(), platform::wal::SyncMode::full_barrier);
+      return sync_st ? CleanerError{} : from_wal(sync_st.error());
     }
     if (!source_exists && retired_exists) return {};
     if (!source_exists) return {CleanerErrc::source_not_found};
 
-#if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
     if (::syscall(SYS_renameat2, segment_directory.get(), source.c_str(),
                   segment_directory.get(), retired.c_str(),
                   RENAME_NOREPLACE) != 0) {
@@ -628,15 +670,18 @@ struct SegmentCleaner::Impl {
                               : CleanerErrc::io_error,
               errno};
     }
-    if (::fsync(segment_directory.get()) != 0 ||
-        ::unlinkat(segment_directory.get(), source.c_str(), 0) != 0) {
+    if (const auto sync_st = platform::wal::sync_dir(
+            segment_directory.get(), platform::wal::SyncMode::full_barrier);
+        !sync_st) {
+      return from_wal(sync_st.error());
+    }
+    if (::unlinkat(segment_directory.get(), source.c_str(), 0) != 0) {
       return {CleanerErrc::io_error, errno};
     }
 #endif
-    if (::fsync(segment_directory.get()) != 0) {
-      return {CleanerErrc::io_error, errno};
-    }
-    return {};
+    const auto sync_st = platform::wal::sync_dir(
+        segment_directory.get(), platform::wal::SyncMode::full_barrier);
+    return sync_st ? CleanerError{} : from_wal(sync_st.error());
   }
 
   [[nodiscard]] Result<CleanReport> run(ReclamationGate& gate,
@@ -686,7 +731,8 @@ struct SegmentCleaner::Impl {
             return failure<CleanReport>(error);
           }
         }
-        if (auto error = set_copy_metrics(target.value().records(),
+        if (auto error = set_copy_metrics(target.value(),
+                                          target.value().records(),
                                           source.value().records().size());
             error.code != CleanerErrc::none) {
           return failure<CleanReport>(error);
@@ -703,8 +749,7 @@ struct SegmentCleaner::Impl {
         }
         auto live = live_records(source.value());
         if (!live) return failure<CleanReport>(live.error());
-        if (auto error = set_copy_metrics(live.value(),
-                                          source.value().records().size());
+        if (auto error = check_live_limits(live.value());
             error.code != CleanerErrc::none) {
           return failure<CleanReport>(error);
         }
@@ -713,6 +758,27 @@ struct SegmentCleaner::Impl {
               segments_path, intent->request.target_segment);
           if (!writer) return failure<CleanReport>(from_segment(writer.error()));
           for (const auto& record : live.value()) {
+            BudgetLeaseGuard lease_guard;
+            if (deps.metrics_budget != nullptr) {
+              const auto fg =
+                  deps.metrics_budget->metrics().foreground_latency();
+              const std::uint64_t req_bytes = std::clamp<std::uint64_t>(
+                  record.payload_length, 1, 4ULL * 1024ULL * 1024ULL);
+              auto grant =
+                  deps.metrics_budget->scheduler_budget().try_acquire_budget(
+                      {platform::ports::BackgroundTier::cleaner_gc, req_bytes,
+                       1, fg.p99_nanoseconds});
+              if (!grant) {
+                return Result<CleanReport>::failure(
+                    grant.error().code == platform::ports::PortErrc::overloaded
+                        ? CleanerErrc::throttled
+                        : CleanerErrc::io_error,
+                    grant.error().sys_errno, grant.error().detail);
+              }
+              lease_guard.scheduler = &deps.metrics_budget->scheduler_budget();
+              lease_guard.lease_id = grant.value().lease_id;
+              lease_guard.active = true;
+            }
             auto payload = source.value().read(record);
             if (!payload) {
               return failure<CleanReport>(from_segment(payload.error()));
@@ -731,6 +797,22 @@ struct SegmentCleaner::Impl {
           }
           if (auto injected = inject(hook, CutPoint::target_sealed)) {
             return failure<CleanReport>(*injected);
+          }
+          auto sealed_target = store::segment::SegmentReader::open(target_path());
+          if (!sealed_target) {
+            return failure<CleanReport>(from_segment(sealed_target.error()));
+          }
+          if (auto error = set_copy_metrics(sealed_target.value(),
+                                            sealed_target.value().records(),
+                                            source.value().records().size());
+              error.code != CleanerErrc::none) {
+            return failure<CleanReport>(error);
+          }
+        } else {
+          if (auto error = set_copy_metrics(source.value(), {},
+                                            source.value().records().size());
+              error.code != CleanerErrc::none) {
+            return failure<CleanReport>(error);
           }
         }
       }
@@ -812,6 +894,29 @@ struct SegmentCleaner::Impl {
           error.code != CleanerErrc::none) {
         return failure<CleanReport>(error);
       }
+      if (auto error = forget_and_evict_source(intent->request.source_segment);
+          error.code != CleanerErrc::none) {
+        return failure<CleanReport>(error);
+      }
+      if (auto injected = inject(hook, CutPoint::source_forgotten)) {
+        return failure<CleanReport>(*injected);
+      }
+      intent->phase = DurablePhase::forgotten;
+      if (auto error = persist(); error.code != CleanerErrc::none) {
+        return failure<CleanReport>(error);
+      }
+    }
+
+    if (intent->phase == DurablePhase::forgotten) {
+      if (auto error = no_source_locators();
+          error.code != CleanerErrc::none) {
+        return failure<CleanReport>(error);
+      }
+      if (auto error =
+              forget_and_evict_source(intent->request.source_segment);
+          error.code != CleanerErrc::none) {
+        return failure<CleanReport>(error);
+      }
       if (auto error = retire_source(); error.code != CleanerErrc::none) {
         return failure<CleanReport>(error);
       }
@@ -825,25 +930,6 @@ struct SegmentCleaner::Impl {
     }
 
     if (intent->phase == DurablePhase::retired) {
-      if (auto error = no_source_locators();
-          error.code != CleanerErrc::none) {
-        return failure<CleanReport>(error);
-      }
-      if (contains_segment(*index, intent->request.source_segment)) {
-        const auto status =
-            index->forget_segment(intent->request.source_segment);
-        if (!status) return failure<CleanReport>(from_index(status.error));
-      }
-      if (auto injected = inject(hook, CutPoint::source_forgotten)) {
-        return failure<CleanReport>(*injected);
-      }
-      intent->phase = DurablePhase::forgotten;
-      if (auto error = persist(); error.code != CleanerErrc::none) {
-        return failure<CleanReport>(error);
-      }
-    }
-
-    if (intent->phase == DurablePhase::forgotten) {
       if (contains_segment(*index, intent->request.source_segment)) {
         return Result<CleanReport>::failure(CleanerErrc::locator_conflict);
       }
@@ -852,8 +938,10 @@ struct SegmentCleaner::Impl {
           errno != ENOENT) {
         return Result<CleanReport>::failure(CleanerErrc::io_error, errno);
       }
-      if (::fsync(segment_directory.get()) != 0) {
-        return Result<CleanReport>::failure(CleanerErrc::io_error, errno);
+      if (const auto sync_st = platform::wal::sync_dir(
+              segment_directory.get(), platform::wal::SyncMode::full_barrier);
+          !sync_st) {
+        return failure<CleanReport>(from_wal(sync_st.error()));
       }
       if (auto injected = inject(hook, CutPoint::source_unlinked)) {
         return failure<CleanReport>(*injected);
@@ -892,6 +980,14 @@ Result<SegmentCleaner> SegmentCleaner::open(
     const std::filesystem::path& segment_directory,
     const std::filesystem::path& state_directory,
     store::index::DurableIndex& locator_index, CleanerLimits limits) {
+  return open(segment_directory, state_directory, locator_index, limits, {});
+}
+
+Result<SegmentCleaner> SegmentCleaner::open(
+    const std::filesystem::path& segment_directory,
+    const std::filesystem::path& state_directory,
+    store::index::DurableIndex& locator_index, CleanerLimits limits,
+    CleanerDependencies dependencies) {
   if (segment_directory.empty() || state_directory.empty() ||
       limits.maximum_records == 0 || limits.maximum_live_bytes == 0 ||
       locator_index.state_directory().empty()) {
@@ -904,55 +1000,50 @@ Result<SegmentCleaner> SegmentCleaner::open(
                          : CleanerErrc::invalid_argument,
         filesystem_error.value());
   }
-  std::filesystem::create_directories(state_directory, filesystem_error);
-  if (filesystem_error) {
-    return Result<SegmentCleaner>::failure(CleanerErrc::io_error,
-                                            filesystem_error.value());
-  }
+
+  auto seg_dir = platform::wal::open_directory_nofollow(
+      segment_directory, false, platform::wal::SyncMode::full_barrier);
+  if (!seg_dir) return failure<SegmentCleaner>(from_wal(seg_dir.error()));
+  auto st_dir = platform::wal::open_directory_nofollow(
+      state_directory, true, platform::wal::SyncMode::full_barrier);
+  if (!st_dir) return failure<SegmentCleaner>(from_wal(st_dir.error()));
+  static_cast<void>(platform::wal::sweep_temp_orphans(
+      st_dir.value().get(), platform::wal::SyncMode::full_barrier));
+
+  auto file_lock = platform::wal::FileLock::acquire(
+      st_dir.value().get(), kLockName,
+      platform::wal::LockMode::exclusive_nonblocking);
+  if (!file_lock) return failure<SegmentCleaner>(from_wal(file_lock.error()));
 
   auto implementation = std::make_unique<Impl>();
   implementation->segments_path = segment_directory;
   implementation->state_path = state_directory;
   implementation->limits = limits;
+  implementation->deps = std::move(dependencies);
   implementation->index = &locator_index;
-  implementation->segment_directory = FileDescriptor(::open(
-      segment_directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-  implementation->state_directory = FileDescriptor(::open(
-      state_directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-  if (!implementation->segment_directory || !implementation->state_directory) {
-    return Result<SegmentCleaner>::failure(CleanerErrc::io_error, errno);
-  }
-  implementation->lock = FileDescriptor(::openat(
-      implementation->state_directory.get(), kLockName.data(),
-      O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (!implementation->lock) {
-    return Result<SegmentCleaner>::failure(CleanerErrc::io_error, errno);
-  }
-  if (::flock(implementation->lock.get(), LOCK_EX | LOCK_NB) != 0) {
-    return Result<SegmentCleaner>::failure(
-        errno == EWOULDBLOCK ? CleanerErrc::busy : CleanerErrc::io_error,
-        errno);
-  }
+  implementation->segment_directory = std::move(seg_dir).value();
+  implementation->state_directory = std::move(st_dir).value();
+  implementation->lock = std::move(file_lock).value();
 
-  FileDescriptor input(::openat(implementation->state_directory.get(),
-                                kIntentName.data(),
-                                O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+  auto input = platform::wal::openat_readonly_nofollow(
+      implementation->state_directory.get(), kIntentName);
   if (!input) {
-    if (errno != ENOENT) {
-      return Result<SegmentCleaner>::failure(CleanerErrc::io_error, errno);
+    if (input.error().code != platform::wal::WalErrc::not_found) {
+      return failure<SegmentCleaner>(from_wal(input.error()));
     }
   } else {
     struct stat metadata {};
-    if (::fstat(input.get(), &metadata) != 0) {
+    if (::fstat(input.value().get(), &metadata) != 0) {
       return Result<SegmentCleaner>::failure(CleanerErrc::io_error, errno);
     }
     if (!S_ISREG(metadata.st_mode) || metadata.st_size != kIntentSize) {
       return Result<SegmentCleaner>::failure(CleanerErrc::corrupt_intent);
     }
     std::array<Byte, kIntentSize> bytes{};
-    if (!read_exact(input.get(), bytes, 0)) {
-      return Result<SegmentCleaner>::failure(CleanerErrc::io_error, errno);
-    }
+    const auto rd = platform::wal::pread_all(
+        input.value().get(),
+        std::as_writable_bytes(std::span<Byte>(bytes)), 0);
+    if (!rd) return failure<SegmentCleaner>(from_wal(rd.error()));
     auto decoded = decode_intent(bytes, limits);
     if (!decoded) return failure<SegmentCleaner>(decoded.error());
     implementation->intent.emplace(std::move(decoded).value());

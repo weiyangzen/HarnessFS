@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME rebalance
     TYPE STATIC_LIBRARY
     SOURCES rebalance.cc
-    MODULE_DEPENDENCIES locator_journal manifest format
+    MODULE_DEPENDENCIES locator_journal format wal crypto platform_ports
   )
   target_include_directories(
     hfs_rebalance

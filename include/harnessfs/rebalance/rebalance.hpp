@@ -1,6 +1,8 @@
 #pragma once
 
 #include <harnessfs/locator/journal.hpp>
+#include <harnessfs/platform/ports/metadata_state_machine_port.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -43,6 +45,8 @@ enum class Errc : std::uint8_t {
   copy_verification_failed,
   receipt_mismatch,
   locator_failure,
+  throttled,
+  unreferenced,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
@@ -71,6 +75,8 @@ enum class Errc : std::uint8_t {
       return "copy_verification_failed";
     case Errc::receipt_mismatch: return "receipt_mismatch";
     case Errc::locator_failure: return "locator_failure";
+    case Errc::throttled: return "throttled";
+    case Errc::unreferenced: return "unreferenced";
   }
   return "unknown";
 }
@@ -223,6 +229,11 @@ class ImmutableShardMover {
   virtual ~ImmutableShardMover() = default;
   [[nodiscard]] virtual Result<VerifiedCopy> copy_and_verify(
       const CopyRequest& request) = 0;
+  [[nodiscard]] virtual Status sweep_orphan_shards(
+      const Digest256& /*plan_id*/,
+      std::span<const ShardMove> /*moves*/) {
+    return Status::success();
+  }
 };
 
 enum class ProgressPhase : std::uint8_t {
@@ -313,16 +324,22 @@ class Executor {
  public:
   Executor(ProgressJournal& progress, ImmutableShardMover& mover,
            locator::PgLocatorJournal& locators,
-           PlacementLimits limits = {}) noexcept;
+           PlacementLimits limits = {},
+           platform::ports::MetricsAndBudgetPort* metrics_budget = nullptr,
+           platform::ports::ManifestReader* manifest = nullptr) noexcept;
 
   [[nodiscard]] ExecutionReport execute(
       const Plan& plan, const TopologySnapshot& topology);
+
+  [[nodiscard]] Status sweep_orphans(const Plan& plan);
 
  private:
   ProgressJournal* progress_;
   ImmutableShardMover* mover_;
   locator::PgLocatorJournal* locators_;
   PlacementLimits limits_;
+  platform::ports::MetricsAndBudgetPort* metrics_budget_{nullptr};
+  platform::ports::ManifestReader* manifest_{nullptr};
 };
 
 }  // namespace harnessfs::rebalance

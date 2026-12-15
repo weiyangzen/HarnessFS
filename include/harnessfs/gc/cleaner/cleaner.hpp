@@ -10,6 +10,9 @@
 #include <string_view>
 #include <utility>
 
+#include <harnessfs/platform/ports/metadata_state_machine_port.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
+#include <harnessfs/platform/ports/storage_target_port.hpp>
 #include <harnessfs/store/index/index.hpp>
 
 namespace harnessfs::gc::cleaner {
@@ -29,6 +32,7 @@ enum class CleanerErrc : std::uint8_t {
   io_error,
   corrupt_segment,
   injected_crash,
+  throttled,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(
@@ -48,6 +52,7 @@ enum class CleanerErrc : std::uint8_t {
     case CleanerErrc::io_error: return "io_error";
     case CleanerErrc::corrupt_segment: return "corrupt_segment";
     case CleanerErrc::injected_crash: return "injected_crash";
+    case CleanerErrc::throttled: return "throttled";
   }
   return "unknown";
 }
@@ -58,8 +63,8 @@ enum class CutPoint : std::uint8_t {
   target_sealed,
   locators_committed,
   reclamation_authorized,
-  source_retired,
   source_forgotten,
+  source_retired,
   source_unlinked,
   intent_cleared,
 };
@@ -134,6 +139,14 @@ struct CleanerLimits {
   std::uint64_t maximum_live_bytes{store::segment::kMaximumSegmentSize};
 };
 
+struct CleanerDependencies {
+  platform::ports::StorageTargetPort* storage_target{nullptr};
+  platform::ports::MetricsAndBudgetPort* metrics_budget{nullptr};
+  platform::ports::ManifestReader* manifest_reader{nullptr};
+  std::function<CleanerError(std::uint64_t segment_id)>
+      on_forget_evict_readers{};
+};
+
 // The proof is emitted only after the target is sealed, every copied record's
 // locator is durably committed, and a fresh index scan finds no source
 // locator. The gate supplies the process-wide reader grace-period decision.
@@ -189,6 +202,13 @@ class SegmentCleaner {
       const std::filesystem::path& state_directory,
       store::index::DurableIndex& locator_index,
       CleanerLimits limits = {});
+
+  [[nodiscard]] static Result<SegmentCleaner> open(
+      const std::filesystem::path& segment_directory,
+      const std::filesystem::path& state_directory,
+      store::index::DurableIndex& locator_index,
+      CleanerLimits limits,
+      CleanerDependencies dependencies);
 
   // A false grace decision is a successful, durable pause at awaiting_grace.
   [[nodiscard]] Result<CleanReport> clean(

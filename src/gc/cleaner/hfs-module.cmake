@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME gc_cleaner
     TYPE STATIC_LIBRARY
     SOURCES cleaner.cc
-    MODULE_DEPENDENCIES store_index store_segment
+    MODULE_DEPENDENCIES store_index store_segment store_recovery crypto wal platform_ports format
   )
   target_include_directories(
     hfs_gc_cleaner
