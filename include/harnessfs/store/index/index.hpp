@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include <harnessfs/format/v2.hpp>
 #include <harnessfs/store/segment/segment.hpp>
 
 namespace harnessfs::store::index {
@@ -91,18 +92,22 @@ struct IndexLimits {
   std::size_t maximum_entries{4'000'000};
   std::size_t maximum_segments{1'000'000};
   std::size_t maximum_wal_transaction_bytes{128U * 1024U * 1024U};
+  std::size_t maximum_wal_delta_records{1'000'000};
+  std::size_t maximum_checkpoint_bytes{256U * 1024U * 1024U};
+  bool full_sync_barrier{true};
 };
 
 struct OpenInfo {
   bool checkpoint_loaded{};
   bool torn_wal_tail_discarded{};
   std::uint64_t wal_transactions_replayed{};
+  std::size_t orphans_swept{};
 };
 
-// DurableIndex is a single-writer locator table. Each segment commit reaches
-// fdatasync in the WAL before becoming visible in memory. A checkpoint is
-// written to a temporary file, fdatasynced, atomically renamed, and followed
-// by a directory fsync before the covered WAL is discarded.
+// DurableIndex is a concurrent-reader, single-writer locator table backed by
+// hfs_wal and CheckpointStore. Each segment commit reaches durable sync in the
+// WAL before becoming visible in memory. A checkpoint is written atomically and
+// followed by a WAL reset.
 class DurableIndex {
  public:
   DurableIndex() noexcept;
@@ -123,13 +128,22 @@ class DurableIndex {
       std::uint64_t segment_id,
       std::span<const segment::RecordLocator> records);
 
+  [[nodiscard]] Status commit_segment_with_receipts(
+      std::uint64_t segment_id,
+      std::span<const segment::RecordLocator> records,
+      std::span<const format::DurableReceiptV2> receipts);
+
   // Forget is used only after no live locator points at the segment. If live
-  // locators remain, they are removed rather than left dangling.
+  // locators remain, they are removed (or promoted to older active segments)
+  // rather than left dangling.
   [[nodiscard]] Status forget_segment(std::uint64_t segment_id);
   [[nodiscard]] Status checkpoint();
 
   [[nodiscard]] Result<Location> lookup(const segment::RecordId& id) const;
+  [[nodiscard]] Result<format::DurableReceiptV2> lookup_receipt(
+      const segment::RecordId& id) const;
   [[nodiscard]] std::vector<Location> entries() const;
+  [[nodiscard]] std::vector<format::DurableReceiptV2> receipts() const;
   [[nodiscard]] std::vector<std::uint64_t> segments() const;
   [[nodiscard]] std::size_t size() const noexcept;
   [[nodiscard]] std::uint64_t generation() const noexcept;

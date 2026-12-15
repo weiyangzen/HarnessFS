@@ -1,79 +1,50 @@
 #include <harnessfs/store/index/index.hpp>
 
+#include <harnessfs/platform/wal/wal.hpp>
+
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <shared_mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
 namespace harnessfs::store::index {
 namespace {
 
+namespace wal = harnessfs::platform::wal;
+
 using Byte = segment::Byte;
-constexpr std::array<Byte, 4> kCheckpointMagic{'H', 'F', 'I', 'C'};
-constexpr std::array<Byte, 4> kWalMagic{'H', 'F', 'I', 'W'};
-constexpr std::uint16_t kVersion = 1;
-constexpr std::size_t kHeaderSize = 64;
+constexpr std::uint32_t kCheckpointPayloadVersion = 2;
 constexpr std::size_t kWalEntrySize = 56;
-constexpr std::size_t kCheckpointEntrySize = 64;
-constexpr std::size_t kChecksumOffset = 60;
+constexpr std::size_t kWalCommitHeaderSize = 16;
 constexpr std::uint32_t kCommitSegment = 1;
 constexpr std::uint32_t kForgetSegment = 2;
-
-class FileDescriptor {
- public:
-  FileDescriptor() = default;
-  explicit FileDescriptor(int descriptor) : descriptor_(descriptor) {}
-  ~FileDescriptor() { if (descriptor_ >= 0) ::close(descriptor_); }
-  FileDescriptor(FileDescriptor&& other) noexcept
-      : descriptor_(std::exchange(other.descriptor_, -1)) {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      if (descriptor_ >= 0) ::close(descriptor_);
-      descriptor_ = std::exchange(other.descriptor_, -1);
-    }
-    return *this;
-  }
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-  [[nodiscard]] int get() const noexcept { return descriptor_; }
-  [[nodiscard]] explicit operator bool() const noexcept { return descriptor_ >= 0; }
-
- private:
-  int descriptor_{-1};
-};
+constexpr std::uint32_t kCommitSegmentWithReceipts = 3;
 
 struct IdHash {
   std::size_t operator()(const segment::RecordId& id) const noexcept {
-    std::size_t hash = 1469598103934665603ULL;
-    for (Byte value : id) {
-      hash ^= value;
-      hash *= 1099511628211ULL;
-    }
-    return hash;
+    return std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(id.data()), id.size()));
   }
 };
 
-void put_u16(std::span<Byte> output, std::size_t offset, std::uint16_t value) {
-  output[offset] = static_cast<Byte>(value);
-  output[offset + 1] = static_cast<Byte>(value >> 8U);
-}
 void put_u32(std::span<Byte> output, std::size_t offset, std::uint32_t value) {
   for (unsigned shift = 0; shift != 32; shift += 8) {
     output[offset++] = static_cast<Byte>(value >> shift);
@@ -83,10 +54,6 @@ void put_u64(std::span<Byte> output, std::size_t offset, std::uint64_t value) {
   for (unsigned shift = 0; shift != 64; shift += 8) {
     output[offset++] = static_cast<Byte>(value >> shift);
   }
-}
-std::uint16_t get_u16(std::span<const Byte> input, std::size_t offset) {
-  return static_cast<std::uint16_t>(input[offset]) |
-         static_cast<std::uint16_t>(input[offset + 1]) << 8U;
 }
 std::uint32_t get_u32(std::span<const Byte> input, std::size_t offset) {
   std::uint32_t value = 0;
@@ -102,42 +69,7 @@ std::uint64_t get_u64(std::span<const Byte> input, std::size_t offset) {
   }
   return value;
 }
-std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (Byte value : input) {
-    crc ^= value;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
-bool read_exact(int descriptor, std::span<Byte> output, std::uint64_t offset) {
-  std::size_t done = 0;
-  while (done != output.size()) {
-    const auto result = ::pread(descriptor, output.data() + done,
-                                output.size() - done,
-                                static_cast<off_t>(offset + done));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    done += static_cast<std::size_t>(result);
-  }
-  return true;
-}
-bool write_exact(int descriptor, std::span<const Byte> input,
-                 std::uint64_t offset) {
-  std::size_t done = 0;
-  while (done != input.size()) {
-    const auto result = ::pwrite(descriptor, input.data() + done,
-                                 input.size() - done,
-                                 static_cast<off_t>(offset + done));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    done += static_cast<std::size_t>(result);
-  }
-  return true;
-}
+
 bool zero_id(const segment::RecordId& id) {
   return std::all_of(id.begin(), id.end(), [](Byte value) { return value == 0; });
 }
@@ -174,92 +106,228 @@ segment::RecordLocator decode_wal_entry(std::span<const Byte> input) {
   return record;
 }
 
+IndexError from_wal(const wal::WalError& err, bool is_checkpoint = false) {
+  using W = wal::WalErrc;
+  switch (err.code) {
+    case W::none: return {};
+    case W::invalid_argument: return {IndexErrc::invalid_argument, err.sys_errno, 0};
+    case W::corrupt_checkpoint: return {IndexErrc::corrupt_checkpoint, err.sys_errno, 0};
+    case W::corrupt_wal:
+    case W::corrupt_superblock:
+    case W::unexpected_eof:
+      return {is_checkpoint ? IndexErrc::corrupt_checkpoint : IndexErrc::corrupt_wal,
+              err.sys_errno, 0};
+    case W::record_too_large: return {IndexErrc::resource_limit, err.sys_errno, 0};
+    default: return {IndexErrc::io_error, err.sys_errno, 0};
+  }
+}
+
+struct OlderBinding {
+  Location location{};
+  std::optional<format::DurableReceiptV2> receipt{};
+};
+
 }  // namespace
 
 struct DurableIndex::Impl {
   std::filesystem::path directory;
   IndexLimits limits;
-  FileDescriptor wal;
+  std::unique_ptr<wal::WalLog> wal_log;
+  std::unique_ptr<wal::CheckpointStore> ckpt_store;
+  mutable std::shared_mutex mutex;
   std::unordered_map<segment::RecordId, Location, IdHash> entries;
+  std::unordered_map<segment::RecordId, format::DurableReceiptV2, IdHash>
+      active_receipts;
+  std::unordered_map<segment::RecordId, std::vector<OlderBinding>, IdHash>
+      older_bindings;
+  std::unordered_map<std::uint64_t, std::vector<segment::RecordLocator>>
+      segment_records;
+  std::unordered_map<std::uint64_t, std::vector<format::DurableReceiptV2>>
+      segment_receipts;
   std::unordered_set<std::uint64_t> segments;
   std::uint64_t generation{};
+  std::atomic<std::size_t> cached_size{0};
+  std::atomic<std::uint64_t> cached_generation{0};
   OpenInfo info;
-  bool wal_healthy{true};
 
   [[nodiscard]] Status fail(IndexErrc code, int system_error = 0,
                             std::uint64_t offset = 0) const {
     return {{code, system_error, offset}};
   }
 
+  void sync_atomics() noexcept {
+    cached_size.store(entries.size(), std::memory_order_release);
+    cached_generation.store(generation, std::memory_order_release);
+  }
+
   void apply_commit(std::uint64_t segment_id,
-                    std::span<const segment::RecordLocator> records) {
+                    std::span<const segment::RecordLocator> records,
+                    std::span<const format::DurableReceiptV2> receipts = {}) {
     segments.insert(segment_id);
-    for (const auto& record : records) {
+    segment_records[segment_id].assign(records.begin(), records.end());
+    const bool has_receipts = !receipts.empty();
+    if (has_receipts) {
+      segment_receipts[segment_id].assign(receipts.begin(), receipts.end());
+    }
+    for (std::size_t i = 0; i != records.size(); ++i) {
+      const auto& record = records[i];
+      std::optional<format::DurableReceiptV2> rec_receipt;
+      if (has_receipts) {
+        rec_receipt = receipts[i];
+      }
       auto found = entries.find(record.id);
-      if (found == entries.end() || found->second.segment_id < segment_id) {
-        entries[record.id] = {segment_id, record};
+      if (found == entries.end()) {
+        entries.emplace(record.id, Location{segment_id, record});
+        if (rec_receipt) {
+          active_receipts[record.id] = *rec_receipt;
+        }
+      } else if (found->second.segment_id < segment_id) {
+        std::optional<format::DurableReceiptV2> prev_receipt;
+        if (auto r_it = active_receipts.find(record.id);
+            r_it != active_receipts.end()) {
+          prev_receipt = r_it->second;
+        }
+        older_bindings[record.id].push_back({found->second, prev_receipt});
+        found->second = {segment_id, record};
+        if (rec_receipt) {
+          active_receipts[record.id] = *rec_receipt;
+        } else {
+          active_receipts.erase(record.id);
+        }
+      } else {
+        older_bindings[record.id].push_back(
+            {Location{segment_id, record}, rec_receipt});
       }
     }
+    sync_atomics();
   }
 
   void apply_forget(std::uint64_t segment_id) {
     segments.erase(segment_id);
-    for (auto iterator = entries.begin(); iterator != entries.end();) {
-      if (iterator->second.segment_id == segment_id) {
-        iterator = entries.erase(iterator);
-      } else {
-        ++iterator;
+    segment_receipts.erase(segment_id);
+    auto seg_it = segment_records.find(segment_id);
+    if (seg_it != segment_records.end()) {
+      for (const auto& record : seg_it->second) {
+        auto ob_it = older_bindings.find(record.id);
+        if (ob_it != older_bindings.end()) {
+          auto& vec = ob_it->second;
+          vec.erase(std::remove_if(vec.begin(), vec.end(),
+                                   [segment_id](const OlderBinding& b) {
+                                     return b.location.segment_id == segment_id;
+                                   }),
+                    vec.end());
+        }
+        auto e_it = entries.find(record.id);
+        if (e_it != entries.end() && e_it->second.segment_id == segment_id) {
+          if (ob_it != older_bindings.end() && !ob_it->second.empty()) {
+            auto& vec = ob_it->second;
+            auto best = std::max_element(
+                vec.begin(), vec.end(),
+                [](const OlderBinding& a, const OlderBinding& b) {
+                  return a.location.segment_id < b.location.segment_id;
+                });
+            e_it->second = best->location;
+            if (best->receipt) {
+              active_receipts[record.id] = *best->receipt;
+            } else {
+              active_receipts.erase(record.id);
+            }
+            *best = std::move(vec.back());
+            vec.pop_back();
+          } else {
+            entries.erase(e_it);
+            active_receipts.erase(record.id);
+          }
+        }
+        if (ob_it != older_bindings.end() && ob_it->second.empty()) {
+          older_bindings.erase(ob_it);
+        }
       }
+      segment_records.erase(seg_it);
     }
+    sync_atomics();
   }
 
   [[nodiscard]] Status append_transaction(
       std::uint32_t operation, std::uint64_t segment_id,
-      std::span<const segment::RecordLocator> records) {
-    if (!wal_healthy) return fail(IndexErrc::io_error, EIO);
+      std::span<const segment::RecordLocator> records,
+      std::span<const format::DurableReceiptV2> receipts = {}) {
+    if (!wal_log || !wal_log->is_healthy()) {
+      return fail(IndexErrc::io_error, EIO);
+    }
     if (generation == std::numeric_limits<std::uint64_t>::max()) {
       return fail(IndexErrc::resource_limit);
     }
-    std::vector<Byte> payload(records.size() * kWalEntrySize);
-    for (std::size_t index = 0; index != records.size(); ++index) {
-      const auto encoded = encode_wal_entry(records[index]);
-      std::copy(encoded.begin(), encoded.end(),
-                payload.begin() + static_cast<std::ptrdiff_t>(index * kWalEntrySize));
+    std::vector<std::byte> payload;
+    if (operation == kForgetSegment) {
+      payload.resize(8);
+      wal::encode_le64(payload, 0, segment_id);
+    } else {
+      const bool has_receipts = (operation == kCommitSegmentWithReceipts);
+      const std::size_t per_rec_receipt =
+          has_receipts ? format::kReceiptV2FrameSize : 0;
+      const std::size_t total_size =
+          kWalCommitHeaderSize +
+          records.size() * (kWalEntrySize + per_rec_receipt);
+      if (total_size > limits.maximum_wal_transaction_bytes) {
+        return fail(IndexErrc::resource_limit);
+      }
+      payload.resize(total_size);
+      wal::encode_le64(payload, 0, segment_id);
+      wal::encode_le32(payload, 8, static_cast<std::uint32_t>(records.size()));
+      wal::encode_le32(payload, 12, has_receipts ? 1U : 0U);
+      std::size_t cursor = kWalCommitHeaderSize;
+      for (const auto& rec : records) {
+        const auto encoded = encode_wal_entry(rec);
+        const auto bytes = std::as_bytes(std::span<const Byte>(encoded));
+        std::copy(bytes.begin(), bytes.end(),
+                  payload.begin() + static_cast<std::ptrdiff_t>(cursor));
+        cursor += kWalEntrySize;
+      }
+      if (has_receipts) {
+        for (const auto& receipt : receipts) {
+          auto enc = format::encode_receipt_v2(receipt);
+          if (!enc || enc.value().size() != format::kReceiptV2FrameSize) {
+            return fail(IndexErrc::invalid_argument);
+          }
+          const auto bytes =
+              std::as_bytes(std::span<const Byte>(enc.value()));
+          std::copy(bytes.begin(), bytes.end(),
+                    payload.begin() + static_cast<std::ptrdiff_t>(cursor));
+          cursor += format::kReceiptV2FrameSize;
+        }
+      }
     }
-    std::array<Byte, kHeaderSize> header{};
-    std::copy(kWalMagic.begin(), kWalMagic.end(), header.begin());
-    put_u16(header, 4, kVersion);
-    put_u16(header, 6, kHeaderSize);
-    put_u64(header, 8, generation + 1);
-    put_u32(header, 16, operation);
-    put_u32(header, 20, static_cast<std::uint32_t>(records.size()));
-    put_u64(header, 24, segment_id);
-    put_u64(header, 32, payload.size());
-    put_u32(header, 40, crc32c(payload));
-    put_u32(header, kChecksumOffset,
-            crc32c(std::span<const Byte>(header).first(kChecksumOffset)));
-
-    struct stat metadata {};
-    if (::fstat(wal.get(), &metadata) != 0) return fail(IndexErrc::io_error, errno);
-    const auto offset = static_cast<std::uint64_t>(metadata.st_size);
-    if (!write_exact(wal.get(), header, offset) ||
-        !write_exact(wal.get(), payload, offset + header.size()) ||
-        ::fdatasync(wal.get()) != 0) {
-      wal_healthy = false;
-      return fail(IndexErrc::io_error, errno, offset);
+    auto res = wal_log->append(operation, payload);
+    if (!res) {
+      return Status{from_wal(res.error())};
     }
-    ++generation;
+    generation = res.value().lsn;
     return {};
   }
 
   [[nodiscard]] Status validate_commit(
       std::uint64_t segment_id,
-      std::span<const segment::RecordLocator> records) const {
-    if (segment_id == 0 || records.empty()) return fail(IndexErrc::invalid_argument);
-    if (segments.contains(segment_id)) return fail(IndexErrc::already_indexed);
+      std::span<const segment::RecordLocator> records,
+      std::span<const format::DurableReceiptV2> receipts = {},
+      bool require_receipts = false) const {
+    if (segment_id == 0 || records.empty()) {
+      return fail(IndexErrc::invalid_argument);
+    }
+    if (require_receipts && receipts.size() != records.size()) {
+      return fail(IndexErrc::invalid_argument);
+    }
+    if (segments.contains(segment_id)) {
+      return fail(IndexErrc::already_indexed);
+    }
+    const std::size_t per_rec_bytes =
+        kWalEntrySize + (require_receipts ? format::kReceiptV2FrameSize : 0);
     if (records.size() > limits.maximum_entries ||
         records.size() > std::numeric_limits<std::uint32_t>::max() ||
-        records.size() > limits.maximum_wal_transaction_bytes / kWalEntrySize ||
+        limits.maximum_wal_transaction_bytes < kWalCommitHeaderSize ||
+        records.size() > (limits.maximum_wal_transaction_bytes -
+                          (require_receipts ? kWalCommitHeaderSize : 0)) /
+                             per_rec_bytes ||
         segments.size() >= limits.maximum_segments) {
       return fail(IndexErrc::resource_limit);
     }
@@ -273,9 +341,18 @@ struct DurableIndex::Impl {
         return fail(IndexErrc::invalid_argument);
       }
     }
+    if (require_receipts) {
+      for (const auto& receipt : receipts) {
+        if (!format::encode_receipt_v2(receipt)) {
+          return fail(IndexErrc::invalid_argument);
+        }
+      }
+    }
     std::size_t new_entries = 0;
     for (const auto& id : ids) {
-      if (!entries.contains(id)) ++new_entries;
+      if (!entries.contains(id)) {
+        ++new_entries;
+      }
     }
     if (new_entries > limits.maximum_entries - entries.size()) {
       return fail(IndexErrc::resource_limit);
@@ -286,184 +363,91 @@ struct DurableIndex::Impl {
 
 namespace {
 
-IndexError checkpoint_error(IndexErrc code, int system_error = 0,
-                            std::uint64_t offset = 0) {
-  return {code, system_error, offset};
-}
-
 template <class Implementation>
-IndexError load_checkpoint(Implementation& implementation) {
-  const auto path = implementation.directory / "segment-index.checkpoint";
-  const int raw = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (raw < 0) {
-    return errno == ENOENT ? IndexError{} : checkpoint_error(IndexErrc::io_error, errno);
+IndexError load_checkpoint_data(Implementation& impl) {
+  auto img_res = impl.ckpt_store->load();
+  if (!img_res) {
+    return from_wal(img_res.error(), /*is_checkpoint=*/true);
   }
-  FileDescriptor descriptor(raw);
-  struct stat metadata {};
-  if (::fstat(raw, &metadata) != 0) return checkpoint_error(IndexErrc::io_error, errno);
-  if (!S_ISREG(metadata.st_mode) || metadata.st_size < static_cast<off_t>(kHeaderSize)) {
-    return checkpoint_error(IndexErrc::corrupt_checkpoint);
+  if (!img_res.value().has_value()) {
+    return {};
   }
-  std::array<Byte, kHeaderSize> header{};
-  if (!read_exact(raw, header, 0)) return checkpoint_error(IndexErrc::io_error, errno);
-  if (!std::equal(kCheckpointMagic.begin(), kCheckpointMagic.end(), header.begin()) ||
-      get_u32(header, kChecksumOffset) !=
-          crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
-    return checkpoint_error(IndexErrc::corrupt_checkpoint);
+  const auto& img = *img_res.value();
+  const auto bytes = std::span<const Byte>(
+      reinterpret_cast<const Byte*>(img.payload.data()), img.payload.size());
+  if (bytes.size() < 12) {
+    return {IndexErrc::corrupt_checkpoint, 0, 0};
   }
-  if (get_u16(header, 4) != kVersion) {
-    return checkpoint_error(IndexErrc::unsupported_version, 0, 4);
+  const auto ver = get_u32(bytes, 0);
+  if (ver != kCheckpointPayloadVersion) {
+    return {ver > kCheckpointPayloadVersion ? IndexErrc::unsupported_version
+                                            : IndexErrc::corrupt_checkpoint,
+            0, 0};
   }
-  if (get_u16(header, 6) != kHeaderSize) {
-    return checkpoint_error(IndexErrc::corrupt_checkpoint, 0, 6);
+  const auto seg_count = get_u64(bytes, 4);
+  if (seg_count > impl.limits.maximum_segments) {
+    return {IndexErrc::resource_limit, 0, 4};
   }
-  const auto generation = get_u64(header, 8);
-  const auto segment_count = get_u64(header, 16);
-  const auto entry_count = get_u64(header, 24);
-  const auto segment_bytes = get_u64(header, 32);
-  const auto entry_bytes = get_u64(header, 40);
-  if (segment_count > implementation.limits.maximum_segments ||
-      entry_count > implementation.limits.maximum_entries) {
-    return checkpoint_error(IndexErrc::resource_limit);
-  }
-  if (segment_count > std::numeric_limits<std::uint64_t>::max() / 8 ||
-      entry_count > std::numeric_limits<std::uint64_t>::max() /
-                        kCheckpointEntrySize ||
-      segment_bytes != segment_count * 8 ||
-      entry_bytes != entry_count * kCheckpointEntrySize ||
-      segment_bytes > std::numeric_limits<std::uint64_t>::max() - entry_bytes ||
-      segment_bytes + entry_bytes !=
-          static_cast<std::uint64_t>(metadata.st_size) - kHeaderSize) {
-    return checkpoint_error(IndexErrc::corrupt_checkpoint);
-  }
-  std::vector<Byte> payload(static_cast<std::size_t>(segment_bytes + entry_bytes));
-  if (!read_exact(raw, payload, kHeaderSize)) return checkpoint_error(IndexErrc::io_error, errno);
-  if (get_u32(header, 48) != crc32c(payload)) {
-    return checkpoint_error(IndexErrc::corrupt_checkpoint, 0, kHeaderSize);
-  }
-  for (std::size_t index = 0; index != segment_count; ++index) {
-    const auto id = get_u64(payload, index * 8);
-    if (id == 0 || !implementation.segments.insert(id).second) {
-      return checkpoint_error(IndexErrc::corrupt_checkpoint,
-                              0, kHeaderSize + index * 8);
+  std::size_t offset = 12;
+  std::uint64_t prev_seg = 0;
+  for (std::uint64_t s = 0; s != seg_count; ++s) {
+    if (bytes.size() - offset < 17) {
+      return {IndexErrc::corrupt_checkpoint, 0, offset};
     }
-  }
-  for (std::size_t index = 0; index != entry_count; ++index) {
-    const auto offset = static_cast<std::size_t>(segment_bytes) +
-                        index * kCheckpointEntrySize;
-    auto bytes = std::span<const Byte>(payload).subspan(offset, kCheckpointEntrySize);
-    segment::RecordLocator record = decode_wal_entry(bytes.first(kWalEntrySize));
-    const auto segment_id = get_u64(bytes, 56);
-    if (!valid_record(record) || !implementation.segments.contains(segment_id) ||
-        !implementation.entries.emplace(record.id, Location{segment_id, record}).second) {
-      return checkpoint_error(IndexErrc::corrupt_checkpoint, 0,
-                              kHeaderSize + offset);
+    const auto seg_id = get_u64(bytes, offset);
+    const auto rec_count = get_u64(bytes, offset + 8);
+    const Byte has_receipts = bytes[offset + 16];
+    offset += 17;
+    if (seg_id == 0 || seg_id <= prev_seg || rec_count == 0 ||
+        (has_receipts != 0 && has_receipts != 1)) {
+      return {IndexErrc::corrupt_checkpoint, 0, offset};
     }
-  }
-  implementation.generation = generation;
-  implementation.info.checkpoint_loaded = true;
-  return {};
-}
-
-template <class Implementation>
-IndexError replay_wal(Implementation& implementation) {
-  struct stat metadata {};
-  if (::fstat(implementation.wal.get(), &metadata) != 0) {
-    return {IndexErrc::io_error, errno, 0};
-  }
-  const auto size = static_cast<std::uint64_t>(metadata.st_size);
-  std::uint64_t offset = 0;
-  std::uint64_t previous_wal_generation = 0;
-  while (offset != size) {
-    if (size - offset < kHeaderSize) {
-      if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
-          ::fdatasync(implementation.wal.get()) != 0) {
-        return {IndexErrc::io_error, errno, offset};
-      }
-      implementation.info.torn_wal_tail_discarded = true;
-      break;
+    prev_seg = seg_id;
+    if (rec_count > impl.limits.maximum_entries ||
+        rec_count > (bytes.size() - offset) /
+                        (kWalEntrySize +
+                         (has_receipts ? format::kReceiptV2FrameSize : 0))) {
+      return {IndexErrc::corrupt_checkpoint, 0, offset};
     }
-    std::array<Byte, kHeaderSize> header{};
-    if (!read_exact(implementation.wal.get(), header, offset)) {
-      return {IndexErrc::io_error, errno, offset};
-    }
-    if (!std::equal(kWalMagic.begin(), kWalMagic.end(), header.begin()) ||
-        get_u32(header, kChecksumOffset) !=
-            crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
-      return {IndexErrc::corrupt_wal, 0, offset};
-    }
-    if (get_u16(header, 4) != kVersion) {
-      return {IndexErrc::unsupported_version, 0, offset + 4};
-    }
-    const auto wal_generation = get_u64(header, 8);
-    const auto operation = get_u32(header, 16);
-    const auto record_count = get_u32(header, 20);
-    const auto segment_id = get_u64(header, 24);
-    const auto payload_size = get_u64(header, 32);
-    if (get_u16(header, 6) != kHeaderSize || segment_id == 0 ||
-        (operation != kCommitSegment && operation != kForgetSegment) ||
-        payload_size != static_cast<std::uint64_t>(record_count) * kWalEntrySize ||
-        payload_size > implementation.limits.maximum_wal_transaction_bytes ||
-        record_count > implementation.limits.maximum_entries ||
-        (operation == kCommitSegment && record_count == 0) ||
-        (operation == kForgetSegment && record_count != 0)) {
-      return {IndexErrc::corrupt_wal, 0, offset};
-    }
-    if (previous_wal_generation != 0 && wal_generation != previous_wal_generation + 1) {
-      return {IndexErrc::corrupt_wal, 0, offset + 8};
-    }
-    previous_wal_generation = wal_generation;
-    if (payload_size > size - offset - kHeaderSize) {
-      if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
-          ::fdatasync(implementation.wal.get()) != 0) {
-        return {IndexErrc::io_error, errno, offset};
-      }
-      implementation.info.torn_wal_tail_discarded = true;
-      break;
-    }
-    std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
-    if (!read_exact(implementation.wal.get(), payload, offset + kHeaderSize)) {
-      return {IndexErrc::io_error, errno, offset + kHeaderSize};
-    }
-    if (get_u32(header, 40) != crc32c(payload)) {
-      return {IndexErrc::corrupt_wal, 0, offset + kHeaderSize};
-    }
-    std::vector<segment::RecordLocator> records(record_count);
+    std::vector<segment::RecordLocator> records(
+        static_cast<std::size_t>(rec_count));
     std::unordered_set<segment::RecordId, IdHash> ids;
-    std::unordered_set<std::uint32_t> sequences;
-    for (std::size_t index = 0; index != records.size(); ++index) {
-      records[index] = decode_wal_entry(
-          std::span<const Byte>(payload).subspan(index * kWalEntrySize, kWalEntrySize));
-      if (!valid_record(records[index]) || !ids.insert(records[index].id).second ||
-          !sequences.insert(records[index].sequence).second) {
-        return {IndexErrc::corrupt_wal, 0,
-                offset + kHeaderSize + index * kWalEntrySize};
+    ids.reserve(records.size());
+    std::size_t new_entries = 0;
+    for (std::size_t i = 0; i != records.size(); ++i) {
+      records[i] = decode_wal_entry(bytes.subspan(offset, kWalEntrySize));
+      offset += kWalEntrySize;
+      if (!valid_record(records[i]) || !ids.insert(records[i].id).second) {
+        return {IndexErrc::corrupt_checkpoint, 0, offset};
+      }
+      if (!impl.entries.contains(records[i].id)) {
+        ++new_entries;
       }
     }
-    if (wal_generation > implementation.generation) {
-      if (wal_generation != implementation.generation + 1) {
-        return {IndexErrc::corrupt_wal, 0, offset + 8};
-      }
-      if (operation == kCommitSegment) {
-        std::size_t new_entries = 0;
-        for (const auto& record : records) {
-          if (!implementation.entries.contains(record.id)) ++new_entries;
-        }
-        if (implementation.segments.contains(segment_id) ||
-            implementation.segments.size() >= implementation.limits.maximum_segments ||
-            new_entries > implementation.limits.maximum_entries -
-                              implementation.entries.size()) {
-          return {IndexErrc::corrupt_wal, 0, offset};
-        }
-        implementation.apply_commit(segment_id, records);
-      } else {
-        implementation.apply_forget(segment_id);
-      }
-      implementation.generation = wal_generation;
-      ++implementation.info.wal_transactions_replayed;
+    if (new_entries > impl.limits.maximum_entries - impl.entries.size()) {
+      return {IndexErrc::resource_limit, 0, offset};
     }
-    offset += kHeaderSize + payload_size;
+    std::vector<format::DurableReceiptV2> receipts;
+    if (has_receipts == 1) {
+      receipts.reserve(records.size());
+      for (std::size_t i = 0; i != records.size(); ++i) {
+        auto dec = format::decode_receipt_v2(
+            bytes.subspan(offset, format::kReceiptV2FrameSize));
+        offset += format::kReceiptV2FrameSize;
+        if (!dec) {
+          return {IndexErrc::corrupt_checkpoint, 0, offset};
+        }
+        receipts.push_back(std::move(dec).value());
+      }
+    }
+    impl.apply_commit(seg_id, records, receipts);
   }
+  if (offset != bytes.size()) {
+    return {IndexErrc::corrupt_checkpoint, 0, offset};
+  }
+  impl.generation = img.lsn;
+  impl.sync_atomics();
+  impl.info.checkpoint_loaded = true;
   return {};
 }
 
@@ -480,7 +464,8 @@ Result<DurableIndex> DurableIndex::open(const std::filesystem::path& directory,
                                         IndexLimits limits) {
   if (directory.empty() || limits.maximum_entries == 0 ||
       limits.maximum_segments == 0 ||
-      limits.maximum_wal_transaction_bytes < kWalEntrySize) {
+      limits.maximum_wal_transaction_bytes < kWalEntrySize ||
+      limits.maximum_checkpoint_bytes == 0) {
     return Result<DurableIndex>::failure(IndexErrc::invalid_argument);
   }
   std::error_code filesystem_error;
@@ -492,18 +477,159 @@ Result<DurableIndex> DurableIndex::open(const std::filesystem::path& directory,
   auto implementation = std::make_unique<Impl>();
   implementation->directory = directory;
   implementation->limits = limits;
-  if (auto error = load_checkpoint(*implementation); error.code != IndexErrc::none) {
-    return Result<DurableIndex>::failure(error.code, error.system_error, error.offset);
+  const auto sync_mode = limits.full_sync_barrier ? wal::SyncMode::full_barrier
+                                                  : wal::SyncMode::standard;
+
+  wal::CheckpointOptions ckpt_opts;
+  ckpt_opts.checkpoint_filename = "segment-index.checkpoint";
+  ckpt_opts.acquire_lock = false;
+  ckpt_opts.sweep_orphans_on_open = false;
+  ckpt_opts.sync_mode = sync_mode;
+  ckpt_opts.max_checkpoint_bytes = limits.maximum_checkpoint_bytes;
+  auto ckpt_res = wal::CheckpointStore::open(directory, ckpt_opts);
+  if (!ckpt_res) {
+    const auto err = from_wal(ckpt_res.error(), true);
+    return Result<DurableIndex>::failure(err.code, err.system_error,
+                                         err.offset);
   }
-  const auto wal_path = directory / "segment-index.wal";
-  implementation->wal = FileDescriptor(
-      ::open(wal_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (!implementation->wal) {
-    return Result<DurableIndex>::failure(IndexErrc::io_error, errno);
+  implementation->ckpt_store = std::move(ckpt_res.value());
+
+  if (const auto ckpt_err = load_checkpoint_data(*implementation);
+      ckpt_err.code != IndexErrc::none) {
+    return Result<DurableIndex>::failure(ckpt_err.code, ckpt_err.system_error,
+                                         ckpt_err.offset);
   }
-  if (auto error = replay_wal(*implementation); error.code != IndexErrc::none) {
-    return Result<DurableIndex>::failure(error.code, error.system_error, error.offset);
+
+  const std::uint64_t checkpoint_lsn = implementation->generation;
+  std::uint64_t expected_next_lsn = checkpoint_lsn + 1;
+
+  wal::WalOptions wal_opts;
+  wal_opts.wal_filename = "segment-index.wal";
+  wal_opts.lock_filename = "segment-index.wal.lock";
+  wal_opts.lock_mode = wal::LockMode::exclusive_nonblocking;
+  wal_opts.sync_mode = sync_mode;
+  wal_opts.recovery_policy = wal::RecoveryPolicy::strict_structural_tail;
+  wal_opts.sweep_orphans_on_open = true;
+  wal_opts.max_record_bytes = static_cast<std::uint32_t>(std::min<std::size_t>(
+      limits.maximum_wal_transaction_bytes,
+      std::numeric_limits<std::uint32_t>::max()));
+
+  auto wal_res = wal::WalLog::open(
+      directory, wal_opts,
+      [&](const wal::WalRecordView& view) -> wal::Status {
+        if (view.lsn <= checkpoint_lsn) {
+          return wal::Status::success();
+        }
+        if (view.lsn != expected_next_lsn) {
+          return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                      "unexpected WAL LSN");
+        }
+        if (implementation->info.wal_transactions_replayed >=
+            limits.maximum_wal_delta_records) {
+          return wal::Status::failure(wal::WalErrc::record_too_large, 0,
+                                      "WAL delta limit exceeded");
+        }
+        ++expected_next_lsn;
+        const auto bytes = std::span<const Byte>(
+            reinterpret_cast<const Byte*>(view.payload.data()),
+            view.payload.size());
+        if (view.record_type == kForgetSegment) {
+          if (bytes.size() != 8) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "bad forget payload");
+          }
+          const auto seg_id = get_u64(bytes, 0);
+          if (seg_id == 0) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "zero segment id");
+          }
+          implementation->apply_forget(seg_id);
+        } else if (view.record_type == kCommitSegment ||
+                   view.record_type == kCommitSegmentWithReceipts) {
+          if (bytes.size() < kWalCommitHeaderSize) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "truncated commit header");
+          }
+          const auto seg_id = get_u64(bytes, 0);
+          const auto rec_count = get_u32(bytes, 8);
+          const auto flags = get_u32(bytes, 12);
+          const bool has_receipts =
+              (view.record_type == kCommitSegmentWithReceipts);
+          if (seg_id == 0 || rec_count == 0 ||
+              flags != (has_receipts ? 1U : 0U)) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "bad commit header");
+          }
+          const std::size_t per_rec =
+              kWalEntrySize +
+              (has_receipts ? format::kReceiptV2FrameSize : 0);
+          if (rec_count > limits.maximum_entries ||
+              static_cast<std::uint64_t>(rec_count) * per_rec !=
+                  bytes.size() - kWalCommitHeaderSize) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "bad commit length");
+          }
+          std::vector<segment::RecordLocator> records(rec_count);
+          std::unordered_set<segment::RecordId, IdHash> ids;
+          std::unordered_set<std::uint32_t> sequences;
+          ids.reserve(rec_count);
+          sequences.reserve(rec_count);
+          std::size_t offset = kWalCommitHeaderSize;
+          std::size_t new_entries = 0;
+          for (std::uint32_t i = 0; i != rec_count; ++i) {
+            records[i] = decode_wal_entry(bytes.subspan(offset, kWalEntrySize));
+            offset += kWalEntrySize;
+            if (!valid_record(records[i]) ||
+                !ids.insert(records[i].id).second ||
+                !sequences.insert(records[i].sequence).second) {
+              return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                          "invalid record locator in WAL");
+            }
+            if (!implementation->entries.contains(records[i].id)) {
+              ++new_entries;
+            }
+          }
+          if (implementation->segments.contains(seg_id) ||
+              implementation->segments.size() >= limits.maximum_segments ||
+              new_entries >
+                  limits.maximum_entries - implementation->entries.size()) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "index bounds exceeded in WAL");
+          }
+          std::vector<format::DurableReceiptV2> receipts;
+          if (has_receipts) {
+            receipts.reserve(rec_count);
+            for (std::uint32_t i = 0; i != rec_count; ++i) {
+              auto dec = format::decode_receipt_v2(
+                  bytes.subspan(offset, format::kReceiptV2FrameSize));
+              offset += format::kReceiptV2FrameSize;
+              if (!dec) {
+                return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                            "corrupt receipt_v2 in WAL");
+              }
+              receipts.push_back(std::move(dec).value());
+            }
+          }
+          implementation->apply_commit(seg_id, records, receipts);
+        } else {
+          return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                      "unknown WAL record type");
+        }
+        implementation->generation = view.lsn;
+        implementation->sync_atomics();
+        ++implementation->info.wal_transactions_replayed;
+        return wal::Status::success();
+      });
+
+  if (!wal_res) {
+    const auto err = from_wal(wal_res.error());
+    return Result<DurableIndex>::failure(err.code, err.system_error,
+                                         err.offset);
   }
+  implementation->wal_log = std::move(wal_res.value());
+  const auto rec_info = implementation->wal_log->recovery_info();
+  implementation->info.torn_wal_tail_discarded = rec_info.torn_tail_truncated;
+  implementation->info.orphans_swept = rec_info.orphans_swept;
   return Result<DurableIndex>::success(
       DurableIndex(std::move(implementation)));
 }
@@ -512,93 +638,149 @@ Status DurableIndex::commit_segment(
     std::uint64_t segment_id,
     std::span<const segment::RecordLocator> records) {
   if (!impl_) return {{IndexErrc::invalid_argument, 0, 0}};
-  if (auto status = impl_->validate_commit(segment_id, records); !status) return status;
-  if (auto status = impl_->append_transaction(kCommitSegment, segment_id, records);
-      !status) return status;
+  std::unique_lock lock(impl_->mutex);
+  if (auto status = impl_->validate_commit(segment_id, records); !status) {
+    return status;
+  }
+  if (auto status =
+          impl_->append_transaction(kCommitSegment, segment_id, records);
+      !status) {
+    return status;
+  }
   impl_->apply_commit(segment_id, records);
+  return {};
+}
+
+Status DurableIndex::commit_segment_with_receipts(
+    std::uint64_t segment_id,
+    std::span<const segment::RecordLocator> records,
+    std::span<const format::DurableReceiptV2> receipts) {
+  if (!impl_) return {{IndexErrc::invalid_argument, 0, 0}};
+  std::unique_lock lock(impl_->mutex);
+  if (auto status =
+          impl_->validate_commit(segment_id, records, receipts, true);
+      !status) {
+    return status;
+  }
+  if (auto status = impl_->append_transaction(kCommitSegmentWithReceipts,
+                                              segment_id, records, receipts);
+      !status) {
+    return status;
+  }
+  impl_->apply_commit(segment_id, records, receipts);
   return {};
 }
 
 Status DurableIndex::forget_segment(std::uint64_t segment_id) {
   if (!impl_ || segment_id == 0) return {{IndexErrc::invalid_argument, 0, 0}};
-  if (!impl_->segments.contains(segment_id)) return {{IndexErrc::not_found, 0, 0}};
+  std::unique_lock lock(impl_->mutex);
+  if (!impl_->segments.contains(segment_id)) {
+    return {{IndexErrc::not_found, 0, 0}};
+  }
   if (auto status = impl_->append_transaction(kForgetSegment, segment_id, {});
-      !status) return status;
+      !status) {
+    return status;
+  }
   impl_->apply_forget(segment_id);
   return {};
 }
 
 Status DurableIndex::checkpoint() {
   if (!impl_) return {{IndexErrc::invalid_argument, 0, 0}};
-  std::vector<std::uint64_t> segment_ids(impl_->segments.begin(), impl_->segments.end());
+  std::unique_lock lock(impl_->mutex);
+  if (!impl_->wal_log || !impl_->wal_log->is_healthy() || !impl_->ckpt_store) {
+    return {{IndexErrc::io_error, EIO, 0}};
+  }
+  std::vector<std::uint64_t> segment_ids(impl_->segments.begin(),
+                                         impl_->segments.end());
   std::sort(segment_ids.begin(), segment_ids.end());
-  auto locations = entries();
-  std::vector<Byte> payload(segment_ids.size() * 8 +
-                            locations.size() * kCheckpointEntrySize);
-  for (std::size_t index = 0; index != segment_ids.size(); ++index) {
-    put_u64(payload, index * 8, segment_ids[index]);
-  }
-  const auto entries_offset = segment_ids.size() * 8;
-  for (std::size_t index = 0; index != locations.size(); ++index) {
-    auto output = std::span<Byte>(payload).subspan(
-        entries_offset + index * kCheckpointEntrySize, kCheckpointEntrySize);
-    const auto encoded = encode_wal_entry(locations[index].record);
-    std::copy(encoded.begin(), encoded.end(), output.begin());
-    put_u64(output, 56, locations[index].segment_id);
-  }
-  std::array<Byte, kHeaderSize> header{};
-  std::copy(kCheckpointMagic.begin(), kCheckpointMagic.end(), header.begin());
-  put_u16(header, 4, kVersion);
-  put_u16(header, 6, kHeaderSize);
-  put_u64(header, 8, impl_->generation);
-  put_u64(header, 16, segment_ids.size());
-  put_u64(header, 24, locations.size());
-  put_u64(header, 32, segment_ids.size() * 8);
-  put_u64(header, 40, locations.size() * kCheckpointEntrySize);
-  put_u32(header, 48, crc32c(payload));
-  put_u32(header, kChecksumOffset,
-          crc32c(std::span<const Byte>(header).first(kChecksumOffset)));
 
-  const auto temporary = impl_->directory /
-      (".segment-index.checkpoint.tmp-" + std::to_string(::getpid()));
-  FileDescriptor output(::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL |
-                               O_CLOEXEC | O_NOFOLLOW, 0600));
-  if (!output) return {{IndexErrc::io_error, errno, 0}};
-  if (!write_exact(output.get(), header, 0) ||
-      !write_exact(output.get(), payload, header.size()) ||
-      ::fdatasync(output.get()) != 0) {
-    const int error = errno;
-    ::unlink(temporary.c_str());
-    return {{IndexErrc::io_error, error, 0}};
+  std::vector<std::byte> payload(12);
+  wal::encode_le32(payload, 0, kCheckpointPayloadVersion);
+  wal::encode_le64(payload, 4, static_cast<std::uint64_t>(segment_ids.size()));
+
+  for (std::uint64_t seg_id : segment_ids) {
+    const auto& recs = impl_->segment_records.at(seg_id);
+    const auto rcpt_it = impl_->segment_receipts.find(seg_id);
+    const bool has_receipts =
+        (rcpt_it != impl_->segment_receipts.end() &&
+         rcpt_it->second.size() == recs.size());
+    const std::size_t seg_bytes =
+        17 + recs.size() * (kWalEntrySize +
+                            (has_receipts ? format::kReceiptV2FrameSize : 0));
+    if (seg_bytes > impl_->limits.maximum_checkpoint_bytes ||
+        payload.size() > impl_->limits.maximum_checkpoint_bytes - seg_bytes) {
+      return {{IndexErrc::resource_limit, 0, 0}};
+    }
+    const std::size_t seg_off = payload.size();
+    payload.resize(seg_off + seg_bytes);
+    wal::encode_le64(payload, seg_off, seg_id);
+    wal::encode_le64(payload, seg_off + 8,
+                     static_cast<std::uint64_t>(recs.size()));
+    payload[seg_off + 16] = static_cast<std::byte>(has_receipts ? 1U : 0U);
+    std::size_t cursor = seg_off + 17;
+    for (const auto& rec : recs) {
+      const auto encoded = encode_wal_entry(rec);
+      const auto bytes = std::as_bytes(std::span<const Byte>(encoded));
+      std::copy(bytes.begin(), bytes.end(),
+                payload.begin() + static_cast<std::ptrdiff_t>(cursor));
+      cursor += kWalEntrySize;
+    }
+    if (has_receipts) {
+      for (const auto& receipt : rcpt_it->second) {
+        auto enc = format::encode_receipt_v2(receipt);
+        if (!enc || enc.value().size() != format::kReceiptV2FrameSize) {
+          return {{IndexErrc::corrupt_checkpoint, 0, 0}};
+        }
+        const auto bytes = std::as_bytes(std::span<const Byte>(enc.value()));
+        std::copy(bytes.begin(), bytes.end(),
+                  payload.begin() + static_cast<std::ptrdiff_t>(cursor));
+        cursor += format::kReceiptV2FrameSize;
+      }
+    }
   }
-  const auto checkpoint_path = impl_->directory / "segment-index.checkpoint";
-  if (::rename(temporary.c_str(), checkpoint_path.c_str()) != 0) {
-    const int error = errno;
-    ::unlink(temporary.c_str());
-    return {{IndexErrc::io_error, error, 0}};
+
+  const auto store_st = impl_->ckpt_store->store(impl_->generation, 1, payload);
+  if (!store_st) {
+    return Status{from_wal(store_st.error(), true)};
   }
-  FileDescriptor directory_fd(
-      ::open(impl_->directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-  if (!directory_fd || ::fsync(directory_fd.get()) != 0) {
-    return {{IndexErrc::io_error, errno, 0}};
+  const auto reset_st = impl_->wal_log->reset_for_checkpoint(impl_->generation);
+  if (!reset_st) {
+    return Status{from_wal(reset_st.error())};
   }
-  if (::ftruncate(impl_->wal.get(), 0) != 0 || ::fdatasync(impl_->wal.get()) != 0) {
-    return {{IndexErrc::io_error, errno, 0}};
-  }
-  impl_->wal_healthy = true;
   return {};
 }
 
 Result<Location> DurableIndex::lookup(const segment::RecordId& id) const {
-  if (!impl_ || zero_id(id)) return Result<Location>::failure(IndexErrc::invalid_argument);
+  if (!impl_ || zero_id(id)) {
+    return Result<Location>::failure(IndexErrc::invalid_argument);
+  }
+  std::shared_lock lock(impl_->mutex);
   const auto found = impl_->entries.find(id);
-  if (found == impl_->entries.end()) return Result<Location>::failure(IndexErrc::not_found);
+  if (found == impl_->entries.end()) {
+    return Result<Location>::failure(IndexErrc::not_found);
+  }
   return Result<Location>::success(found->second);
+}
+
+Result<format::DurableReceiptV2> DurableIndex::lookup_receipt(
+    const segment::RecordId& id) const {
+  if (!impl_ || zero_id(id)) {
+    return Result<format::DurableReceiptV2>::failure(
+        IndexErrc::invalid_argument);
+  }
+  std::shared_lock lock(impl_->mutex);
+  const auto found = impl_->active_receipts.find(id);
+  if (found == impl_->active_receipts.end()) {
+    return Result<format::DurableReceiptV2>::failure(IndexErrc::not_found);
+  }
+  return Result<format::DurableReceiptV2>::success(found->second);
 }
 
 std::vector<Location> DurableIndex::entries() const {
   std::vector<Location> output;
   if (!impl_) return output;
+  std::shared_lock lock(impl_->mutex);
   output.reserve(impl_->entries.size());
   for (const auto& [identity, location] : impl_->entries) {
     static_cast<void>(identity);
@@ -610,17 +792,32 @@ std::vector<Location> DurableIndex::entries() const {
   return output;
 }
 
+std::vector<format::DurableReceiptV2> DurableIndex::receipts() const {
+  std::vector<format::DurableReceiptV2> output;
+  if (!impl_) return output;
+  std::shared_lock lock(impl_->mutex);
+  output.reserve(impl_->active_receipts.size());
+  for (const auto& [identity, receipt] : impl_->active_receipts) {
+    static_cast<void>(identity);
+    output.push_back(receipt);
+  }
+  return output;
+}
+
 std::vector<std::uint64_t> DurableIndex::segments() const {
   std::vector<std::uint64_t> output;
   if (!impl_) return output;
+  std::shared_lock lock(impl_->mutex);
   output.assign(impl_->segments.begin(), impl_->segments.end());
   std::sort(output.begin(), output.end());
   return output;
 }
 
-std::size_t DurableIndex::size() const noexcept { return impl_ ? impl_->entries.size() : 0; }
+std::size_t DurableIndex::size() const noexcept {
+  return impl_ ? impl_->cached_size.load(std::memory_order_acquire) : 0;
+}
 std::uint64_t DurableIndex::generation() const noexcept {
-  return impl_ ? impl_->generation : 0;
+  return impl_ ? impl_->cached_generation.load(std::memory_order_acquire) : 0;
 }
 const OpenInfo& DurableIndex::open_info() const noexcept {
   static const OpenInfo empty;

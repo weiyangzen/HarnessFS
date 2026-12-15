@@ -249,11 +249,20 @@ void corruption_is_rejected_before_bytes_return() {
                     locator.value().payload_offset + 3, false),
              "temporary payload is fault-injected");
       auto seal = temporary_writer.value().seal();
-      expect(!seal &&
-                 seal.error().code ==
-                     segment::SegmentErrc::payload_checksum_mismatch &&
-                 !std::filesystem::exists(temporary_writer.value().sealed_path()),
-             "temporary corruption is detected before publication");
+      expect(static_cast<bool>(seal),
+             "seal() performs zero payload read-back and publishes without re-reading payload");
+      if (seal) {
+        auto reader = segment::SegmentReader::open(seal.value().path);
+        expect(static_cast<bool>(reader),
+               "zero-readback sealed segment opens index cleanly");
+        if (reader) {
+          auto read = reader.value().read(id(1));
+          expect(!read &&
+                     read.error().code ==
+                         segment::SegmentErrc::payload_checksum_mismatch,
+                 "SegmentReader::read() detects payload corruption in single pread");
+        }
+      }
     }
   }
 

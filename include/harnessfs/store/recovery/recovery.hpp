@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <harnessfs/format/v2.hpp>
 #include <harnessfs/store/index/index.hpp>
 #include <harnessfs/store/segment/segment.hpp>
 
@@ -91,7 +92,9 @@ struct RecoveryLimits {
   std::size_t maximum_segments_scanned{1'000'000};
   std::size_t maximum_records_per_segment{1'600'000};
   std::size_t maximum_records_scanned{4'000'000};
+  std::size_t max_open_readers{256};
   bool checkpoint_after_scan{true};
+  bool sweep_segment_tmp_orphans{true};
 };
 
 struct RecoveryInfo {
@@ -101,6 +104,7 @@ struct RecoveryInfo {
   std::size_t segments_scanned{};
   std::size_t records_scanned{};
   std::size_t peak_scan_records{};
+  std::size_t orphans_swept{};
 };
 
 // RestartStore restores the durable table, then scans only sealed segments not
@@ -124,12 +128,19 @@ class RestartStore {
   // Admit validates a newly sealed segment from headers through footer before
   // the WAL can publish any of its locators.
   [[nodiscard]] Status admit(const std::filesystem::path& sealed_segment);
+  [[nodiscard]] Status admit_with_receipts(
+      const std::filesystem::path& sealed_segment,
+      std::span<const format::DurableReceiptV2> receipts);
+  [[nodiscard]] Status forget_segment(std::uint64_t segment_id);
   [[nodiscard]] Status checkpoint();
   [[nodiscard]] Result<index::Location> lookup(
+      const segment::RecordId& id) const;
+  [[nodiscard]] Result<format::DurableReceiptV2> lookup_receipt(
       const segment::RecordId& id) const;
   [[nodiscard]] Result<segment::Bytes> read(const segment::RecordId& id) const;
   [[nodiscard]] std::vector<index::Location> entries() const;
   [[nodiscard]] std::size_t size() const noexcept;
+  [[nodiscard]] std::size_t open_reader_count() const noexcept;
   [[nodiscard]] const RecoveryInfo& recovery_info() const noexcept;
 
  private:

@@ -1,13 +1,18 @@
 #include <harnessfs/store/recovery/recovery.hpp>
 
+#include <harnessfs/platform/wal/posix_io.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
+#include <list>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -17,7 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -91,43 +98,272 @@ Result<T> failure(RecoveryError error) {
 }
 
 Result<std::size_t> footer_record_count(const std::filesystem::path& path) {
-  const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (descriptor < 0) {
+  platform::wal::UniqueFd descriptor(
+      ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+  if (!descriptor) {
     return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
   }
   struct stat metadata {};
-  if (::fstat(descriptor, &metadata) != 0) {
-    const int error = errno;
-    ::close(descriptor);
-    return Result<std::size_t>::failure(RecoveryErrc::io_error, error);
+  if (::fstat(descriptor.get(), &metadata) != 0) {
+    return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
   }
   if (!S_ISREG(metadata.st_mode) ||
       metadata.st_size < static_cast<off_t>(segment::kSegmentFooterSize) ||
       metadata.st_size > static_cast<off_t>(segment::kMaximumSegmentSize)) {
-    ::close(descriptor);
     return Result<std::size_t>::failure(RecoveryErrc::corrupt_segment);
   }
   std::array<segment::Byte, segment::kSegmentFooterSize> footer{};
-  std::size_t done = 0;
-  const auto offset = static_cast<std::uint64_t>(metadata.st_size) - footer.size();
-  while (done != footer.size()) {
-    const auto read = ::pread(descriptor, footer.data() + done,
-                              footer.size() - done,
-                              static_cast<off_t>(offset + done));
-    if (read < 0 && errno == EINTR) continue;
-    if (read <= 0) {
-      const int error = errno;
-      ::close(descriptor);
-      return Result<std::size_t>::failure(RecoveryErrc::io_error, error);
-    }
-    done += static_cast<std::size_t>(read);
+  const auto offset =
+      static_cast<std::uint64_t>(metadata.st_size) - footer.size();
+  const auto st = platform::wal::pread_all(
+      descriptor.get(), std::as_writable_bytes(std::span(footer)), offset);
+  if (!st) {
+    return Result<std::size_t>::failure(
+        RecoveryErrc::io_error,
+        st.error().sys_errno != 0 ? st.error().sys_errno : EIO);
   }
-  ::close(descriptor);
   std::uint32_t count = 0;
   for (unsigned shift = 0; shift != 32; shift += 8) {
     count |= static_cast<std::uint32_t>(footer[24 + shift / 8]) << shift;
   }
   return Result<std::size_t>::success(count);
+}
+
+std::size_t compute_reader_cap(std::size_t configured_max) noexcept {
+  long open_max = ::sysconf(_SC_OPEN_MAX);
+  std::size_t soft_limit =
+      open_max > 0 ? static_cast<std::size_t>(open_max) : 1024;
+  struct rlimit rl {};
+  if (::getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
+      rl.rlim_cur > 0) {
+    soft_limit = static_cast<std::size_t>(rl.rlim_cur);
+  }
+  const std::size_t quarter = std::max<std::size_t>(1, soft_limit / 4);
+  return std::max<std::size_t>(1, std::min(configured_max, quarter));
+}
+
+class ReaderCache {
+ public:
+  explicit ReaderCache(std::size_t capacity)
+      : capacity_(std::max<std::size_t>(1, capacity)) {}
+
+  struct Lease {
+    ReaderCache* cache{nullptr};
+    std::uint64_t segment_id{0};
+    std::shared_ptr<const segment::SegmentReader> reader{};
+
+    Lease() = default;
+    Lease(ReaderCache* c, std::uint64_t id,
+          std::shared_ptr<const segment::SegmentReader> r)
+        : cache(c), segment_id(id), reader(std::move(r)) {}
+    ~Lease() { release(); }
+    Lease(const Lease&) = delete;
+    Lease& operator=(const Lease&) = delete;
+    Lease(Lease&& other) noexcept
+        : cache(std::exchange(other.cache, nullptr)),
+          segment_id(other.segment_id),
+          reader(std::move(other.reader)) {}
+    Lease& operator=(Lease&& other) noexcept {
+      if (this != &other) {
+        release();
+        cache = std::exchange(other.cache, nullptr);
+        segment_id = other.segment_id;
+        reader = std::move(other.reader);
+      }
+      return *this;
+    }
+
+    void release() noexcept {
+      reader.reset();
+      if (cache != nullptr) {
+        cache->decrement_in_flight(segment_id);
+        cache = nullptr;
+      }
+    }
+  };
+
+  void put_prewarm(std::uint64_t segment_id,
+                   std::shared_ptr<const segment::SegmentReader> reader) {
+    std::lock_guard lock(mu_);
+    forgotten_.erase(segment_id);
+    auto it = entries_.find(segment_id);
+    if (it != entries_.end()) {
+      lru_.splice(lru_.begin(), lru_, it->second.lru_it);
+      it->second.reader = std::move(reader);
+      return;
+    }
+    lru_.push_front(segment_id);
+    entries_.emplace(segment_id, Entry{std::move(reader), lru_.begin()});
+    evict_excess_locked();
+  }
+
+  Lease acquire(std::uint64_t segment_id, const std::filesystem::path& path,
+                RecoveryError& err) {
+    {
+      std::lock_guard lock(mu_);
+      if (forgotten_.contains(segment_id)) {
+        err = {RecoveryErrc::not_found, 0, segment_id};
+        return {};
+      }
+      if (auto it = entries_.find(segment_id); it != entries_.end()) {
+        lru_.splice(lru_.begin(), lru_, it->second.lru_it);
+        ++active_in_flight_[segment_id];
+        return Lease(this, segment_id, it->second.reader);
+      }
+      ++opening_[segment_id];
+    }
+    auto opened = segment::SegmentReader::open(path);
+    std::shared_ptr<const segment::SegmentReader> fresh;
+    if (opened) {
+      fresh = std::make_shared<const segment::SegmentReader>(
+          std::move(opened).value());
+    }
+    std::shared_ptr<const segment::SegmentReader> chosen;
+    {
+      std::unique_lock lock(mu_);
+      if (forgotten_.contains(segment_id)) {
+        lock.unlock();
+        fresh.reset();
+        lock.lock();
+        decrement_opening_locked(segment_id);
+        err = {RecoveryErrc::not_found, 0, segment_id};
+        return {};
+      }
+      decrement_opening_locked(segment_id);
+      if (!opened) {
+        err = from_segment(opened.error());
+        return {};
+      }
+      if (auto it = entries_.find(segment_id); it != entries_.end()) {
+        lru_.splice(lru_.begin(), lru_, it->second.lru_it);
+        chosen = it->second.reader;
+      } else {
+        lru_.push_front(segment_id);
+        entries_.emplace(segment_id, Entry{fresh, lru_.begin()});
+        chosen = std::move(fresh);
+        evict_excess_locked();
+      }
+      ++active_in_flight_[segment_id];
+    }
+    fresh.reset();
+    return Lease(this, segment_id, std::move(chosen));
+  }
+
+  void evict_and_wait(std::uint64_t segment_id) {
+    std::shared_ptr<const segment::SegmentReader> dropped;
+    std::unique_lock lock(mu_);
+    forgotten_.insert(segment_id);
+    if (auto it = entries_.find(segment_id); it != entries_.end()) {
+      dropped = std::move(it->second.reader);
+      lru_.erase(it->second.lru_it);
+      entries_.erase(it);
+    }
+    lock.unlock();
+    dropped.reset();
+    lock.lock();
+    cv_.wait(lock, [&]() {
+      return !opening_.contains(segment_id) &&
+             !active_in_flight_.contains(segment_id);
+    });
+  }
+
+  [[nodiscard]] std::size_t open_count() const noexcept {
+    std::lock_guard lock(mu_);
+    return entries_.size();
+  }
+
+ private:
+  struct Entry {
+    std::shared_ptr<const segment::SegmentReader> reader;
+    std::list<std::uint64_t>::iterator lru_it;
+  };
+
+  void evict_excess_locked() {
+    while (entries_.size() > capacity_ && !lru_.empty()) {
+      const std::uint64_t victim = lru_.back();
+      lru_.pop_back();
+      entries_.erase(victim);
+    }
+  }
+
+  void decrement_map_locked(std::unordered_map<std::uint64_t, std::size_t>& m,
+                            std::uint64_t segment_id) noexcept {
+    if (auto it = m.find(segment_id); it != m.end()) {
+      if (it->second <= 1) { m.erase(it); cv_.notify_all(); } else { --it->second; }
+    }
+  }
+
+  void decrement_opening_locked(std::uint64_t segment_id) noexcept {
+    decrement_map_locked(opening_, segment_id);
+  }
+
+  void decrement_in_flight(std::uint64_t segment_id) noexcept {
+    std::lock_guard lock(mu_);
+    decrement_map_locked(active_in_flight_, segment_id);
+  }
+
+  std::size_t capacity_{1};
+  mutable std::mutex mu_;
+  std::condition_variable cv_;
+  std::unordered_map<std::uint64_t, Entry> entries_;
+  std::list<std::uint64_t> lru_;
+  std::unordered_map<std::uint64_t, std::size_t> active_in_flight_;
+  std::unordered_map<std::uint64_t, std::size_t> opening_;
+  std::unordered_set<std::uint64_t> forgotten_;
+};
+
+Result<std::size_t> sweep_segment_writer_orphans(int dir_fd) {
+  const int dup_fd = ::fcntl(dir_fd, F_DUPFD_CLOEXEC, 0);
+  if (dup_fd < 0) return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
+  DIR* dir = ::fdopendir(dup_fd);
+  if (dir == nullptr) {
+    const int err = errno;
+    ::close(dup_fd);
+    return Result<std::size_t>::failure(RecoveryErrc::io_error, err);
+  }
+  struct DirCloser {
+    DIR* d;
+    ~DirCloser() { if (d != nullptr) ::closedir(d); }
+  } closer{dir};
+  ::rewinddir(dir);
+  std::size_t removed = 0;
+  for (;;) {
+    errno = 0;
+    struct dirent* ent = ::readdir(dir);
+    if (ent == nullptr) {
+      if (errno != 0) return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
+      break;
+    }
+    const std::string_view name(ent->d_name);
+    if (name.size() <= 36 || !parse_segment_name(name.substr(0, 31)).has_value() ||
+        name.substr(31, 5) != ".tmp-") {
+      continue;
+    }
+    struct stat st {};
+    if (::fstatat(dir_fd, ent->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (errno == ENOENT) continue;
+      return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
+    }
+    if (S_ISLNK(st.st_mode) || S_ISDIR(st.st_mode) || !S_ISREG(st.st_mode)) {
+      return Result<std::size_t>::failure(
+          RecoveryErrc::io_error, S_ISDIR(st.st_mode) ? EISDIR : EINVAL);
+    }
+    if (::unlinkat(dir_fd, ent->d_name, 0) != 0) {
+      if (errno == ENOENT) continue;
+      return Result<std::size_t>::failure(RecoveryErrc::io_error, errno);
+    }
+    ++removed;
+  }
+  if (removed > 0) {
+    if (const auto st = platform::wal::sync_dir(
+            dir_fd, platform::wal::SyncMode::full_barrier);
+        !st) {
+      return Result<std::size_t>::failure(
+          RecoveryErrc::io_error,
+          st.error().sys_errno != 0 ? st.error().sys_errno : EIO);
+    }
+  }
+  return Result<std::size_t>::success(removed);
 }
 
 }  // namespace
@@ -136,11 +372,14 @@ struct RestartStore::Impl {
   std::filesystem::path segment_directory;
   RecoveryLimits limits;
   index::DurableIndex index;
+  ReaderCache reader_cache;
   RecoveryInfo info;
+
+  explicit Impl(std::size_t cache_cap) : reader_cache(cache_cap) {}
 
   [[nodiscard]] Status validate_catalog(
       const std::unordered_map<std::uint64_t,
-                               std::filesystem::path>& paths) const {
+                               std::filesystem::path>& paths) {
     std::size_t records_checked = 0;
     std::size_t visible_entries = 0;
     for (std::uint64_t id : index.segments()) {
@@ -166,6 +405,9 @@ struct RestartStore::Impl {
         }
         if (location.value().segment_id == id) ++visible_entries;
       }
+      reader_cache.put_prewarm(
+          id, std::make_shared<const segment::SegmentReader>(
+                  std::move(reader).value()));
       records_checked += count;
     }
     if (visible_entries != index.size()) {
@@ -174,8 +416,9 @@ struct RestartStore::Impl {
     return {};
   }
 
-  [[nodiscard]] Status scan_and_commit(const std::filesystem::path& path,
-                                       std::uint64_t expected_id) {
+  [[nodiscard]] Status scan_and_commit(
+      const std::filesystem::path& path, std::uint64_t expected_id,
+      std::span<const format::DurableReceiptV2> receipts = {}) {
     auto bounded_count = footer_record_count(path);
     if (!bounded_count) return {bounded_count.error()};
     const auto count = bounded_count.value();
@@ -192,8 +435,15 @@ struct RestartStore::Impl {
     if (reader.value().records().size() != count) {
       return {{RecoveryErrc::corrupt_segment, 0, expected_id}};
     }
-    const auto status = index.commit_segment(expected_id, reader.value().records());
+    const auto status =
+        receipts.empty()
+            ? index.commit_segment(expected_id, reader.value().records())
+            : index.commit_segment_with_receipts(
+                  expected_id, reader.value().records(), receipts);
     if (!status) return {from_index(status.error)};
+    reader_cache.put_prewarm(
+        expected_id, std::make_shared<const segment::SegmentReader>(
+                         std::move(reader).value()));
     ++info.segments_scanned;
     info.records_scanned += count;
     info.peak_scan_records = std::max(info.peak_scan_records, count);
@@ -214,8 +464,30 @@ Result<RestartStore> RestartStore::open(
   if (segment_directory.empty() || state_directory.empty() ||
       limits.maximum_segments_scanned == 0 ||
       limits.maximum_records_per_segment == 0 ||
-      limits.maximum_records_scanned == 0) {
+      limits.maximum_records_scanned == 0 ||
+      limits.max_open_readers == 0) {
     return Result<RestartStore>::failure(RecoveryErrc::invalid_argument);
+  }
+  std::size_t segment_orphans_swept = 0;
+  if (limits.sweep_segment_tmp_orphans) {
+    auto dir_res = platform::wal::open_directory_nofollow(
+        segment_directory, /*create_if_missing=*/false);
+    if (!dir_res) {
+      return Result<RestartStore>::failure(
+          RecoveryErrc::io_error,
+          dir_res.error().sys_errno != 0 ? dir_res.error().sys_errno : ENOENT);
+    }
+    auto sw_res = platform::wal::sweep_temp_orphans(dir_res.value().get());
+    if (!sw_res) {
+      return Result<RestartStore>::failure(
+          RecoveryErrc::io_error,
+          sw_res.error().sys_errno != 0 ? sw_res.error().sys_errno : EIO);
+    }
+    auto seg_sw_res = sweep_segment_writer_orphans(dir_res.value().get());
+    if (!seg_sw_res) {
+      return failure<RestartStore>(seg_sw_res.error());
+    }
+    segment_orphans_swept = sw_res.value() + seg_sw_res.value();
   }
   std::error_code discovery_error;
   std::filesystem::directory_iterator iterator(segment_directory, discovery_error);
@@ -244,7 +516,8 @@ Result<RestartStore> RestartStore::open(
   auto restored = index::DurableIndex::open(state_directory, limits.index_limits);
   if (!restored) return failure<RestartStore>(from_index(restored.error()));
 
-  auto implementation = std::make_unique<Impl>();
+  const std::size_t cache_cap = compute_reader_cap(limits.max_open_readers);
+  auto implementation = std::make_unique<Impl>(cache_cap);
   implementation->segment_directory = segment_directory;
   implementation->limits = limits;
   implementation->index = std::move(restored).value();
@@ -254,6 +527,8 @@ Result<RestartStore> RestartStore::open(
       implementation->index.open_info().torn_wal_tail_discarded;
   implementation->info.wal_transactions_replayed =
       implementation->index.open_info().wal_transactions_replayed;
+  implementation->info.orphans_swept =
+      segment_orphans_swept + implementation->index.open_info().orphans_swept;
 
   const auto known = implementation->index.segments();
   std::unordered_set<std::uint64_t> known_set(known.begin(), known.end());
@@ -284,6 +559,12 @@ Result<RestartStore> RestartStore::open(
 }
 
 Status RestartStore::admit(const std::filesystem::path& sealed_segment) {
+  return admit_with_receipts(sealed_segment, {});
+}
+
+Status RestartStore::admit_with_receipts(
+    const std::filesystem::path& sealed_segment,
+    std::span<const format::DurableReceiptV2> receipts) {
   if (!impl_ || sealed_segment.empty()) {
     return {{RecoveryErrc::invalid_argument, 0, 0}};
   }
@@ -298,7 +579,19 @@ Status RestartStore::admit(const std::filesystem::path& sealed_segment) {
   }
   const auto id = parse_segment_name(actual.filename().string());
   if (!id) return {{RecoveryErrc::invalid_argument, 0, 0}};
-  return impl_->scan_and_commit(actual, *id);
+  return impl_->scan_and_commit(actual, *id, receipts);
+}
+
+Status RestartStore::forget_segment(std::uint64_t segment_id) {
+  if (!impl_ || segment_id == 0) {
+    return {{RecoveryErrc::invalid_argument, 0, 0}};
+  }
+  const auto st = impl_->index.forget_segment(segment_id);
+  if (!st) {
+    return {from_index(st.error)};
+  }
+  impl_->reader_cache.evict_and_wait(segment_id);
+  return {};
 }
 
 Status RestartStore::checkpoint() {
@@ -314,13 +607,28 @@ Result<index::Location> RestartStore::lookup(const segment::RecordId& id) const 
   return Result<index::Location>::success(std::move(result).value());
 }
 
+Result<format::DurableReceiptV2> RestartStore::lookup_receipt(
+    const segment::RecordId& id) const {
+  if (!impl_) {
+    return Result<format::DurableReceiptV2>::failure(
+        RecoveryErrc::invalid_argument);
+  }
+  auto result = impl_->index.lookup_receipt(id);
+  if (!result) {
+    return failure<format::DurableReceiptV2>(from_index(result.error()));
+  }
+  return Result<format::DurableReceiptV2>::success(std::move(result).value());
+}
+
 Result<segment::Bytes> RestartStore::read(const segment::RecordId& id) const {
   auto location = lookup(id);
   if (!location) return failure<segment::Bytes>(location.error());
   const auto path = impl_->segment_directory / segment_name(location.value().segment_id);
-  auto reader = segment::SegmentReader::open(path);
-  if (!reader) return failure<segment::Bytes>(from_segment(reader.error()));
-  auto bytes = reader.value().read(location.value().record);
+  RecoveryError err{};
+  auto lease =
+      impl_->reader_cache.acquire(location.value().segment_id, path, err);
+  if (!lease.reader) return failure<segment::Bytes>(err);
+  auto bytes = lease.reader->read(location.value().record);
   if (!bytes) return failure<segment::Bytes>(from_segment(bytes.error()));
   return Result<segment::Bytes>::success(std::move(bytes).value());
 }
@@ -330,6 +638,9 @@ std::vector<index::Location> RestartStore::entries() const {
 }
 std::size_t RestartStore::size() const noexcept {
   return impl_ ? impl_->index.size() : 0;
+}
+std::size_t RestartStore::open_reader_count() const noexcept {
+  return impl_ ? impl_->reader_cache.open_count() : 0;
 }
 const RecoveryInfo& RestartStore::recovery_info() const noexcept {
   static const RecoveryInfo empty;

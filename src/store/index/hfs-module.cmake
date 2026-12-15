@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME store_index
     TYPE STATIC_LIBRARY
     SOURCES index.cc
-    MODULE_DEPENDENCIES store_segment
+    MODULE_DEPENDENCIES store_segment wal crypto format
   )
   target_include_directories(
     hfs_store_index

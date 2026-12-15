@@ -1,37 +1,43 @@
 #include <harnessfs/locator/journal.hpp>
 
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/wal/wal.hpp>
+
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
 namespace harnessfs::locator {
 namespace {
 
-constexpr std::array<Byte, 4> kWalMagic{'H', 'F', 'L', 'W'};
-constexpr std::array<Byte, 4> kCheckpointMagic{'H', 'F', 'L', 'C'};
-constexpr std::uint16_t kFormatVersion = 1;
-constexpr std::size_t kHeaderSize = 64;
-constexpr std::size_t kHeaderChecksumOffset = 44;
+namespace crypto = harnessfs::platform::crypto;
+namespace wal = harnessfs::platform::wal;
+
+constexpr std::uint32_t kCheckpointPayloadVersion = 2;
+constexpr std::uint32_t kWalRecordUpdate = 1;
+constexpr std::uint32_t kWalRecordErase = 2;
 constexpr std::size_t kEncodingHeaderSize = 56;
 constexpr std::size_t kPhysicalShardSize = 96;
-constexpr std::size_t kKeySize = 40;
+constexpr std::size_t kKeySize = 48;
 constexpr std::size_t kWalFixedPayloadSize = kKeySize + 16;
 constexpr std::size_t kCheckpointFixedEntrySize = kKeySize + 8;
 
@@ -41,68 +47,40 @@ bool all_zero(const std::array<Byte, Size>& value) noexcept {
                      [](Byte byte) { return byte == 0; });
 }
 
-class FileDescriptor {
- public:
-  FileDescriptor() noexcept = default;
-  explicit FileDescriptor(int value) noexcept : value_(value) {}
-  ~FileDescriptor() {
-    if (value_ >= 0) ::close(value_);
-  }
-  FileDescriptor(FileDescriptor&& other) noexcept
-      : value_(std::exchange(other.value_, -1)) {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      if (value_ >= 0) ::close(value_);
-      value_ = std::exchange(other.value_, -1);
-    }
-    return *this;
-  }
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-  [[nodiscard]] int get() const noexcept { return value_; }
-  [[nodiscard]] explicit operator bool() const noexcept { return value_ >= 0; }
-
- private:
-  int value_{-1};
-};
-
 struct KeyHash {
   static std::uint64_t stable(const ObjectKey& key) noexcept {
-    std::uint64_t hash = 1469598103934665603ULL;
-    for (Byte byte : key.content_id) {
-      hash ^= byte;
-      hash *= 1099511628211ULL;
+    constexpr std::string_view kRouteDomain{"HFS-PG-ROUTE-v2\0", 16};
+    crypto::Blake3Hasher hasher;
+    hasher.update(kRouteDomain);
+    hasher.update(key.content_id);
+    hasher.update_le64(key.object_generation);
+    hasher.update_le64(key.extent_index);
+    const auto digest = hasher.finalize();
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+      value |= static_cast<std::uint64_t>(digest[i]) << (i * 8U);
     }
-    std::uint64_t generation = key.object_generation;
-    for (unsigned index = 0; index != 8; ++index) {
-      hash ^= static_cast<Byte>(generation);
-      hash *= 1099511628211ULL;
-      generation >>= 8U;
-    }
-    return hash;
+    return value;
   }
   std::size_t operator()(const ObjectKey& key) const noexcept {
-    return static_cast<std::size_t>(stable(key));
+    const std::size_t h1 = std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(key.content_id.data()),
+        key.content_id.size()));
+    const std::size_t h2 = std::hash<std::uint64_t>{}(key.object_generation);
+    const std::size_t h3 = std::hash<std::uint64_t>{}(key.extent_index);
+    const std::size_t h = h1 ^ (h2 + 0x9e3779b97f4a7c15ULL + (h1 << 6U) + (h1 >> 2U));
+    return h ^ (h3 + 0x9e3779b97f4a7c15ULL + (h << 6U) + (h >> 2U));
   }
 };
 
 template <std::size_t Size>
 struct ArrayHash {
   std::size_t operator()(const std::array<Byte, Size>& value) const noexcept {
-    std::size_t hash = 1469598103934665603ULL;
-    for (Byte byte : value) {
-      hash ^= byte;
-      hash *= 1099511628211ULL;
-    }
-    return hash;
+    return std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(value.data()), value.size()));
   }
 };
 
-void put_u16(std::span<Byte> output, std::size_t offset,
-             std::uint16_t value) noexcept {
-  output[offset] = static_cast<Byte>(value);
-  output[offset + 1] = static_cast<Byte>(value >> 8U);
-}
 void put_u32(std::span<Byte> output, std::size_t offset,
              std::uint32_t value) noexcept {
   for (unsigned shift = 0; shift != 32; shift += 8) {
@@ -114,11 +92,6 @@ void put_u64(std::span<Byte> output, std::size_t offset,
   for (unsigned shift = 0; shift != 64; shift += 8) {
     output[offset++] = static_cast<Byte>(value >> shift);
   }
-}
-std::uint16_t get_u16(std::span<const Byte> input,
-                      std::size_t offset) noexcept {
-  return static_cast<std::uint16_t>(input[offset]) |
-         static_cast<std::uint16_t>(input[offset + 1]) << 8U;
 }
 std::uint32_t get_u32(std::span<const Byte> input,
                       std::size_t offset) noexcept {
@@ -135,46 +108,6 @@ std::uint64_t get_u64(std::span<const Byte> input,
     value |= static_cast<std::uint64_t>(input[offset++]) << shift;
   }
   return value;
-}
-
-std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (Byte byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
-
-bool read_exact(int descriptor, std::span<Byte> output,
-                std::uint64_t offset) noexcept {
-  std::size_t done = 0;
-  while (done != output.size()) {
-    const auto result = ::pread(descriptor, output.data() + done,
-                                output.size() - done,
-                                static_cast<off_t>(offset + done));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    done += static_cast<std::size_t>(result);
-  }
-  return true;
-}
-
-bool write_exact(int descriptor, std::span<const Byte> input,
-                 std::uint64_t offset) noexcept {
-  std::size_t done = 0;
-  while (done != input.size()) {
-    const auto result = ::pwrite(descriptor, input.data() + done,
-                                 input.size() - done,
-                                 static_cast<off_t>(offset + done));
-    if (result < 0 && errno == EINTR) continue;
-    if (result <= 0) return false;
-    done += static_cast<std::size_t>(result);
-  }
-  return true;
 }
 
 void append_u32(std::vector<Byte>& output, std::uint32_t value) {
@@ -196,10 +129,14 @@ void append_fixed(std::vector<Byte>& output,
 void append_key(std::vector<Byte>& output, const ObjectKey& key) {
   append_fixed(output, key.content_id);
   append_u64(output, key.object_generation);
+  append_u64(output, key.extent_index);
 }
 
-void append_encoding(std::vector<Byte>& output,
+bool append_encoding(std::vector<Byte>& output,
                      const SealedEncoding& encoding) {
+  if (encoding.shards().size() != encoding.receipts().size()) {
+    return false;
+  }
   append_fixed(output, encoding.cluster_uuid());
   append_u64(output, encoding.layout_epoch());
   append_u64(output, encoding.extent_index());
@@ -207,7 +144,7 @@ void append_encoding(std::vector<Byte>& output,
   append_u32(output, encoding.data_shards());
   append_u32(output, encoding.parity_shards());
   append_u32(output, static_cast<std::uint32_t>(encoding.shards().size()));
-  append_u32(output, 0);
+  append_u32(output, 1);  // flags: bit 0 indicates HFSR v2 receipts follow
   for (const auto& shard : encoding.shards()) {
     append_fixed(output, shard.storage_node);
     append_fixed(output, shard.device);
@@ -218,6 +155,32 @@ void append_encoding(std::vector<Byte>& output,
     append_fixed(output, shard.payload_digest);
     append_u64(output, shard.seal_sequence);
   }
+  for (const auto& receipt : encoding.receipts()) {
+    auto enc = format::encode_receipt_v2(receipt);
+    if (!enc || enc.value().size() != format::kReceiptV2FrameSize) {
+      return false;
+    }
+    output.insert(output.end(), enc.value().begin(), enc.value().end());
+  }
+  return true;
+}
+
+DurableReceipt to_v1_compat_receipt(const DurableReceiptV2& r2) noexcept {
+  DurableReceipt r{};
+  r.cluster_uuid = r2.cluster_uuid;
+  r.object_id = r2.object_id;
+  r.data_generation = r2.data_generation;
+  r.extent_index = r2.extent_index;
+  r.layout_epoch = r2.layout_epoch;
+  r.storage_node_uuid = r2.storage_node_uuid;
+  r.device_uuid = r2.device_uuid;
+  r.shard_index = r2.shard_index;
+  r.k = r2.k;
+  r.m = r2.m;
+  r.payload_length = r2.payload_length;
+  r.payload_blake3 = r2.payload_blake3;
+  r.seal_sequence = r2.seal_sequence;
+  return r;
 }
 
 Result<ObjectKey> decode_key(std::span<const Byte> bytes,
@@ -231,16 +194,18 @@ Result<ObjectKey> decode_key(std::span<const Byte> bytes,
   offset += key.content_id.size();
   key.object_generation = get_u64(bytes, offset);
   offset += 8;
+  key.extent_index = get_u64(bytes, offset);
+  offset += 8;
   if (all_zero(key.content_id) || key.object_generation == 0) {
     return Result<ObjectKey>::failure(LocatorErrc::corrupt_journal);
   }
   return Result<ObjectKey>::success(key);
 }
 
-Result<SealedEncoding> decode_encoding(std::span<const Byte> bytes,
-                                       std::size_t& offset,
-                                       const JournalLimits& limits,
-                                       const ObjectKey& object) {
+Result<SealedEncoding> decode_encoding(
+    std::span<const Byte> bytes, std::size_t& offset,
+    const JournalLimits& limits, const ObjectKey& object,
+    const platform::ports::CapabilityAuthPort* auth) {
   if (bytes.size() - offset < kEncodingHeaderSize) {
     return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
   }
@@ -254,14 +219,16 @@ Result<SealedEncoding> decode_encoding(std::span<const Byte> bytes,
   candidate.data_shards = get_u32(bytes, offset + 40);
   candidate.parity_shards = get_u32(bytes, offset + 44);
   const auto count = get_u32(bytes, offset + 48);
-  if (get_u32(bytes, offset + 52) != 0 ||
-      count > limits.maximum_shards_per_encoding ||
-      count > (bytes.size() - offset - kEncodingHeaderSize) /
-                  kPhysicalShardSize) {
+  const auto flags = get_u32(bytes, offset + 52);
+  constexpr std::size_t kPerShardBytes =
+      kPhysicalShardSize + format::kReceiptV2FrameSize;
+  if (flags != 1U || count > limits.maximum_shards_per_encoding ||
+      count > (bytes.size() - offset - kEncodingHeaderSize) / kPerShardBytes) {
     return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
   }
   offset += kEncodingHeaderSize;
-  candidate.shards.reserve(count);
+  std::vector<PhysicalShard> raw_shards;
+  raw_shards.reserve(count);
   for (std::uint32_t index = 0; index != count; ++index) {
     PhysicalShard shard;
     std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -280,65 +247,25 @@ Result<SealedEncoding> decode_encoding(std::span<const Byte> bytes,
     offset += shard.payload_digest.size();
     shard.seal_sequence = get_u64(bytes, offset);
     offset += 8;
-    DurableReceipt receipt;
-    receipt.cluster_uuid = candidate.cluster_uuid;
-    receipt.object_id = object.content_id;
-    receipt.data_generation = object.object_generation;
-    receipt.extent_index = candidate.extent_index;
-    receipt.layout_epoch = candidate.layout_epoch;
-    receipt.storage_node_uuid = shard.storage_node;
-    receipt.device_uuid = shard.device;
-    receipt.shard_index = static_cast<std::uint8_t>(shard.shard_index);
-    receipt.k = static_cast<std::uint8_t>(candidate.data_shards);
-    receipt.m = static_cast<std::uint8_t>(candidate.parity_shards);
-    receipt.payload_length = shard.byte_length;
-    receipt.payload_blake3 = shard.payload_digest;
-    receipt.seal_sequence = shard.seal_sequence;
-    candidate.shards.push_back({shard, receipt});
+    raw_shards.push_back(shard);
   }
-  auto sealed = SealedEncoding::seal(candidate);
+  candidate.shards.reserve(count);
+  for (std::uint32_t index = 0; index != count; ++index) {
+    auto dec = format::decode_receipt_v2(
+        bytes.subspan(offset, format::kReceiptV2FrameSize));
+    offset += format::kReceiptV2FrameSize;
+    if (!dec) {
+      return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
+    }
+    const auto& r2 = dec.value();
+    candidate.shards.push_back(
+        {raw_shards[index], to_v1_compat_receipt(r2), r2});
+  }
+  auto sealed = SealedEncoding::seal(candidate, auth);
   if (!sealed) {
     return Result<SealedEncoding>::failure(LocatorErrc::corrupt_journal);
   }
   return sealed;
-}
-
-std::array<Byte, kHeaderSize> make_header(
-    const std::array<Byte, 4>& magic, std::uint64_t sequence,
-    std::uint32_t pg_id, std::uint32_t pg_count, std::uint64_t record_count,
-    std::span<const Byte> payload) {
-  std::array<Byte, kHeaderSize> header{};
-  std::copy(magic.begin(), magic.end(), header.begin());
-  put_u16(header, 4, kFormatVersion);
-  put_u16(header, 6, kHeaderSize);
-  put_u64(header, 8, sequence);
-  put_u32(header, 16, pg_id);
-  put_u32(header, 20, pg_count);
-  put_u64(header, 24, record_count);
-  put_u64(header, 32, payload.size());
-  put_u32(header, 40, crc32c(payload));
-  put_u32(header, kHeaderChecksumOffset,
-          crc32c(std::span<const Byte>(header).first(kHeaderChecksumOffset)));
-  return header;
-}
-
-LocatorErrc validate_header(std::span<const Byte> header,
-                            const std::array<Byte, 4>& magic,
-                            std::uint32_t pg_id,
-                            std::uint32_t pg_count) noexcept {
-  if (!std::equal(magic.begin(), magic.end(), header.begin()) ||
-      get_u32(header, kHeaderChecksumOffset) !=
-          crc32c(header.first(kHeaderChecksumOffset))) {
-    return LocatorErrc::corrupt_journal;
-  }
-  if (get_u16(header, 4) != kFormatVersion) {
-    return LocatorErrc::unsupported_version;
-  }
-  if (get_u16(header, 6) != kHeaderSize || get_u32(header, 16) != pg_id ||
-      get_u32(header, 20) != pg_count) {
-    return LocatorErrc::corrupt_journal;
-  }
-  return LocatorErrc::none;
 }
 
 struct DecodedUpdate {
@@ -348,8 +275,15 @@ struct DecodedUpdate {
   SealedEncoding encoding;
 };
 
-Result<DecodedUpdate> decode_update(std::span<const Byte> payload,
-                                    const JournalLimits& limits) {
+struct DecodedErase {
+  ObjectKey key;
+  ProofDigest proof_digest{};
+  LocatorEpoch erased_epoch{};
+};
+
+Result<DecodedUpdate> decode_update(
+    std::span<const Byte> payload, const JournalLimits& limits,
+    const platform::ports::CapabilityAuthPort* auth) {
   std::size_t offset = 0;
   auto key = decode_key(payload, offset);
   if (!key || payload.size() - offset < 16) {
@@ -358,7 +292,8 @@ Result<DecodedUpdate> decode_update(std::span<const Byte> payload,
   const auto expected = get_u64(payload, offset);
   const auto next = get_u64(payload, offset + 8);
   offset += 16;
-  auto encoding = decode_encoding(payload, offset, limits, key.value());
+  auto encoding =
+      decode_encoding(payload, offset, limits, key.value(), auth);
   if (!encoding || offset != payload.size()) {
     return Result<DecodedUpdate>::failure(LocatorErrc::corrupt_journal);
   }
@@ -366,12 +301,52 @@ Result<DecodedUpdate> decode_update(std::span<const Byte> payload,
       {key.value(), expected, next, std::move(encoding).value()});
 }
 
+Result<DecodedErase> decode_erase(std::span<const Byte> payload) {
+  std::size_t offset = 0;
+  auto key = decode_key(payload, offset);
+  if (!key || payload.size() - offset != 40) {
+    return Result<DecodedErase>::failure(LocatorErrc::corrupt_journal);
+  }
+  DecodedErase out{};
+  out.key = key.value();
+  std::copy_n(payload.begin() + static_cast<std::ptrdiff_t>(offset),
+              out.proof_digest.size(), out.proof_digest.begin());
+  offset += out.proof_digest.size();
+  out.erased_epoch = get_u64(payload, offset);
+  if (all_zero(out.proof_digest) || out.erased_epoch == 0) {
+    return Result<DecodedErase>::failure(LocatorErrc::corrupt_journal);
+  }
+  return Result<DecodedErase>::success(out);
+}
+
+LocatorError from_wal(const wal::WalError& err, bool is_checkpoint = false) {
+  using W = wal::WalErrc;
+  switch (err.code) {
+    case W::none: return {};
+    case W::invalid_argument: return {LocatorErrc::invalid_config, err.sys_errno, 0};
+    case W::lock_busy: return {LocatorErrc::busy, err.sys_errno, 0};
+    case W::corrupt_checkpoint: return {LocatorErrc::corrupt_checkpoint, err.sys_errno, 0};
+    case W::corrupt_wal:
+    case W::corrupt_superblock:
+    case W::unexpected_eof:
+      return {is_checkpoint ? LocatorErrc::corrupt_checkpoint
+                            : LocatorErrc::corrupt_journal,
+              err.sys_errno, 0};
+    case W::record_too_large: return {LocatorErrc::resource_limit, err.sys_errno, 0};
+    default: return {LocatorErrc::io_error, err.sys_errno, 0};
+  }
+}
+
 bool valid_limits(const JournalLimits& limits) noexcept {
   return limits.maximum_objects != 0 &&
          limits.maximum_shards_per_encoding != 0 &&
          limits.maximum_transaction_bytes >=
-             kWalFixedPayloadSize + kEncodingHeaderSize + kPhysicalShardSize &&
-         limits.maximum_checkpoint_bytes >= kHeaderSize;
+             kWalFixedPayloadSize + kEncodingHeaderSize + kPhysicalShardSize +
+                 format::kReceiptV2FrameSize &&
+         limits.maximum_checkpoint_bytes >= wal::kCheckpointHeaderBytes &&
+         limits.maximum_wal_replay_records != 0 &&
+         limits.maximum_wal_replay_bytes != 0 &&
+         limits.maximum_erased_tombstones != 0;
 }
 
 }  // namespace
@@ -382,7 +357,8 @@ SealedEncoding::SealedEncoding(ObjectKey object, Uuid cluster_uuid,
                                std::uint64_t generation,
                                std::uint32_t data_shards,
                                std::uint32_t parity_shards,
-                               std::vector<PhysicalShard> shards)
+                               std::vector<PhysicalShard> shards,
+                               std::vector<DurableReceiptV2> receipts)
     : object_(object),
       cluster_uuid_(cluster_uuid),
       layout_epoch_(layout_epoch),
@@ -390,10 +366,17 @@ SealedEncoding::SealedEncoding(ObjectKey object, Uuid cluster_uuid,
       generation_(generation),
       data_shards_(data_shards),
       parity_shards_(parity_shards),
-      shards_(std::move(shards)) {}
+      shards_(std::move(shards)),
+      receipts_(std::move(receipts)) {}
 
 Result<SealedEncoding> SealedEncoding::seal(
     const EncodingCandidate& candidate) {
+  return seal(candidate, nullptr);
+}
+
+Result<SealedEncoding> SealedEncoding::seal(
+    const EncodingCandidate& candidate,
+    const platform::ports::CapabilityAuthPort* auth) {
   if (all_zero(candidate.object.content_id) ||
       candidate.object.object_generation == 0 ||
       all_zero(candidate.cluster_uuid) || candidate.layout_epoch == 0 ||
@@ -412,16 +395,24 @@ Result<SealedEncoding> SealedEncoding::seal(
 
   std::unordered_set<Uuid, ArrayHash<16>> nodes;
   std::unordered_set<Uuid, ArrayHash<16>> devices;
-  std::vector<PhysicalShard> shards;
-  shards.reserve(candidate.shards.size());
+  std::vector<std::pair<PhysicalShard, DurableReceiptV2>> paired;
+  paired.reserve(candidate.shards.size());
   for (const auto& seal : candidate.shards) {
     auto shard = seal.location;
-    if (seal.receipt.seal_sequence == 0) {
+    if (seal.receipt.seal_sequence == 0 &&
+        (!seal.receipt_v2.has_value() || seal.receipt_v2->seal_sequence == 0)) {
       return Result<SealedEncoding>::failure(
           LocatorErrc::unsealed_encoding);
     }
-    const auto canonical_receipt = format::encode_receipt(seal.receipt);
-    if (!canonical_receipt) {
+    if (!seal.receipt_v2.has_value()) {
+      return Result<SealedEncoding>::failure(LocatorErrc::invalid_receipt);
+    }
+    const auto& r2 = *seal.receipt_v2;
+    if (r2.seal_sequence == 0) {
+      return Result<SealedEncoding>::failure(LocatorErrc::unsealed_encoding);
+    }
+    const auto canonical_r2 = format::encode_receipt_v2(r2);
+    if (!canonical_r2) {
       return Result<SealedEncoding>::failure(LocatorErrc::invalid_receipt);
     }
     if (all_zero(shard.storage_node) || all_zero(shard.device) ||
@@ -434,40 +425,55 @@ Result<SealedEncoding> SealedEncoding::seal(
         !devices.insert(shard.device).second) {
       return Result<SealedEncoding>::failure(LocatorErrc::invalid_argument);
     }
-    const auto& receipt = seal.receipt;
-    if (receipt.cluster_uuid != candidate.cluster_uuid ||
-        receipt.object_id != candidate.object.content_id ||
-        receipt.data_generation != candidate.object.object_generation ||
-        receipt.extent_index != candidate.extent_index ||
-        receipt.layout_epoch != candidate.layout_epoch ||
-        receipt.storage_node_uuid != shard.storage_node ||
-        receipt.device_uuid != shard.device ||
-        receipt.shard_index != shard.shard_index ||
-        receipt.k != candidate.data_shards ||
-        receipt.m != candidate.parity_shards ||
-        receipt.payload_length != shard.byte_length ||
-        receipt.payload_blake3 != shard.payload_digest ||
+    if (r2.cluster_uuid != candidate.cluster_uuid ||
+        r2.object_id != candidate.object.content_id ||
+        r2.data_generation != candidate.object.object_generation ||
+        candidate.extent_index != candidate.object.extent_index ||
+        r2.extent_index != candidate.extent_index ||
+        r2.layout_epoch != candidate.layout_epoch ||
+        r2.storage_node_uuid != shard.storage_node ||
+        r2.device_uuid != shard.device ||
+        r2.shard_index != shard.shard_index ||
+        r2.k != candidate.data_shards ||
+        r2.m != candidate.parity_shards ||
+        r2.payload_length != shard.byte_length ||
+        r2.payload_blake3 != shard.payload_digest ||
         (shard.seal_sequence != 0 &&
-         shard.seal_sequence != receipt.seal_sequence)) {
+         shard.seal_sequence != r2.seal_sequence) ||
+        (seal.receipt.seal_sequence != 0 &&
+         seal.receipt.seal_sequence != r2.seal_sequence)) {
       return Result<SealedEncoding>::failure(LocatorErrc::receipt_mismatch);
     }
-    shard.seal_sequence = receipt.seal_sequence;
-    shards.push_back(shard);
+    if (auth != nullptr) {
+      const auto auth_st = auth->verify_receipt_v2(r2);
+      if (!auth_st) {
+        return Result<SealedEncoding>::failure(LocatorErrc::invalid_receipt);
+      }
+    }
+    shard.seal_sequence = r2.seal_sequence;
+    paired.emplace_back(shard, r2);
   }
-  std::sort(shards.begin(), shards.end(),
-            [](const PhysicalShard& left, const PhysicalShard& right) {
-              return left.shard_index < right.shard_index;
+  std::sort(paired.begin(), paired.end(),
+            [](const auto& left, const auto& right) {
+              return left.first.shard_index < right.first.shard_index;
             });
-  for (std::size_t index = 0; index != shards.size(); ++index) {
-    if (shards[index].shard_index != index) {
+  std::vector<PhysicalShard> shards;
+  std::vector<DurableReceiptV2> receipts;
+  shards.reserve(paired.size());
+  receipts.reserve(paired.size());
+  for (std::size_t index = 0; index != paired.size(); ++index) {
+    if (paired[index].first.shard_index != index) {
       return Result<SealedEncoding>::failure(LocatorErrc::invalid_argument);
     }
+    shards.push_back(paired[index].first);
+    receipts.push_back(paired[index].second);
   }
   return Result<SealedEncoding>::success(
       SealedEncoding(candidate.object, candidate.cluster_uuid,
                      candidate.layout_epoch, candidate.extent_index,
                      candidate.encoding_generation, candidate.data_shards,
-                     candidate.parity_shards, std::move(shards)));
+                     candidate.parity_shards, std::move(shards),
+                     std::move(receipts)));
 }
 
 PinnedLocator::PinnedLocator(
@@ -478,6 +484,74 @@ LocatorEpoch PinnedLocator::epoch() const noexcept { return version_->epoch; }
 const SealedEncoding& PinnedLocator::encoding() const noexcept {
   return version_->encoding;
 }
+
+namespace {
+class FastSharedMutex {
+ public:
+  void lock_shared() {
+    const std::size_t idx = my_slot();
+    for (;;) {
+      if (!writer_active_.load(std::memory_order_seq_cst)) {
+        slots_[idx].count.fetch_add(1, std::memory_order_seq_cst);
+        if (!writer_active_.load(std::memory_order_seq_cst)) {
+          return;
+        }
+        slots_[idx].count.fetch_sub(1, std::memory_order_seq_cst);
+        {
+          std::lock_guard lk(mu_);
+          cv_.notify_all();
+        }
+      }
+      std::unique_lock lk(mu_);
+      cv_.wait(lk, [&]() {
+        return !writer_active_.load(std::memory_order_seq_cst);
+      });
+    }
+  }
+  void unlock_shared() {
+    const std::size_t idx = my_slot();
+    if (slots_[idx].count.fetch_sub(1, std::memory_order_seq_cst) == 1 &&
+        writer_active_.load(std::memory_order_seq_cst)) {
+      std::lock_guard lk(mu_);
+      cv_.notify_all();
+    }
+  }
+  void lock() {
+    std::unique_lock lk(mu_);
+    cv_.wait(lk, [&]() {
+      return !writer_active_.load(std::memory_order_seq_cst);
+    });
+    writer_active_.store(true, std::memory_order_seq_cst);
+    cv_.wait(lk, [&]() {
+      for (const auto& s : slots_) {
+        if (s.count.load(std::memory_order_seq_cst) != 0) return false;
+      }
+      return true;
+    });
+    lk.release();
+  }
+  void unlock() {
+    std::unique_lock lk(mu_, std::adopt_lock);
+    writer_active_.store(false, std::memory_order_seq_cst);
+    cv_.notify_all();
+  }
+
+ private:
+  struct alignas(64) Slot {
+    std::atomic<std::int64_t> count{0};
+  };
+  static std::size_t my_slot() noexcept {
+    static std::atomic<std::size_t> next{0};
+    thread_local const std::size_t idx =
+        next.fetch_add(1, std::memory_order_relaxed) % 16;
+    return idx;
+  }
+  std::array<Slot, 16> slots_{};
+  std::atomic<bool> writer_active_{false};
+  std::mutex mu_;
+  std::condition_variable cv_;
+};
+}  // namespace
 
 struct PgLocatorJournal::Impl {
   struct Retired {
@@ -491,27 +565,58 @@ struct PgLocatorJournal::Impl {
   std::uint32_t pg_id{};
   std::uint32_t pg_count{};
   JournalLimits limits;
-  FileDescriptor directory_descriptor;
-  FileDescriptor wal;
-  mutable std::mutex mutex;
+  const platform::ports::CapabilityAuthPort* auth{nullptr};
+  std::unique_ptr<wal::WalLog> wal_log;
+  std::unique_ptr<wal::CheckpointStore> ckpt_store;
+  mutable std::mutex write_mu_;
+  mutable FastSharedMutex state_mu_;
   std::unordered_map<ObjectKey, std::shared_ptr<const LocatorVersion>, KeyHash>
       current;
+  std::unordered_map<std::uint64_t, std::unordered_set<ObjectKey, KeyHash>>
+      segment_to_keys;
+  std::unordered_map<ObjectKey, std::pair<LocatorEpoch, ProofDigest>, KeyHash>
+      erased;
   std::vector<Retired> retired;
   std::uint64_t sequence{};
+  std::atomic<std::size_t> cached_size{0};
+  std::atomic<std::uint64_t> cached_sequence{0};
   OpenInfo info;
-  bool wal_healthy{true};
 
   Impl(std::filesystem::path path, std::uint32_t id, std::uint32_t count,
-       JournalLimits journal_limits, FileDescriptor directory_fd,
-       FileDescriptor wal_fd)
+       JournalLimits journal_limits,
+       const platform::ports::CapabilityAuthPort* cap_auth)
       : directory(std::move(path)),
         pg_id(id),
         pg_count(count),
         limits(journal_limits),
-        directory_descriptor(std::move(directory_fd)),
-        wal(std::move(wal_fd)) {}
+        auth(cap_auth) {}
 
-  [[nodiscard]] LocatorErrc validate_transition(
+  void sync_atomics() noexcept {
+    cached_size.store(current.size(), std::memory_order_release);
+    cached_sequence.store(sequence, std::memory_order_release);
+  }
+
+  void add_segment_bindings(const ObjectKey& key,
+                            const SealedEncoding& encoding) {
+    for (const auto& shard : encoding.shards()) {
+      segment_to_keys[shard.segment_id].insert(key);
+    }
+  }
+
+  void remove_segment_bindings(const ObjectKey& key,
+                               const SealedEncoding& encoding) {
+    for (const auto& shard : encoding.shards()) {
+      auto seg_it = segment_to_keys.find(shard.segment_id);
+      if (seg_it != segment_to_keys.end()) {
+        seg_it->second.erase(key);
+        if (seg_it->second.empty()) {
+          segment_to_keys.erase(seg_it);
+        }
+      }
+    }
+  }
+
+  [[nodiscard]] LocatorErrc validate_transition_locked(
       const ObjectKey& key, LocatorEpoch expected, LocatorEpoch next,
       const SealedEncoding& replacement) const noexcept {
     if (all_zero(key.content_id) || key.object_generation == 0) {
@@ -521,6 +626,9 @@ struct PgLocatorJournal::Impl {
       return LocatorErrc::wrong_pg;
     }
     if (replacement.object() != key) return LocatorErrc::receipt_mismatch;
+    if (erased.contains(key)) {
+      return LocatorErrc::erased;
+    }
     const auto found = current.find(key);
     if (found == current.end()) {
       if (expected != 0) return LocatorErrc::stale_epoch;
@@ -549,57 +657,60 @@ struct PgLocatorJournal::Impl {
     return LocatorErrc::none;
   }
 
-  void apply_transition(const ObjectKey& key, LocatorEpoch next,
-                        const SealedEncoding& replacement,
-                        bool retain_old) {
+  void apply_transition_locked(const ObjectKey& key, LocatorEpoch next,
+                               const SealedEncoding& replacement,
+                               bool retain_old) {
     auto version = std::make_shared<const LocatorVersion>(
         LocatorVersion{key, next, replacement});
     auto found = current.find(key);
     if (found == current.end()) {
       current.emplace(key, std::move(version));
+      add_segment_bindings(key, replacement);
+      sync_atomics();
       return;
     }
+    remove_segment_bindings(key, found->second->encoding);
     if (retain_old) {
       retired.push_back(
           {found->second, key, found->second->epoch, found->second->encoding});
     }
     found->second = std::move(version);
+    add_segment_bindings(key, replacement);
+    sync_atomics();
   }
 
-  [[nodiscard]] Status append_update(const ObjectKey& key,
-                                     LocatorEpoch expected,
-                                     LocatorEpoch next,
-                                     const SealedEncoding& replacement) {
-    if (!wal_healthy) return {{LocatorErrc::io_error, EIO, 0}};
+  void apply_erase_locked(const ObjectKey& key, LocatorEpoch erased_epoch,
+                          const ProofDigest& proof_digest, bool retain_old) {
+    auto found = current.find(key);
+    if (found != current.end()) {
+      remove_segment_bindings(key, found->second->encoding);
+      if (retain_old) {
+        retired.push_back({found->second, key, found->second->epoch,
+                           found->second->encoding});
+      }
+      current.erase(found);
+    }
+    erased.emplace(key, std::pair{erased_epoch, proof_digest});
+    sync_atomics();
+  }
+
+  [[nodiscard]] Status append_wal_frame(std::uint32_t record_type,
+                                        std::span<const Byte> payload) {
+    if (!wal_log || !wal_log->is_healthy()) {
+      return {{LocatorErrc::io_error, EIO, 0}};
+    }
     if (sequence == std::numeric_limits<std::uint64_t>::max()) {
       return {{LocatorErrc::epoch_exhausted, 0, 0}};
     }
-    std::vector<Byte> payload;
-    payload.reserve(kWalFixedPayloadSize + kEncodingHeaderSize +
-                    replacement.shards().size() * kPhysicalShardSize);
-    append_key(payload, key);
-    append_u64(payload, expected);
-    append_u64(payload, next);
-    append_encoding(payload, replacement);
     if (payload.size() > limits.maximum_transaction_bytes) {
       return {{LocatorErrc::resource_limit, 0, 0}};
     }
-    const auto header = make_header(kWalMagic, sequence + 1, pg_id, pg_count,
-                                    1, payload);
-    struct stat metadata {};
-    if (::fstat(wal.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
-        metadata.st_size < 0) {
-      return {{LocatorErrc::io_error, errno, 0}};
+    auto res = wal_log->append(record_type, std::as_bytes(payload));
+    if (!res) {
+      return {from_wal(res.error())};
     }
-    const auto offset = static_cast<std::uint64_t>(metadata.st_size);
-    if (!write_exact(wal.get(), header, offset) ||
-        !write_exact(wal.get(), payload, offset + header.size()) ||
-        ::fdatasync(wal.get()) != 0) {
-      const int error = errno == 0 ? EIO : errno;
-      wal_healthy = false;
-      return {{LocatorErrc::io_error, error, offset}};
-    }
-    ++sequence;
+    sequence = res.value().lsn;
+    cached_sequence.store(sequence, std::memory_order_release);
     return {};
   }
 };
@@ -607,161 +718,80 @@ struct PgLocatorJournal::Impl {
 namespace {
 
 template <class Implementation>
-LocatorError load_checkpoint(Implementation& implementation) {
-  const auto path = implementation.directory / "locator.checkpoint";
-  const int raw = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-  if (raw < 0) {
-    return errno == ENOENT
-               ? LocatorError{}
-               : LocatorError{LocatorErrc::io_error, errno, 0};
+LocatorError load_checkpoint_data(Implementation& impl) {
+  auto img_res = impl.ckpt_store->load();
+  if (!img_res) {
+    return from_wal(img_res.error(), /*is_checkpoint=*/true);
   }
-  FileDescriptor descriptor(raw);
-  struct stat metadata {};
-  if (::fstat(raw, &metadata) != 0) {
-    return {LocatorErrc::io_error, errno, 0};
+  if (!img_res.value().has_value()) {
+    return {};
   }
-  if (!S_ISREG(metadata.st_mode) ||
-      metadata.st_size < static_cast<off_t>(kHeaderSize)) {
+  const auto& img = *img_res.value();
+  const auto payload = std::span<const Byte>(
+      reinterpret_cast<const Byte*>(img.payload.data()), img.payload.size());
+  if (payload.size() < 28) {
     return {LocatorErrc::corrupt_checkpoint, 0, 0};
   }
-  std::array<Byte, kHeaderSize> header{};
-  if (!read_exact(raw, header, 0)) {
-    return {LocatorErrc::io_error, errno, 0};
-  }
-  auto header_error = validate_header(header, kCheckpointMagic,
-                                      implementation.pg_id,
-                                      implementation.pg_count);
-  if (header_error != LocatorErrc::none) {
-    return {header_error == LocatorErrc::corrupt_journal
-                ? LocatorErrc::corrupt_checkpoint
-                : header_error,
+  const auto ver = get_u32(payload, 0);
+  if (ver != kCheckpointPayloadVersion) {
+    return {ver > kCheckpointPayloadVersion ? LocatorErrc::unsupported_version
+                                            : LocatorErrc::corrupt_checkpoint,
             0, 0};
   }
-  const auto count = get_u64(header, 24);
-  const auto payload_size = get_u64(header, 32);
-  if (count > implementation.limits.maximum_objects ||
-      payload_size > implementation.limits.maximum_checkpoint_bytes -
-                         kHeaderSize ||
-      payload_size != static_cast<std::uint64_t>(metadata.st_size) -
-                          kHeaderSize ||
-      payload_size > std::numeric_limits<std::size_t>::max()) {
-    return {LocatorErrc::corrupt_checkpoint, 0, 0};
+  const auto pg_id = get_u32(payload, 4);
+  const auto pg_count = get_u32(payload, 8);
+  const auto active_count = get_u64(payload, 12);
+  const auto erased_count = get_u64(payload, 20);
+  if (pg_id != impl.pg_id || pg_count != impl.pg_count ||
+      active_count > impl.limits.maximum_objects ||
+      erased_count > impl.limits.maximum_erased_tombstones) {
+    return {LocatorErrc::corrupt_checkpoint, 0, 4};
   }
-  std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
-  if (!payload.empty() && !read_exact(raw, payload, kHeaderSize)) {
-    return {LocatorErrc::io_error, errno, kHeaderSize};
-  }
-  if (get_u32(header, 40) != crc32c(payload)) {
-    return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize};
-  }
-  std::size_t offset = 0;
-  for (std::uint64_t index = 0; index != count; ++index) {
+  std::size_t offset = 28;
+  for (std::uint64_t i = 0; i != active_count; ++i) {
     auto key = decode_key(payload, offset);
     if (!key || payload.size() - offset < 8) {
-      return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
+      return {LocatorErrc::corrupt_checkpoint, 0, offset};
     }
     const auto epoch = get_u64(payload, offset);
     offset += 8;
-    auto encoding = decode_encoding(payload, offset, implementation.limits,
-                                    key.value());
+    auto encoding = decode_encoding(payload, offset, impl.limits, key.value(),
+                                    impl.auth);
     if (!encoding || epoch == 0 ||
-        PgLocatorJournal::pg_for(key.value(), implementation.pg_count) !=
-            implementation.pg_id ||
-        implementation.current.contains(key.value())) {
-      return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
+        PgLocatorJournal::pg_for(key.value(), impl.pg_count) != impl.pg_id ||
+        impl.current.contains(key.value())) {
+      return {LocatorErrc::corrupt_checkpoint, 0, offset};
     }
-    auto version = std::make_shared<const LocatorVersion>(LocatorVersion{
-        key.value(), epoch, std::move(encoding).value()});
-    implementation.current.emplace(key.value(), std::move(version));
+    auto version = std::make_shared<const LocatorVersion>(
+        LocatorVersion{key.value(), epoch, std::move(encoding).value()});
+    impl.add_segment_bindings(key.value(), version->encoding);
+    impl.current.emplace(key.value(), std::move(version));
+  }
+  for (std::uint64_t i = 0; i != erased_count; ++i) {
+    auto key = decode_key(payload, offset);
+    if (!key || payload.size() - offset < 40) {
+      return {LocatorErrc::corrupt_checkpoint, 0, offset};
+    }
+    const auto epoch = get_u64(payload, offset);
+    offset += 8;
+    ProofDigest digest{};
+    std::copy_n(payload.begin() + static_cast<std::ptrdiff_t>(offset),
+                digest.size(), digest.begin());
+    offset += digest.size();
+    if (epoch == 0 || all_zero(digest) ||
+        PgLocatorJournal::pg_for(key.value(), impl.pg_count) != impl.pg_id ||
+        impl.current.contains(key.value()) ||
+        impl.erased.contains(key.value())) {
+      return {LocatorErrc::corrupt_checkpoint, 0, offset};
+    }
+    impl.erased.emplace(key.value(), std::pair{epoch, digest});
   }
   if (offset != payload.size()) {
-    return {LocatorErrc::corrupt_checkpoint, 0, kHeaderSize + offset};
+    return {LocatorErrc::corrupt_checkpoint, 0, offset};
   }
-  implementation.sequence = get_u64(header, 8);
-  implementation.info.checkpoint_loaded = true;
-  return {};
-}
-
-template <class Implementation>
-LocatorError replay_wal(Implementation& implementation) {
-  struct stat metadata {};
-  if (::fstat(implementation.wal.get(), &metadata) != 0) {
-    return {LocatorErrc::io_error, errno, 0};
-  }
-  if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0) {
-    return {LocatorErrc::io_error, 0, 0};
-  }
-  const auto file_size = static_cast<std::uint64_t>(metadata.st_size);
-  std::uint64_t offset = 0;
-  std::uint64_t previous_file_sequence = 0;
-  bool have_previous = false;
-  while (offset != file_size) {
-    if (file_size - offset < kHeaderSize) {
-      implementation.info.torn_journal_tail_discarded = true;
-      break;
-    }
-    std::array<Byte, kHeaderSize> header{};
-    if (!read_exact(implementation.wal.get(), header, offset)) {
-      return {LocatorErrc::io_error, errno, offset};
-    }
-    const auto header_error = validate_header(
-        header, kWalMagic, implementation.pg_id, implementation.pg_count);
-    if (header_error != LocatorErrc::none) {
-      return {header_error, 0, offset};
-    }
-    const auto record_sequence = get_u64(header, 8);
-    const auto record_count = get_u64(header, 24);
-    const auto payload_size = get_u64(header, 32);
-    if (record_sequence == 0 || record_count != 1 ||
-        payload_size > implementation.limits.maximum_transaction_bytes) {
-      return {LocatorErrc::corrupt_journal, 0, offset};
-    }
-    if (payload_size > file_size - offset - kHeaderSize) {
-      implementation.info.torn_journal_tail_discarded = true;
-      break;
-    }
-    if ((have_previous && record_sequence != previous_file_sequence + 1) ||
-        (!have_previous && record_sequence > implementation.sequence + 1)) {
-      return {LocatorErrc::corrupt_journal, 0, offset};
-    }
-    std::vector<Byte> payload(static_cast<std::size_t>(payload_size));
-    if (!payload.empty() &&
-        !read_exact(implementation.wal.get(), payload, offset + kHeaderSize)) {
-      return {LocatorErrc::io_error, errno, offset + kHeaderSize};
-    }
-    if (get_u32(header, 40) != crc32c(payload)) {
-      return {LocatorErrc::corrupt_journal, 0, offset + kHeaderSize};
-    }
-    auto update = decode_update(payload, implementation.limits);
-    if (!update) {
-      return {LocatorErrc::corrupt_journal, 0, offset + kHeaderSize};
-    }
-    if (record_sequence > implementation.sequence) {
-      if (record_sequence != implementation.sequence + 1) {
-        return {LocatorErrc::corrupt_journal, 0, offset};
-      }
-      const auto transition = implementation.validate_transition(
-          update.value().key, update.value().expected_epoch,
-          update.value().new_epoch, update.value().encoding);
-      if (transition != LocatorErrc::none) {
-        return {LocatorErrc::corrupt_journal, 0, offset};
-      }
-      implementation.apply_transition(update.value().key,
-                                      update.value().new_epoch,
-                                      update.value().encoding, false);
-      implementation.sequence = record_sequence;
-      ++implementation.info.journal_records_replayed;
-    }
-    previous_file_sequence = record_sequence;
-    have_previous = true;
-    offset += kHeaderSize + payload_size;
-  }
-  if (offset != file_size) {
-    if (::ftruncate(implementation.wal.get(), static_cast<off_t>(offset)) != 0 ||
-        ::fdatasync(implementation.wal.get()) != 0) {
-      return {LocatorErrc::io_error, errno, offset};
-    }
-  }
+  impl.sequence = img.lsn;
+  impl.sync_atomics();
+  impl.info.checkpoint_loaded = true;
   return {};
 }
 
@@ -778,7 +808,8 @@ PgLocatorJournal::PgLocatorJournal(
 
 Result<PgLocatorJournal> PgLocatorJournal::open(
     const std::filesystem::path& state_directory, std::uint32_t pg_id,
-    std::uint32_t pg_count, JournalLimits limits) {
+    std::uint32_t pg_count, JournalLimits limits,
+    const platform::ports::CapabilityAuthPort* auth) {
   if (state_directory.empty() || pg_count == 0 || pg_id >= pg_count ||
       !valid_limits(limits)) {
     return Result<PgLocatorJournal>::failure(LocatorErrc::invalid_config);
@@ -789,45 +820,134 @@ Result<PgLocatorJournal> PgLocatorJournal::open(
     return Result<PgLocatorJournal>::failure(
         LocatorErrc::io_error, filesystem_error.value());
   }
-  const int raw_directory = ::open(state_directory.c_str(),
-                                   O_RDONLY | O_CLOEXEC | O_DIRECTORY |
-                                       O_NOFOLLOW);
-  if (raw_directory < 0) {
-    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
-  }
-  FileDescriptor directory_descriptor(raw_directory);
-  const auto wal_path = state_directory / "locator.wal";
-  const int raw_wal = ::open(wal_path.c_str(),
-                             O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-  if (raw_wal < 0) {
-    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
-  }
-  FileDescriptor wal(raw_wal);
-  if (::flock(raw_wal, LOCK_EX | LOCK_NB) != 0) {
-    return Result<PgLocatorJournal>::failure(
-        errno == EWOULDBLOCK ? LocatorErrc::busy : LocatorErrc::io_error,
-        errno);
-  }
-  struct stat wal_metadata {};
-  if (::fstat(raw_wal, &wal_metadata) != 0 ||
-      !S_ISREG(wal_metadata.st_mode)) {
-    return Result<PgLocatorJournal>::failure(LocatorErrc::io_error, errno);
-  }
+  const auto abs_dir = std::filesystem::absolute(state_directory);
+  auto implementation =
+      std::make_unique<Impl>(abs_dir, pg_id, pg_count, limits, auth);
 
-  auto implementation = std::make_unique<Impl>(
-      std::filesystem::absolute(state_directory), pg_id, pg_count, limits,
-      std::move(directory_descriptor), std::move(wal));
-  const auto checkpoint_error = load_checkpoint(*implementation);
+  const auto sync_mode = limits.full_sync_barrier ? wal::SyncMode::full_barrier
+                                                  : wal::SyncMode::standard;
+  wal::CheckpointOptions ckpt_opts;
+  ckpt_opts.checkpoint_filename = "locator.checkpoint";
+  ckpt_opts.acquire_lock = false;
+  ckpt_opts.sweep_orphans_on_open = false;
+  ckpt_opts.sync_mode = sync_mode;
+  ckpt_opts.max_checkpoint_bytes = limits.maximum_checkpoint_bytes;
+  auto ckpt_res = wal::CheckpointStore::open(abs_dir, ckpt_opts);
+  if (!ckpt_res) {
+    const auto err = from_wal(ckpt_res.error(), true);
+    return Result<PgLocatorJournal>::failure(err.code, err.system_error,
+                                           err.offset);
+  }
+  implementation->ckpt_store = std::move(ckpt_res.value());
+
+  const auto checkpoint_error = load_checkpoint_data(*implementation);
   if (checkpoint_error.code != LocatorErrc::none) {
     return Result<PgLocatorJournal>::failure(
         checkpoint_error.code, checkpoint_error.system_error,
         checkpoint_error.offset);
   }
-  const auto wal_error = replay_wal(*implementation);
-  if (wal_error.code != LocatorErrc::none) {
+
+  const std::uint64_t checkpoint_lsn = implementation->sequence;
+  std::uint64_t expected_next_lsn = checkpoint_lsn + 1;
+  std::size_t replayed_bytes = 0;
+
+  wal::WalOptions wal_opts;
+  wal_opts.wal_filename = "locator.wal";
+  wal_opts.lock_filename = "locator.wal.lock";
+  wal_opts.lock_mode = wal::LockMode::exclusive_nonblocking;
+  wal_opts.sync_mode = sync_mode;
+  wal_opts.recovery_policy = wal::RecoveryPolicy::strict_structural_tail;
+  wal_opts.sweep_orphans_on_open = true;
+  wal_opts.max_record_bytes = static_cast<std::uint32_t>(std::min<std::size_t>(
+      limits.maximum_transaction_bytes,
+      std::numeric_limits<std::uint32_t>::max()));
+
+  auto wal_res = wal::WalLog::open(
+      abs_dir, wal_opts,
+      [&](const wal::WalRecordView& view) -> wal::Status {
+        if (view.lsn <= checkpoint_lsn) {
+          return wal::Status::success();
+        }
+        if (view.lsn != expected_next_lsn) {
+          return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                      "unexpected locator WAL LSN");
+        }
+        if (implementation->info.journal_records_replayed >=
+                limits.maximum_wal_replay_records ||
+            view.payload.size() >
+                limits.maximum_wal_replay_bytes - replayed_bytes) {
+          return wal::Status::failure(wal::WalErrc::record_too_large, 0,
+                                      "WAL replay limit exceeded");
+        }
+        ++expected_next_lsn;
+        replayed_bytes += view.payload.size();
+
+        const auto bytes = std::span<const Byte>(
+            reinterpret_cast<const Byte*>(view.payload.data()),
+            view.payload.size());
+        if (view.record_type == kWalRecordUpdate) {
+          auto update =
+              decode_update(bytes, implementation->limits, implementation->auth);
+          if (!update) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "corrupt locator update record");
+          }
+          const auto transition = implementation->validate_transition_locked(
+              update.value().key, update.value().expected_epoch,
+              update.value().new_epoch, update.value().encoding);
+          if (transition != LocatorErrc::none) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "invalid transition in WAL replay");
+          }
+          implementation->apply_transition_locked(
+              update.value().key, update.value().new_epoch,
+              update.value().encoding, false);
+        } else if (view.record_type == kWalRecordErase) {
+          auto dec = decode_erase(bytes);
+          if (!dec) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "corrupt locator erase record");
+          }
+          if (PgLocatorJournal::pg_for(dec.value().key,
+                                       implementation->pg_count) !=
+              implementation->pg_id) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "wrong PG in WAL erase");
+          }
+          auto cur_it = implementation->current.find(dec.value().key);
+          if (cur_it == implementation->current.end() ||
+              cur_it->second->epoch + 1 != dec.value().erased_epoch) {
+            return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                        "stale erase epoch in WAL replay");
+          }
+          if (implementation->erased.size() >=
+              implementation->limits.maximum_erased_tombstones) {
+            return wal::Status::failure(wal::WalErrc::record_too_large, 0,
+                                        "erased tombstones limit");
+          }
+          implementation->apply_erase_locked(dec.value().key,
+                                             dec.value().erased_epoch,
+                                             dec.value().proof_digest, false);
+        } else {
+          return wal::Status::failure(wal::WalErrc::corrupt_wal, 0,
+                                      "unknown locator WAL record type");
+        }
+        implementation->sequence = view.lsn;
+        implementation->sync_atomics();
+        ++implementation->info.journal_records_replayed;
+        return wal::Status::success();
+      });
+
+  if (!wal_res) {
+    const auto wal_error = from_wal(wal_res.error());
     return Result<PgLocatorJournal>::failure(
         wal_error.code, wal_error.system_error, wal_error.offset);
   }
+  implementation->wal_log = std::move(wal_res.value());
+  const auto rec_info = implementation->wal_log->recovery_info();
+  implementation->info.torn_journal_tail_discarded =
+      rec_info.torn_tail_truncated;
+  implementation->info.orphans_swept = rec_info.orphans_swept;
   return Result<PgLocatorJournal>::success(
       PgLocatorJournal(std::move(implementation)));
 }
@@ -844,30 +964,51 @@ Result<LocatorEpoch> PgLocatorJournal::compare_exchange(
   if (!impl_) {
     return Result<LocatorEpoch>::failure(LocatorErrc::invalid_config);
   }
-  std::lock_guard lock(impl_->mutex);
+  if (impl_->auth != nullptr) {
+    for (const auto& r2 : replacement.receipts()) {
+      if (!impl_->auth->verify_receipt_v2(r2)) {
+        return Result<LocatorEpoch>::failure(LocatorErrc::invalid_receipt);
+      }
+    }
+  }
+  std::lock_guard wlock(impl_->write_mu_);
   const auto next = expected_epoch == std::numeric_limits<LocatorEpoch>::max()
                         ? expected_epoch
                         : expected_epoch + 1;
-  const auto validation =
-      impl_->validate_transition(key, expected_epoch, next, replacement);
-  if (validation != LocatorErrc::none) {
-    return Result<LocatorEpoch>::failure(validation);
+  {
+    std::shared_lock<FastSharedMutex> slock(impl_->state_mu_);
+    const auto validation = impl_->validate_transition_locked(
+        key, expected_epoch, next, replacement);
+    if (validation != LocatorErrc::none) {
+      return Result<LocatorEpoch>::failure(validation);
+    }
   }
-  const auto appended =
-      impl_->append_update(key, expected_epoch, next, replacement);
+  std::vector<Byte> payload;
+  payload.reserve(kWalFixedPayloadSize + kEncodingHeaderSize +
+                  replacement.shards().size() *
+                      (kPhysicalShardSize + format::kReceiptV2FrameSize));
+  append_key(payload, key);
+  append_u64(payload, expected_epoch);
+  append_u64(payload, next);
+  if (!append_encoding(payload, replacement)) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::invalid_receipt);
+  }
+  const auto appended = impl_->append_wal_frame(kWalRecordUpdate, payload);
   if (!appended) {
     return Result<LocatorEpoch>::failure(
         appended.error.code, appended.error.system_error,
         appended.error.offset);
   }
-  impl_->apply_transition(key, next, replacement, true);
+  std::unique_lock<FastSharedMutex> slock(impl_->state_mu_);
+  impl_->apply_transition_locked(key, next, replacement, true);
   return Result<LocatorEpoch>::success(next);
 }
 
 Result<LocatorEpoch> PgLocatorJournal::relocate(
     const ObjectKey& key, LocatorEpoch expected_epoch,
     const EncodingCandidate& replacement) {
-  auto sealed = SealedEncoding::seal(replacement);
+  auto sealed = SealedEncoding::seal(replacement,
+                                     impl_ ? impl_->auth : nullptr);
   if (!sealed) {
     return Result<LocatorEpoch>::failure(
         sealed.error().code, sealed.error().system_error,
@@ -876,14 +1017,129 @@ Result<LocatorEpoch> PgLocatorJournal::relocate(
   return compare_exchange(key, expected_epoch, sealed.value());
 }
 
+Result<LocatorEpoch> PgLocatorJournal::erase(
+    const ObjectKey& key, const ProofDigest& proof_digest,
+    const EraseAuthorization& authorization) {
+  if (!impl_) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::invalid_config);
+  }
+  if (all_zero(key.content_id) || key.object_generation == 0 ||
+      all_zero(proof_digest)) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::invalid_argument);
+  }
+  if (pg_for(key, impl_->pg_count) != impl_->pg_id) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::wrong_pg);
+  }
+  const auto& proof = authorization.gc_proof;
+  if (proof.cluster_epoch == 0 || proof.frozen_seq == 0 ||
+      proof.target_content_id != key.content_id ||
+      proof.target_generation != key.object_generation) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+  }
+  for (const auto& fence : proof.ref_fences) {
+    if (fence.checked_at_sequence < proof.frozen_seq ||
+        fence.references != 0) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+  }
+  if (format::compute_gc_proof_v2_digest(proof) != proof.blake3_proof ||
+      proof.blake3_proof != proof_digest) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+  }
+  const auto& qc = proof.quorum_cert;
+  if (qc.purpose_tag != format::QuorumPurposeTag::gc_erase_v20) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+  }
+  const auto expected_target = format::compute_gc_proof_v2_target_digest(
+      qc.cluster_uuid, qc.old_config_digest, qc.committed_index,
+      proof.blake3_proof);
+  if (qc.target_digest != expected_target) {
+    return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+  }
+  const auto* cap_auth =
+      authorization.auth != nullptr ? authorization.auth : impl_->auth;
+  if (cap_auth != nullptr) {
+    platform::ports::QuorumCertVerifyInput verify_in{
+        qc, authorization.old_config, authorization.new_config, expected_target,
+        authorization.committed_features};
+    if (!cap_auth->verify_quorum_cert_v21(verify_in)) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+  } else {
+    const auto qc_err = format::verify_quorum_cert_v21(
+        qc, expected_target, authorization.old_config, authorization.new_config,
+        authorization.committed_features);
+    if (qc_err.code != format::FormatErrc::none) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+  }
+  if (authorization.prover != nullptr) {
+    if (!authorization.scope.has_value() ||
+        !authorization.prover->verify_read_barrier(
+            *authorization.scope, authorization.now_boottime_ns)) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+    if (authorization.quorum_proof.has_value() &&
+        !authorization.prover->verify_quorum_proof(
+            *authorization.quorum_proof, authorization.now_boottime_ns)) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+  }
+
+  std::lock_guard wlock(impl_->write_mu_);
+  LocatorEpoch next_epoch = 0;
+  {
+    std::shared_lock<FastSharedMutex> slock(impl_->state_mu_);
+    if (auto er_it = impl_->erased.find(key); er_it != impl_->erased.end()) {
+      if (er_it->second.second == proof_digest) {
+        return Result<LocatorEpoch>::success(er_it->second.first);
+      }
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+    auto cur_it = impl_->current.find(key);
+    if (cur_it == impl_->current.end()) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::not_found);
+    }
+    if (cur_it->second->encoding.cluster_uuid() != qc.cluster_uuid) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::proof_rejected);
+    }
+    if (cur_it->second->epoch == std::numeric_limits<LocatorEpoch>::max()) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::epoch_exhausted);
+    }
+    if (impl_->erased.size() >= impl_->limits.maximum_erased_tombstones) {
+      return Result<LocatorEpoch>::failure(LocatorErrc::resource_limit);
+    }
+    next_epoch = cur_it->second->epoch + 1;
+  }
+
+  std::vector<Byte> payload;
+  payload.reserve(kKeySize + proof_digest.size() + 8);
+  append_key(payload, key);
+  append_fixed(payload, proof_digest);
+  append_u64(payload, next_epoch);
+  const auto appended = impl_->append_wal_frame(kWalRecordErase, payload);
+  if (!appended) {
+    return Result<LocatorEpoch>::failure(
+        appended.error.code, appended.error.system_error,
+        appended.error.offset);
+  }
+  std::unique_lock<FastSharedMutex> slock(impl_->state_mu_);
+  impl_->apply_erase_locked(key, next_epoch, proof_digest, true);
+  return Result<LocatorEpoch>::success(next_epoch);
+}
+
+Status PgLocatorJournal::erase(const ObjectKey&, const ProofDigest&) {
+  return {{LocatorErrc::proof_rejected, 0, 0}};
+}
+
 Result<PinnedLocator> PgLocatorJournal::pin(const ObjectKey& key) const {
   if (!impl_) {
     return Result<PinnedLocator>::failure(LocatorErrc::invalid_config);
   }
-  std::lock_guard lock(impl_->mutex);
   if (pg_for(key, impl_->pg_count) != impl_->pg_id) {
     return Result<PinnedLocator>::failure(LocatorErrc::wrong_pg);
   }
+  std::shared_lock<FastSharedMutex> lock(impl_->state_mu_);
   const auto found = impl_->current.find(key);
   if (found == impl_->current.end()) {
     return Result<PinnedLocator>::failure(LocatorErrc::not_found);
@@ -894,93 +1150,126 @@ Result<PinnedLocator> PgLocatorJournal::pin(const ObjectKey& key) const {
 std::vector<RetiredLocator> PgLocatorJournal::collect_retired() {
   std::vector<RetiredLocator> result;
   if (!impl_) return result;
-  std::lock_guard lock(impl_->mutex);
-  for (auto iterator = impl_->retired.begin();
-       iterator != impl_->retired.end();) {
-    if (iterator->pin.expired()) {
-      result.push_back(
-          {iterator->key, iterator->epoch, iterator->encoding});
-      iterator = impl_->retired.erase(iterator);
+  std::unique_lock<FastSharedMutex> lock(impl_->state_mu_);
+  std::size_t idx = 0;
+  while (idx < impl_->retired.size()) {
+    if (impl_->retired[idx].pin.expired()) {
+      result.push_back({impl_->retired[idx].key, impl_->retired[idx].epoch,
+                        std::move(impl_->retired[idx].encoding)});
+      if (idx + 1 != impl_->retired.size()) {
+        impl_->retired[idx] = std::move(impl_->retired.back());
+      }
+      impl_->retired.pop_back();
     } else {
-      ++iterator;
+      ++idx;
     }
   }
   return result;
 }
 
+std::vector<ObjectKey> PgLocatorJournal::keys_for_segment(
+    std::uint64_t segment_id) const {
+  std::vector<ObjectKey> out;
+  if (!impl_ || segment_id == 0) return out;
+  std::shared_lock<FastSharedMutex> lock(impl_->state_mu_);
+  const auto it = impl_->segment_to_keys.find(segment_id);
+  if (it == impl_->segment_to_keys.end()) return out;
+  out.assign(it->second.begin(), it->second.end());
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+bool PgLocatorJournal::has_segment_bindings(
+    std::uint64_t segment_id) const noexcept {
+  if (!impl_ || segment_id == 0) return false;
+  std::shared_lock<FastSharedMutex> lock(impl_->state_mu_);
+  return impl_->segment_to_keys.contains(segment_id);
+}
+
 Status PgLocatorJournal::checkpoint() {
   if (!impl_) return {{LocatorErrc::invalid_config, 0, 0}};
-  std::lock_guard lock(impl_->mutex);
-  if (!impl_->wal_healthy) return {{LocatorErrc::io_error, EIO, 0}};
+  std::lock_guard wlock(impl_->write_mu_);
+  if (!impl_->wal_log || !impl_->wal_log->is_healthy() || !impl_->ckpt_store) {
+    return {{LocatorErrc::io_error, EIO, 0}};
+  }
 
   std::vector<std::shared_ptr<const LocatorVersion>> ordered;
-  ordered.reserve(impl_->current.size());
-  for (const auto& [key, version] : impl_->current) {
-    static_cast<void>(key);
-    ordered.push_back(version);
+  std::vector<std::pair<ObjectKey, std::pair<LocatorEpoch, ProofDigest>>>
+      erased_ordered;
+  std::uint64_t snapshot_seq = 0;
+  {
+    std::shared_lock<FastSharedMutex> slock(impl_->state_mu_);
+    ordered.reserve(impl_->current.size());
+    for (const auto& [key, version] : impl_->current) {
+      static_cast<void>(key);
+      ordered.push_back(version);
+    }
+    erased_ordered.assign(impl_->erased.begin(), impl_->erased.end());
+    snapshot_seq = impl_->sequence;
   }
   std::sort(ordered.begin(), ordered.end(),
             [](const auto& left, const auto& right) {
               return left->key < right->key;
             });
+  std::sort(erased_ordered.begin(), erased_ordered.end(),
+            [](const auto& left, const auto& right) {
+              return left.first < right.first;
+            });
+
   std::vector<Byte> payload;
+  payload.reserve(28 + ordered.size() * (kCheckpointFixedEntrySize +
+                                         kEncodingHeaderSize) +
+                  erased_ordered.size() * (kKeySize + 40));
+  append_u32(payload, kCheckpointPayloadVersion);
+  append_u32(payload, impl_->pg_id);
+  append_u32(payload, impl_->pg_count);
+  append_u64(payload, static_cast<std::uint64_t>(ordered.size()));
+  append_u64(payload, static_cast<std::uint64_t>(erased_ordered.size()));
+  const std::size_t max_ckpt_payload =
+      impl_->limits.maximum_checkpoint_bytes - wal::kCheckpointHeaderBytes;
   for (const auto& version : ordered) {
-    const auto required = kCheckpointFixedEntrySize + kEncodingHeaderSize +
-                          version->encoding.shards().size() *
-                              kPhysicalShardSize;
-    if (required > impl_->limits.maximum_checkpoint_bytes - kHeaderSize ||
-        payload.size() > impl_->limits.maximum_checkpoint_bytes - kHeaderSize -
-                             required) {
+    const auto required =
+        kCheckpointFixedEntrySize + kEncodingHeaderSize +
+        version->encoding.shards().size() *
+            (kPhysicalShardSize + format::kReceiptV2FrameSize);
+    if (required > max_ckpt_payload ||
+        payload.size() > max_ckpt_payload - required) {
       return {{LocatorErrc::resource_limit, 0, 0}};
     }
     append_key(payload, version->key);
     append_u64(payload, version->epoch);
-    append_encoding(payload, version->encoding);
+    if (!append_encoding(payload, version->encoding)) {
+      return {{LocatorErrc::corrupt_checkpoint, 0, 0}};
+    }
   }
-  const auto header = make_header(kCheckpointMagic, impl_->sequence,
-                                  impl_->pg_id, impl_->pg_count, ordered.size(),
-                                  payload);
-  const auto temporary_path = impl_->directory / "locator.checkpoint.tmp";
-  const auto checkpoint_path = impl_->directory / "locator.checkpoint";
-  if (::unlink(temporary_path.c_str()) != 0 && errno != ENOENT) {
-    return {{LocatorErrc::io_error, errno, 0}};
+  for (const auto& [ekey, einfo] : erased_ordered) {
+    if (kKeySize + 40 > max_ckpt_payload ||
+        payload.size() > max_ckpt_payload - (kKeySize + 40)) {
+      return {{LocatorErrc::resource_limit, 0, 0}};
+    }
+    append_key(payload, ekey);
+    append_u64(payload, einfo.first);
+    append_fixed(payload, einfo.second);
   }
-  const int raw = ::open(temporary_path.c_str(),
-                         O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-                         0600);
-  if (raw < 0) return {{LocatorErrc::io_error, errno, 0}};
-  FileDescriptor temporary(raw);
-  if (!write_exact(raw, header, 0) ||
-      (!payload.empty() && !write_exact(raw, payload, header.size())) ||
-      ::fchmod(raw, 0400) != 0 || ::fdatasync(raw) != 0) {
-    const int error = errno == 0 ? EIO : errno;
-    static_cast<void>(::unlink(temporary_path.c_str()));
-    return {{LocatorErrc::io_error, error, 0}};
+
+  const auto store_st = impl_->ckpt_store->store(
+      snapshot_seq, impl_->pg_id,
+      std::as_bytes(std::span<const Byte>(payload)));
+  if (!store_st) {
+    return {from_wal(store_st.error(), true)};
   }
-  if (::rename(temporary_path.c_str(), checkpoint_path.c_str()) != 0 ||
-      ::fsync(impl_->directory_descriptor.get()) != 0) {
-    const int error = errno;
-    static_cast<void>(::unlink(temporary_path.c_str()));
-    return {{LocatorErrc::io_error, error, 0}};
-  }
-  if (::ftruncate(impl_->wal.get(), 0) != 0 ||
-      ::fdatasync(impl_->wal.get()) != 0) {
-    const int error = errno;
-    impl_->wal_healthy = false;
-    return {{LocatorErrc::io_error, error, 0}};
+  const auto reset_st = impl_->wal_log->reset_for_checkpoint(snapshot_seq);
+  if (!reset_st) {
+    return {from_wal(reset_st.error())};
   }
   return {};
 }
 
 std::size_t PgLocatorJournal::size() const noexcept {
-  if (!impl_) return 0;
-  std::lock_guard lock(impl_->mutex);
-  return impl_->current.size();
+  return impl_ ? impl_->cached_size.load(std::memory_order_acquire) : 0;
 }
 std::uint64_t PgLocatorJournal::journal_sequence() const noexcept {
-  if (!impl_) return 0;
-  std::lock_guard lock(impl_->mutex);
-  return impl_->sequence;
+  return impl_ ? impl_->cached_sequence.load(std::memory_order_acquire) : 0;
 }
 std::uint32_t PgLocatorJournal::pg_id() const noexcept {
   return impl_ ? impl_->pg_id : 0;

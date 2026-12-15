@@ -1,5 +1,8 @@
 #include <harnessfs/store/segment/segment.hpp>
 
+#include <harnessfs/platform/crypto/crc32c.hpp>
+#include <harnessfs/platform/wal/posix_io.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -8,12 +11,14 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <memory>
 #include <sstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,12 +27,18 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/uio.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 
 namespace harnessfs::store::segment {
 namespace {
+
+namespace crypto = harnessfs::platform::crypto;
+namespace wal = harnessfs::platform::wal;
 
 constexpr std::array<Byte, 4> kSegmentMagic{'H', 'F', 'S', 'G'};
 constexpr std::array<Byte, 4> kRecordHeaderMagic{'H', 'F', 'S', 'R'};
@@ -39,52 +50,10 @@ constexpr std::size_t kChecksumOffset = 60;
 
 std::atomic<std::uint64_t> temporary_sequence{0};
 
-class FileDescriptor {
- public:
-  FileDescriptor() = default;
-  explicit FileDescriptor(int descriptor) : descriptor_(descriptor) {}
-  ~FileDescriptor() {
-    if (descriptor_ >= 0) {
-      ::close(descriptor_);
-    }
-  }
-  FileDescriptor(FileDescriptor&& other) noexcept
-      : descriptor_(std::exchange(other.descriptor_, -1)) {}
-  FileDescriptor& operator=(FileDescriptor&& other) noexcept {
-    if (this != &other) {
-      if (descriptor_ >= 0) {
-        ::close(descriptor_);
-      }
-      descriptor_ = std::exchange(other.descriptor_, -1);
-    }
-    return *this;
-  }
-  FileDescriptor(const FileDescriptor&) = delete;
-  FileDescriptor& operator=(const FileDescriptor&) = delete;
-
-  [[nodiscard]] int get() const noexcept { return descriptor_; }
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return descriptor_ >= 0;
-  }
-  void reset() noexcept {
-    if (descriptor_ >= 0) {
-      ::close(descriptor_);
-      descriptor_ = -1;
-    }
-  }
-
- private:
-  int descriptor_{-1};
-};
-
 struct RecordIdHash {
   std::size_t operator()(const RecordId& id) const noexcept {
-    std::size_t hash = 1469598103934665603ULL;
-    for (const Byte byte : id) {
-      hash ^= byte;
-      hash *= 1099511628211ULL;
-    }
-    return hash;
+    return std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(id.data()), id.size()));
   }
 };
 
@@ -129,49 +98,70 @@ std::uint64_t get_u64(std::span<const Byte> input, std::size_t offset) {
   return value;
 }
 
-std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (const Byte byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
-
-bool write_exact(int descriptor, std::span<const Byte> input,
+bool pwritev_all(int descriptor, std::span<const struct iovec> iov_in,
                  std::uint64_t offset) {
-  std::size_t done = 0;
-  while (done != input.size()) {
-    const auto result = ::pwrite(
-        descriptor, input.data() + done, input.size() - done,
-        static_cast<off_t>(offset + static_cast<std::uint64_t>(done)));
-    if (result < 0 && errno == EINTR) {
+  std::array<struct iovec, 4> iov_buf{};
+  if (iov_in.size() > iov_buf.size()) {
+    errno = EINVAL;
+    return false;
+  }
+  for (std::size_t i = 0; i != iov_in.size(); ++i) {
+    iov_buf[i] = iov_in[i];
+  }
+  std::size_t idx = 0;
+  std::uint64_t cur_offset = offset;
+  while (idx < iov_in.size()) {
+    if (iov_buf[idx].iov_len == 0) {
+      ++idx;
       continue;
     }
-    if (result <= 0) {
+    const int count = static_cast<int>(iov_in.size() - idx);
+    const ssize_t written = ::pwritev(descriptor, &iov_buf[idx], count,
+                                      static_cast<off_t>(cur_offset));
+    if (written < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
       return false;
     }
-    done += static_cast<std::size_t>(result);
+    if (written == 0) {
+      errno = EIO;
+      return false;
+    }
+    std::size_t rem = static_cast<std::size_t>(written);
+    cur_offset += static_cast<std::uint64_t>(rem);
+    while (idx < iov_in.size() && rem > 0) {
+      if (rem >= iov_buf[idx].iov_len) {
+        rem -= iov_buf[idx].iov_len;
+        ++idx;
+      } else {
+        iov_buf[idx].iov_base =
+            static_cast<char*>(iov_buf[idx].iov_base) + rem;
+        iov_buf[idx].iov_len -= rem;
+        rem = 0;
+      }
+    }
   }
   return true;
 }
 
-bool read_exact(int descriptor, std::span<Byte> output, std::uint64_t offset) {
-  std::size_t done = 0;
-  while (done != output.size()) {
-    const auto result = ::pread(
-        descriptor, output.data() + done, output.size() - done,
-        static_cast<off_t>(offset + static_cast<std::uint64_t>(done)));
-    if (result < 0 && errno == EINTR) {
-      continue;
-    }
-    if (result <= 0) {
-      return false;
-    }
-    done += static_cast<std::size_t>(result);
+bool read_exact_bytes(int descriptor, std::span<Byte> output,
+                      std::uint64_t offset, int& sys_errno) {
+  const auto st = wal::pread_all(descriptor, std::as_writable_bytes(output),
+                                 offset);
+  if (!st) {
+    sys_errno = st.error().sys_errno != 0 ? st.error().sys_errno : EIO;
+    return false;
+  }
+  return true;
+}
+
+bool write_exact_bytes(int descriptor, std::span<const Byte> input,
+                       std::uint64_t offset, int& sys_errno) {
+  const auto st = wal::pwrite_all(descriptor, std::as_bytes(input), offset);
+  if (!st) {
+    sys_errno = st.error().sys_errno != 0 ? st.error().sys_errno : EIO;
+    return false;
   }
   return true;
 }
@@ -223,7 +213,7 @@ std::array<Byte, kSegmentHeaderSize> encode_segment_header(
   put_u32(output, 32, static_cast<std::uint32_t>(kIndexEntrySize));
   put_u32(output, 36, static_cast<std::uint32_t>(kSegmentFooterSize));
   put_u32(output, kChecksumOffset,
-          crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
+          crypto::crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
   return output;
 }
 
@@ -241,7 +231,7 @@ std::array<Byte, kRecordHeaderSize> encode_record_delimiter(
   put_u32(output, 52, payload_crc);
   put_u32(output, 56, locator.sequence);
   put_u32(output, kChecksumOffset,
-          crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
+          crypto::crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
   return output;
 }
 
@@ -276,7 +266,7 @@ std::array<Byte, kSegmentFooterSize> encode_segment_footer(
   put_u32(output, 48, index_crc);
   put_u32(output, 52, kSealedFlag);
   put_u32(output, kChecksumOffset,
-          crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
+          crypto::crc32c(std::span<const Byte>(output).first(kChecksumOffset)));
   return output;
 }
 
@@ -290,7 +280,7 @@ SegmentError check_delimiter(std::span<const Byte> bytes,
     return {SegmentErrc::bad_magic, 0, offset};
   }
   if (get_u32(bytes, kChecksumOffset) !=
-      crc32c(bytes.first(kChecksumOffset))) {
+      crypto::crc32c(bytes.first(kChecksumOffset))) {
     return {checksum_error, 0, offset + kChecksumOffset};
   }
   if (get_u16(bytes, 4) != kFormatVersion) {
@@ -311,8 +301,9 @@ SegmentError check_delimiter(std::span<const Byte> bytes,
 SegmentError validate_record(int descriptor, const RecordLocator& locator,
                              std::uint32_t& payload_crc) {
   std::array<Byte, kRecordHeaderSize> header{};
-  if (!read_exact(descriptor, header, locator.header_offset)) {
-    return {SegmentErrc::io_error, errno, locator.header_offset};
+  int sys_err = 0;
+  if (!read_exact_bytes(descriptor, header, locator.header_offset, sys_err)) {
+    return {SegmentErrc::io_error, sys_err, locator.header_offset};
   }
   auto error = check_delimiter(header, kRecordHeaderMagic, locator,
                                locator.header_offset, payload_crc,
@@ -322,8 +313,8 @@ SegmentError validate_record(int descriptor, const RecordLocator& locator,
   }
   std::array<Byte, kRecordFooterSize> footer{};
   const auto footer_offset = locator.payload_offset + locator.payload_length;
-  if (!read_exact(descriptor, footer, footer_offset)) {
-    return {SegmentErrc::io_error, errno, footer_offset};
+  if (!read_exact_bytes(descriptor, footer, footer_offset, sys_err)) {
+    return {SegmentErrc::io_error, sys_err, footer_offset};
   }
   std::uint32_t footer_payload_crc = 0;
   error = check_delimiter(footer, kRecordFooterMagic, locator, footer_offset,
@@ -346,7 +337,7 @@ struct PublishResult {
 PublishResult publish_no_replace(int directory_descriptor,
                                  const std::string& temporary_name,
                                  const std::string& final_name) {
-#if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
   if (::syscall(SYS_renameat2, directory_descriptor, temporary_name.c_str(),
                 directory_descriptor, final_name.c_str(),
                 RENAME_NOREPLACE) == 0) {
@@ -374,8 +365,8 @@ struct SegmentWriter::Impl {
     std::uint32_t payload_crc{};
   };
 
-  FileDescriptor directory_descriptor;
-  FileDescriptor temporary_descriptor;
+  wal::UniqueFd directory_descriptor;
+  wal::UniqueFd temporary_descriptor;
   std::filesystem::path directory;
   std::filesystem::path temporary_path;
   std::string temporary_name;
@@ -409,8 +400,8 @@ Result<SegmentWriter> SegmentWriter::create(
   if (directory.empty() || segment_id == 0) {
     return Result<SegmentWriter>::failure(SegmentErrc::invalid_argument);
   }
-  FileDescriptor directory_descriptor(
-      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  wal::UniqueFd directory_descriptor(
+      ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
   if (!directory_descriptor) {
     return Result<SegmentWriter>::failure(SegmentErrc::io_error, errno);
   }
@@ -429,17 +420,17 @@ Result<SegmentWriter> SegmentWriter::create(
   const auto temporary_name = final_name + ".tmp-" +
                               std::to_string(static_cast<long long>(::getpid())) +
                               "-" + std::to_string(nonce);
-  FileDescriptor temporary_descriptor(
+  wal::UniqueFd temporary_descriptor(
       ::openat(directory_descriptor.get(), temporary_name.c_str(),
                O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
   if (!temporary_descriptor) {
     return Result<SegmentWriter>::failure(SegmentErrc::io_error, errno);
   }
   const auto header = encode_segment_header(segment_id);
-  if (!write_exact(temporary_descriptor.get(), header, 0)) {
-    const int error = errno;
+  int sys_err = 0;
+  if (!write_exact_bytes(temporary_descriptor.get(), header, 0, sys_err)) {
     ::unlinkat(directory_descriptor.get(), temporary_name.c_str(), 0);
-    return Result<SegmentWriter>::failure(SegmentErrc::io_error, error);
+    return Result<SegmentWriter>::failure(SegmentErrc::io_error, sys_err);
   }
 
   auto implementation = std::make_unique<Impl>();
@@ -489,17 +480,18 @@ Result<RecordLocator> SegmentWriter::append(const RecordId& id,
   RecordLocator locator{id, impl_->end_offset,
                         impl_->end_offset + kRecordHeaderSize, payload_length,
                         static_cast<std::uint32_t>(impl_->pending.size())};
-  const auto payload_crc = crc32c(payload);
+  const auto payload_crc = crypto::crc32c(payload);
   const auto header =
       encode_record_delimiter(kRecordHeaderMagic, locator, payload_crc);
   const auto footer =
       encode_record_delimiter(kRecordFooterMagic, locator, payload_crc);
-  if (!write_exact(impl_->temporary_descriptor.get(), header,
-                   locator.header_offset) ||
-      !write_exact(impl_->temporary_descriptor.get(), payload,
-                   locator.payload_offset) ||
-      !write_exact(impl_->temporary_descriptor.get(), footer,
-                   locator.payload_offset + locator.payload_length)) {
+  const std::array<struct iovec, 3> iov{{
+      {const_cast<Byte*>(header.data()), header.size()},
+      {const_cast<Byte*>(payload.data()), payload.size()},
+      {const_cast<Byte*>(footer.data()), footer.size()},
+  }};
+  if (!pwritev_all(impl_->temporary_descriptor.get(), iov,
+                   locator.header_offset)) {
     return Result<RecordLocator>::failure(SegmentErrc::io_error, errno,
                                           locator.header_offset);
   }
@@ -520,75 +512,38 @@ Result<SealInfo> SegmentWriter::seal() {
     return Result<SealInfo>::failure(SegmentErrc::invalid_argument);
   }
 
-  std::array<Byte, kSegmentHeaderSize> stored_segment_header{};
-  if (!read_exact(impl_->temporary_descriptor.get(), stored_segment_header,
-                  0)) {
-    return Result<SealInfo>::failure(SegmentErrc::io_error, errno);
-  }
-  if (!std::equal(kSegmentMagic.begin(), kSegmentMagic.end(),
-                  stored_segment_header.begin())) {
-    return Result<SealInfo>::failure(SegmentErrc::bad_magic);
-  }
-  if (get_u32(stored_segment_header, kChecksumOffset) !=
-      crc32c(std::span<const Byte>(stored_segment_header)
-                 .first(kChecksumOffset))) {
-    return Result<SealInfo>::failure(
-        SegmentErrc::header_checksum_mismatch, 0, kChecksumOffset);
-  }
-  if (stored_segment_header != encode_segment_header(impl_->id)) {
-    return Result<SealInfo>::failure(SegmentErrc::malformed_segment);
-  }
-
   std::vector<RecordLocator> locators;
   locators.reserve(impl_->pending.size());
   for (const auto& pending : impl_->pending) {
-    std::uint32_t delimiter_crc = 0;
-    const auto error = validate_record(impl_->temporary_descriptor.get(),
-                                       pending.locator, delimiter_crc);
-    if (error.code != SegmentErrc::none) {
-      return Result<SealInfo>::failure(error.code, error.system_error,
-                                       error.offset);
-    }
-    if (delimiter_crc != pending.payload_crc) {
-      return Result<SealInfo>::failure(SegmentErrc::malformed_segment, 0,
-                                       pending.locator.header_offset + 52);
-    }
-    Bytes payload(pending.locator.payload_length);
-    if (!read_exact(impl_->temporary_descriptor.get(), payload,
-                    pending.locator.payload_offset)) {
-      return Result<SealInfo>::failure(SegmentErrc::io_error, errno,
-                                       pending.locator.payload_offset);
-    }
-    if (crc32c(payload) != pending.payload_crc) {
-      return Result<SealInfo>::failure(
-          SegmentErrc::payload_checksum_mismatch, 0,
-          pending.locator.payload_offset);
-    }
     locators.push_back(pending.locator);
   }
 
   const auto index = encode_index(locators);
   const auto segment_size = impl_->end_offset + index.size() +
                             kSegmentFooterSize;
-  const auto index_crc = crc32c(index);
+  const auto index_crc = crypto::crc32c(index);
   const auto footer = encode_segment_footer(
       impl_->id, segment_size, static_cast<std::uint32_t>(locators.size()),
       impl_->end_offset, index_crc);
-  if (!write_exact(impl_->temporary_descriptor.get(), index,
-                   impl_->end_offset) ||
-      !write_exact(impl_->temporary_descriptor.get(), footer,
-                   segment_size - kSegmentFooterSize)) {
+  const std::array<struct iovec, 2> iov{{
+      {const_cast<Byte*>(index.data()), index.size()},
+      {const_cast<Byte*>(footer.data()), footer.size()},
+  }};
+  if (!pwritev_all(impl_->temporary_descriptor.get(), iov, impl_->end_offset)) {
     return Result<SealInfo>::failure(SegmentErrc::io_error, errno,
                                      impl_->end_offset);
   }
   if (::ftruncate(impl_->temporary_descriptor.get(),
-                  static_cast<off_t>(segment_size)) != 0 ||
-      ::fdatasync(impl_->temporary_descriptor.get()) != 0) {
+                  static_cast<off_t>(segment_size)) != 0) {
     return Result<SealInfo>::failure(SegmentErrc::io_error, errno);
   }
-  if (::fchmod(impl_->temporary_descriptor.get(), 0444) != 0 ||
-      ::fsync(impl_->temporary_descriptor.get()) != 0) {
-    const int error = errno;
+  if (::fchmod(impl_->temporary_descriptor.get(), 0444) != 0) {
+    return Result<SealInfo>::failure(SegmentErrc::io_error, errno);
+  }
+  if (const auto st = wal::sync_file(impl_->temporary_descriptor.get(),
+                                     wal::SyncMode::full_barrier);
+      !st) {
+    const int error = st.error().sys_errno != 0 ? st.error().sys_errno : EIO;
     ::fchmod(impl_->temporary_descriptor.get(), 0600);
     return Result<SealInfo>::failure(SegmentErrc::io_error, error);
   }
@@ -605,11 +560,15 @@ Result<SealInfo> SegmentWriter::seal() {
   }
   impl_->is_sealed = true;
   impl_->temporary_descriptor.reset();
-  if (publication.error != 0 ||
-      ::fsync(impl_->directory_descriptor.get()) != 0) {
-    return Result<SealInfo>::failure(
-        SegmentErrc::io_error,
-        publication.error != 0 ? publication.error : errno);
+  if (publication.error != 0) {
+    return Result<SealInfo>::failure(SegmentErrc::io_error, publication.error);
+  }
+  if (const auto dir_st = wal::sync_dir(impl_->directory_descriptor.get(),
+                                        wal::SyncMode::full_barrier);
+      !dir_st) {
+    const int error =
+        dir_st.error().sys_errno != 0 ? dir_st.error().sys_errno : EIO;
+    return Result<SealInfo>::failure(SegmentErrc::io_error, error);
   }
   return Result<SealInfo>::success(
       {impl_->directory / impl_->final_name, impl_->id, segment_size,
@@ -654,7 +613,7 @@ bool SegmentWriter::sealed() const noexcept {
 }
 
 struct SegmentReader::Impl {
-  FileDescriptor descriptor;
+  wal::UniqueFd descriptor;
   std::filesystem::path file_path;
   std::uint64_t id{};
   std::uint64_t file_size{};
@@ -675,8 +634,8 @@ Result<SegmentReader> SegmentReader::open(const std::filesystem::path& path) {
   if (!name_id || *name_id == 0) {
     return Result<SegmentReader>::failure(SegmentErrc::incomplete_segment);
   }
-  FileDescriptor descriptor(::open(path.c_str(), O_RDONLY | O_CLOEXEC |
-                                                     O_NOFOLLOW));
+  wal::UniqueFd descriptor(
+      ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
   if (!descriptor) {
     return Result<SegmentReader>::failure(SegmentErrc::io_error, errno);
   }
@@ -700,14 +659,15 @@ Result<SegmentReader> SegmentReader::open(const std::filesystem::path& path) {
   }
 
   std::array<Byte, kSegmentHeaderSize> header{};
-  if (!read_exact(descriptor.get(), header, 0)) {
-    return Result<SegmentReader>::failure(SegmentErrc::io_error, errno);
+  int sys_err = 0;
+  if (!read_exact_bytes(descriptor.get(), header, 0, sys_err)) {
+    return Result<SegmentReader>::failure(SegmentErrc::io_error, sys_err);
   }
   if (!std::equal(kSegmentMagic.begin(), kSegmentMagic.end(), header.begin())) {
     return Result<SegmentReader>::failure(SegmentErrc::bad_magic);
   }
   if (get_u32(header, kChecksumOffset) !=
-      crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
+      crypto::crc32c(std::span<const Byte>(header).first(kChecksumOffset))) {
     return Result<SegmentReader>::failure(
         SegmentErrc::header_checksum_mismatch, 0, kChecksumOffset);
   }
@@ -729,8 +689,8 @@ Result<SegmentReader> SegmentReader::open(const std::filesystem::path& path) {
 
   const auto footer_offset = file_size - kSegmentFooterSize;
   std::array<Byte, kSegmentFooterSize> footer{};
-  if (!read_exact(descriptor.get(), footer, footer_offset)) {
-    return Result<SegmentReader>::failure(SegmentErrc::io_error, errno,
+  if (!read_exact_bytes(descriptor.get(), footer, footer_offset, sys_err)) {
+    return Result<SegmentReader>::failure(SegmentErrc::io_error, sys_err,
                                           footer_offset);
   }
   if (!std::equal(kSegmentFooterMagic.begin(), kSegmentFooterMagic.end(),
@@ -739,7 +699,7 @@ Result<SegmentReader> SegmentReader::open(const std::filesystem::path& path) {
                                           footer_offset);
   }
   if (get_u32(footer, kChecksumOffset) !=
-      crc32c(std::span<const Byte>(footer).first(kChecksumOffset))) {
+      crypto::crc32c(std::span<const Byte>(footer).first(kChecksumOffset))) {
     return Result<SegmentReader>::failure(
         SegmentErrc::footer_checksum_mismatch, 0,
         footer_offset + kChecksumOffset);
@@ -764,11 +724,11 @@ Result<SegmentReader> SegmentReader::open(const std::filesystem::path& path) {
   }
 
   std::vector<Byte> index(static_cast<std::size_t>(index_size));
-  if (!read_exact(descriptor.get(), index, index_offset)) {
-    return Result<SegmentReader>::failure(SegmentErrc::io_error, errno,
+  if (!read_exact_bytes(descriptor.get(), index, index_offset, sys_err)) {
+    return Result<SegmentReader>::failure(SegmentErrc::io_error, sys_err,
                                           index_offset);
   }
-  if (crc32c(index) != get_u32(footer, 48)) {
+  if (crypto::crc32c(index) != get_u32(footer, 48)) {
     return Result<SegmentReader>::failure(
         SegmentErrc::index_checksum_mismatch, 0, index_offset);
   }
@@ -880,41 +840,48 @@ Result<Bytes> SegmentReader::read(const RecordLocator& locator) const {
   if (impl_->locators[known->second] != locator) {
     return Result<Bytes>::failure(SegmentErrc::invalid_argument);
   }
-  struct stat metadata {};
-  if (::fstat(impl_->descriptor.get(), &metadata) != 0) {
-    return Result<Bytes>::failure(SegmentErrc::io_error, errno);
+  const std::size_t frame_size =
+      kRecordHeaderSize + locator.payload_length + kRecordFooterSize;
+  Bytes frame(frame_size);
+  int sys_err = 0;
+  if (!read_exact_bytes(impl_->descriptor.get(), frame, locator.header_offset,
+                        sys_err)) {
+    return Result<Bytes>::failure(SegmentErrc::io_error, sys_err,
+                                  locator.header_offset);
   }
-  if (metadata.st_size < 0 ||
-      static_cast<std::uint64_t>(metadata.st_size) != impl_->file_size ||
-      (metadata.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0) {
-    return Result<Bytes>::failure(SegmentErrc::not_immutable);
-  }
-  std::uint32_t expected_crc = 0;
-  auto error = validate_record(impl_->descriptor.get(), locator, expected_crc);
+  const auto frame_span = std::span<const Byte>(frame);
+  std::uint32_t header_crc = 0;
+  auto error = check_delimiter(frame_span.first(kRecordHeaderSize),
+                               kRecordHeaderMagic, locator,
+                               locator.header_offset, header_crc,
+                               SegmentErrc::header_checksum_mismatch);
   if (error.code != SegmentErrc::none) {
     return Result<Bytes>::failure(error.code, error.system_error, error.offset);
   }
-  Bytes payload(locator.payload_length);
-  if (!read_exact(impl_->descriptor.get(), payload, locator.payload_offset)) {
-    return Result<Bytes>::failure(SegmentErrc::io_error, errno,
-                                  locator.payload_offset);
+  const auto footer_offset = locator.payload_offset + locator.payload_length;
+  std::uint32_t footer_crc = 0;
+  error = check_delimiter(frame_span.subspan(kRecordHeaderSize +
+                                                 locator.payload_length,
+                                             kRecordFooterSize),
+                          kRecordFooterMagic, locator, footer_offset,
+                          footer_crc, SegmentErrc::footer_checksum_mismatch);
+  if (error.code != SegmentErrc::none) {
+    return Result<Bytes>::failure(error.code, error.system_error, error.offset);
   }
-  if (crc32c(payload) != expected_crc) {
+  if (footer_crc != header_crc) {
+    return Result<Bytes>::failure(SegmentErrc::malformed_segment, 0,
+                                  footer_offset + 52);
+  }
+  const auto payload_span =
+      frame_span.subspan(kRecordHeaderSize, locator.payload_length);
+  if (crypto::crc32c(payload_span) != header_crc) {
     return Result<Bytes>::failure(SegmentErrc::payload_checksum_mismatch, 0,
                                   locator.payload_offset);
   }
-  std::uint32_t second_crc = 0;
-  error = validate_record(impl_->descriptor.get(), locator, second_crc);
-  if (error.code != SegmentErrc::none) {
-    return Result<Bytes>::failure(error.code, error.system_error, error.offset);
-  }
-  if (second_crc != expected_crc || ::fstat(impl_->descriptor.get(), &metadata) != 0 ||
-      metadata.st_size < 0 ||
-      static_cast<std::uint64_t>(metadata.st_size) != impl_->file_size ||
-      (metadata.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) != 0) {
-    return Result<Bytes>::failure(SegmentErrc::not_immutable);
-  }
-  return Result<Bytes>::success(std::move(payload));
+  std::memmove(frame.data(), frame.data() + kRecordHeaderSize,
+               locator.payload_length);
+  frame.resize(locator.payload_length);
+  return Result<Bytes>::success(std::move(frame));
 }
 
 std::span<const RecordLocator> SegmentReader::records() const noexcept {

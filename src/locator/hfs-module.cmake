@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME locator_journal
     TYPE STATIC_LIBRARY
     SOURCES journal.cc
-    MODULE_DEPENDENCIES format
+    MODULE_DEPENDENCIES format wal crypto platform_ports
   )
   target_include_directories(
     hfs_locator_journal

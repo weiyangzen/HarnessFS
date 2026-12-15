@@ -1,9 +1,12 @@
 #include <harnessfs/locator/journal.hpp>
 
+#include <harnessfs/platform/crypto/ed25519.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -23,6 +26,9 @@
 #include <unistd.h>
 
 namespace locator = harnessfs::locator;
+namespace format = harnessfs::format;
+namespace crypto = harnessfs::platform::crypto;
+namespace ports = harnessfs::platform::ports;
 
 namespace {
 
@@ -67,15 +73,29 @@ locator::ObjectKey key_for(std::uint8_t seed, std::uint64_t generation = 7) {
   return {bytes<32>(seed), generation};
 }
 
+const crypto::Ed25519KeyPair& test_receipt_keypair() {
+  static const auto kp = [] {
+    std::array<crypto::Byte, 32> seed{};
+    for (std::size_t i = 0; i != seed.size(); ++i) {
+      seed[i] = static_cast<crypto::Byte>(0x41U + i * 7U);
+    }
+    auto res = crypto::ed25519_from_seed(seed);
+    if (!res) std::exit(4);
+    return std::move(res).value();
+  }();
+  return kp;
+}
+
 locator::EncodingCandidate candidate(const locator::ObjectKey& object,
                                      std::uint64_t generation,
                                      std::uint8_t placement_seed,
                                      std::uint64_t layout_epoch = 9) {
+  const auto& kp = test_receipt_keypair();
   locator::EncodingCandidate output;
   output.object = object;
   output.cluster_uuid = bytes<16>(201);
   output.layout_epoch = layout_epoch;
-  output.extent_index = 4;
+  output.extent_index = object.extent_index;
   output.encoding_generation = generation;
   output.data_shards = 2;
   output.parity_shards = 1;
@@ -105,7 +125,25 @@ locator::EncodingCandidate candidate(const locator::ObjectKey& object,
     receipt.payload_length = location.byte_length;
     receipt.payload_blake3 = location.payload_digest;
     receipt.seal_sequence = generation * 10 + index + 1;
-    output.shards.push_back({location, receipt});
+
+    locator::DurableReceiptV2 receipt_v2;
+    receipt_v2.cluster_uuid = output.cluster_uuid;
+    receipt_v2.object_id = object.content_id;
+    receipt_v2.data_generation = object.object_generation;
+    receipt_v2.extent_index = output.extent_index;
+    receipt_v2.layout_epoch = output.layout_epoch;
+    receipt_v2.storage_node_uuid = location.storage_node;
+    receipt_v2.device_uuid = location.device;
+    receipt_v2.shard_index = static_cast<std::uint8_t>(index);
+    receipt_v2.k = static_cast<std::uint8_t>(output.data_shards);
+    receipt_v2.m = static_cast<std::uint8_t>(output.parity_shards);
+    receipt_v2.payload_length = location.byte_length;
+    receipt_v2.payload_blake3 = location.payload_digest;
+    receipt_v2.seal_sequence = receipt.seal_sequence;
+    receipt_v2.signer_key_epoch = 5 + index;
+    auto signed_r2 = format::sign_receipt_v2(receipt_v2, kp.seed.view());
+    if (!signed_r2) std::exit(5);
+    output.shards.push_back({location, receipt, signed_r2.value()});
   }
   return output;
 }
@@ -205,14 +243,23 @@ void sealing_fails_closed() {
   const auto key = key_for(3);
   auto incomplete = candidate(key, 1, 5);
   incomplete.shards[1].receipt.seal_sequence = 0;
+  incomplete.shards[1].receipt_v2->seal_sequence = 0;
   auto result = locator::SealedEncoding::seal(incomplete);
   expect(!result && result.error().code == locator::LocatorErrc::unsealed_encoding,
          "an encoding missing one durable shard cannot be sealed");
+
+  auto missing_v2 = candidate(key, 1, 5);
+  missing_v2.shards[0].receipt_v2.reset();
+  result = locator::SealedEncoding::seal(missing_v2);
+  expect(!result && result.error().code == locator::LocatorErrc::invalid_receipt,
+         "an encoding missing HFSR v2 receipt fails closed");
 
   auto duplicate_domain = candidate(key, 1, 5);
   duplicate_domain.shards[2].location.storage_node =
       duplicate_domain.shards[0].location.storage_node;
   duplicate_domain.shards[2].receipt.storage_node_uuid =
+      duplicate_domain.shards[0].location.storage_node;
+  duplicate_domain.shards[2].receipt_v2->storage_node_uuid =
       duplicate_domain.shards[0].location.storage_node;
   result = locator::SealedEncoding::seal(duplicate_domain);
   expect(!result && result.error().code == locator::LocatorErrc::invalid_argument,
@@ -221,9 +268,18 @@ void sealing_fails_closed() {
   auto bad_index = candidate(key, 1, 5);
   bad_index.shards[2].location.shard_index = 1;
   bad_index.shards[2].receipt.shard_index = 1;
+  bad_index.shards[2].receipt_v2->shard_index = 1;
   result = locator::SealedEncoding::seal(bad_index);
   expect(!result && result.error().code == locator::LocatorErrc::invalid_argument,
          "a sealed encoding contains every shard index exactly once");
+
+  const auto pg0 = routed_key(0, 5); auto ext0_bad = candidate(pg0, 1, 5); ext0_bad.extent_index = 2;
+  for (auto& s : ext0_bad.shards) s.receipt.extent_index = s.receipt_v2->extent_index = 2;
+  result = locator::SealedEncoding::seal(ext0_bad);
+  TemporaryDirectory tmp; auto pgj = locator::PgLocatorJournal::open(tmp.path() / "pg0", 0, 5);
+  auto rel = pgj ? pgj.value().relocate(pg0, 0, ext0_bad) : locator::Result<locator::LocatorEpoch>::failure(locator::LocatorErrc::io_error);
+  expect(pg0.extent_index == 0 && !result && result.error().code == locator::LocatorErrc::receipt_mismatch, "seal rejects extent_index != 0 when object.extent_index == 0");
+  expect(pgj && !rel && rel.error().code == locator::LocatorErrc::receipt_mismatch, "relocate rejects extent_index != 0 when key.extent_index == 0");
 }
 
 void relocation_cas_pins_and_manifest_boundary() {
@@ -242,6 +298,7 @@ void relocation_cas_pins_and_manifest_boundary() {
 
   auto unhealthy = candidate(key, 10, 20);
   unhealthy.shards[0].receipt.payload_blake3[0] ^= 0x80U;
+  unhealthy.shards[0].receipt_v2->payload_blake3[0] ^= 0x80U;
   auto rejected = journal.relocate(key, 0, unhealthy);
   expect(!rejected &&
              rejected.error().code == locator::LocatorErrc::receipt_mismatch &&
@@ -344,8 +401,13 @@ void checkpoint_replay_torn_tail_and_single_writer() {
     if (!restored) return;
     auto pinned = restored.value().pin(key);
     expect(pinned && pinned.value().epoch() == 2 &&
-               pinned.value().encoding().generation() == 2,
-           "checkpoint recovery preserves the exact locator epoch");
+               pinned.value().encoding().generation() == 2 &&
+               pinned.value().encoding().receipts().size() == 3 &&
+               pinned.value().encoding().receipts()[0].signer_key_epoch == 5 &&
+               format::verify_receipt_v2_signature(
+                   pinned.value().encoding().receipts()[0],
+                   test_receipt_keypair().public_key),
+           "checkpoint recovery preserves exact epoch and signed HFSR v2 receipts");
     expect(static_cast<bool>(
                restored.value().relocate(key, 2, candidate(key, 3, 110))),
            "a post-checkpoint relocation appends to the new WAL");
@@ -363,8 +425,13 @@ void checkpoint_replay_torn_tail_and_single_writer() {
     if (!replayed) return;
     auto pinned = replayed.value().pin(key);
     expect(pinned && pinned.value().epoch() == 3 &&
-               pinned.value().encoding().generation() == 3,
-           "the last fully durable relocation survives the crash tail");
+               pinned.value().encoding().generation() == 3 &&
+               pinned.value().encoding().receipts().size() == 3 &&
+               pinned.value().encoding().receipts()[1].signer_key_epoch == 6 &&
+               format::verify_receipt_v2_signature(
+                   pinned.value().encoding().receipts()[1],
+                   test_receipt_keypair().public_key),
+           "WAL replay preserves signed HFSR v2 receipts and signer_key_epoch");
   }
 }
 
@@ -433,6 +500,238 @@ void corrupt_checkpoint_fails_closed() {
          "a corrupt durable checkpoint is rejected rather than rebuilt");
 }
 
+class MockQuorumProver final : public ports::QuorumProver {
+ public:
+  bool allow_barrier{true};
+  ports::Status verify_read_barrier(const ports::AuthorityScope&,
+                                    std::uint64_t) const override {
+    return allow_barrier
+               ? ports::Status::success()
+               : ports::Status::failure(ports::PortErrc::stale_term, "not leader");
+  }
+  ports::Status verify_quorum_proof(const ports::QuorumProof&,
+                                    std::uint64_t) const override {
+    return ports::Status::success();
+  }
+  bool is_leader(const ports::AuthorityScope&) const noexcept override {
+    return allow_barrier;
+  }
+};
+
+void erase_proof_gating_orphans_and_pin_concurrency() {
+  TemporaryDirectory temporary;
+  const auto state = temporary.path() / "erase-pg";
+  std::filesystem::create_directories(state);
+  {
+    const int fd = ::open((state / ".tmp-ckpt-orphan").c_str(),
+                          O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0) ::close(fd);
+  }
+  constexpr std::uint32_t pg_count = 7;
+  constexpr std::uint32_t pg_id = 1;
+  const auto key = routed_key(pg_id, pg_count);
+
+  std::array<crypto::Byte, 32> v_seed{};
+  v_seed.fill(0x5a);
+  auto voter_kp = crypto::ed25519_from_seed(v_seed);
+  expect(static_cast<bool>(voter_kp), "voter Ed25519 keypair generates");
+  if (!voter_kp) return;
+
+  format::ResolvedVoterConfig old_cfg{};
+  old_cfg.config_digest = bytes<32>(0x41);
+  old_cfg.voters.push_back({1, 3, voter_kp.value().public_key, false});
+
+  auto make_auth = [&](const locator::ObjectKey& obj_key,
+                       const locator::Uuid& cluster_uuid) {
+    locator::EraseAuthorization authz{};
+    authz.old_config = old_cfg;
+    authz.gc_proof.cluster_epoch = 1;
+    authz.gc_proof.frozen_seq = 10;
+    authz.gc_proof.target_content_id = obj_key.content_id;
+    authz.gc_proof.target_generation = obj_key.object_generation;
+    authz.gc_proof.grace_epoch = 2;
+    for (auto& f : authz.gc_proof.ref_fences) {
+      f.checked_at_sequence = 10;
+      f.references = 0;
+    }
+    authz.gc_proof.blake3_proof =
+        format::compute_gc_proof_v2_digest(authz.gc_proof);
+    auto& qc = authz.gc_proof.quorum_cert;
+    qc.cert_kind = format::QuorumCertKind::cft_single;
+    qc.purpose_tag = format::QuorumPurposeTag::gc_erase_v20;
+    qc.old_quorum_min = 1;
+    qc.cluster_uuid = cluster_uuid;
+    qc.cell_uuid = bytes<16>(9);
+    qc.authority_scope_id = bytes<32>(12);
+    qc.authority_epoch = 1;
+    qc.raft_term = 2;
+    qc.committed_index = 42;
+    qc.config_epoch = 1;
+    qc.old_config_digest = old_cfg.config_digest;
+    qc.target_digest = format::compute_gc_proof_v2_target_digest(
+        qc.cluster_uuid, qc.old_config_digest, qc.committed_index,
+        authz.gc_proof.blake3_proof);
+    const auto qc_digest = format::quorum_cert_signing_digest(qc);
+    auto sig = crypto::ed25519_sign(
+        voter_kp.value().seed, std::span<const crypto::Byte>(qc_digest));
+    expect(static_cast<bool>(sig), "quorum cert signs");
+    qc.signers.push_back({1, 3, format::kQuorumRoleOld, sig.value()});
+    return authz;
+  };
+
+  {
+    auto opened = locator::PgLocatorJournal::open(state, pg_id, pg_count);
+    expect(opened && opened.value().open_info().orphans_swept >= 1,
+           "PgLocatorJournal::open sweeps .tmp-* orphans");
+    if (!opened) return;
+    auto& j = opened.value();
+    const auto cand = candidate(key, 1, 15);
+    expect(static_cast<bool>(j.relocate(key, 0, cand)), "relocate publishes");
+    expect(j.has_segment_bindings(cand.shards[0].location.segment_id) &&
+               j.keys_for_segment(cand.shards[0].location.segment_id) ==
+                   std::vector<locator::ObjectKey>{key},
+           "reverse segment->keys index tracks active bindings");
+
+    // 2-arg unverified erase fails closed.
+    auto unverified = j.erase(key, bytes<32>(99));
+    expect(!unverified &&
+               unverified.error.code == locator::LocatorErrc::proof_rejected,
+           "unverified 2-arg erase fails closed");
+
+    auto authz = make_auth(key, cand.cluster_uuid);
+    // Unzeroed fence fails closed.
+    auto bad_fence = authz;
+    bad_fence.gc_proof.ref_fences[2].references = 1;
+    bad_fence.gc_proof.blake3_proof =
+        format::compute_gc_proof_v2_digest(bad_fence.gc_proof);
+    auto r_bad =
+        j.erase(key, bad_fence.gc_proof.blake3_proof, bad_fence);
+    expect(!r_bad && r_bad.error().code == locator::LocatorErrc::proof_rejected,
+           "erase rejects non-zero ref_fence");
+
+    // Stale prover fails closed.
+    MockQuorumProver prover;
+    prover.allow_barrier = false;
+    auto prover_authz = authz;
+    prover_authz.prover = &prover;
+    prover_authz.scope = ports::AuthorityScope{cand.cluster_uuid, bytes<16>(9),
+                                               bytes<32>(12), 1};
+    auto r_stale_prover =
+        j.erase(key, prover_authz.gc_proof.blake3_proof, prover_authz);
+    expect(!r_stale_prover &&
+               r_stale_prover.error().code ==
+                   locator::LocatorErrc::proof_rejected,
+           "erase rejects failing QuorumProver read barrier");
+
+    // Hold a PinnedLocator across valid erase.
+    std::optional<locator::PinnedLocator> pin_before;
+    if (auto p = j.pin(key); p) {
+      pin_before.emplace(std::move(p).value());
+    }
+    expect(static_cast<bool>(pin_before), "pin succeeds before erase");
+    auto r_ok = j.erase(key, authz.gc_proof.blake3_proof, authz);
+    expect(r_ok && r_ok.value() == 2 &&
+               !j.has_segment_bindings(cand.shards[0].location.segment_id),
+           "proof-gated erase succeeds and clears reverse segment index");
+    auto pin_after = j.pin(key);
+    expect(!pin_after &&
+               pin_after.error().code == locator::LocatorErrc::not_found,
+           "pin() returns not_found after erase()");
+    expect(pin_before && pin_before->epoch() == 1 &&
+               j.collect_retired().empty(),
+           "existing PinnedLocator keeps old encoding alive until dropped");
+    pin_before.reset();
+    auto retired = j.collect_retired();
+    expect(retired.size() == 1 && retired[0].epoch == 1,
+           "O(R) collect_retired reclaims erased version after pin drop");
+    // Idempotent retry.
+    auto r_idem = j.erase(key, authz.gc_proof.blake3_proof, authz);
+    expect(r_idem && r_idem.value() == 2,
+           "repeated erase with identical proof is idempotent");
+    expect(static_cast<bool>(j.checkpoint()), "checkpoint persists erased tombstones");
+  }
+  {
+    auto reopened = locator::PgLocatorJournal::open(state, pg_id, pg_count);
+    expect(static_cast<bool>(reopened), "reopen with erased tombstone succeeds");
+    if (!reopened) return;
+    auto after_restart = reopened.value().pin(key);
+    expect(!after_restart &&
+               after_restart.error().code == locator::LocatorErrc::not_found,
+           "erased key remains absent across checkpoint restart");
+    auto recreate = reopened.value().relocate(key, 0, candidate(key, 2, 30));
+    expect(!recreate && recreate.error().code == locator::LocatorErrc::erased,
+           "erased tombstone prevents accidental resurrection");
+  }
+
+  // 8-reader / 2-writer concurrent pin() latency check.
+  const auto conc_dir = temporary.path() / "conc-8r2w";
+  auto conc_j = locator::PgLocatorJournal::open(conc_dir, pg_id, pg_count);
+  expect(static_cast<bool>(conc_j), "8R/2W journal opens");
+  if (!conc_j) return;
+  auto& cj = conc_j.value();
+  const auto hot_key = routed_key(pg_id, pg_count);
+  expect(static_cast<bool>(cj.relocate(hot_key, 0, candidate(hot_key, 1, 5))),
+         "8R/2W initial publish succeeds");
+  std::atomic<bool> stop{false};
+  std::atomic<std::uint64_t> pin_failures{0};
+  std::vector<std::uint64_t> r0_latencies;
+  std::vector<std::thread> readers;
+  for (int r = 0; r < 8; ++r) {
+    readers.emplace_back([&, r]() {
+      std::vector<std::uint64_t> local;
+      if (r == 0) local.reserve(4000);
+      std::uint64_t iter = 0;
+      while (!stop.load(std::memory_order_relaxed)) {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto p = cj.pin(hot_key);
+        const auto t1 = std::chrono::steady_clock::now();
+        if (!p) {
+          pin_failures.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (r == 0 && iter >= 64 && local.size() < 4000) {
+          local.push_back(static_cast<std::uint64_t>(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0)
+                  .count()));
+        }
+        ++iter;
+      }
+      if (r == 0) r0_latencies = std::move(local);
+    });
+  }
+  std::vector<std::thread> writers;
+  for (int w = 0; w < 2; ++w) {
+    writers.emplace_back([&, w]() {
+      auto wkey = routed_key(pg_id, pg_count, static_cast<std::uint8_t>(20 + w * 40));
+      while (wkey == hot_key) {
+        wkey = routed_key(pg_id, pg_count, static_cast<std::uint8_t>(wkey.content_id[0] + 1));
+      }
+      for (std::uint64_t gen = 1; gen <= 20; ++gen) {
+        static_cast<void>(cj.relocate(wkey, gen - 1, candidate(wkey, gen, static_cast<std::uint8_t>(30 + w * 50 + gen))));
+      }
+    });
+  }
+  for (auto& w : writers) w.join();
+  stop.store(true, std::memory_order_relaxed);
+  for (auto& r : readers) r.join();
+  std::sort(r0_latencies.begin(), r0_latencies.end());
+  const std::uint64_t p99_ns =
+      r0_latencies.empty()
+          ? 0
+          : r0_latencies[(r0_latencies.size() * 99) / 100];
+  bool check_latency = true;
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+  check_latency = false;
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+  check_latency = false;
+#endif
+  expect(pin_failures.load() == 0 && !r0_latencies.empty() &&
+             (!check_latency || p99_ns < 50'000ULL),
+         "8R/2W concurrent pin() achieves zero failures and p99 < 50 us");
+}
+
 }  // namespace
 
 int main() {
@@ -441,6 +740,7 @@ int main() {
   checkpoint_replay_torn_tail_and_single_writer();
   concurrent_cas_and_corruption();
   corrupt_checkpoint_fails_closed();
+  erase_proof_gating_orphans_and_pin_concurrency();
   if (failures != 0) {
     std::cerr << failures << " locator journal assertion(s) failed\n";
     return 1;

@@ -1,8 +1,12 @@
 #include <harnessfs/store/recovery/recovery.hpp>
 #include <harnessfs/store/segment/segment.hpp>
 
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/ed25519.hpp>
+
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +16,8 @@
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include <fcntl.h>
@@ -21,6 +27,8 @@
 
 namespace recovery = harnessfs::store::recovery;
 namespace segment = harnessfs::store::segment;
+namespace format = harnessfs::format;
+namespace crypto = harnessfs::platform::crypto;
 
 namespace {
 
@@ -163,18 +171,22 @@ void online_admission_bounds_and_corruption() {
   TemporaryDirectory temporary;
   const auto segments = temporary.path() / "segments";
   std::filesystem::create_directory(segments);
-  auto store = recovery::RestartStore::open(segments, temporary.path() / "live-state");
-  expect(static_cast<bool>(store), "empty restart store opens");
-  if (!store) return;
   const auto identity = id(31);
   const auto payload = bytes(4099, 7);
   const std::array records{std::pair{identity, payload}};
-  const auto sealed = seal(segments, 31, records);
-  const auto admitted = store.value().admit(sealed.path);
-  auto healthy_read = store.value().read(identity);
-  expect(admitted && healthy_read && healthy_read.value() == payload &&
-             store.value().checkpoint(),
-         "validated sealed write is WAL-published, readable, and checkpointed");
+  segment::SealInfo sealed;
+  {
+    auto store =
+        recovery::RestartStore::open(segments, temporary.path() / "live-state");
+    expect(static_cast<bool>(store), "empty restart store opens");
+    if (!store) return;
+    sealed = seal(segments, 31, records);
+    const auto admitted = store.value().admit(sealed.path);
+    auto healthy_read = store.value().read(identity);
+    expect(admitted && healthy_read && healthy_read.value() == payload &&
+               store.value().checkpoint(),
+           "validated sealed write is WAL-published, readable, and checkpointed");
+  }
 
   const auto many_segments = temporary.path() / "bounded-segments";
   std::filesystem::create_directory(many_segments);
@@ -225,11 +237,129 @@ void online_admission_bounds_and_corruption() {
          "restart rejects corrupt checkpoint instead of scanning around it");
 }
 
+void lru_cache_sync_forget_eviction_and_orphans() {
+  TemporaryDirectory temporary;
+  const auto segments = temporary.path() / "lru-segs";
+  const auto state = temporary.path() / "lru-state";
+  std::filesystem::create_directories(segments);
+  std::filesystem::path seg_orphan_path;
+  {
+    const int fd = ::open((segments / ".tmp-seg-orphan").c_str(),
+                          O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0) ::close(fd);
+    auto orphan_w = segment::SegmentWriter::create(segments, 100);
+    expect(static_cast<bool>(orphan_w) &&
+               orphan_w.value().append(id(99), bytes(32, 9)).has_value(),
+           "SegmentWriter creates temporary orphan fixture");
+    if (orphan_w) {
+      seg_orphan_path = segments / "segment-0000000000000064.hfsseg.tmp-12345-0";
+      std::filesystem::copy_file(orphan_w.value().temporary_path(),
+                                 seg_orphan_path);
+    }
+  }
+
+  for (std::uint64_t s = 1; s <= 4; ++s) {
+    const std::array recs{
+        std::pair{id(static_cast<std::uint8_t>(10 + s)),
+                  bytes(128, static_cast<std::uint8_t>(s))}};
+    seal(segments, s, recs);
+  }
+
+  recovery::RecoveryLimits limits;
+  limits.max_open_readers = 2;
+  auto store = recovery::RestartStore::open(segments, state, limits);
+  expect(store && store.value().recovery_info().orphans_swept >= 2 &&
+             !std::filesystem::exists(seg_orphan_path) &&
+             store.value().open_reader_count() <= 2,
+         "RestartStore sweeps .tmp-* and *.hfsseg.tmp-* orphans and bounds LRU");
+  if (!store) return;
+
+  for (std::uint64_t s = 1; s <= 4; ++s) {
+    auto rd = store.value().read(id(static_cast<std::uint8_t>(10 + s)));
+    expect(rd && rd.value() == bytes(128, static_cast<std::uint8_t>(s)) &&
+               store.value().open_reader_count() <= 2,
+           "LRU eviction keeps open_reader_count <= max_open_readers");
+  }
+
+  // Concurrent reads + forget_segment synchronously evicts and closes FD.
+  std::atomic<bool> stop_reads{false};
+  std::thread reader_thread([&]() {
+    while (!stop_reads.load(std::memory_order_relaxed)) {
+      static_cast<void>(store.value().read(id(14)));
+    }
+  });
+  // Read seg 4 once so it's hot in LRU before forgetting it.
+  expect(static_cast<bool>(store.value().read(id(14))),
+         "read on segment 4 succeeds before forget");
+  stop_reads.store(true, std::memory_order_relaxed);
+  reader_thread.join();
+
+  const std::size_t before_forget = store.value().open_reader_count();
+  expect(static_cast<bool>(store.value().forget_segment(4)) &&
+             store.value().open_reader_count() < before_forget,
+         "forget_segment synchronously evicts and closes cached reader FD");
+  const auto seg4_path = segments / "segment-0000000000000004.hfsseg";
+  ::chmod(seg4_path.c_str(), 0600);
+  expect(std::filesystem::remove(seg4_path),
+         "forgotten segment file can be unlinked cleanly");
+  auto post_forget = store.value().read(id(14));
+  expect(!post_forget &&
+             post_forget.error().code == recovery::RecoveryErrc::not_found,
+         "forgotten segment record is no longer readable");
+}
+
+void concurrent_acquire_vs_forget_zero_unlinked_fds() {
+  auto scan_unlinked = []() {
+    std::unordered_set<int> fds;
+    struct stat st {};
+    for (int fd = 0; fd < 1024; ++fd) if (::fcntl(fd, F_GETFD) != -1 && ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 0) fds.insert(fd);
+    return fds;
+  };
+  const auto baseline_unlinked = scan_unlinked();
+  for (int round = 0; round < 25; ++round) {
+    TemporaryDirectory temporary;
+    const auto segments = temporary.path() / "race-segs", state = temporary.path() / "race-state";
+    std::filesystem::create_directories(segments);
+    for (std::uint64_t s = 1; s <= 3; ++s) {
+      std::vector<std::pair<segment::RecordId, segment::Bytes>> recs;
+      for (int k = 0; k < 20; ++k) recs.emplace_back(id(static_cast<std::uint8_t>(s * 30 + k)), bytes(64, static_cast<std::uint8_t>(s + k)));
+      seal(segments, s, recs);
+    }
+    recovery::RecoveryLimits limits;
+    limits.max_open_readers = 1;
+    auto store = recovery::RestartStore::open(segments, state, limits);
+    expect(static_cast<bool>(store), "race test RestartStore opens");
+    if (!store) return;
+
+    std::atomic<bool> start{false}, stop{false};
+    std::vector<std::thread> readers;
+    for (int t = 0; t < 4; ++t) {
+      readers.emplace_back([&]() {
+        while (!start.load(std::memory_order_acquire)) {}
+        while (!stop.load(std::memory_order_relaxed)) static_cast<void>(store.value().read(id(30)));
+      });
+    }
+    start.store(true, std::memory_order_release);
+    static_cast<void>(store.value().read(id(60)));
+    static_cast<void>(store.value().read(id(90)));
+    expect(static_cast<bool>(store.value().forget_segment(1)), "forget_segment(1) succeeds under concurrent readers");
+    const auto seg1_path = segments / "segment-0000000000000001.hfsseg";
+    ::chmod(seg1_path.c_str(), 0600);
+    expect(std::filesystem::remove(seg1_path), "seg1 unlinks cleanly");
+    stop.store(true, std::memory_order_release);
+    for (auto& r : readers) r.join();
+
+    for (int fd : scan_unlinked()) if (!baseline_unlinked.contains(fd)) { expect(false, "0 new unlinked regular FDs remain open after forget+unlink"); return; }
+  }
+}
+
 }  // namespace
 
 int main() {
   rebuild_restore_and_crash_gap();
   online_admission_bounds_and_corruption();
+  lru_cache_sync_forget_eviction_and_orphans();
+  concurrent_acquire_vs_forget_zero_unlinked_fds();
   if (failures != 0) {
     std::cerr << failures << " recovery contract assertion(s) failed\n";
     return 1;

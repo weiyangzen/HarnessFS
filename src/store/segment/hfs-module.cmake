@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME store_segment
     TYPE STATIC_LIBRARY
     SOURCES segment.cc
+    MODULE_DEPENDENCIES wal crypto
   )
   target_include_directories(
     hfs_store_segment
