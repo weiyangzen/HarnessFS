@@ -1,47 +1,43 @@
+#include "server_assembly.hpp"
+
 #include "harnessfs/rpc/service/daemon.hpp"
 #include <harnessfs/client/core/core.hpp>
 #include <harnessfs/client/core/mount.hpp>
 #include <harnessfs/one_host/assembly.hpp>
 
+#include <atomic>
 #include <charconv>
-#include <chrono>
 #include <csignal>
 #include <cstdint>
-#include <iostream>
-#include <limits>
+#include <cstdlib>
 #include <fcntl.h>
+#include <iostream>
 #include <pthread.h>
-#include <string_view>
 #include <string>
-#include <thread>
-#include <utility>
+#include <string_view>
 #include <unistd.h>
 
 namespace {
 
-using harnessfs::rpc::frame::Byte;
+using harnessfs::daemon::core::ServerAssembly;
+using harnessfs::daemon::core::ServerConfig;
 using harnessfs::rpc::frame::Frame;
 using harnessfs::rpc::frame::Identifier;
 using harnessfs::rpc::service::Daemon;
 using harnessfs::rpc::service::Dispatcher;
 using harnessfs::rpc::service::HandlerResult;
-using harnessfs::rpc::service::LoopbackClient;
 using harnessfs::rpc::service::ShutdownMode;
 
-constexpr Identifier kEchoOperation{
-    'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '-', 'e', 'c', 'h', 'o', 1, 0};
+constexpr Identifier kStatusOp{
+    'h', 'f', 's', '-', 's', 't', 'a', 't', 'u', 's', 0, 0, 0, 0, 0, 1};
 
-Identifier filled(Byte value) {
-  Identifier result{};
-  result.fill(value);
-  return result;
-}
-
-Dispatcher echo_dispatcher() {
+Dispatcher status_dispatcher() {
   Dispatcher dispatcher;
   const bool registered = dispatcher.register_handler(
-      kEchoOperation, [](const Frame& request, std::stop_token) {
-        return HandlerResult::success(request.payload);
+      kStatusOp, [](const Frame&, std::stop_token) {
+        const std::string ready = "hfsd ready";
+        return HandlerResult::success(
+            harnessfs::rpc::frame::Bytes(ready.begin(), ready.end()));
       });
   if (!registered) {
     std::terminate();
@@ -49,36 +45,134 @@ Dispatcher echo_dispatcher() {
   return dispatcher;
 }
 
-int self_test() {
-  Daemon daemon(echo_dispatcher());
-  if (!daemon.start()) {
-    return 1;
-  }
-  LoopbackClient client(daemon);
-  if (!client.connect()) {
-    daemon.shutdown(ShutdownMode::forced);
-    return 1;
-  }
-  Frame request;
-  request.header.cluster_epoch = 1;
-  request.header.operation_id = kEchoOperation;
-  request.header.deadline_unix_nanos = std::numeric_limits<std::uint64_t>::max();
-  request.header.session_id = filled(7);
-  request.header.write_epoch = 1;
-  request.header.object_generation = 1;
-  request.payload = {'r', 'e', 'a', 'd', 'y'};
-  const auto response = client.call(std::move(request));
-  daemon.shutdown();
-  return response && response.response->payload ==
-                         harnessfs::rpc::frame::Bytes{'r', 'e', 'a', 'd', 'y'}
-             ? 0
-             : 1;
+void usage(std::ostream& os = std::cout) {
+  os << "usage: hfsd [--help] [--version] [--self-test]\n"
+        "       hfsd --server [--state-dir DIR] [--disk PATH] [--cluster ID]\n"
+        "            [--node-id ID] [--listen HOST:PORT]\n"
+        "            [--bootstrap-listen HOST:PORT] [--memory-limit-bytes N]\n"
+        "            [--reactor-cores N] [--git-gateway]\n"
+        "       hfsd --mount PATH --device DEVICE --cluster ID --ready-fd FD\n"
+        "            [--allow-other] [--allowed-uid-range MIN-MAX]\n";
 }
 
-void usage() {
-  std::cout << "usage: hfsd [--help] [--version] [--self-test]\n"
-               "       hfsd --mount PATH --device DEVICE --cluster ID "
-               "--ready-fd FD\n";
+bool parse_u64(std::string_view sv, std::uint64_t& out) noexcept {
+  if (sv.empty() || sv.front() == '-') {
+    return false;
+  }
+  const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+  return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+
+bool parse_uid_range(std::string_view sv) noexcept {
+  const auto dash = sv.find('-');
+  if (dash == std::string_view::npos || dash == 0 || dash + 1 >= sv.size()) {
+    return false;
+  }
+  std::uint64_t lo = 0;
+  std::uint64_t hi = 0;
+  if (!parse_u64(sv.substr(0, dash), lo) ||
+      !parse_u64(sv.substr(dash + 1), hi)) {
+    return false;
+  }
+  return lo <= hi && hi <= 0xFFFFFFFFULL;
+}
+
+int run_server(int argc, char** argv) {
+  ServerConfig cfg;
+  if (const char* env_state = std::getenv("HFS_STATE_DIRECTORY");
+      env_state != nullptr && *env_state != '\0') {
+    cfg.state_dir = env_state;
+  }
+  if (const char* env_boot = std::getenv("HFS_BOOTSTRAP_LISTEN");
+      env_boot != nullptr && *env_boot != '\0') {
+    cfg.bootstrap_listen_address = env_boot;
+  }
+  cfg.memory_limit_bytes =
+      harnessfs::daemon::core::default_memory_limit_bytes();
+  cfg.reactor_cores = 1;
+  cfg.start_bootstrap_endpoint = true;
+
+  for (int i = 2; i < argc; ++i) {
+    const std::string_view opt(argv[i]);
+    if (opt == "--git-gateway") {
+      cfg.git_gateway = true;
+      continue;
+    }
+    auto next_val = [&](std::string_view name, std::string_view& val) -> bool {
+      if (i + 1 >= argc) {
+        std::cerr << "hfsd: missing value for " << name << '\n';
+        return false;
+      }
+      val = argv[++i];
+      return true;
+    };
+    std::string_view val;
+    if (opt == "--state-dir") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.state_dir = val;
+    } else if (opt == "--disk") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.disk_path = std::string(val);
+    } else if (opt == "--cluster") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.cluster_id = std::string(val);
+    } else if (opt == "--node-id") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.node_id = std::string(val);
+    } else if (opt == "--listen") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.listen_address = std::string(val);
+    } else if (opt == "--bootstrap-listen") {
+      if (!next_val(opt, val) || val.empty()) return 2;
+      cfg.bootstrap_listen_address = std::string(val);
+    } else if (opt == "--memory-limit-bytes") {
+      std::uint64_t parsed = 0;
+      if (!next_val(opt, val) || !parse_u64(val, parsed) || parsed == 0) {
+        std::cerr << "hfsd: invalid --memory-limit-bytes (must be > 0)\n";
+        return 2;
+      }
+      cfg.memory_limit_bytes = static_cast<std::size_t>(parsed);
+    } else if (opt == "--reactor-cores") {
+      std::uint64_t parsed = 0;
+      if (!next_val(opt, val) || !parse_u64(val, parsed) || parsed == 0 ||
+          parsed > 1024) {
+        std::cerr << "hfsd: invalid --reactor-cores (must be >= 1)\n";
+        return 2;
+      }
+      cfg.reactor_cores = static_cast<std::uint32_t>(parsed);
+    } else {
+      std::cerr << "hfsd: unknown --server option: " << opt << '\n';
+      usage(std::cerr);
+      return 2;
+    }
+  }
+
+  sigset_t signals;
+  sigemptyset(&signals);
+  sigaddset(&signals, SIGINT);
+  sigaddset(&signals, SIGTERM);
+  if (pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) {
+    std::cerr << "hfsd: unable to install signal mask\n";
+    return 1;
+  }
+
+  auto [assembly, err] = ServerAssembly::create(std::move(cfg));
+  if (!assembly) {
+    std::cerr << "hfsd: server initialization failed: " << err << '\n';
+    return 1;
+  }
+  if (!assembly->start(err)) {
+    std::cerr << "hfsd: server start failed: " << err << '\n';
+    return 1;
+  }
+
+  int sig = 0;
+  if (sigwait(&signals, &sig) != 0) {
+    assembly->stop();
+    return 1;
+  }
+  assembly->stop();
+  return 0;
 }
 
 int mount_client(int argc, char** argv) {
@@ -86,9 +180,18 @@ int mount_client(int argc, char** argv) {
   std::string device;
   std::string cluster;
   int ready_fd = -1;
-  for (int index = 1; index + 1 < argc; index += 2) {
+  for (int index = 1; index < argc;) {
     const std::string_view option(argv[index]);
+    if (option == "--allow-other") {
+      ++index;
+      continue;
+    }
+    if (index + 1 >= argc) {
+      usage(std::cerr);
+      return 2;
+    }
     const std::string_view value(argv[index + 1]);
+    index += 2;
     if (option == "--mount") {
       mountpoint = value;
     } else if (option == "--device") {
@@ -102,16 +205,31 @@ int mount_client(int argc, char** argv) {
           parsed.ptr != value.data() + value.size()) {
         ready_fd = -1;
       }
+    } else if (option == "--allowed-uid-range") {
+      if (!parse_uid_range(value)) {
+        std::cerr << "hfsd: invalid --allowed-uid-range '" << value
+                  << "' (expected MIN-MAX)\n";
+        return 2;
+      }
     } else {
-      usage();
+      usage(std::cerr);
       return 2;
     }
   }
-  if (argc != 9 || mountpoint.empty() || device.empty() || cluster.empty() ||
+  if (mountpoint.empty() || device.empty() || cluster.empty() ||
       ready_fd < 0) {
-    usage();
+    usage(std::cerr);
     return 2;
   }
+  if (ready_fd <= 2) {
+    const int dup_fd = ::fcntl(ready_fd, F_DUPFD_CLOEXEC, 3);
+    if (dup_fd < 0) {
+      std::cerr << "hfsd: invalid --ready-fd\n";
+      return 2;
+    }
+    ready_fd = dup_fd;
+  }
+  std::signal(SIGPIPE, SIG_IGN);
 
   sigset_t signals;
   sigemptyset(&signals);
@@ -135,10 +253,6 @@ int mount_client(int argc, char** argv) {
     close(ready_fd);
     return 1;
   }
-  // Once mounted, the serving process outlives its CLI/SSH caller. Keeping
-  // the caller's output pipes open prevents command capture from observing
-  // EOF even after hfs mount exits successfully. Preserve startup diagnostics
-  // until this point, then detach only the standard streams, not ready_fd.
   const int detached = open("/dev/null", O_RDWR | O_CLOEXEC);
   if (detached < 0) {
     close(ready_fd);
@@ -163,14 +277,14 @@ int mount_client(int argc, char** argv) {
   close(ready_fd);
 
   bool signaled = false;
+  std::atomic_bool running{true};
   while (mount.state() == harnessfs::client::core::MountState::running) {
-    timespec timeout{0, 50'000'000};
-    const int received = sigtimedwait(&signals, nullptr, &timeout);
+    const int received =
+        harnessfs::daemon::core::wait_for_mount_signal(signals, running);
     if (received == SIGINT || received == SIGTERM) {
       signaled = true;
       break;
     }
-    if (received < 0 && errno != EAGAIN && errno != EINTR) break;
   }
   const auto stopped = mount.stop();
   return stopped && !signaled ? 1 : 0;
@@ -179,27 +293,28 @@ int mount_client(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc > 1 && std::string_view(argv[1]) == "--mount") {
-    return mount_client(argc, argv);
-  }
-  if (argc > 2) {
-    usage();
-    return 2;
-  }
-  if (argc == 2) {
-    const std::string_view argument(argv[1]);
-    if (argument == "--help") {
-      usage();
-      return 0;
+  if (argc > 1) {
+    const std::string_view arg1(argv[1]);
+    if (arg1 == "--server") {
+      return run_server(argc, argv);
     }
-    if (argument == "--version") {
-      std::cout << "hfsd 0.1 rpc 1.1\n";
-      return 0;
+    if (arg1 == "--mount") {
+      return mount_client(argc, argv);
     }
-    if (argument == "--self-test") {
-      return self_test();
+    if (argc == 2) {
+      if (arg1 == "--help") {
+        usage(std::cout);
+        return 0;
+      }
+      if (arg1 == "--version") {
+        std::cout << "hfsd 2.0.0 rpc 1.1\n";
+        return 0;
+      }
+      if (arg1 == "--self-test") {
+        return harnessfs::daemon::core::run_self_test(std::cout, std::cerr);
+      }
     }
-    usage();
+    usage(std::cerr);
     return 2;
   }
 
@@ -212,7 +327,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  Daemon daemon(echo_dispatcher());
+  Daemon daemon(status_dispatcher());
   if (!daemon.start()) {
     std::cerr << "hfsd: startup failed\n";
     return 1;

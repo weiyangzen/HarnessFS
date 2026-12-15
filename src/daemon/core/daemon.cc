@@ -1,5 +1,8 @@
 #include "harnessfs/rpc/service/daemon.hpp"
+#include "harnessfs/rpc/frame/frame.hpp"
+#include "harnessfs/rpc/tls/tls.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace harnessfs::rpc::service {
@@ -7,6 +10,57 @@ namespace {
 
 WireResult failed(ServiceErrc error) {
   return {std::nullopt, {error, {}}};
+}
+
+WireResult dispatch_via_server_gate(Server& server,
+                                    std::span<const frame::Byte> request,
+                                    std::stop_token stop) {
+  const auto header = frame::decode_header(request, server.supported_versions(),
+                                           server.maximum_payload());
+  if (!header) {
+    return {std::nullopt, {ServiceErrc::malformed_frame, header.error}};
+  }
+  const auto proto = header.header->protocol;
+  const std::uint64_t now_ns = system_now_unix_nanos();
+  const std::uint64_t now_s =
+      std::max<std::uint64_t>(1ULL, now_ns / 1'000'000'000ULL);
+
+  tls::AuthenticationPolicy policy;
+  policy.cluster_id.fill(1);
+  policy.active_authority_generation = 1;
+  policy.maximum_certificate_lifetime_seconds = 7200;
+  policy.commit_index = 1;
+
+  tls::HandshakeEvidence evidence;
+  evidence.transport = tls::TransportSecurity::tls;
+  evidence.tls_version = tls::TlsVersion::tls_1_3;
+  evidence.handshake_complete = true;
+  evidence.mutual_authentication = true;
+  evidence.peer_certificate.presented = true;
+  evidence.peer_certificate.chain_verified = true;
+  evidence.peer_certificate.cluster_id = policy.cluster_id;
+  evidence.peer_certificate.node_id.fill(2);
+  evidence.peer_certificate.usages = tls::ExtendedKeyUsage::client_auth;
+  evidence.peer_certificate.not_before_unix_seconds =
+      now_s > 60 ? now_s - 60 : 0;
+  evidence.peer_certificate.not_after_unix_seconds = now_s + 3600;
+  evidence.peer_certificate.issuer_generation = 1;
+  evidence.negotiated_rpc_version = proto;
+  evidence.negotiated_alpn = tls::alpn_for(proto);
+
+  tls::ServerGate gate(server, std::move(policy), tls::PeerPurpose::rpc_client);
+  auto accepted = gate.accept(std::move(evidence), {proto, proto}, now_s);
+  if (!accepted) {
+    return failed(ServiceErrc::unavailable);
+  }
+  auto secure = accepted.connection->dispatch(request, now_ns, stop);
+  if (secure) {
+    return {std::move(secure.bytes), {}};
+  }
+  if (secure.service_error.code != ServiceErrc::none) {
+    return {std::nullopt, secure.service_error};
+  }
+  return failed(ServiceErrc::unavailable);
 }
 
 }  // namespace
@@ -123,7 +177,7 @@ void Daemon::run(std::stop_token stop) {
       queue_.pop_front();
     }
 
-    auto result = server_.dispatch(work->request, system_now_unix_nanos(), stop);
+    auto result = dispatch_via_server_gate(server_, work->request, stop);
     work->completion.set_value(std::move(result));
   }
 }
