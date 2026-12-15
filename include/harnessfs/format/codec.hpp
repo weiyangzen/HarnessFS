@@ -1,8 +1,11 @@
 #pragma once
 
+#include <harnessfs/platform/crypto/crc32c.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -34,6 +37,7 @@ enum class FormatErrc {
   invalid_field,
   trailing_bytes,
   noncanonical,
+  unknown_command,
 };
 
 constexpr std::string_view to_string(FormatErrc code) noexcept {
@@ -60,6 +64,8 @@ constexpr std::string_view to_string(FormatErrc code) noexcept {
       return "trailing_bytes";
     case FormatErrc::noncanonical:
       return "noncanonical";
+    case FormatErrc::unknown_command:
+      return "unknown_command";
   }
   return "unknown";
 }
@@ -103,59 +109,113 @@ class Result {
   FormatError error_{};
 };
 
+class Writer {
+ public:
+  Writer() = default;
+  explicit Writer(std::size_t reserve_bytes) { reserve(reserve_bytes); }
+
+  void reserve(std::size_t reserve_bytes) {
+    if (reserve_bytes > bytes_.capacity()) {
+      bytes_.reserve(reserve_bytes);
+      ++allocation_count_;
+    }
+  }
+
+  void u8(std::uint8_t value) {
+    const auto old_cap = bytes_.capacity();
+    bytes_.push_back(value);
+    if (bytes_.capacity() != old_cap) {
+      ++allocation_count_;
+    }
+  }
+
+  void u16(std::uint16_t value) {
+    const std::array<Byte, 2> buf{
+        static_cast<Byte>(value),
+        static_cast<Byte>(value >> 8U),
+    };
+    raw(buf);
+  }
+
+  void i16(std::int16_t value) { u16(static_cast<std::uint16_t>(value)); }
+
+  void u32(std::uint32_t value) {
+    const std::array<Byte, 4> buf{
+        static_cast<Byte>(value),
+        static_cast<Byte>(value >> 8U),
+        static_cast<Byte>(value >> 16U),
+        static_cast<Byte>(value >> 24U),
+    };
+    raw(buf);
+  }
+
+  void u64(std::uint64_t value) {
+    std::array<Byte, 8> buf{};
+    for (unsigned i = 0; i != 8; ++i) {
+      buf[i] = static_cast<Byte>(value >> (i * 8U));
+    }
+    raw(buf);
+  }
+
+  void i64(std::int64_t value) { u64(static_cast<std::uint64_t>(value)); }
+
+  template <std::size_t N>
+  void fixed(const std::array<Byte, N>& value) {
+    raw(std::span<const Byte>(value));
+  }
+
+  void raw(std::span<const Byte> value) {
+    if (value.empty()) {
+      return;
+    }
+    const auto old_cap = bytes_.capacity();
+    bytes_.insert(bytes_.end(), value.begin(), value.end());
+    if (bytes_.capacity() != old_cap) {
+      ++allocation_count_;
+    }
+  }
+
+  void var16(std::span<const Byte> value) {
+    u16(static_cast<std::uint16_t>(value.size()));
+    raw(value);
+  }
+
+  void var32(std::span<const Byte> value) {
+    u32(static_cast<std::uint32_t>(value.size()));
+    raw(value);
+  }
+
+  void opt_d32(const std::optional<std::array<Byte, 32>>& value) {
+    if (!value.has_value()) {
+      u8(0);
+    } else {
+      u8(1);
+      fixed(*value);
+    }
+  }
+
+  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
+  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
+  [[nodiscard]] const Byte* data() const noexcept { return bytes_.data(); }
+  [[nodiscard]] std::size_t size() const noexcept { return bytes_.size(); }
+  [[nodiscard]] std::size_t capacity() const noexcept {
+    return bytes_.capacity();
+  }
+  [[nodiscard]] std::size_t allocation_count() const noexcept {
+    return allocation_count_;
+  }
+
+ private:
+  Bytes bytes_;
+  std::size_t allocation_count_{0};
+};
+
 namespace detail {
 
 inline constexpr std::size_t kFramePrefixSize = 12;
 inline constexpr std::size_t kFrameChecksumSize = 4;
 
-constexpr std::uint32_t crc32c(std::span<const Byte> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (const Byte byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
-
-class Writer {
- public:
-  void u8(std::uint8_t value) { bytes_.push_back(value); }
-
-  void u16(std::uint16_t value) {
-    u8(static_cast<std::uint8_t>(value));
-    u8(static_cast<std::uint8_t>(value >> 8U));
-  }
-
-  void u32(std::uint32_t value) {
-    for (unsigned shift = 0; shift != 32; shift += 8) {
-      u8(static_cast<std::uint8_t>(value >> shift));
-    }
-  }
-
-  void u64(std::uint64_t value) {
-    for (unsigned shift = 0; shift != 64; shift += 8) {
-      u8(static_cast<std::uint8_t>(value >> shift));
-    }
-  }
-
-  template <std::size_t N>
-  void fixed(const std::array<Byte, N>& value) {
-    bytes_.insert(bytes_.end(), value.begin(), value.end());
-  }
-
-  void raw(std::span<const Byte> value) {
-    bytes_.insert(bytes_.end(), value.begin(), value.end());
-  }
-
-  [[nodiscard]] const Bytes& bytes() const noexcept { return bytes_; }
-  [[nodiscard]] Bytes take() && { return std::move(bytes_); }
-
- private:
-  Bytes bytes_;
-};
+using Writer = format::Writer;
 
 class Reader {
  public:
@@ -176,6 +236,15 @@ class Reader {
     value = static_cast<std::uint16_t>(bytes_[offset_]) |
             static_cast<std::uint16_t>(bytes_[offset_ + 1]) << 8U;
     offset_ += 2;
+    return true;
+  }
+
+  bool i16(std::int16_t& value) {
+    std::uint16_t raw_value{};
+    if (!u16(raw_value)) {
+      return false;
+    }
+    value = static_cast<std::int16_t>(raw_value);
     return true;
   }
 
@@ -201,6 +270,15 @@ class Reader {
     return true;
   }
 
+  bool i64(std::int64_t& value) {
+    std::uint64_t raw_value{};
+    if (!u64(raw_value)) {
+      return false;
+    }
+    value = static_cast<std::int64_t>(raw_value);
+    return true;
+  }
+
   template <std::size_t N>
   bool fixed(std::array<Byte, N>& value) {
     if (remaining() < N) {
@@ -213,6 +291,15 @@ class Reader {
     return true;
   }
 
+  bool span(std::size_t size, std::span<const Byte>& out) {
+    if (remaining() < size) {
+      return false;
+    }
+    out = bytes_.subspan(offset_, size);
+    offset_ += size;
+    return true;
+  }
+
   bool raw(std::size_t size, Bytes& value) {
     if (remaining() < size) {
       return false;
@@ -222,6 +309,44 @@ class Reader {
                      static_cast<std::ptrdiff_t>(offset_ + size));
     offset_ += size;
     return true;
+  }
+
+  bool var16(Bytes& value, std::size_t max_len = std::numeric_limits<std::uint16_t>::max()) {
+    std::uint16_t len{};
+    if (!u16(len) || len > max_len) {
+      return false;
+    }
+    return raw(len, value);
+  }
+
+  bool var32(Bytes& value, std::size_t max_len) {
+    std::uint32_t len{};
+    if (!u32(len) || len > max_len) {
+      return false;
+    }
+    return raw(len, value);
+  }
+
+  bool opt_d32(std::optional<std::array<Byte, 32>>& value,
+               bool& noncanonical_flag) {
+    std::uint8_t present{};
+    if (!u8(present)) {
+      return false;
+    }
+    if (present == 0) {
+      value.reset();
+      return true;
+    }
+    if (present == 1) {
+      std::array<Byte, 32> digest{};
+      if (!fixed(digest)) {
+        return false;
+      }
+      value = digest;
+      return true;
+    }
+    noncanonical_flag = true;
+    return false;
   }
 
   [[nodiscard]] std::size_t position() const noexcept { return offset_; }
@@ -245,12 +370,27 @@ struct DecodedFrame {
   std::span<const Byte> payload;
 };
 
+inline std::uint16_t read_u16(std::span<const Byte> bytes,
+                              std::size_t offset) noexcept {
+  return static_cast<std::uint16_t>(bytes[offset]) |
+         static_cast<std::uint16_t>(static_cast<std::uint16_t>(bytes[offset + 1]) << 8U);
+}
+
 inline std::uint32_t read_u32(std::span<const Byte> bytes,
                               std::size_t offset) noexcept {
   return static_cast<std::uint32_t>(bytes[offset]) |
          static_cast<std::uint32_t>(bytes[offset + 1]) << 8U |
          static_cast<std::uint32_t>(bytes[offset + 2]) << 16U |
          static_cast<std::uint32_t>(bytes[offset + 3]) << 24U;
+}
+
+inline std::uint64_t read_u64(std::span<const Byte> bytes,
+                              std::size_t offset) noexcept {
+  std::uint64_t value = 0;
+  for (unsigned i = 0; i != 8; ++i) {
+    value |= static_cast<std::uint64_t>(bytes[offset + i]) << (i * 8U);
+  }
+  return value;
 }
 
 inline Result<DecodedFrame> decode_frame(
@@ -265,11 +405,7 @@ inline Result<DecodedFrame> decode_frame(
     }
   }
 
-  const SchemaVersion version{
-      static_cast<std::uint16_t>(static_cast<std::uint16_t>(input[4]) |
-                                 static_cast<std::uint16_t>(input[5]) << 8U),
-      static_cast<std::uint16_t>(static_cast<std::uint16_t>(input[6]) |
-                                 static_cast<std::uint16_t>(input[7]) << 8U)};
+  const SchemaVersion version{read_u16(input, 4), read_u16(input, 6)};
   if (version.major != policy.major || version.minor < policy.oldest_minor ||
       version.minor > policy.newest_minor) {
     const auto packed = static_cast<std::uint64_t>(version.major) << 16U |
@@ -286,8 +422,9 @@ inline Result<DecodedFrame> decode_frame(
     return Result<DecodedFrame>::failure(FormatErrc::size_limit, 8,
                                          payload_size);
   }
-  const std::size_t expected = kFramePrefixSize + payload_size +
-                               kFrameChecksumSize;
+  const std::size_t expected =
+      kFramePrefixSize + static_cast<std::size_t>(payload_size) +
+      kFrameChecksumSize;
   if (input.size() < expected) {
     return Result<DecodedFrame>::failure(FormatErrc::truncated, input.size(),
                                          expected);
@@ -299,7 +436,7 @@ inline Result<DecodedFrame> decode_frame(
 
   const auto covered = input.first(kFramePrefixSize + payload_size);
   const auto stored_crc = read_u32(input, kFramePrefixSize + payload_size);
-  if (crc32c(covered) != stored_crc) {
+  if (harnessfs::platform::crypto::crc32c(covered) != stored_crc) {
     return Result<DecodedFrame>::failure(FormatErrc::checksum_mismatch,
                                          kFramePrefixSize + payload_size);
   }
@@ -307,18 +444,26 @@ inline Result<DecodedFrame> decode_frame(
       {version, input.subspan(kFramePrefixSize, payload_size)});
 }
 
-inline Bytes encode_frame(const std::array<Byte, 4>& magic,
-                          SchemaVersion version,
-                          std::span<const Byte> payload) {
-  Writer writer;
+template <class Fn>
+inline Bytes encode_framed_with(const std::array<Byte, 4>& magic,
+                                SchemaVersion version,
+                                std::size_t payload_size, Fn&& emit_payload) {
+  Writer writer(kFramePrefixSize + payload_size + kFrameChecksumSize);
   writer.fixed(magic);
   writer.u16(version.major);
   writer.u16(version.minor);
-  writer.u32(static_cast<std::uint32_t>(payload.size()));
-  writer.raw(payload);
-  const auto crc = crc32c(writer.bytes());
+  writer.u32(static_cast<std::uint32_t>(payload_size));
+  emit_payload(writer);
+  const auto crc = harnessfs::platform::crypto::crc32c(writer.bytes());
   writer.u32(crc);
   return std::move(writer).take();
+}
+
+inline Bytes encode_frame(const std::array<Byte, 4>& magic,
+                          SchemaVersion version,
+                          std::span<const Byte> payload) {
+  return encode_framed_with(magic, version, payload.size(),
+                            [&](Writer& writer) { writer.raw(payload); });
 }
 
 template <std::size_t N>

@@ -1,11 +1,14 @@
 # HarnessFS format registry
 
-Status: frozen Community v1 contract.
+Status: Community v1 (`*.v1.schema.json`, preserved read-only) + Frozen Community v2 (`*.v2.schema.json`, `*.v21.schema.json`, `Docs/refactor/specs/wire_and_ports_v2.md`).
 
-The five JSON files in this directory are the machine-readable logical schemas
-for the C++20 binding in `include/harnessfs/format`. Each schema owns its magic,
-version, payload layout, size bound, compatibility range, and semantic rules.
-Changing one schema never changes another schema's version.
+The v1 JSON files in this directory remain the machine-readable logical schemas
+for Community v1.0/v1.1 decoders, while the v2 JSON files define the frozen
+little-endian v2.0 schemas (`HFSP` 124 B, `HFSR` 224 B Ed25519-signed, `HFVR`
+236 B, `HFVH` <= 64 KiB, `HFGP` 192 B + `QuorumCertV21`, `HFMB` v2 height <= 16,
+and sparse `HFSC` opcodes `1..9`, `10..27`, retired `0x0200..0x023F`). Each
+schema owns its magic, version, payload layout, size bound, compatibility range,
+and semantic rules. Changing one schema never changes another schema's version.
 
 ## Common frame
 

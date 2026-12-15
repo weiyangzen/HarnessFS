@@ -21,7 +21,12 @@ struct Version {
 
 inline constexpr Version kPreviousMinor{1, 0};
 inline constexpr Version kCurrentMinor{1, 1};
+inline constexpr Version kCommunityV2Version{2, 0};
 inline constexpr std::uint64_t kCurrentFormatFeature = 1ULL << 0U;
+inline constexpr std::uint64_t kCommunityV2FeatureMask = 0x000000000000000FULL;
+inline constexpr std::uint64_t kRetiredV21FeatureBits = 0x00000000000001C0ULL;
+inline constexpr std::uint64_t kWave6ActiveFeatureBits = 0x0000000000000E30ULL;
+inline constexpr std::uint64_t kWave6V22FullMask = 0x0000000000000E3FULL;
 inline constexpr std::size_t kMaximumParticipants = 5;
 inline constexpr std::size_t kMaximumIdentityBytes = 128;
 
@@ -30,6 +35,34 @@ inline constexpr std::size_t kMaximumIdentityBytes = 128;
 [[nodiscard]] bool supported_target(Version version) noexcept;
 [[nodiscard]] std::uint64_t understood_format_features(
     Version version) noexcept;
+
+[[nodiscard]] inline constexpr bool supported_v2_target(
+    Version version) noexcept {
+  return version == kCommunityV2Version;
+}
+
+[[nodiscard]] inline constexpr bool community_v2_feature_mask_valid(
+    std::uint64_t mask) noexcept {
+  if ((mask & kRetiredV21FeatureBits) != 0 ||
+      (mask & ~kCommunityV2FeatureMask) != 0) {
+    return false;
+  }
+  if ((mask & ~1ULL) != 0 && (mask & 1ULL) == 0) {
+    return false;
+  }
+  return true;
+}
+
+[[nodiscard]] inline constexpr std::uint64_t understood_v2_format_features(
+    Version version) noexcept {
+  if (version == kCommunityV2Version) {
+    return kCommunityV2FeatureMask;
+  }
+  if (version == kCurrentMinor) {
+    return kCurrentFormatFeature;
+  }
+  return 0;
+}
 
 struct NodeState {
   std::string identity;

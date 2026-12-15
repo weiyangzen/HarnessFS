@@ -2,11 +2,16 @@
 
 #include "schemas.hpp"
 
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/ed25519.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
+#include <vector>
 
 namespace harnessfs::format {
 
@@ -16,9 +21,8 @@ inline constexpr std::array<Byte, 4> kReceiptMagic{'H', 'F', 'S', 'R'};
 inline constexpr std::array<Byte, 4> kPlacementMapMagic{'H', 'F', 'S', 'M'};
 inline constexpr std::array<Byte, 4> kRaftCommandMagic{'H', 'F', 'S', 'C'};
 
-inline constexpr std::uint32_t checksum_crc32c(
-    std::span<const Byte> bytes) noexcept {
-  return detail::crc32c(bytes);
+inline std::uint32_t checksum_crc32c(std::span<const Byte> bytes) noexcept {
+  return harnessfs::platform::crypto::crc32c(bytes);
 }
 
 namespace detail {
@@ -167,6 +171,8 @@ inline FormatError validate(const PlacementMap& value) {
     return {FormatErrc::size_limit, kFramePrefixSize + 56,
             value.entries.size()};
   }
+  std::vector<std::pair<Uuid, std::size_t>> devices;
+  devices.reserve(value.entries.size());
   for (std::size_t index = 0; index != value.entries.size(); ++index) {
     const auto& entry = value.entries[index];
     if (all_zero(entry.node_uuid) || all_zero(entry.device_uuid) ||
@@ -180,11 +186,19 @@ inline FormatError validate(const PlacementMap& value) {
       return {FormatErrc::noncanonical,
               kFramePrefixSize + 58 + index * kPlacementEntrySize, index};
     }
-    for (std::size_t prior = 0; prior != index; ++prior) {
-      if (entry.device_uuid == value.entries[prior].device_uuid) {
-        return {FormatErrc::invalid_field,
-                kFramePrefixSize + 74 + index * kPlacementEntrySize, index};
-      }
+    devices.emplace_back(entry.device_uuid, index);
+  }
+  std::sort(devices.begin(), devices.end(),
+            [](const auto& left, const auto& right) {
+              const int ord = compare(left.first, right.first);
+              return ord < 0 || (ord == 0 && left.second < right.second);
+            });
+  for (std::size_t i = 1; i != devices.size(); ++i) {
+    if (devices[i].first == devices[i - 1].first) {
+      const std::size_t dup_index = devices[i].second;
+      return {FormatErrc::invalid_field,
+              kFramePrefixSize + 74 + dup_index * kPlacementEntrySize,
+              dup_index};
     }
   }
   return {};
@@ -569,6 +583,84 @@ inline Result<RaftCommand> decode_raft_command(
     return detail::validation_failure<RaftCommand>(error);
   }
   return Result<RaftCommand>::success(std::move(value));
+}
+
+inline constexpr std::string_view kPlacementMapSigningDomain{"HFSM-v2\0", 8};
+
+inline Result<Digest256> placement_map_signing_digest(
+    const PlacementMap& value) {
+  if (detail::all_zero(value.cluster_uuid) || value.placement_epoch == 0 ||
+      value.committed_raft_index == 0 || detail::all_zero(value.signer_uuid) ||
+      value.entries.empty() || value.entries.size() > kMaximumPlacementEntries) {
+    return Result<Digest256>::failure(FormatErrc::invalid_field,
+                                      detail::kFramePrefixSize);
+  }
+  harnessfs::platform::crypto::Blake3Hasher hasher;
+  hasher.update(kPlacementMapSigningDomain);
+  hasher.update(value.cluster_uuid);
+  hasher.update_le64(value.placement_epoch);
+  hasher.update_le64(value.committed_raft_index);
+  hasher.update_le64(value.required_format_features);
+  hasher.update(value.signer_uuid);
+  hasher.update_le16(static_cast<std::uint16_t>(value.entries.size()));
+  for (const auto& entry : value.entries) {
+    hasher.update(entry.node_uuid);
+    hasher.update(entry.device_uuid);
+    hasher.update(entry.failure_domain_uuid);
+    hasher.update_le64(entry.capacity_bytes);
+    hasher.update_le64(entry.available_bytes);
+    hasher.update_le32(entry.weight);
+    const Byte state_byte = static_cast<Byte>(entry.state);
+    hasher.update(std::span<const Byte>(&state_byte, 1));
+  }
+  return Result<Digest256>::success(hasher.finalize());
+}
+
+inline Result<PlacementMap> sign_placement_map(
+    PlacementMap value, std::span<const Byte, 32> ed25519_seed) {
+  const auto digest = placement_map_signing_digest(value);
+  if (!digest) {
+    return Result<PlacementMap>::failure(
+        digest.error().code, digest.error().offset, digest.error().context);
+  }
+  const auto sig = harnessfs::platform::crypto::ed25519_sign(
+      ed25519_seed, std::span<const Byte>(digest.value()));
+  if (!sig) {
+    return Result<PlacementMap>::failure(FormatErrc::invalid_field,
+                                         detail::kFramePrefixSize);
+  }
+  value.signature = sig.value();
+  if (const auto err = detail::validate(value); err.code != FormatErrc::none) {
+    return detail::validation_failure<PlacementMap>(err);
+  }
+  return Result<PlacementMap>::success(std::move(value));
+}
+
+inline bool verify_placement_map_signature(
+    const PlacementMap& value, std::span<const Byte, 32> public_key) {
+  if (detail::validate(value).code != FormatErrc::none) {
+    return false;
+  }
+  const auto digest = placement_map_signing_digest(value);
+  if (!digest) {
+    return false;
+  }
+  return harnessfs::platform::crypto::ed25519_verify(
+      public_key, std::span<const Byte>(digest.value()), value.signature);
+}
+
+inline Result<PlacementMap> decode_placement_map_verified(
+    std::span<const Byte> input, std::span<const Byte, 32> public_key,
+    std::uint64_t supported_format_features = 0) {
+  auto decoded = decode_placement_map(input, supported_format_features);
+  if (!decoded) {
+    return decoded;
+  }
+  if (!verify_placement_map_signature(decoded.value(), public_key)) {
+    return Result<PlacementMap>::failure(FormatErrc::invalid_field,
+                                         detail::kFramePrefixSize);
+  }
+  return decoded;
 }
 
 }  // namespace harnessfs::format

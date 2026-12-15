@@ -35,7 +35,7 @@ endforeach()
 
 execute_process(
   COMMAND "${HFS_CMAKE_COMMAND}" --build "${HFS_TEST_ROOT}/cpp-enabled"
-          --target hfs_format_contract
+          --target hfs_format_contract hfs_format_v2_contract
   RESULT_VARIABLE build_result
   OUTPUT_VARIABLE build_output
   ERROR_VARIABLE build_error

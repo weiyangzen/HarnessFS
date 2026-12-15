@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "edition": "Community",
+  "current_version": "2.0",
+  "supported_prior_versions": ["1.0", "1.1"],
+  "rolling_upgrade": {
+    "node_order": "canary_then_one_at_a_time",
+    "negotiated_wire_minor": "1.0",
+    "persistent_format": "2.0",
+    "automatic_format_activation": false,
+    "rollback_window": "open_until_explicit_incompatible_feature_gate"
+  },
+  "feature_registry": {
+    "community_v2_full_mask": "0x000000000000000F",
+    "retired_v21_bits": "0x00000000000001C0",
+    "wave6_active_bits": "0x0000000000000E30",
+    "wave6_v22_full_mask": "0x0000000000000E3F",
+    "bits": {
+      "0": {"name": "kBaseV11Feature", "mask": "0x0001", "requires": []},
+      "1": {"name": "kFileVersionControlFeature", "mask": "0x0002", "requires": [0]},
+      "2": {"name": "kJointConsensusFeature", "mask": "0x0004", "requires": [0]},
+      "3": {"name": "kAuthenticatedReceiptV2Feature", "mask": "0x0008", "requires": [0]}
+    }
+  },
+  "format_features": {
+    "1.0": "0x0000000000000000",
+    "1.1": "0x0000000000000001",
+    "2.0": "0x000000000000000F"
+  },
+  "required_preflight_proofs": [
+    "signed_package",
+    "stable_topology_epoch",
+    "surviving_metadata_quorum",
+    "every_layout_readable",
+    "snapshot_read_probe",
+    "retained_generation_read_probe",
+    "proof_gated_gc_blake3"
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/version-record.v2.schema.json",
+  "title": "HarnessFS v2.0 canonical immutable VersionRecord",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "origin_cluster_uuid", "ino", "inode_gen", "data_gen",
+    "parent_vid", "origin_vid", "manifest_root", "logical_bytes",
+    "content_digest", "created_seq", "created_ns", "uid", "gid", "mode",
+    "immutable_flags", "reserved_zero"
+  ],
+  "properties": {
+    "version": {"const": "2.0"},
+    "origin_cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "ino": {"type": "integer", "minimum": 1},
+    "inode_gen": {"type": "integer", "minimum": 1},
+    "data_gen": {"type": "integer", "minimum": 0},
+    "parent_vid": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "origin_vid": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "manifest_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "logical_bytes": {"type": "integer", "minimum": 0},
+    "content_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "created_seq": {"type": "integer", "minimum": 1},
+    "created_ns": {"type": "integer", "minimum": 0},
+    "uid": {"type": "integer", "minimum": 0},
+    "gid": {"type": "integer", "minimum": 0},
+    "mode": {"type": "integer", "minimum": 0},
+    "immutable_flags": {"type": "integer", "minimum": 0},
+    "reserved_zero": {"type": "string", "const": "00000000000000000000000000000000000000000000000000000000"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFVR",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "payloadBytes": 236,
+    "frameBytes": 252,
+    "idDomain": "HFVR-ID-v2\\0",
+    "fieldOrder": [
+      ["origin_cluster_uuid", "UUID16", 16], ["ino", "LE64"],
+      ["inode_gen", "LE64"], ["data_gen", "LE64"],
+      ["parent_vid", "Digest32", 32], ["origin_vid", "Digest32", 32],
+      ["manifest_root", "Digest32", 32], ["logical_bytes", "LE64"],
+      ["content_digest", "Digest32", 32], ["created_seq", "LE64"],
+      ["created_ns", "LE64"], ["uid", "LE32"], ["gid", "LE32"],
+      ["mode", "LE32"], ["immutable_flags", "LE32"],
+      ["reserved_zero", "Bytes28", 28]
+    ],
+    "rules": [
+      "reserved_zero_28_bytes_must_be_zero",
+      "excludes_mutable_label_count_and_pin_count",
+      "version_id_eq_blake3_HFVR_ID_v2_payload_236"
+    ]
+  }
+}

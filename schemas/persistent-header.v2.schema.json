@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/persistent-header.v2.schema.json",
+  "title": "HarnessFS v2.0 feature-gated persistent shard or replica header",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "object_id", "data_generation",
+    "extent_index", "layout_epoch", "k", "m", "shard_index", "codec",
+    "logical_length", "payload_length", "payload_blake3",
+    "required_format_features"
+  ],
+  "properties": {
+    "version": {"const": "2.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "data_generation": {"type": "integer", "minimum": 1},
+    "extent_index": {"type": "integer", "minimum": 0},
+    "layout_epoch": {"type": "integer", "minimum": 1},
+    "k": {"type": "integer", "minimum": 1, "maximum": 4},
+    "m": {"type": "integer", "minimum": 1, "maximum": 2},
+    "shard_index": {"type": "integer", "minimum": 0, "maximum": 5},
+    "codec": {"enum": ["rep2", "rep3", "xor_p", "reed_solomon_pq"]},
+    "logical_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
+    "payload_length": {"type": "integer", "minimum": 1, "maximum": 4194304},
+    "payload_blake3": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "required_format_features": {"type": "integer", "minimum": 0}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSP",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "payloadBytes": 124,
+    "frameBytes": 140,
+    "fieldOrder": [
+      ["cluster_uuid", "UUID16", 16], ["object_id", "Digest32", 32],
+      ["data_generation", "LE64"], ["extent_index", "LE64"],
+      ["layout_epoch", "LE64"], ["k", "u8"], ["m", "u8"],
+      ["shard_index", "u8"], ["codec", "u8"],
+      ["logical_length", "LE32"], ["payload_length", "LE32"],
+      ["payload_blake3", "Digest32", 32], ["required_format_features", "LE64"]
+    ],
+    "rules": [
+      "k_plus_m_lte_6", "shard_index_lt_k_plus_m",
+      "supports_community_3plus1_2plus1_rep2_rep3_and_4plus2",
+      "reject_retired_bits_0x01C0_and_unsupported_features",
+      "payload_length_eq_ceil_logical_length_div_k", "identities_nonzero"
+    ]
+  }
+}

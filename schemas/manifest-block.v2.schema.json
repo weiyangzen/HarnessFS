@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/manifest-block.v2.schema.json",
+  "title": "HarnessFS v2.0 height-acyclic HFMB manifest block",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "kind", "height", "object_id", "logical_begin", "logical_end"],
+  "properties": {
+    "version": {"const": "2.0"},
+    "kind": {"enum": ["leaf", "branch"]},
+    "height": {"type": "integer", "minimum": 0, "maximum": 16},
+    "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "logical_begin": {"type": "integer", "minimum": 0},
+    "logical_end": {"type": "integer", "minimum": 0},
+    "extents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["content_id", "object_generation", "logical_offset", "logical_length", "content_root"],
+        "properties": {
+          "content_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "object_generation": {"type": "integer", "minimum": 1},
+          "logical_offset": {"type": "integer", "minimum": 0},
+          "logical_length": {"type": "integer", "minimum": 1},
+          "content_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "children": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["object_id", "height", "logical_begin", "logical_end"],
+        "properties": {
+          "object_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "height": {"type": "integer", "minimum": 0, "maximum": 15},
+          "logical_begin": {"type": "integer", "minimum": 0},
+          "logical_end": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFMB",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "maximumHeight": 16,
+    "maximumPayloadBytes": 1048576,
+    "headerBytes": 54,
+    "extentBytes": 88,
+    "childBytes": 49,
+    "fieldOrder": [
+      ["kind", "u8"], ["height", "u8"], ["object_id", "Digest32", 32],
+      ["logical_begin", "LE64"], ["logical_end", "LE64"], ["entry_count", "LE32"]
+    ],
+    "rules": [
+      "leaf_height_eq_0", "branch_1_lte_height_lte_16",
+      "child_height_lt_block_height", "child_object_id_ne_block_object_id",
+      "sorted_non_overlapping_ranges", "cross_inode_cow_sharing_allowed"
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/gc-proof.v2.schema.json",
+  "title": "HarnessFS v2.0 BLAKE3 proof-gated GC authorization",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_epoch", "frozen_seq", "target_content_id",
+    "target_generation", "grace_epoch", "ref_fences", "blake3_proof",
+    "quorum_cert"
+  ],
+  "properties": {
+    "version": {"const": "2.0"},
+    "cluster_epoch": {"type": "integer", "minimum": 1},
+    "frozen_seq": {"type": "integer", "minimum": 1},
+    "target_content_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "target_generation": {"type": "integer", "minimum": 1},
+    "grace_epoch": {"type": "integer", "minimum": 0},
+    "ref_fences": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["checked_at_sequence", "references"],
+        "properties": {
+          "checked_at_sequence": {"type": "integer", "minimum": 1},
+          "references": {"const": 0}
+        }
+      }
+    },
+    "blake3_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "quorum_cert": {"$ref": "https://harnessfs.org/schemas/quorum-cert.v21.schema.json"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFGP",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "fixedPrefixBytes": 192,
+    "proofDomain": "HFGP-PROOF-v2\\0",
+    "targetDomain": "HFGP-TARGET-v2.0\\0",
+    "validCommittedMask": "0x000000000000000F",
+    "legacyReadOnly": {
+      "magic8": "HFSGCP\\x01\\x00",
+      "recordBytes": 604
+    },
+    "fieldOrder": [
+      ["cluster_epoch", "LE64"], ["frozen_seq", "LE64"],
+      ["target_content_id", "Digest32", 32], ["target_generation", "LE64"],
+      ["grace_epoch", "LE64"], ["ref_fences", "ReferenceFence[6]", 96],
+      ["blake3_proof", "Digest32", 32], ["quorum_cert", "QuorumCertV21", "variable"]
+    ],
+    "rules": [
+      "valid_only_when_committed_mask_eq_0x0F",
+      "six_fences_zero_references_checked_at_gte_frozen_seq",
+      "purpose_tag_eq_1_gc_erase_v20"
+    ]
+  }
+}

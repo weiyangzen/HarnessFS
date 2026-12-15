@@ -2,6 +2,7 @@ if(HFS_ENABLE_CPP)
   hfs_add_cpp_module(
     NAME format
     TYPE INTERFACE_LIBRARY
+    MODULE_DEPENDENCIES crypto
   )
   target_include_directories(
     hfs_format
@@ -15,7 +16,19 @@ if(HFS_ENABLE_CPP)
     MODULE_DEPENDENCIES format
   )
 
+  hfs_add_cpp_module(
+    NAME format_v2_contract
+    TYPE TEST
+    SOURCES format_v2_contract_test.cc
+    MODULE_DEPENDENCIES format
+  )
+
   if(HFS_BUILD_TESTING)
+    set_tests_properties(
+      cpp.format_contract
+      cpp.format_v2_contract
+      PROPERTIES LABELS "cpp;unit;format" TIMEOUT 60
+    )
     add_test(
       NAME build.format_profile_isolation
       COMMAND "${CMAKE_COMMAND}"

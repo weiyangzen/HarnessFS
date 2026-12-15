@@ -25,13 +25,20 @@ enable_testing()
 include("${HFS_REPOSITORY_ROOT}/tools/build/cmake/HfsModule.cmake")
 hfs_initialize_module_targets()
 
+if(HFS_ENABLE_CPP)
+  include("${HFS_REPOSITORY_ROOT}/tools/build/cmake/HfsDependencies.cmake")
+  hfs_load_dependency_lock("${HFS_REPOSITORY_ROOT}/tools/build/dependencies.v1.json")
+  set(HFS_ACTIVE_MODULE_DIRECTORY "${HFS_REPOSITORY_ROOT}/src/platform/crypto")
+  include("${HFS_ACTIVE_MODULE_DIRECTORY}/hfs-module.cmake")
+endif()
+
 get_property(targets_before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 set(HFS_ACTIVE_MODULE_DIRECTORY "${HFS_REPOSITORY_ROOT}/tests/cpp/format")
 include("${HFS_ACTIVE_MODULE_DIRECTORY}/hfs-module.cmake")
 get_property(targets_after DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 
 if(NOT HFS_ENABLE_CPP)
-  if(TARGET hfs_format OR TARGET hfs_format_contract)
+  if(TARGET hfs_format OR TARGET hfs_format_contract OR TARGET hfs_format_v2_contract)
     message(FATAL_ERROR "format manifest created a target with C++ disabled")
   endif()
   if(NOT "${targets_after}" STREQUAL "${targets_before}")
@@ -57,7 +64,7 @@ function(assert_target_property target property expected)
   endif()
 endfunction()
 
-if(NOT TARGET hfs_format OR NOT TARGET hfs_format_contract)
+if(NOT TARGET hfs_format OR NOT TARGET hfs_format_contract OR NOT TARGET hfs_format_v2_contract)
   message(FATAL_ERROR "format manifest omitted a C++-enabled contract target")
 endif()
 
@@ -65,6 +72,8 @@ assert_target_property(hfs_format TYPE INTERFACE_LIBRARY)
 assert_target_property(
   hfs_format INTERFACE_INCLUDE_DIRECTORIES "${HFS_REPOSITORY_ROOT}/include")
 assert_target_property(hfs_format INTERFACE_COMPILE_FEATURES cxx_std_20)
+assert_target_property(hfs_format HFS_MODULE_DEPENDENCIES crypto)
+assert_target_property(hfs_format INTERFACE_LINK_LIBRARIES hfs_crypto)
 
 assert_target_property(hfs_format_contract TYPE EXECUTABLE)
 assert_target_property(
@@ -74,19 +83,28 @@ assert_target_property(hfs_format_contract HFS_MODULE_DEPENDENCIES format)
 assert_target_property(hfs_format_contract LINK_LIBRARIES hfs_format)
 assert_target_property(hfs_format_contract COMPILE_FEATURES cxx_std_20)
 
+assert_target_property(hfs_format_v2_contract TYPE EXECUTABLE)
+assert_target_property(
+  hfs_format_v2_contract SOURCES
+  "${HFS_REPOSITORY_ROOT}/tests/cpp/format/format_v2_contract_test.cc")
+assert_target_property(hfs_format_v2_contract HFS_MODULE_DEPENDENCIES format)
+assert_target_property(hfs_format_v2_contract LINK_LIBRARIES hfs_format)
+assert_target_property(hfs_format_v2_contract COMPILE_FEATURES cxx_std_20)
+
 get_property(registered_targets GLOBAL PROPERTY HFS_CPP_MODULE_TARGETS)
-if(NOT "${registered_targets}" STREQUAL "hfs_format;hfs_format_contract")
+if(NOT "${registered_targets}" STREQUAL
+   "hfs_crypto;hfs_format;hfs_format_contract;hfs_format_v2_contract")
   message(FATAL_ERROR
     "format manifest registration changed: ${registered_targets}")
 endif()
 
 get_target_property(build_dependencies hfs_cpp_build MANUALLY_ADDED_DEPENDENCIES)
-if(NOT "${build_dependencies}" STREQUAL "hfs_format")
+if(NOT "${build_dependencies}" STREQUAL "hfs_crypto;hfs_format")
   message(FATAL_ERROR
     "format build aggregation changed: ${build_dependencies}")
 endif()
 get_target_property(test_dependencies hfs_cpp_tests MANUALLY_ADDED_DEPENDENCIES)
-if(NOT "${test_dependencies}" STREQUAL "hfs_format_contract")
+if(NOT "${test_dependencies}" STREQUAL "hfs_format_contract;hfs_format_v2_contract")
   message(FATAL_ERROR
     "format test aggregation changed: ${test_dependencies}")
 endif()

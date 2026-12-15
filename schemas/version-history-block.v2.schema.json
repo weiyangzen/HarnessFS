@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/version-history-block.v2.schema.json",
+  "title": "HarnessFS v2.0 cold VersionHistoryBlock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "prev_block_id", "records"],
+  "properties": {
+    "version": {"const": "2.0"},
+    "prev_block_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 277,
+      "items": {"$ref": "https://harnessfs.org/schemas/version-record.v2.schema.json"}
+    }
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFVH",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "maximumFrameBytes": 65536,
+    "headerBytes": 34,
+    "recordBytes": 236,
+    "fieldOrder": [
+      ["prev_block_id", "Digest32", 32],
+      ["count", "LE16"],
+      ["records", "HFVR_v2_payload", "count"]
+    ],
+    "rules": [
+      "count_gte_1",
+      "frame_bytes_lte_65536",
+      "each_record_reserved_zero_must_be_zero"
+    ]
+  }
+}

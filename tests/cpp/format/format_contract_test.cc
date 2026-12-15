@@ -33,7 +33,6 @@ constexpr Byte kRaftGolden[] = {
 };
 constexpr std::array<Byte, 9> kCrc32cCheck{
     '1', '2', '3', '4', '5', '6', '7', '8', '9'};
-static_assert(checksum_crc32c(kCrc32cCheck) == 0xe306'9283U);
 
 int failures = 0;
 
@@ -186,6 +185,7 @@ void write_u32(Bytes& bytes, std::size_t offset, std::uint32_t value) {
 }
 
 void test_golden_round_trips() {
+  CHECK(checksum_crc32c(kCrc32cCheck) == 0xe306'9283U);
   const auto persistent_bytes = bytes_of(kPersistentGolden);
   const auto persistent_encoded = encode_persistent(persistent_sample());
   CHECK(persistent_encoded);

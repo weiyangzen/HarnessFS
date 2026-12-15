@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/raft-command.v2.schema.json",
+  "title": "HarnessFS v2.0 sparse-opcode Raft command envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "cluster_uuid", "client_uuid", "session_epoch",
+    "request_sequence", "opcode", "required_features", "body"
+  ],
+  "properties": {
+    "version": {"const": "2.0"},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "client_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "session_epoch": {"type": "integer", "minimum": 1},
+    "request_sequence": {"type": "integer", "minimum": 1},
+    "opcode": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "required_features": {"type": "integer", "minimum": 0},
+    "body": {"type": "string", "contentEncoding": "base64", "maxLength": 1398104}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFSC",
+    "version": {"current": [2, 0], "accepted": [[2, 0]]},
+    "maximumBodyBytes": 1048576,
+    "sparseOpcodeRanges": {
+      "v11_1_to_9": "0x0001",
+      "v20_versioning_10_to_21_23_to_27": "0x0003",
+      "v20_joint_config_22": "0x0005",
+      "retired_v21_0x0200_to_0x023F": "unsupported_feature",
+      "wave6_0x0080_to_0x0323": "wave6_feature_gated",
+      "unassigned": "unknown_command"
+    },
+    "fieldOrder": [
+      ["cluster_uuid", "UUID16", 16], ["client_uuid", "UUID16", 16],
+      ["session_epoch", "LE64"], ["request_sequence", "LE64"],
+      ["opcode", "LE16"], ["required_features", "LE64"],
+      ["body_length", "LE32"], ["body", "bytes", "body_length"]
+    ],
+    "rules": ["sparse_opcode_dispatch_only", "fail_closed_retired_and_unassigned"]
+  }
+}
