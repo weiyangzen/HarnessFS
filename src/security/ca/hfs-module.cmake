@@ -3,7 +3,8 @@ if(HFS_ENABLE_CPP)
     NAME security_ca
     TYPE STATIC_LIBRARY
     SOURCES ca.cc
-    MODULE_DEPENDENCIES raft_core rpc_tls
+    MODULE_DEPENDENCIES platform_ports crypto rpc_tls
+    LOCKED_DEPENDENCIES openssl
   )
   target_include_directories(
     hfs_security_ca

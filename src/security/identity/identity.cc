@@ -28,8 +28,14 @@ Result<T> failure(Error failure_error) {
   return {std::nullopt, failure_error};
 }
 
+bool valid_serial(std::span<const std::uint8_t> serial) noexcept {
+  if (serial.empty() || serial.size() > 20) return false;
+  return std::any_of(serial.begin(), serial.end(),
+                     [](std::uint8_t byte) { return byte != 0; });
+}
+
 bool valid_key(const CertificateKey& key) {
-  return ca::valid(key.issuer) && !all_zero(key.serial);
+  return ca::valid(key.issuer) && valid_serial(key.serial);
 }
 
 CertificateKey key_for(const ca::CertificateEvidence& certificate) {
@@ -144,22 +150,23 @@ Result<AuthenticatedIdentity> Directory::authenticate(
     const ca::CertificateEvidence& certificate,
     const ca::TrustSnapshot& trust,
     std::uint64_t now_unix_seconds) const {
-  const auto certificate_status =
-      ca::verify_certificate(trust, certificate, now_unix_seconds);
-  if (!certificate_status) {
+  const auto verified_res =
+      ca::verify_certificate_evidence(trust, certificate, now_unix_seconds);
+  if (!verified_res) {
     return failure<AuthenticatedIdentity>(
-        certificate_error(certificate_status.code));
+        certificate_error(verified_res.status.code));
   }
+  const auto& verified = *verified_res.evidence;
 
   std::shared_lock lock(impl_->mutex);
-  if (impl_->revocations.contains(key_for(certificate))) {
+  if (impl_->revocations.contains(key_for(verified))) {
     return failure<AuthenticatedIdentity>(error(Errc::revoked_credential));
   }
-  const auto found = impl_->mappings.find(certificate.subject_id);
+  const auto found = impl_->mappings.find(verified.subject_id);
   if (found == impl_->mappings.end()) {
     return failure<AuthenticatedIdentity>(error(Errc::unknown_identity));
   }
-  return {AuthenticatedIdentity(certificate, found->second.numeric,
+  return {AuthenticatedIdentity(verified, found->second.numeric,
                                 found->second.revision, impl_->authority),
           {}};
 }

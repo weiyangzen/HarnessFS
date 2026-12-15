@@ -25,8 +25,8 @@ struct CertificateKey {
   ca::Authority issuer;
   ca::CertificateSerial serial{};
 
-  friend constexpr bool operator==(const CertificateKey&,
-                                   const CertificateKey&) = default;
+  friend bool operator==(const CertificateKey&,
+                         const CertificateKey&) = default;
 };
 
 enum class Errc {
