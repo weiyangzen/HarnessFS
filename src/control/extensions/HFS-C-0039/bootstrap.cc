@@ -1,16 +1,18 @@
 #include "src/control/extensions/HFS-C-0039/bootstrap.hpp"
 
-#include <harnessfs/control/control.hpp>
+#include <harnessfs/platform/crypto/hkdf.hpp>
+#include <harnessfs/platform/crypto/sha256.hpp>
+#include <harnessfs/platform/crypto/types.hpp>
+#include <harnessfs/platform/wal/posix_io.hpp>
 
 #include <algorithm>
-#include <cerrno>
 #include <charconv>
-#include <fcntl.h>
-#include <fstream>
+#include <chrono>
 #include <iomanip>
+#include <locale>
 #include <sstream>
-#include <sys/file.h>
 #include <unistd.h>
+#include <utility>
 
 namespace harnessfs::community::bootstrap {
 namespace {
@@ -30,75 +32,122 @@ bool token_text(std::string_view value, std::size_t minimum,
          });
 }
 
-bool constant_time_equal(std::string_view left, std::string_view right) {
-  const auto length = std::max(left.size(), right.size());
-  std::size_t difference = left.size() ^ right.size();
-  for (std::size_t index = 0; index != length; ++index) {
-    const auto left_byte = index < left.size()
-                               ? static_cast<unsigned char>(left[index])
-                               : 0U;
-    const auto right_byte = index < right.size()
-                                ? static_cast<unsigned char>(right[index])
-                                : 0U;
-    difference |= left_byte ^ right_byte;
+std::string to_hex(std::span<const platform::crypto::Byte> bytes) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(bytes.size() * 2);
+  for (const auto b : bytes) {
+    out.push_back(kHex[(b >> 4U) & 0x0fU]);
+    out.push_back(kHex[b & 0x0fU]);
   }
-  return difference == 0;
+  return out;
 }
 
-std::string digest(std::string_view secret) {
-  control::Plan material;
-  material.intent = "HarnessFS bootstrap join token digest v1";
-  material.parameters.emplace("secret", secret);
-  return control::hash_plan(material);
+std::string sha256_prefixed(std::string_view material) {
+  const auto d = platform::crypto::sha256(material);
+  return d ? ("sha256:" + to_hex(d.value())) : std::string{};
 }
 
-std::optional<std::pair<std::string, std::string>> split_token(
-    std::string_view encoded) {
-  constexpr std::string_view prefix = "hfsj_v1_";
-  if (!encoded.starts_with(prefix) || encoded.size() > 256) return std::nullopt;
-  encoded.remove_prefix(prefix.size());
-  const auto separator = encoded.find('.');
-  if (separator == std::string_view::npos) return std::nullopt;
-  const auto id = encoded.substr(0, separator);
-  const auto secret = encoded.substr(separator + 1);
-  if (!token_text(id, 1, 64) || !token_text(secret, 32, 128)) {
-    return std::nullopt;
-  }
-  return std::pair{std::string(id), std::string(secret)};
+bool valid_sha256_prefixed(std::string_view value) {
+  return value.starts_with("sha256:") && value.size() == 71 &&
+         std::all_of(value.begin() + 7, value.end(), [](unsigned char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+         });
 }
 
-std::optional<std::vector<std::uint8_t>> digest_key(std::string_view value) {
-  if (!control::valid_plan_hash(value)) return std::nullopt;
-  value.remove_prefix(7);
-  std::vector<std::uint8_t> key;
-  key.reserve(value.size() / 2);
-  for (std::size_t index = 0; index != value.size(); index += 2) {
-    unsigned byte = 0;
-    const auto parsed = std::from_chars(value.data() + index,
-                                        value.data() + index + 2, byte, 16);
-    if (parsed.ec != std::errc{} || parsed.ptr != value.data() + index + 2) {
+std::string digest(std::string_view id, std::string_view secret) {
+  std::string material;
+  material.reserve(25 + id.size() + secret.size());
+  material.append("hfs-bootstrap-verify-v2").push_back('\0');
+  material.append(id).push_back('\0');
+  material.append(secret);
+  auto out = sha256_prefixed(material);
+  platform::crypto::cleanse_memory(material.data(), material.size());
+  return out;
+}
+
+std::optional<platform::crypto::FixedSecret<32>> derive_tls_psk(
+    std::string_view id, std::string_view psk_secret) {
+  const auto res = platform::crypto::hkdf_sha256(
+      platform::crypto::as_bytes(id), platform::crypto::as_bytes(psk_secret),
+      "hfs-bootstrap-tls13-psk-v2", 32);
+  if (!res || res.value().size() != 32) return std::nullopt;
+  return platform::crypto::FixedSecret<32>::from_array(
+      std::span<const platform::crypto::Byte, 32>(res.value().data(), 32));
+}
+
+struct ParsedToken {
+  std::string id;
+  platform::crypto::SecretBuffer verify_secret;
+  platform::crypto::SecretBuffer psk_secret;
+};
+
+std::optional<ParsedToken> split_token(std::string_view encoded) {
+  if (encoded.size() > 384) return std::nullopt;
+  if (encoded.starts_with("hfsj_v2_")) {
+    encoded.remove_prefix(8);
+    const auto d1 = encoded.find('.');
+    if (d1 == std::string_view::npos) return std::nullopt;
+    const auto id = encoded.substr(0, d1);
+    const auto rest = encoded.substr(d1 + 1);
+    const auto d2 = rest.find('.');
+    if (d2 == std::string_view::npos) return std::nullopt;
+    const auto v = rest.substr(0, d2);
+    const auto p = rest.substr(d2 + 1);
+    if (!token_text(id, 1, 64) || !token_text(v, 32, 128) || !token_text(p, 32, 128))
       return std::nullopt;
-    }
-    key.push_back(static_cast<std::uint8_t>(byte));
+    auto vb = platform::crypto::SecretBuffer::copy_from(v);
+    auto pb = platform::crypto::SecretBuffer::copy_from(p);
+    if (!vb || !pb) return std::nullopt;
+    return ParsedToken{std::string(id), std::move(vb.value()), std::move(pb.value())};
   }
-  return key;
+  if (encoded.starts_with("hfsj_v1_")) {
+    encoded.remove_prefix(8);
+    const auto separator = encoded.find('.');
+    if (separator == std::string_view::npos) return std::nullopt;
+    const auto id = encoded.substr(0, separator);
+    const auto secret = encoded.substr(separator + 1);
+    if (!token_text(id, 1, 64) || !token_text(secret, 32, 128)) return std::nullopt;
+    auto vb = platform::crypto::SecretBuffer::copy_from(secret);
+    auto pb = platform::crypto::SecretBuffer::copy_from(secret);
+    if (!vb || !pb) return std::nullopt;
+    return ParsedToken{std::string(id), std::move(vb.value()), std::move(pb.value())};
+  }
+  return std::nullopt;
+}
+
+std::string canonical_proposal_id(const edition::Proposal& p) {
+  std::ostringstream c;
+  c.imbue(std::locale::classic());
+  c << "edition-admission-v1\n" << static_cast<unsigned>(p.operation) << '\n'
+    << p.topology_epoch << '\n' << p.current_nodes.size() << '\n';
+  for (const auto& n : p.current_nodes) {
+    c << n.identity.size() << ':' << n.identity << ':'
+      << static_cast<unsigned>(n.role) << '\n';
+  }
+  c << p.target_identity.size() << ':' << p.target_identity << ':'
+    << static_cast<unsigned>(p.target_role) << '\n'
+    << p.replaced_identity.size() << ':' << p.replaced_identity << ':'
+    << (p.replaced_identity_fenced ? 1 : 0) << '\n';
+  return sha256_prefixed(c.str());
 }
 
 std::string plan_id(std::string_view kind, std::uint64_t revision,
                     std::string_view admission, std::string_view token) {
-  control::Plan material;
-  material.intent = "HarnessFS Community " + std::string(kind) + " plan v1";
-  material.topology_epoch = revision;
-  material.parameters = {{"admission", std::string(admission)},
-                         {"token", std::string(token)}};
-  return control::hash_plan(material);
+  std::ostringstream m;
+  m.imbue(std::locale::classic());
+  m << "HarnessFS Community " << kind << " plan v2\n"
+    << revision << '\n' << admission << '\n' << token << '\n';
+  return sha256_prefixed(m.str());
 }
 
 bool valid_state(const State& state) {
-  if (state.schema_version != 1 || state.revision == 0 ||
-      state.topology_epoch == 0 || state.cluster_id.empty() ||
+  if ((state.schema_version != 1 && state.schema_version != 2) ||
+      state.revision == 0 || state.topology_epoch == 0 ||
+      state.roster_generation == 0 || state.cluster_id.empty() ||
       state.cluster_id.size() > 128 || state.nodes.empty() ||
       state.nodes.size() > edition::kMaximumNodes ||
+      state.node_incarnations.size() > edition::kMaximumNodes * 4 ||
       state.tokens.size() > 4096) {
     return false;
   }
@@ -118,10 +167,17 @@ bool valid_state(const State& state) {
   std::vector<std::string_view> token_ids;
   for (const auto& token : state.tokens) {
     if (!token_text(token.id, 1, 64) ||
-        !control::valid_plan_hash(token.digest) ||
+        !valid_sha256_prefixed(token.digest) ||
+        (!token.psk_hex.empty() && !decode_psk_hex(token.psk_hex)) ||
         token.expires_at_unix_seconds == 0 ||
         std::find(token_ids.begin(), token_ids.end(), token.id) !=
             token_ids.end()) {
+      return false;
+    }
+    if (token.migration.has_value() &&
+        (!token_text(token.migration->migration_id, 1, 64) ||
+         token.migration->roster_generation == 0 ||
+         token.migration->node_incarnation == 0)) {
       return false;
     }
     token_ids.emplace_back(token.id);
@@ -131,32 +187,58 @@ bool valid_state(const State& state) {
 
 std::string serialize(const State& state) {
   std::ostringstream output;
-  output << "HFS_BOOTSTRAP_STATE_V1\n" << state.revision << ' '
-         << state.topology_epoch << ' ' << static_cast<unsigned>(state.phase)
+  output.imbue(std::locale::classic());
+  output << "HFS_BOOTSTRAP_STATE_V2\n" << state.revision << ' '
+         << state.topology_epoch << ' ' << state.roster_generation << ' '
+         << static_cast<unsigned>(state.phase)
          << ' ' << std::quoted(state.cluster_id) << '\n'
          << state.nodes.size() << '\n';
   for (const auto& node : state.nodes) {
     output << static_cast<unsigned>(node.role) << ' '
            << std::quoted(node.identity) << '\n';
   }
+  output << state.node_incarnations.size() << '\n';
+  for (const auto& inc : state.node_incarnations) {
+    output << std::quoted(inc.identity) << ' ' << inc.incarnation << '\n';
+  }
   output << state.tokens.size() << '\n';
   for (const auto& token : state.tokens) {
+    const std::string_view psk_out =
+        (token.consumed || token.psk_hex.empty())
+            ? std::string_view{}
+            : std::string_view(token.psk_hex);
     output << std::quoted(token.id) << ' ' << std::quoted(token.digest) << ' '
-           << token.expires_at_unix_seconds << ' ' << token.consumed << '\n';
+           << std::quoted(psk_out) << ' ' << token.expires_at_unix_seconds
+           << ' ' << token.consumed << ' '
+           << (token.migration.has_value() ? 1 : 0);
+    if (token.migration.has_value()) {
+      output << ' ' << std::quoted(token.migration->migration_id) << ' '
+             << token.migration->roster_generation << ' '
+             << token.migration->node_incarnation << ' '
+             << token.migration->non_voter_only;
+    }
+    output << '\n';
   }
   return output.str();
 }
 
 std::optional<State> deserialize(std::string_view bytes) {
   std::istringstream input{std::string(bytes)};
+  input.imbue(std::locale::classic());
   std::string magic;
   State state;
   unsigned phase = 0;
   std::size_t node_count = 0;
   std::size_t token_count = 0;
-  if (!(input >> magic) || magic != "HFS_BOOTSTRAP_STATE_V1" ||
-      !(input >> state.revision >> state.topology_epoch >> phase >>
-        std::quoted(state.cluster_id)) ||
+  if (!(input >> magic) ||
+      (magic != "HFS_BOOTSTRAP_STATE_V2" && magic != "HFS_BOOTSTRAP_STATE_V1")) {
+    return std::nullopt;
+  }
+  const bool is_v2 = (magic == "HFS_BOOTSTRAP_STATE_V2");
+  state.schema_version = is_v2 ? 2 : 1;
+  if (!(input >> state.revision >> state.topology_epoch)) return std::nullopt;
+  if (is_v2 && !(input >> state.roster_generation)) return std::nullopt;
+  if (!(input >> phase >> std::quoted(state.cluster_id)) ||
       (phase != 1 && phase != 2) || !(input >> node_count) ||
       node_count > edition::kMaximumNodes) {
     return std::nullopt;
@@ -171,12 +253,36 @@ std::optional<State> deserialize(std::string_view bytes) {
     node.role = static_cast<edition::NodeRole>(role);
     state.nodes.push_back(std::move(node));
   }
+  if (is_v2) {
+    std::size_t ic = 0;
+    if (!(input >> ic) || ic > edition::kMaximumNodes * 4) return std::nullopt;
+    for (std::size_t i = 0; i != ic; ++i) {
+      NodeIncarnation inc;
+      if (!(input >> std::quoted(inc.identity) >> inc.incarnation)) return std::nullopt;
+      state.node_incarnations.push_back(std::move(inc));
+    }
+  }
   if (!(input >> token_count) || token_count > 4096) return std::nullopt;
   for (std::size_t index = 0; index != token_count; ++index) {
     TokenRecord token;
-    if (!(input >> std::quoted(token.id) >> std::quoted(token.digest) >>
-          token.expires_at_unix_seconds >> token.consumed)) {
+    if (!(input >> std::quoted(token.id) >> std::quoted(token.digest))) {
       return std::nullopt;
+    }
+    if (is_v2 && !(input >> std::quoted(token.psk_hex))) return std::nullopt;
+    if (!(input >> token.expires_at_unix_seconds >> token.consumed)) {
+      return std::nullopt;
+    }
+    if (is_v2) {
+      int hm = 0;
+      if (!(input >> hm) || (hm != 0 && hm != 1)) return std::nullopt;
+      if (hm == 1) {
+        MigrationGrantScope sc;
+        if (!(input >> std::quoted(sc.migration_id) >> sc.roster_generation >>
+              sc.node_incarnation >> sc.non_voter_only)) {
+          return std::nullopt;
+        }
+        token.migration = std::move(sc);
+      }
     }
     state.tokens.push_back(std::move(token));
   }
@@ -185,64 +291,26 @@ std::optional<State> deserialize(std::string_view bytes) {
                                           : std::nullopt;
 }
 
-class Lock final {
- public:
-  explicit Lock(const std::filesystem::path& path) {
-    descriptor_ = ::open(path.c_str(), O_CREAT | O_CLOEXEC | O_RDWR, 0600);
-    if (descriptor_ >= 0 && ::flock(descriptor_, LOCK_EX) != 0) {
-      ::close(descriptor_);
-      descriptor_ = -1;
-    }
-  }
-  ~Lock() {
-    if (descriptor_ >= 0) ::close(descriptor_);
-  }
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return descriptor_ >= 0;
-  }
-
- private:
-  int descriptor_{-1};
-};
-
-std::optional<State> load_path(const std::filesystem::path& path) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) return std::nullopt;
-  std::ostringstream bytes;
-  bytes << input.rdbuf();
-  if (!input.good() && !input.eof()) return std::nullopt;
-  return deserialize(bytes.str());
+std::optional<State> load_from_dir(int dir_fd) {
+  auto fd = platform::wal::openat_readonly_nofollow(dir_fd, "bootstrap.state");
+  if (!fd) return std::nullopt;
+  auto sz = platform::wal::regular_file_size(fd.value().get());
+  if (!sz || sz.value() == 0 || sz.value() > 4 * 1024 * 1024) return std::nullopt;
+  std::string bytes(static_cast<std::size_t>(sz.value()), '\0');
+  auto rd = platform::wal::read_all(
+      fd.value().get(), std::as_writable_bytes(std::span{bytes}));
+  auto parsed = rd ? deserialize(bytes) : std::nullopt;
+  platform::crypto::cleanse_memory(bytes.data(), bytes.size());
+  return parsed;
 }
 
-bool durable_write(const std::filesystem::path& directory,
-                   const std::filesystem::path& path, const State& state) {
-  const auto temporary =
-      directory / ("bootstrap.state.tmp." + std::to_string(::getpid()));
-  const auto bytes = serialize(state);
-  const int descriptor =
-      ::open(temporary.c_str(), O_CREAT | O_EXCL | O_CLOEXEC | O_WRONLY, 0600);
-  if (descriptor < 0) return false;
-  std::size_t written = 0;
-  while (written != bytes.size()) {
-    const auto count = ::write(descriptor, bytes.data() + written,
-                               bytes.size() - written);
-    if (count <= 0) {
-      ::close(descriptor);
-      ::unlink(temporary.c_str());
-      return false;
-    }
-    written += static_cast<std::size_t>(count);
-  }
-  const bool synced = ::fsync(descriptor) == 0;
-  const bool closed = ::close(descriptor) == 0;
-  if (!synced || !closed || ::rename(temporary.c_str(), path.c_str()) != 0) {
-    ::unlink(temporary.c_str());
-    return false;
-  }
-  const int parent = ::open(directory.c_str(), O_RDONLY | O_CLOEXEC);
-  const bool parent_synced = parent >= 0 && ::fsync(parent) == 0;
-  if (parent >= 0) ::close(parent);
-  return parent_synced;
+bool write_to_dir(int dir_fd, const State& state) {
+  auto bytes = serialize(state);
+  const auto st = platform::wal::write_atomic_file(
+      dir_fd, "bootstrap.state",
+      std::as_bytes(std::span{bytes.data(), bytes.size()}), "bs");
+  platform::crypto::cleanse_memory(bytes.data(), bytes.size());
+  return st.ok();
 }
 
 std::uint32_t storage_count(const std::vector<edition::Node>& nodes) {
@@ -252,34 +320,136 @@ std::uint32_t storage_count(const std::vector<edition::Node>& nodes) {
       }));
 }
 
-void apply_roster(std::vector<edition::Node>& nodes,
-                  const edition::Proposal& proposal) {
+bool adds_or_refreshes_storage(const edition::Proposal& p) {
+  return p.target_role == edition::NodeRole::storage &&
+         (p.operation == edition::Operation::join ||
+          p.operation == edition::Operation::rejoin ||
+          p.operation == edition::Operation::replace ||
+          p.operation == edition::Operation::role_conversion);
+}
+
+std::uint64_t current_incarnation(const State& s, std::string_view id) {
+  for (const auto& e : s.node_incarnations) {
+    if (e.identity == id) return e.incarnation;
+  }
+  return 0;
+}
+
+void set_incarnation(State& s, std::string_view id, std::uint64_t inc) {
+  for (auto& e : s.node_incarnations) {
+    if (e.identity == id) {
+      e.incarnation = std::max(e.incarnation, inc);
+      return;
+    }
+  }
+  s.node_incarnations.push_back({std::string(id), inc});
+}
+
+void cleanse_and_revoke_token(TokenRecord& t) {
+  t.consumed = true;
+  if (!t.psk_hex.empty()) {
+    platform::crypto::cleanse_memory(t.psk_hex.data(), t.psk_hex.size());
+    t.psk_hex.clear();
+  }
+}
+
+bool scrub_expired_in_state(State& s, std::uint64_t server_now) {
+  if (server_now == 0) return false;
+  bool changed = false;
+  for (auto& t : s.tokens) {
+    if (server_now >= t.expires_at_unix_seconds &&
+        (!t.psk_hex.empty() || !t.consumed)) {
+      cleanse_and_revoke_token(t);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+void revoke_all_migrations(State& s) {
+  ++s.roster_generation;
+  for (auto& t : s.tokens) {
+    if (t.migration.has_value()) cleanse_and_revoke_token(t);
+  }
+}
+
+void apply_roster(State& state, const edition::Proposal& proposal) {
+  auto& nodes = state.nodes;
   const auto found = std::find_if(nodes.begin(), nodes.end(), [&](const auto& n) {
     return n.identity == proposal.target_identity;
   });
   switch (proposal.operation) {
     case edition::Operation::join:
       nodes.push_back({proposal.target_identity, proposal.target_role});
+      set_incarnation(state, proposal.target_identity,
+                      std::max<std::uint64_t>(
+                          1, current_incarnation(state, proposal.target_identity)));
       break;
-    case edition::Operation::rejoin: break;
+    case edition::Operation::rejoin:
+      set_incarnation(state, proposal.target_identity,
+                      current_incarnation(state, proposal.target_identity) + 1);
+      break;
     case edition::Operation::replace: {
       const auto old =
           std::find_if(nodes.begin(), nodes.end(), [&](const auto& node) {
             return node.identity == proposal.replaced_identity;
           });
       if (old != nodes.end()) *old = {proposal.target_identity, proposal.target_role};
+      set_incarnation(state, proposal.replaced_identity,
+                      current_incarnation(state, proposal.replaced_identity) + 1);
+      set_incarnation(state, proposal.target_identity, 1);
+      revoke_all_migrations(state);
       break;
     }
     case edition::Operation::role_conversion:
       if (found != nodes.end()) found->role = proposal.target_role;
+      revoke_all_migrations(state);
       break;
     case edition::Operation::remove:
       if (found != nodes.end()) nodes.erase(found);
+      set_incarnation(state, proposal.target_identity,
+                      current_incarnation(state, proposal.target_identity) + 1);
+      revoke_all_migrations(state);
       break;
   }
 }
 
 }  // namespace
+
+std::uint64_t system_unix_seconds() noexcept {
+  const auto count = std::chrono::duration_cast<std::chrono::seconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+  return count > 0 ? static_cast<std::uint64_t>(count) : 0;
+}
+
+void scrub_expired_tokens(StateStore& store,
+                          std::uint64_t server_now_unix_seconds) {
+  if (server_now_unix_seconds == 0) return;
+  auto current = store.load();
+  if (!current || !scrub_expired_in_state(*current, server_now_unix_seconds)) return;
+  ++current->revision;
+  (void)store.compare_exchange(current->revision - 1, *current);
+}
+
+std::optional<platform::crypto::FixedSecret<32>> decode_psk_hex(
+    std::string_view hex) {
+  if (hex.size() != 64) return std::nullopt;
+  std::array<platform::crypto::Byte, 32> raw{};
+  for (std::size_t i = 0; i != 32; ++i) {
+    unsigned byte = 0;
+    const auto parsed = std::from_chars(hex.data() + i * 2,
+                                        hex.data() + i * 2 + 2, byte, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != hex.data() + i * 2 + 2) {
+      platform::crypto::cleanse_memory(raw.data(), raw.size());
+      return std::nullopt;
+    }
+    raw[i] = static_cast<platform::crypto::Byte>(byte);
+  }
+  auto secret = platform::crypto::FixedSecret<32>::from_array(raw);
+  platform::crypto::cleanse_memory(raw.data(), raw.size());
+  return secret;
+}
 
 Result<TokenCredential> token_credential(std::string_view encoded) {
   const auto material = split_token(encoded);
@@ -287,34 +457,39 @@ Result<TokenCredential> token_credential(std::string_view encoded) {
     return fail<TokenCredential>(Errc::token_unknown,
                                  "malformed bootstrap token");
   }
-  auto key = digest_key(digest(material->second));
-  if (!key) {
+  const std::string_view psk_sv(
+      reinterpret_cast<const char*>(material->psk_secret.data()),
+      material->psk_secret.size());
+  auto psk = derive_tls_psk(material->id, psk_sv);
+  if (!psk) {
     return fail<TokenCredential>(Errc::state_unavailable,
                                  "token key derivation failed");
   }
-  return {TokenCredential{material->first, std::move(*key)}, {}};
+  return {TokenCredential{material->id, std::move(*psk)}, {}};
 }
 
 FileStateStore::FileStateStore(std::filesystem::path directory)
     : directory_(std::move(directory)) {}
 
 std::optional<State> FileStateStore::load() const {
-  std::error_code error;
-  std::filesystem::create_directories(directory_, error);
-  if (error) return std::nullopt;
-  Lock lock(directory_ / "bootstrap.lock");
-  return lock ? load_path(directory_ / "bootstrap.state") : std::nullopt;
+  auto dir = platform::wal::open_directory_nofollow(directory_, true);
+  if (!dir) return std::nullopt;
+  auto lock = platform::wal::FileLock::acquire(
+      dir.value().get(), "bootstrap.lock",
+      platform::wal::LockMode::exclusive_blocking);
+  return lock ? load_from_dir(dir.value().get()) : std::nullopt;
 }
 
 bool FileStateStore::create(const State& initial) {
   if (!valid_state(initial)) return false;
-  std::error_code error;
-  std::filesystem::create_directories(directory_, error);
-  if (error) return false;
-  Lock lock(directory_ / "bootstrap.lock");
-  const auto path = directory_ / "bootstrap.state";
-  return lock && !std::filesystem::exists(path) &&
-         durable_write(directory_, path, initial);
+  auto dir = platform::wal::open_directory_nofollow(directory_, true);
+  if (!dir) return false;
+  auto lock = platform::wal::FileLock::acquire(
+      dir.value().get(), "bootstrap.lock",
+      platform::wal::LockMode::exclusive_blocking);
+  return lock &&
+         !platform::wal::openat_readonly_nofollow(dir.value().get(), "bootstrap.state") &&
+         write_to_dir(dir.value().get(), initial);
 }
 
 bool FileStateStore::compare_exchange(std::uint64_t expected_revision,
@@ -323,34 +498,53 @@ bool FileStateStore::compare_exchange(std::uint64_t expected_revision,
       replacement.revision != expected_revision + 1) {
     return false;
   }
-  Lock lock(directory_ / "bootstrap.lock");
-  const auto path = directory_ / "bootstrap.state";
-  const auto current = lock ? load_path(path) : std::nullopt;
+  auto dir = platform::wal::open_directory_nofollow(directory_, false);
+  if (!dir) return false;
+  auto lock = platform::wal::FileLock::acquire(
+      dir.value().get(), "bootstrap.lock",
+      platform::wal::LockMode::exclusive_blocking);
+  const auto current = lock ? load_from_dir(dir.value().get()) : std::nullopt;
   return current && current->revision == expected_revision &&
          current->cluster_id == replacement.cluster_id &&
-         durable_write(directory_, path, replacement);
+         write_to_dir(dir.value().get(), replacement);
 }
 
 bool FileStateStore::erase_pending(std::uint64_t expected_revision,
                                    std::string_view cluster_id) {
-  Lock lock(directory_ / "bootstrap.lock");
-  const auto path = directory_ / "bootstrap.state";
-  const auto current = lock ? load_path(path) : std::nullopt;
+  auto dir = platform::wal::open_directory_nofollow(directory_, false);
+  if (!dir) return false;
+  auto lock = platform::wal::FileLock::acquire(
+      dir.value().get(), "bootstrap.lock",
+      platform::wal::LockMode::exclusive_blocking);
+  const auto current = lock ? load_from_dir(dir.value().get()) : std::nullopt;
   if (!current || current->revision != expected_revision ||
       current->cluster_id != cluster_id || current->phase != Phase::pending ||
-      ::unlink(path.c_str()) != 0) {
+      ::unlinkat(dir.value().get(), "bootstrap.state", 0) != 0) {
     return false;
   }
-  const int parent = ::open(directory_.c_str(), O_RDONLY | O_CLOEXEC);
-  const bool synced = parent >= 0 && ::fsync(parent) == 0;
-  if (parent >= 0) ::close(parent);
-  return synced;
+  return platform::wal::sync_dir(dir.value().get()).ok();
 }
 
-Service::Service(StateStore& store,
-                 const edition::AdmissionCoordinator& admissions,
-                 edition::MutationPort& mutations) noexcept
-    : store_(store), admissions_(admissions), mutations_(mutations) {}
+Service::Service(StateStore& store, const edition::DecisionEngine& decisions,
+                 edition::MutationPort& mutations, ClockFn clock,
+                 RollbackFn rollback) noexcept
+    : store_(store),
+      decisions_(decisions),
+      mutations_(mutations),
+      clock_(std::move(clock)),
+      rollback_(std::move(rollback)) {}
+
+Service::Service(StateStore& store, edition::MutationPort& mutations,
+                 ClockFn clock, RollbackFn rollback) noexcept
+    : store_(store),
+      decisions_(owned_decisions_),
+      mutations_(mutations),
+      clock_(std::move(clock)),
+      rollback_(std::move(rollback)) {}
+
+std::uint64_t Service::now_unix_seconds() const {
+  return clock_ ? clock_() : system_unix_seconds();
+}
 
 Error Service::initialize_pending(std::string cluster_id,
                                   std::string first_storage_identity) {
@@ -360,6 +554,7 @@ Error Service::initialize_pending(std::string cluster_id,
   }
   State state;
   state.cluster_id = std::move(cluster_id);
+  state.node_incarnations.push_back({first_storage_identity, 1});
   state.nodes.push_back(
       {std::move(first_storage_identity), edition::NodeRole::storage});
   return store_.create(state)
@@ -369,11 +564,16 @@ Error Service::initialize_pending(std::string cluster_id,
 }
 
 Result<IssuedToken> Service::issue_token(const TokenIssueRequest& request) {
+  const std::uint64_t server_now = now_unix_seconds();
+  const std::uint64_t ref_now =
+      request.now_unix_seconds != 0 ? request.now_unix_seconds : server_now;
   if (!token_text(request.id, 1, 64) || !token_text(request.secret, 32, 128) ||
-      request.now_unix_seconds == 0 ||
-      request.expires_at_unix_seconds <= request.now_unix_seconds ||
-      request.expires_at_unix_seconds - request.now_unix_seconds >
-          kMaximumTokenLifetimeSeconds) {
+      (!request.psk_secret.empty() && !token_text(request.psk_secret, 32, 128)) ||
+      ref_now == 0 || server_now == 0 ||
+      request.expires_at_unix_seconds <= ref_now ||
+      request.expires_at_unix_seconds <= server_now ||
+      request.expires_at_unix_seconds - ref_now > kMaximumTokenLifetimeSeconds ||
+      request.expires_at_unix_seconds - server_now > kMaximumTokenLifetimeSeconds) {
     return fail<IssuedToken>(Errc::invalid_request,
                              "token entropy or bounded lifetime is invalid");
   }
@@ -386,18 +586,57 @@ Result<IssuedToken> Service::issue_token(const TokenIssueRequest& request) {
                   [&](const auto& token) { return token.id == request.id; })) {
     return fail<IssuedToken>(Errc::invalid_request, "token id already exists");
   }
+  std::optional<MigrationGrantScope> migration = request.migration;
+  if (migration.has_value()) {
+    if (!token_text(migration->migration_id, 1, 64) ||
+        migration->node_incarnation == 0) {
+      return fail<IssuedToken>(Errc::invalid_request, "invalid migration grant scope");
+    }
+    if (migration->roster_generation == 0) migration->roster_generation = current->roster_generation;
+    else if (migration->roster_generation != current->roster_generation)
+      return fail<IssuedToken>(Errc::stale_plan, "migration grant roster_generation mismatch");
+    migration->non_voter_only = true;
+  }
+  const std::string_view psk_s = request.psk_secret.empty() ? request.secret : request.psk_secret;
+  auto psk = derive_tls_psk(request.id, psk_s);
+  const auto dig = digest(request.id, request.secret);
+  if (!psk || !valid_sha256_prefixed(dig)) {
+    return fail<IssuedToken>(Errc::state_unavailable, "token key derivation failed");
+  }
   State replacement = *current;
   ++replacement.revision;
+  scrub_expired_in_state(replacement, server_now);
   replacement.tokens.push_back(
-      {request.id, digest(request.secret), request.expires_at_unix_seconds,
-       false});
+      {request.id, dig, to_hex(psk->span()), request.expires_at_unix_seconds, false, migration});
   if (!store_.compare_exchange(current->revision, replacement)) {
     return fail<IssuedToken>(Errc::stale_plan,
                              "bootstrap state changed while issuing token");
   }
-  return {IssuedToken{"hfsj_v1_" + request.id + "." + request.secret,
-                      request.expires_at_unix_seconds},
-          {}};
+  std::string enc = request.psk_secret.empty()
+                        ? ("hfsj_v1_" + request.id + "." + request.secret)
+                        : ("hfsj_v2_" + request.id + "." + request.secret + "." + request.psk_secret);
+  return {IssuedToken{std::move(enc), request.expires_at_unix_seconds}, {}};
+}
+
+Error Service::invalidate_migration_grants(std::string_view target_identity,
+                                           bool bump_roster_generation) {
+  for (int attempt = 0; attempt < 8; ++attempt) {
+    const auto current = store_.load();
+    if (!current) return {Errc::state_unavailable, "bootstrap state is unavailable"};
+    State replacement = *current;
+    ++replacement.revision;
+    if (bump_roster_generation) ++replacement.roster_generation;
+    if (!target_identity.empty()) {
+      set_incarnation(replacement, target_identity,
+                      current_incarnation(replacement, target_identity) + 1);
+    }
+    for (auto& token : replacement.tokens) {
+      if (token.migration.has_value()) cleanse_and_revoke_token(token);
+    }
+    scrub_expired_in_state(replacement, now_unix_seconds());
+    if (store_.compare_exchange(current->revision, replacement)) return {};
+  }
+  return {Errc::stale_plan, "bootstrap state changed during migration invalidation"};
 }
 
 Result<JoinPlan> Service::plan_join(const JoinRequest& request) const {
@@ -421,7 +660,9 @@ Result<JoinPlan> Service::plan_join(const JoinRequest& request) const {
   JoinPlan plan;
   plan.expected_revision = current->revision;
   plan.request = request;
-  plan.admission = admissions_.plan(proposal);
+  plan.admission.proposal = proposal;
+  plan.admission.decision = decisions_.decide(proposal);
+  plan.admission.id = canonical_proposal_id(proposal);
   plan.phase_before = current->phase;
   plan.phase_after = current->phase;
 
@@ -438,23 +679,60 @@ Result<JoinPlan> Service::plan_join(const JoinRequest& request) const {
   }
   const auto token = std::find_if(
       current->tokens.begin(), current->tokens.end(), [&](const auto& record) {
-        return record.id == decoded->first;
+        return record.id == decoded->id;
       });
+  const std::string_view vsv(
+      reinterpret_cast<const char*>(decoded->verify_secret.data()),
+      decoded->verify_secret.size());
   if (token == current->tokens.end() ||
-      !constant_time_equal(token->digest, digest(decoded->second))) {
+      !platform::crypto::constant_time_equal(token->digest, digest(decoded->id, vsv))) {
     return fail<JoinPlan>(Errc::token_unknown, "unknown bootstrap token");
+  }
+  const std::uint64_t server_now = now_unix_seconds();
+  if (server_now == 0 || server_now >= token->expires_at_unix_seconds) {
+    scrub_expired_tokens(store_, server_now);
+    return fail<JoinPlan>(Errc::token_expired, "bootstrap token expired");
   }
   if (token->consumed) {
     return fail<JoinPlan>(Errc::token_consumed, "bootstrap token was consumed");
   }
-  if (request.now_unix_seconds == 0 ||
-      request.now_unix_seconds >= token->expires_at_unix_seconds) {
-    return fail<JoinPlan>(Errc::token_expired, "bootstrap token expired");
+  const std::string_view psv(
+      reinterpret_cast<const char*>(decoded->psk_secret.data()),
+      decoded->psk_secret.size());
+  const auto cpsk = derive_tls_psk(decoded->id, psv);
+  if (!cpsk || token->psk_hex.empty() ||
+      !platform::crypto::constant_time_equal(token->psk_hex, to_hex(cpsk->span()))) {
+    return fail<JoinPlan>(Errc::token_unknown, "bootstrap token key mismatch");
+  }
+  if (token->migration.has_value()) {
+    if (!request.migration.has_value()) {
+      return fail<JoinPlan>(Errc::invalid_request,
+                            "migration token requires migration grant scope");
+    }
+    if (token->migration->non_voter_only &&
+        request.target_role == edition::NodeRole::storage) {
+      return fail<JoinPlan>(Errc::invalid_request,
+                            "migration grant is restricted to non-voter roles");
+    }
+    if (token->migration->roster_generation != current->roster_generation ||
+        current_incarnation(*current, request.target_identity) >=
+            token->migration->node_incarnation) {
+      return fail<JoinPlan>(Errc::token_consumed,
+                            "migration grant invalidated by roster or incarnation");
+    }
+    if (request.migration->migration_id != token->migration->migration_id ||
+        request.migration->roster_generation != token->migration->roster_generation ||
+        request.migration->node_incarnation != token->migration->node_incarnation) {
+      return fail<JoinPlan>(Errc::token_unknown, "migration grant scope mismatch");
+    }
+  } else if (request.migration.has_value()) {
+    return fail<JoinPlan>(Errc::invalid_request,
+                          "non-migration token cannot specify migration grant scope");
   }
   plan.token_id = token->id;
-  auto projected = current->nodes;
+  State projected = *current;
   apply_roster(projected, proposal);
-  if (storage_count(projected) >= edition::kCommunityMinimumStorageNodes) {
+  if (storage_count(projected.nodes) >= edition::kCommunityMinimumStorageNodes) {
     plan.phase_after = Phase::serving;
   }
   plan.id = plan_id("join", current->revision, plan.admission.id, token->digest);
@@ -481,9 +759,15 @@ JoinResponse Service::apply_join(const JoinPlan& requested,
     response.apply.decision = current_plan.value->admission.decision;
     return response;
   }
-  if (!safety.complete()) {
+  if (!safety_proof_complete(safety)) {
     response.error = {Errc::mutation_failed,
                       "host safety proof is incomplete"};
+    return response;
+  }
+  if (!mutations_.raft_quorum_available(
+          current_plan.value->admission.proposal.topology_epoch)) {
+    response.error = {Errc::mutation_failed,
+                      "Raft quorum is required before admission mutation"};
     return response;
   }
   auto state = store_.load();
@@ -499,25 +783,42 @@ JoinResponse Service::apply_join(const JoinPlan& requested,
     response.error = {Errc::token_consumed, "bootstrap token was consumed"};
     return response;
   }
-  token->consumed = true;
+  cleanse_and_revoke_token(*token);
+  scrub_expired_in_state(*state, now_unix_seconds());
   const auto reserved_revision = ++state->revision;
   if (!store_.compare_exchange(requested.expected_revision, *state)) {
     response.error = {Errc::stale_plan, "token reservation lost a race"};
     return response;
   }
   response.token_consumed = true;
-  response.apply = admissions_.apply(
-      requested.admission, requested.admission.id, safety, mutations_);
-  if (response.apply.decision.plan_only) {
-    response.error = {Errc::mutation_failed,
-                      std::string(response.apply.decision.stable_code())};
+  response.apply.decision = current_plan.value->admission.decision;
+  const auto& proposal = current_plan.value->admission.proposal;
+  auto fail_rb = [&](Errc code, std::string detail) -> JoinResponse {
+    if (rollback_) rollback_();
+    response.apply.membership_committed = false;
+    response.apply.devices_formatted = false;
+    response.apply.shard_placement_enabled = false;
+    response.error = {code, std::move(detail)};
     return response;
+  };
+  if (!mutations_.commit_raft_membership(proposal)) {
+    return fail_rb(Errc::mutation_failed, "Raft membership commit failed");
+  }
+  response.apply.membership_committed = true;
+  if (adds_or_refreshes_storage(proposal)) {
+    if (!mutations_.format_storage_devices(proposal)) {
+      return fail_rb(Errc::mutation_failed, "storage device formatting failed");
+    }
+    response.apply.devices_formatted = true;
+    if (!mutations_.enable_shard_placement(proposal)) {
+      return fail_rb(Errc::mutation_failed, "shard placement activation failed");
+    }
+    response.apply.shard_placement_enabled = true;
   }
   const auto reserved = store_.load();
   if (!reserved || reserved->revision < reserved_revision) {
-    response.error = {Errc::stale_plan,
-                      "admission committed but state finalization requires recovery"};
-    return response;
+    return fail_rb(Errc::stale_plan,
+                   "admission committed but state finalization requires recovery");
   }
   State completed = *reserved;
   const auto consumed = std::find_if(
@@ -525,19 +826,23 @@ JoinResponse Service::apply_join(const JoinPlan& requested,
         return record.id == requested.token_id && record.consumed;
       });
   if (consumed == completed.tokens.end()) {
-    response.error = {Errc::stale_plan,
-                      "reserved token disappeared before finalization"};
-    return response;
+    return fail_rb(Errc::stale_plan,
+                   "reserved token disappeared before finalization");
   }
-  apply_roster(completed.nodes, requested.admission.proposal);
+  apply_roster(completed, proposal);
+  if (consumed->migration.has_value()) {
+    set_incarnation(completed, proposal.target_identity,
+                    consumed->migration->node_incarnation);
+  }
+  scrub_expired_in_state(completed, now_unix_seconds());
   completed.phase = requested.phase_after;
   ++completed.topology_epoch;
   ++completed.revision;
   if (!store_.compare_exchange(reserved->revision, completed)) {
-    response.error = {Errc::stale_plan,
-                      "admission committed but state finalization requires recovery"};
-    return response;
+    return fail_rb(Errc::stale_plan,
+                   "admission committed but state finalization requires recovery");
   }
+  response.apply.decision.plan_only = false;
   response.changed = true;
   return response;
 }
@@ -614,6 +919,12 @@ std::string_view to_string(Errc error) noexcept {
     case Errc::mutation_failed: return "mutation_failed";
   }
   return "invalid_request";
+}
+
+bool safety_proof_complete(const edition::SafetyProof& proof) noexcept {
+  return proof.mutual_tls_authenticated && proof.checksum_policy_preserved &&
+         proof.fencing_current && proof.repair_reserve_preserved &&
+         proof.backup_recovery_preserved && proof.plan_first_confirmation;
 }
 
 }  // namespace harnessfs::community::bootstrap
