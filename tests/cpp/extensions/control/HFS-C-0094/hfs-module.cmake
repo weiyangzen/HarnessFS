@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
     NAME extension_control_spi_contract
     TYPE TEST
     SOURCES control_extension_contract_test.cc
-    MODULE_DEPENDENCIES extension_control_spi placement
+    MODULE_DEPENDENCIES extension_control_spi platform_ports
   )
   target_include_directories(
     hfs_extension_control_spi_contract

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <harnessfs/edition/extension.h>
+#include <harnessfs/platform/ports/placement_resolver_port.hpp>
 
 namespace harnessfs::edition {
 
@@ -36,6 +37,25 @@ struct Node {
   friend bool operator==(const Node&, const Node&) = default;
 };
 
+enum class StoragePolicyOverride : std::uint8_t {
+  none = 0,
+  legacy_raid6 = 1,
+  raid5 = 2,
+};
+
+struct CommunityStorageProfile {
+  platform::ports::PlacementPolicy policy{
+      platform::ports::PlacementPolicy::raid5};
+  std::uint8_t data_shards{};
+  std::uint8_t parity_shards{};
+  std::uint8_t hot_replicas{};
+  std::uint64_t required_format_features{format::kCommunityV2FullMask};
+  bool legacy_raid6_override{};
+
+  friend constexpr bool operator==(const CommunityStorageProfile&,
+                                   const CommunityStorageProfile&) = default;
+};
+
 struct Proposal {
   Operation operation{Operation::join};
   std::vector<Node> current_nodes;
@@ -44,6 +64,7 @@ struct Proposal {
   std::string replaced_identity;
   bool replaced_identity_fenced{};
   std::uint64_t topology_epoch{};
+  StoragePolicyOverride policy_override{StoragePolicyOverride::none};
   friend bool operator==(const Proposal&, const Proposal&) = default;
 };
 
@@ -84,6 +105,7 @@ struct Decision {
   bool net_expansion{};
   bool continuity_operation{};
   bool plan_only{true};
+  std::optional<CommunityStorageProfile> community_storage_profile;
   std::string detail;
 
   [[nodiscard]] std::string_view stable_code() const noexcept;
@@ -91,6 +113,15 @@ struct Decision {
     return outcome == Outcome::admitted;
   }
 };
+
+// Pre-M-050 Community 2..4-node storage policy defaults to plain 1D RAID-5
+// (2->REP2, 3->2+1, 4->3+1). Explicit legacy_raid6 override maps 3->REP3 and
+// 4->2+2 (and returns std::nullopt on 2 nodes).
+[[nodiscard]] std::optional<CommunityStorageProfile>
+resolve_community_storage_profile(
+    std::uint32_t storage_nodes,
+    StoragePolicyOverride policy_override =
+        StoragePolicyOverride::none) noexcept;
 
 class DecisionEngine {
  public:

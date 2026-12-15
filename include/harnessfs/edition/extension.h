@@ -4,6 +4,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <harnessfs/extensions/retention/extension.h>
+
+#ifndef HFS_STATIC_ASSERT
+#ifdef __cplusplus
+#define HFS_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define HFS_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -12,8 +22,9 @@ extern "C" {
  * Public, allocation-free edition extension ABI.
  *
  * All calls are synchronous. The caller owns every object and the extension
- * must not retain any pointer after decide returns. No allocator, exception,
- * callback, key, verifier, or network service crosses this boundary.
+ * must not retain any pointer after decide returns. No allocator, exception
+ * unwinding, callback, key, verifier, or network service crosses this boundary.
+ * Errors are reported strictly via nonzero int32_t return codes.
  */
 #define HFS_EDITION_EXTENSION_ABI_V1 UINT32_C(0x00010000)
 
@@ -79,6 +90,16 @@ typedef struct hfs_edition_extension_v1 {
   ((uint32_t)sizeof(hfs_edition_extension_decision_v1))
 #define HFS_EDITION_EXTENSION_V1_SIZE \
   ((uint32_t)sizeof(hfs_edition_extension_v1))
+
+HFS_STATIC_ASSERT(sizeof(hfs_edition_request_v1) == 336,
+                  "hfs_edition_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_edition_extension_decision_v1) == 56,
+                  "hfs_edition_extension_decision_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_edition_extension_v1) ==
+                      (16 + 2 * sizeof(void*) + 32),
+                  "hfs_edition_extension_v1 size mismatch");
+HFS_STATIC_ASSERT(offsetof(hfs_edition_request_v1, topology_epoch) == 32,
+                  "hfs_edition_request_v1 topology_epoch offset");
 
 #ifdef __cplusplus
 }

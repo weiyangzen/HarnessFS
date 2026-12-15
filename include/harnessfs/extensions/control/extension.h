@@ -4,6 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef HFS_STATIC_ASSERT
+#ifdef __cplusplus
+#define HFS_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define HFS_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,8 +22,8 @@ extern "C" {
  * The caller owns requests and results.  An extension may retain neither.
  * The descriptor is copied at registration; its context remains borrowed until
  * hfs_control_extension_unregister_v1 returns.  Calls are synchronous and no
- * exception, allocator ownership, or independently authoritative decision may
- * cross this boundary.
+ * C++ exception unwinding, allocator ownership, or independently authoritative
+ * decision may cross this boundary; errors must be returned via int32_t.
  */
 #define HFS_CONTROL_EXTENSION_ABI_V1 UINT32_C(0x00010000)
 #define HFS_CONTROL_MAX_QUEUE_CANDIDATES_V1 UINT32_C(64)
@@ -147,6 +155,24 @@ typedef struct hfs_control_extension_handle_v1 {
   ((uint32_t)sizeof(hfs_control_extension_v1))
 #define HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE \
   ((uint32_t)sizeof(hfs_control_extension_handle_v1))
+
+HFS_STATIC_ASSERT(sizeof(hfs_control_queue_candidate_v1) == 32,
+                  "hfs_control_queue_candidate_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_schedule_request_v1) == 2112,
+                  "hfs_control_schedule_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_schedule_result_v1) == 72,
+                  "hfs_control_schedule_result_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_placement_request_v1) == 88,
+                  "hfs_control_placement_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_placement_target_v1) == 272,
+                  "hfs_control_placement_target_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_placement_result_v1) == 1696,
+                  "hfs_control_placement_result_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_extension_v1) ==
+                      (32 + 3 * sizeof(void*) + 32),
+                  "hfs_control_extension_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_control_extension_handle_v1) == 32,
+                  "hfs_control_extension_handle_v1 size mismatch");
 
 /* On every registration failure, handle is initialized with generation zero. */
 hfs_control_extension_status_v1 hfs_control_extension_register_v1(

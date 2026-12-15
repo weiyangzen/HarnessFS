@@ -1,7 +1,7 @@
 #pragma once
 
 #include <harnessfs/extensions/repair/extension.hpp>
-#include <harnessfs/metrics/repair_throttle.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
 
 #include <atomic>
 #include <cstddef>
@@ -10,14 +10,9 @@
 #include <mutex>
 #include <optional>
 #include <span>
-#include <utility>
+#include <vector>
 
 namespace harnessfs::extensions::repair {
-
-namespace metrics = ::harnessfs::metrics;
-namespace reconstruction = ::harnessfs::repair::reconstruction;
-namespace scheduler = ::harnessfs::repair::scheduler;
-namespace throttle = ::harnessfs::repair::throttle;
 
 inline constexpr std::size_t kMaximumPriorityCandidates = 4096;
 
@@ -32,27 +27,34 @@ class Cancellation final {
   std::atomic<bool> requested_{};
 };
 
-// `total` is the caller's current resource view. Publication-reserved bytes
-// are removed by the dispatcher before any extension or Community scheduler
-// sees a grant.
+struct PriorityCandidate {
+  std::uint64_t operation_id{};
+  std::uint64_t estimated_bytes{};
+  std::uint64_t estimated_read_bytes{};
+  std::uint64_t estimated_write_bytes{};
+  std::uint64_t estimated_inflight_bytes{};
+  std::uint32_t estimated_read_ios{};
+  std::uint32_t estimated_write_ios{};
+  std::uint32_t estimated_concurrency{};
+};
+
 struct ResourceEnvelope {
-  scheduler::ResourceSnapshot total;
+  platform::ports::RepairResourceView total;
   std::uint64_t publication_reserve_bytes{};
 };
 
 enum class Errc : std::uint8_t {
   none = 0,
   invalid_task_set,
-  journal_failure,
-  community_scheduler_failure,
+  budget_port_failure,
 };
 
 struct RunReport {
-  scheduler::RunReport community;
-  throttle::Decision throttle_decision;
-  scheduler::ResourceSnapshot community_resources;
-  scheduler::ResourceSnapshot leased_resources;
+  platform::ports::RepairThrottleDecision throttle_decision;
+  platform::ports::RepairResourceView community_resources;
+  platform::ports::RepairResourceView leased_resources;
   std::uint64_t publication_reserve_preserved_bytes{};
+  std::vector<std::uint64_t> dispatch_order;
   HookDisposition priority_hook{HookDisposition::absent};
   HookDisposition resource_hook{HookDisposition::absent};
   HookDisposition progress_hook{HookDisposition::absent};
@@ -69,10 +71,10 @@ class RunResult final {
     return result;
   }
   [[nodiscard]] static RunResult failure(Errc error,
-                                         scheduler::Errc scheduler_error) {
+                                         platform::ports::PortErrc port_error) {
     RunResult result;
     result.error_ = error;
-    result.scheduler_error_ = scheduler_error;
+    result.port_error_ = port_error;
     return result;
   }
 
@@ -83,37 +85,34 @@ class RunResult final {
   [[nodiscard]] const RunReport& value() const& { return *report_; }
   [[nodiscard]] RunReport&& value() && { return std::move(*report_); }
   [[nodiscard]] Errc error() const noexcept { return error_; }
-  [[nodiscard]] scheduler::Errc scheduler_error() const noexcept {
-    return scheduler_error_;
+  [[nodiscard]] platform::ports::PortErrc port_error() const noexcept {
+    return port_error_;
   }
 
  private:
   std::optional<RunReport> report_;
   Errc error_{Errc::none};
-  scheduler::Errc scheduler_error_{scheduler::Errc::none};
+  platform::ports::PortErrc port_error_{platform::ports::PortErrc::none};
 };
 
-// Invariant authority remains in reconstruction::Executor and the Community
-// scheduler. This dispatcher only chooses a bounded order and intersects
-// advisory leases with reserve- and p99-safe Community resources.
+// Platform-port-isolated repair advisory dispatcher. All authority remains in
+// platform::ports::SchedulerBudgetPort and Community throttle guards; hooks
+// are advisory and bounded.
 class Dispatcher final {
  public:
-  [[nodiscard]] static scheduler::Result<std::unique_ptr<Dispatcher>> create(
-      scheduler::FrozenLimits limits,
-      reconstruction::Executor& executor,
-      reconstruction::Journal& journal,
-      throttle::Controller throttle_controller,
-      std::uint64_t scheduler_epoch,
-      Candidate candidate = {});
+  [[nodiscard]] static platform::ports::Result<std::unique_ptr<Dispatcher>>
+  create(platform::ports::SchedulerBudgetPort& budget_port,
+         platform::ports::RepairThrottleConfig throttle_config,
+         std::uint64_t scheduler_epoch, Candidate candidate = {});
 
   ~Dispatcher();
   Dispatcher(const Dispatcher&) = delete;
   Dispatcher& operator=(const Dispatcher&) = delete;
 
   [[nodiscard]] RunResult run(
-      std::span<const reconstruction::RepairTask> tasks,
+      std::span<const PriorityCandidate> candidates,
       const ResourceEnvelope& resources,
-      const metrics::LatencyQuantiles& foreground,
+      const platform::ports::LatencyQuantiles& foreground,
       const Cancellation* cancellation = nullptr);
 
   [[nodiscard]] HookDisposition extension_availability() const noexcept {
@@ -121,17 +120,12 @@ class Dispatcher final {
   }
 
  private:
-  Dispatcher(scheduler::Scheduler scheduler,
-             reconstruction::Executor& executor,
-             reconstruction::Journal& journal,
-             throttle::Controller throttle_controller,
-             std::uint64_t scheduler_epoch,
-             Candidate candidate) noexcept;
+  Dispatcher(platform::ports::SchedulerBudgetPort& budget_port,
+             platform::ports::RepairThrottleConfig throttle_config,
+             std::uint64_t scheduler_epoch, Candidate candidate) noexcept;
 
-  scheduler::Scheduler scheduler_;
-  reconstruction::Executor* executor_;
-  reconstruction::Journal* journal_;
-  throttle::Controller throttle_;
+  platform::ports::SchedulerBudgetPort* budget_port_;
+  platform::ports::RepairThrottleConfig throttle_config_;
   std::uint64_t scheduler_epoch_{};
   std::uint64_t request_sequence_{};
   Extension extension_;

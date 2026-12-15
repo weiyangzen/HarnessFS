@@ -4,6 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef HFS_STATIC_ASSERT
+#ifdef __cplusplus
+#define HFS_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define HFS_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -15,9 +23,10 @@ extern "C" {
  * supplied. An extension must not retain it. The host copies the descriptor
  * and retains context before the descriptor's storage may be released. The
  * host serializes calls for one context and calls release only after the last
- * call returns. A callback returns zero on success; every other return value
- * selects the Community policy for that hook. Resource leases are valid only
- * for the surrounding dispatcher call and confer no direct I/O authority.
+ * call returns. Callbacks MUST NOT unwind exceptions across this C ABI boundary;
+ * a callback returns zero on success and nonzero to select the Community
+ * policy. Resource leases are valid only for the surrounding dispatcher call
+ * and confer no direct I/O authority.
  *
  * Extensions receive no executor, journal, verification object, publication
  * reserve, allocator, or mutation authority. All output is advisory and is
@@ -191,6 +200,27 @@ typedef struct hfs_repair_extension_v1 {
   ((uint32_t)sizeof(hfs_repair_progress_event_v1))
 #define HFS_REPAIR_EXTENSION_V1_SIZE \
   ((uint32_t)sizeof(hfs_repair_extension_v1))
+
+HFS_STATIC_ASSERT(sizeof(hfs_repair_priority_candidate_v1) == 88,
+                  "hfs_repair_priority_candidate_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_priority_request_v1) ==
+                      (64 + sizeof(void*)),
+                  "hfs_repair_priority_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_priority_response_v1) == 64,
+                  "hfs_repair_priority_response_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_resource_request_v1) == 104,
+                  "hfs_repair_resource_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_resource_lease_v1) == 104,
+                  "hfs_repair_resource_lease_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_foreground_p99_v1) == 112,
+                  "hfs_repair_foreground_p99_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_foreground_p99_response_v1) == 64,
+                  "hfs_repair_foreground_p99_response_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_progress_event_v1) == 112,
+                  "hfs_repair_progress_event_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_repair_extension_v1) ==
+                      (16 + 7 * sizeof(void*) + 64),
+                  "hfs_repair_extension_v1 size mismatch");
 
 #ifdef __cplusplus
 }

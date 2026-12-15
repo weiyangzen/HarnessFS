@@ -143,11 +143,6 @@ extern "C" std::int32_t extension_hook(
   return HFS_IO_EXTENSION_CALL_OK;
 }
 
-extern "C" std::int32_t throwing_hook(
-    void*, const hfs_io_request_v1*, hfs_io_response_v1*) {
-  throw std::runtime_error("extension unwound across its C entry point");
-}
-
 hfs_io_extension_v1 descriptor(CallbackContext* context,
                                hfs_io_hook_v1_fn function = extension_hook) {
   hfs_io_extension_v1 result{};
@@ -294,6 +289,14 @@ void unavailable_invalid_mixed_and_unwinding_extensions_fall_back() {
   REQUIRE(callback.calls == 0);
 
   extension = descriptor(&callback);
+  extension.struct_size = HFS_IO_EXTENSION_V1_SIZE + 32U;
+  RecordingCommunity oversized_descriptor(payload);
+  result = Dispatcher{}.dispatch(request, oversized_descriptor, runtime,
+                                 trusted(extension));
+  REQUIRE(result && result.extension == ExtensionDisposition::incompatible);
+  REQUIRE(callback.calls == 0);
+
+  extension = descriptor(&callback);
   callback.mode = CallbackMode::corrupt_contract;
   RecordingCommunity mixed_response(payload);
   result = Dispatcher{}.dispatch(request, mixed_response, runtime,
@@ -314,9 +317,9 @@ void unavailable_invalid_mixed_and_unwinding_extensions_fall_back() {
     REQUIRE(community.saw_candidates == std::vector<bool>{false});
   }
 
-  extension = descriptor(nullptr, throwing_hook);
-  RecordingCommunity unwind(payload);
-  result = Dispatcher{}.dispatch(request, unwind, runtime, trusted(extension));
+  callback.mode = CallbackMode::panicked_status;
+  RecordingCommunity panicked(payload);
+  result = Dispatcher{}.dispatch(request, panicked, runtime, trusted(extension));
   REQUIRE(result && result.extension == ExtensionDisposition::panicked);
   REQUIRE(result.used_community_fallback);
 }

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <new>
 #include <set>
 #include <type_traits>
 
@@ -34,6 +35,21 @@ bool valid_operation(Operation operation) noexcept {
     case Operation::remove: return true;
   }
   return false;
+}
+
+bool valid_policy_override(StoragePolicyOverride override) noexcept {
+  switch (override) {
+    case StoragePolicyOverride::none:
+    case StoragePolicyOverride::legacy_raid6:
+    case StoragePolicyOverride::raid5: return true;
+  }
+  return false;
+}
+
+std::int32_t invoke_decide(const hfs_edition_extension_v1* extension,
+                           const hfs_edition_request_v1* request,
+                           hfs_edition_extension_decision_v1* answer) noexcept {
+  return extension->decide(extension->context, request, answer);
 }
 
 bool valid_identity(std::string_view identity) noexcept {
@@ -70,13 +86,16 @@ Decision invalid(std::string detail) {
 struct EvaluatedProposal {
   Decision decision;
   Operation operation{Operation::join};
+  std::uint64_t topology_epoch{};
   std::string old_identity;
   std::string new_identity;
 };
 
 std::optional<EvaluatedProposal> evaluate(const Proposal& proposal,
                                           Decision& error) {
-  if (!valid_operation(proposal.operation) || proposal.topology_epoch == 0 ||
+  if (!valid_operation(proposal.operation) ||
+      !valid_policy_override(proposal.policy_override) ||
+      proposal.topology_epoch == 0 ||
       proposal.current_nodes.size() > kMaximumNodes ||
       !valid_identity(proposal.target_identity) ||
       !valid_role(proposal.target_role)) {
@@ -164,6 +183,11 @@ std::optional<EvaluatedProposal> evaluate(const Proposal& proposal,
     error = invalid("the storage admission path begins with storage node two");
     return std::nullopt;
   }
+  if (proposal.policy_override == StoragePolicyOverride::legacy_raid6 &&
+      proposed_storage == kCommunityMinimumStorageNodes) {
+    error = invalid("legacy RAID-6 override requires at least 3 storage nodes");
+    return std::nullopt;
+  }
   Decision decision;
   decision.outcome = Outcome::admitted;
   decision.extension = ExtensionDisposition::not_needed;
@@ -172,10 +196,13 @@ std::optional<EvaluatedProposal> evaluate(const Proposal& proposal,
   decision.net_expansion = expansion;
   decision.continuity_operation = continuity;
   decision.plan_only = true;
+  decision.community_storage_profile = resolve_community_storage_profile(
+      proposed_storage, proposal.policy_override);
   decision.detail = continuity ? "identity-safe continuity operation"
                                : "Community edition admission";
   return EvaluatedProposal{std::move(decision), proposal.operation,
-                           std::move(old_identity), std::move(new_identity)};
+                           proposal.topology_epoch, std::move(old_identity),
+                           std::move(new_identity)};
 }
 
 Decision enterprise_decision(EvaluatedProposal evaluated,
@@ -190,7 +217,7 @@ Decision enterprise_decision(EvaluatedProposal evaluated,
     result.extension = ExtensionDisposition::untrusted;
     return result;
   }
-  if (extension->struct_size < HFS_EDITION_EXTENSION_V1_SIZE ||
+  if (extension->struct_size != HFS_EDITION_EXTENSION_V1_SIZE ||
       extension->abi_version != HFS_EDITION_EXTENSION_ABI_V1 ||
       extension->flags != 0 || extension->reserved0 != 0 ||
       extension->decide == nullptr ||
@@ -207,6 +234,7 @@ Decision enterprise_decision(EvaluatedProposal evaluated,
   request.proposed_storage_nodes = result.proposed_storage_nodes;
   request.net_expansion = result.net_expansion ? 1U : 0U;
   request.continuity_operation = result.continuity_operation ? 1U : 0U;
+  request.topology_epoch = evaluated.topology_epoch;
   request.old_identity_length =
       static_cast<std::uint32_t>(evaluated.old_identity.size());
   request.new_identity_length =
@@ -219,13 +247,7 @@ Decision enterprise_decision(EvaluatedProposal evaluated,
   hfs_edition_extension_decision_v1 answer{};
   answer.struct_size = HFS_EDITION_DECISION_V1_SIZE;
   answer.abi_version = HFS_EDITION_EXTENSION_ABI_V1;
-  std::int32_t status = -1;
-  try {
-    status = extension->decide(extension->context, &request, &answer);
-  } catch (...) {
-    result.extension = ExtensionDisposition::failed;
-    return result;
-  }
+  const std::int32_t status = invoke_decide(extension, &request, &answer);
   if (status != 0) {
     result.extension = ExtensionDisposition::failed;
     return result;
@@ -262,6 +284,28 @@ Decision enterprise_decision(EvaluatedProposal evaluated,
 
 }  // namespace
 
+std::optional<CommunityStorageProfile> resolve_community_storage_profile(
+    std::uint32_t storage_nodes,
+    StoragePolicyOverride policy_override) noexcept {
+  if (storage_nodes < kCommunityMinimumStorageNodes ||
+      storage_nodes > kCommunityMaximumStorageNodes ||
+      !valid_policy_override(policy_override)) {
+    return std::nullopt;
+  }
+  if (policy_override == StoragePolicyOverride::legacy_raid6) {
+    if (storage_nodes == 2) return std::nullopt;
+    if (storage_nodes == 3) {
+      return CommunityStorageProfile{platform::ports::PlacementPolicy::raid6,
+                                     1, 2, 3, format::kCommunityV2FullMask, true};
+    }
+    return CommunityStorageProfile{platform::ports::PlacementPolicy::raid6,
+                                   2, 2, 3, format::kCommunityV2FullMask, true};
+  }
+  const std::uint8_t k = static_cast<std::uint8_t>(storage_nodes - 1);
+  return CommunityStorageProfile{platform::ports::PlacementPolicy::raid5,
+                                 k, 1, 2, format::kCommunityV2FullMask, false};
+}
+
 std::string_view Decision::stable_code() const noexcept {
   return to_string(outcome);
 }
@@ -278,7 +322,7 @@ Decision DecisionEngine::decide(const Proposal& proposal,
       return std::move(evaluated->decision);
     }
     return enterprise_decision(std::move(*evaluated), extension);
-  } catch (...) {
+  } catch (const std::bad_alloc&) {
     return invalid("unable to evaluate bounded admission request");
   }
 }

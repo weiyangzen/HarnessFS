@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME edition_community
     TYPE STATIC_LIBRARY
     SOURCES decision.cc
+    MODULE_DEPENDENCIES platform_ports
   )
   target_include_directories(
     hfs_edition_community

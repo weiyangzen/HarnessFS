@@ -1,9 +1,8 @@
 #pragma once
 
 #include <harnessfs/extensions/control/extension.h>
-#include <harnessfs/placement/planner.hpp>
+#include <harnessfs/platform/ports/placement_resolver_port.hpp>
 
-#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -45,9 +44,10 @@ struct ScheduleDecision {
   }
 };
 
-// Community ordering is the lowest (enqueue_sequence, ticket).  Cancelled and
-// stale-fence items are ineligible.  If that first item lacks credit, later
-// work cannot bypass it.  The extension can only reproduce this decision.
+// Community ordering is the lowest (enqueue_sequence, ticket). Cancelled and
+// stale-fence items are ineligible. An extension may reorder among eligible
+// funded items subject to safety invariants (no fabrication, no starvation,
+// credit conservation, fencing match) and bounded watchdog execution.
 [[nodiscard]] ScheduleDecision schedule(
     std::span<const QueueItem> queue, std::uint64_t current_fencing_epoch,
     std::uint64_t available_credits) noexcept;
@@ -69,12 +69,19 @@ struct PlacementDecision {
   FallbackReason fallback{FallbackReason::none};
 };
 
-// The Community table remains authoritative.  A hook result is used only when
-// every byte is identical to the requested Community row.
+// Community PlacementResolverPort remains authoritative for validity and
+// failure-domain isolation. An extension may remap or reorder shards across
+// known valid targets only when all safety invariants hold.
 [[nodiscard]] PlacementDecision lookup_placement(
-    const placement::PlacementTable& table, std::uint32_t pg_index,
+    const platform::ports::PlacementResolverPort& resolver,
+    const platform::ports::PlacementTableView& table, std::uint32_t pg_index,
     std::uint64_t map_generation,
-    const std::array<std::uint8_t, 32>& map_identity);
+    const platform::ports::Digest256& map_identity);
+
+[[nodiscard]] PlacementDecision lookup_placement(
+    const platform::ports::PlacementResolverPort& resolver,
+    std::uint32_t pg_index, std::uint64_t map_generation,
+    const platform::ports::Digest256& map_identity);
 
 struct Statistics {
   std::uint64_t calls{};
@@ -88,10 +95,8 @@ struct Statistics {
   std::uint64_t fallback_slow{};
 };
 
-// Monotonic process-local counters suitable for the Community metrics bridge.
 [[nodiscard]] Statistics statistics() noexcept;
 
-// RAII registration for an item-local in-process extension translation unit.
 class Registration {
  public:
   explicit Registration(const hfs_control_extension_v1& extension) noexcept;

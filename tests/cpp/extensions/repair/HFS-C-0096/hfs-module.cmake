@@ -1,18 +1,17 @@
-hfs_add_cpp_module(
-  NAME repair_extension_contract
-  TYPE TEST
-  SOURCES repair_extension_contract_test.cc
-  MODULE_DEPENDENCIES repair_scheduler_extension repair_reconstruction repair_verify repair_throttle codec manifest format
-)
-
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
+  hfs_add_cpp_module(
+    NAME repair_extension_contract
+    TYPE TEST
+    SOURCES repair_extension_contract_test.cc
+    MODULE_DEPENDENCIES repair_extension_abi platform_ports
+  )
   target_include_directories(
     hfs_repair_extension_contract
     PRIVATE "${HFS_REPOSITORY_ROOT}/include"
   )
   set_tests_properties(
     cpp.repair_extension_contract
-    PROPERTIES LABELS "cpp;unit;extension-repair-spi;distributed-repair;metrics-integration"
+    PROPERTIES LABELS "cpp;unit;extension-repair-spi;metrics-integration"
                TIMEOUT 120
   )
 
@@ -26,7 +25,7 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
   )
   set_tests_properties(
     repair_extension.abi_c11_contract
-    PROPERTIES LABELS "cpp;unit;extension-repair-spi;distributed-repair;metrics-integration"
+    PROPERTIES LABELS "cpp;unit;extension-repair-spi;metrics-integration"
                TIMEOUT 30
   )
 endif()

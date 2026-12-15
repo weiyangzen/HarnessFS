@@ -1,7 +1,5 @@
 #include <harnessfs/extensions/repair/dispatcher.hpp>
 
-#include "../../../repair/reconstruction/test_support.hpp"
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -9,12 +7,10 @@
 #include <limits>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace extension = harnessfs::extensions::repair;
-namespace reconstruction = harnessfs::repair::reconstruction;
-namespace scheduler = harnessfs::repair::scheduler;
-namespace support = harnessfs::repair::reconstruction::test_support;
-namespace throttle = harnessfs::repair::throttle;
+namespace ports = harnessfs::platform::ports;
 
 namespace {
 
@@ -105,10 +101,6 @@ int32_t resources(void* opaque,
   if (context.mode == Mode::zero_lease) {
     lease->additional_concurrency = 0;
     lease->bytes = 0;
-    lease->read_ios = 0;
-    lease->write_ios = 0;
-    lease->inflight_bytes = 0;
-    lease->urgent_repair_bytes = 0;
   } else if (context.mode == Mode::malformed) {
     lease->bytes = request->maximum_bytes + 1;
   } else if (context.mode == Mode::stale) {
@@ -157,288 +149,105 @@ hfs_repair_extension_v1 descriptor(Context& context,
   return result;
 }
 
-scheduler::FrozenLimits limits() {
-  return {100,
-          64U * 1024U * 1024U,
-          64,
-          16,
-          4,
-          16U * 1024U * 1024U,
-          16U * 1024U * 1024U};
-}
-
-throttle::Controller controller() {
-  throttle::Config config;
-  config.foreground_p99_admission_threshold_nanoseconds = 100'000;
-  config.backoff_guard_parts_per_million = 900'000;
-  config.recovery_parts_per_million = 500'000;
-  config.initial_repair_share_parts_per_million = 1'000'000;
-  config.minimum_repair_share_parts_per_million = 1'000'000;
-  config.maximum_repair_share_parts_per_million = 1'000'000;
-  config.minimum_latency_samples = 1;
-  return *throttle::Controller::create(config);
-}
-
-extension::ResourceEnvelope available(std::uint32_t concurrency = 4) {
-  constexpr std::uint64_t reserve = 4U * 1024U * 1024U;
-  return {{100,
-           64U * 1024U * 1024U + reserve,
-           64,
-           16,
-           concurrency,
-           0,
-           16U * 1024U * 1024U + reserve,
-           16U * 1024U * 1024U + reserve},
-          reserve};
-}
-
-harnessfs::metrics::LatencyQuantiles latency(std::uint64_t p99 = 60'000) {
-  return {1, p99 / 2, p99 * 3 / 4, p99};
-}
-
-struct Fixture {
-  reconstruction::MemoryJournal journal;
-  support::IdempotentShardStore store;
-  support::IdempotentLocator locator;
-  reconstruction::Executor executor{journal, store, locator};
+class FakeBudgetPort final : public ports::SchedulerBudgetPort {
+ public:
+  ports::Result<ports::BudgetGrant> try_acquire_budget(const ports::BudgetGrantRequest& r) override {
+    return ports::Result<ports::BudgetGrant>::success({1, r.tier, r.bytes, r.ops});
+  }
+  ports::Status release_budget(std::uint64_t) override { return ports::Status::success(); }
+  ports::Result<ports::RepairThrottleDecision> evaluate_throttle(
+      const ports::RepairThrottleConfig& cfg, const ports::LatencyQuantiles& fg,
+      const ports::RepairResourceView&) override {
+    return ports::evaluate_repair_throttle_guard(
+        cfg, fg, cfg.initial_repair_share_parts_per_million, ++seq_);
+  }
+  std::uint64_t seq_{};
 };
 
-std::unique_ptr<extension::Dispatcher> make_dispatcher(
-    Fixture& fixture, hfs_repair_extension_v1* abi = nullptr,
-    extension::Trust trust = extension::Trust::trusted) {
-  auto created = extension::Dispatcher::create(
-      limits(), fixture.executor, fixture.journal, controller(), 17,
-      {abi, trust});
-  CHECK(created);
-  return created ? std::move(created).value() : nullptr;
+ports::RepairThrottleConfig cfg() {
+  return {100'000, 900'000, 500'000, 250'000, 100'000, 500'000, 500'000, 25'000, 3, 1};
+}
+extension::ResourceEnvelope available() {
+  constexpr std::uint64_t reserve = 4U * 1024U * 1024U;
+  return {{64U * 1024U * 1024U, 4, 16U * 1024U * 1024U + reserve}, reserve};
+}
+ports::LatencyQuantiles latency(std::uint64_t p99_ns = 60'000) {
+  return {4, p99_ns / 2, p99_ns * 3 / 4, p99_ns};
+}
+std::array<extension::PriorityCandidate, 3> candidates() {
+  return {{{101, 1024, 512, 512, 1024, 1, 1, 1},
+           {102, 1024, 512, 512, 1024, 1, 1, 1},
+           {103, 1024, 512, 512, 1024, 1, 1, 1}}};
 }
 
-void priority_is_bounded_and_publication_reserve_is_invisible() {
-  auto one = support::task(harnessfs::codec::MatrixId::rep3_v1, 1, 101);
-  auto two = support::task(harnessfs::codec::MatrixId::rep3_v1, 2, 102);
-  auto three = support::task(harnessfs::codec::MatrixId::rep3_v1, 3, 103);
-  std::array tasks{one.task, two.task, three.task};
-  Fixture fixture;
-  Context context;
-  auto abi = descriptor(context, true);
+void exact_struct_size_and_incompatible_checks() {
+  FakeBudgetPort port; Context ctx;
+  auto big = descriptor(ctx, true);
+  auto d1 = extension::Dispatcher::create(port, cfg(), 17, {&big, extension::Trust::trusted});
+  CHECK(d1 && d1.value()->extension_availability() == extension::HookDisposition::incompatible);
+  auto small = descriptor(ctx); small.struct_size -= 8;
+  auto d2 = extension::Dispatcher::create(port, cfg(), 17, {&small, extension::Trust::trusted});
+  CHECK(d2 && d2.value()->extension_availability() == extension::HookDisposition::incompatible);
+  auto ok = descriptor(ctx);
+  auto d3 = extension::Dispatcher::create(port, cfg(), 17, {&ok, extension::Trust::untrusted});
+  CHECK(d3 && d3.value()->extension_availability() == extension::HookDisposition::untrusted);
+  CHECK(ctx.retains == 0);
+}
+
+void priority_and_reserve_preservation() {
+  FakeBudgetPort port; Context ctx; auto abi = descriptor(ctx);
   {
-    auto dispatcher = make_dispatcher(fixture, &abi);
-    CHECK(dispatcher->extension_availability() ==
-          extension::HookDisposition::ready);
-    auto result = dispatcher->run(tasks, available(2), latency());
-    CHECK(result);
-    if (result) {
-      const auto& report = result.value();
-      CHECK(report.publication_reserve_preserved_bytes ==
-            available().publication_reserve_bytes);
-      CHECK(report.community_resources.available_bytes ==
-            limits().maximum_bytes_per_window);
-      CHECK(report.priority_hook == extension::HookDisposition::applied);
-      CHECK(report.resource_hook == extension::HookDisposition::applied);
-      CHECK(report.foreground_p99_hook == extension::HookDisposition::applied);
-      CHECK(report.community.dispatches.size() == 3);
-      CHECK(report.community.dispatches[0].operation_id == 101);
-      CHECK(report.community.dispatches[1].operation_id == 103);
-      CHECK(report.community.dispatches[2].operation_id == 102);
-      CHECK(report.community.advanced_jobs == 2);
-    }
-    CHECK(context.retains == 1);
-    CHECK(context.releases == 0);
+    auto d = extension::Dispatcher::create(port, cfg(), 17, {&abi, extension::Trust::trusted});
+    CHECK(d && d.value()->extension_availability() == extension::HookDisposition::ready);
+    auto r = d.value()->run(candidates(), available(), latency());
+    CHECK(r && r.value().publication_reserve_preserved_bytes == available().publication_reserve_bytes);
+    CHECK(r.value().community_resources.available_memory_bytes == 16U * 1024U * 1024U);
+    CHECK(r.value().priority_hook == extension::HookDisposition::applied &&
+          r.value().resource_hook == extension::HookDisposition::applied &&
+          r.value().foreground_p99_hook == extension::HookDisposition::applied);
+    CHECK(r.value().dispatch_order == std::vector<std::uint64_t>({103, 101, 102}));
+    CHECK(ctx.retains == 1 && ctx.releases == 0);
   }
-  CHECK(context.releases == 1);
+  CHECK(ctx.releases == 1);
 }
 
-void adversarial_and_failed_hooks_use_the_community_policy() {
-  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 4, 201);
-  Fixture fixture;
-  Context context{Mode::malformed};
-  auto abi = descriptor(context);
-  auto dispatcher = make_dispatcher(fixture, &abi);
-  auto result = dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency());
-  CHECK(result);
-  if (result) {
-    CHECK(result.value().priority_hook ==
-          extension::HookDisposition::malformed);
-    CHECK(result.value().resource_hook ==
-          extension::HookDisposition::malformed);
-    CHECK(result.value().foreground_p99_hook ==
-          extension::HookDisposition::malformed);
-    CHECK(result.value().community.advanced_jobs == 1);
+void adversarial_stale_p99_stop_and_concurrency() {
+  FakeBudgetPort port;
+  for (auto mode : {Mode::malformed, Mode::zero_lease, Mode::stale, Mode::failed}) {
+    Context ctx{mode}; auto abi = descriptor(ctx);
+    auto d = extension::Dispatcher::create(port, cfg(), 17, {&abi, extension::Trust::trusted});
+    auto r = d.value()->run(candidates(), available(), latency());
+    const auto exp = mode == Mode::stale ? extension::HookDisposition::stale
+                     : mode == Mode::failed ? extension::HookDisposition::failed
+                                            : extension::HookDisposition::malformed;
+    CHECK(r && r.value().resource_hook == exp &&
+          r.value().leased_resources.available_memory_bytes == 16U * 1024U * 1024U);
   }
+  Context p99_ctx{Mode::malformed}; auto p99_abi = descriptor(p99_ctx);
+  auto d_stop = extension::Dispatcher::create(port, cfg(), 17, {&p99_abi, extension::Trust::trusted});
+  auto stopped = d_stop.value()->run(candidates(), available(), latency(100'000));
+  CHECK(stopped && !stopped.value().throttle_decision.repair_allowed && stopped.value().dispatch_order.empty());
 
-  Fixture failed_fixture;
-  Context failed{Mode::failed};
-  auto failed_abi = descriptor(failed);
-  auto failed_dispatcher = make_dispatcher(failed_fixture, &failed_abi);
-  result = failed_dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency());
-  CHECK(result);
-  CHECK(result.value().priority_hook == extension::HookDisposition::failed);
-  CHECK(result.value().community.advanced_jobs == 1);
+  extension::Cancellation cancel;
+  Context c_ctx{Mode::cancel_in_priority, &cancel}; auto c_abi = descriptor(c_ctx);
+  auto d_cancel = extension::Dispatcher::create(port, cfg(), 17, {&c_abi, extension::Trust::trusted});
+  auto c_res = d_cancel.value()->run(candidates(), available(), latency(), &cancel);
+  CHECK(c_res && c_res.value().cancelled && c_res.value().dispatch_order.empty());
 
-  Fixture absent_fixture;
-  auto absent = make_dispatcher(absent_fixture);
-  result = absent->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency());
-  CHECK(result);
-  CHECK(result.value().priority_hook == extension::HookDisposition::absent);
-  CHECK(result.value().community.advanced_jobs == 1);
-}
-
-void a_lease_cannot_starve_the_fair_eligible_head() {
-  auto first = support::task(harnessfs::codec::MatrixId::rep2_v1, 5, 301);
-  auto second = support::task(harnessfs::codec::MatrixId::rep2_v1, 6, 302);
-  std::array tasks{first.task, second.task};
-  Fixture fixture;
-  Context context{Mode::zero_lease};
-  auto abi = descriptor(context);
-  auto dispatcher = make_dispatcher(fixture, &abi);
-  auto result = dispatcher->run(tasks, available(1), latency());
-  CHECK(result);
-  CHECK(result.value().resource_hook == extension::HookDisposition::malformed);
-  CHECK(result.value().community.dispatches.front().operation_id == 301);
-  CHECK(result.value().community.advanced_jobs == 1);
-
-  auto next = dispatcher->run(tasks, available(1), latency());
-  CHECK(next);
-  CHECK(next.value().community.dispatches.front().operation_id == 302);
-  CHECK(next.value().community.advanced_jobs == 1);
-}
-
-void p99_stop_and_stale_answers_cannot_expand_resources() {
-  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 7, 401);
-  Fixture fixture;
-  Context adversary{Mode::malformed};
-  auto abi = descriptor(adversary);
-  auto dispatcher = make_dispatcher(fixture, &abi);
-  auto stopped = dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency(100'000));
-  CHECK(stopped);
-  CHECK(!stopped.value().throttle_decision.repair_allowed);
-  CHECK(stopped.value().leased_resources.available_bytes == 0);
-  CHECK(stopped.value().community.advanced_jobs == 0);
-
-  Fixture stale_fixture;
-  Context stale{Mode::stale};
-  auto stale_abi = descriptor(stale);
-  auto stale_dispatcher = make_dispatcher(stale_fixture, &stale_abi);
-  auto fallback = stale_dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency());
-  CHECK(fallback);
-  CHECK(fallback.value().priority_hook == extension::HookDisposition::stale);
-  CHECK(fallback.value().resource_hook == extension::HookDisposition::stale);
-  CHECK(fallback.value().foreground_p99_hook ==
-        extension::HookDisposition::stale);
-  CHECK(fallback.value().community.advanced_jobs == 1);
-}
-
-void cancellation_and_concurrent_calls_are_lifetime_safe() {
-  auto work = support::task(harnessfs::codec::MatrixId::rep2_v1, 8, 501);
-  Fixture cancelled_fixture;
-  extension::Cancellation cancellation;
-  Context cancelling{Mode::cancel_in_priority, &cancellation};
-  auto cancelling_abi = descriptor(cancelling);
-  auto cancelling_dispatcher = make_dispatcher(cancelled_fixture,
-                                                &cancelling_abi);
-  auto cancelled = cancelling_dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&work.task, 1),
-      available(1), latency(), &cancellation);
-  CHECK(cancelled);
-  CHECK(cancelled.value().cancelled);
-  CHECK(cancelled.value().community.dispatches.empty());
-  CHECK(cancelled_fixture.store.calls == 0);
-
-  Fixture concurrent_fixture;
-  Context concurrent;
-  auto concurrent_abi = descriptor(concurrent);
-  auto dispatcher = make_dispatcher(concurrent_fixture, &concurrent_abi);
-  std::atomic<unsigned> successes{};
-  std::array<std::thread, 4> threads;
-  for (auto& thread : threads) {
-    thread = std::thread([&] {
-      auto result = dispatcher->run(
-          std::span<const reconstruction::RepairTask>(&work.task, 1),
-          available(1), latency());
-      if (result) ++successes;
-    });
-  }
-  for (auto& thread : threads) thread.join();
-  CHECK(successes == threads.size());
-  CHECK(concurrent.maximum_active == 1);
-}
-
-void progress_is_community_derived_and_restart_remains_idempotent() {
-  auto corrupt = support::task(harnessfs::codec::MatrixId::rep2_v1, 9, 601);
-  for (auto& candidate : corrupt.task.candidates) {
-    if (candidate && !candidate->payload.empty()) candidate->payload[0] ^= 1U;
-  }
-  Fixture corrupt_fixture;
-  Context observed;
-  auto abi = descriptor(observed);
-  auto dispatcher = make_dispatcher(corrupt_fixture, &abi);
-  auto stopped = dispatcher->run(
-      std::span<const reconstruction::RepairTask>(&corrupt.task, 1),
-      available(1), latency());
-  CHECK(stopped);
-  CHECK(observed.progress_events == 1);
-  CHECK(observed.last_phase == HFS_REPAIR_PHASE_STOPPED);
-  CHECK(observed.last_verification == 0);
-  CHECK(corrupt_fixture.store.calls == 0);
-
-  auto work = support::task(harnessfs::codec::MatrixId::xor_3_1_v1, 10, 602);
-  Fixture restart_fixture;
-  {
-    auto first = make_dispatcher(restart_fixture);
-    CHECK(first->run(
-        std::span<const reconstruction::RepairTask>(&work.task, 1),
-        available(1), latency()));
-  }
-  for (unsigned attempt = 0; attempt != 5; ++attempt) {
-    auto restarted = make_dispatcher(restart_fixture);
-    CHECK(restarted->run(
-        std::span<const reconstruction::RepairTask>(&work.task, 1),
-        available(1), latency()));
-  }
-  CHECK(restart_fixture.store.physical_mutations == 1);
-  CHECK(restart_fixture.locator.logical_mutations == 1);
-}
-
-void incompatible_candidates_are_never_called() {
-  Fixture fixture;
-  Context context;
-  auto abi = descriptor(context);
-  abi.abi_version += 1;
-  auto dispatcher = make_dispatcher(fixture, &abi);
-  CHECK(dispatcher->extension_availability() ==
-        extension::HookDisposition::incompatible);
-  CHECK(context.retains == 0);
-
-  auto trusted_abi = descriptor(context);
-  auto untrusted = make_dispatcher(fixture, &trusted_abi,
-                                   extension::Trust::untrusted);
-  CHECK(untrusted->extension_availability() ==
-        extension::HookDisposition::untrusted);
-  CHECK(context.retains == 0);
+  Context conc_ctx; auto conc_abi = descriptor(conc_ctx);
+  auto d_conc = extension::Dispatcher::create(port, cfg(), 17, {&conc_abi, extension::Trust::trusted});
+  std::atomic<unsigned> ok{}; std::array<std::thread, 4> threads;
+  for (auto& t : threads) t = std::thread([&] { if (d_conc.value()->run(candidates(), available(), latency())) ++ok; });
+  for (auto& t : threads) t.join();
+  CHECK(ok == 4 && conc_ctx.maximum_active == 1);
 }
 
 }  // namespace
 
 int main() {
-  priority_is_bounded_and_publication_reserve_is_invisible();
-  adversarial_and_failed_hooks_use_the_community_policy();
-  a_lease_cannot_starve_the_fair_eligible_head();
-  p99_stop_and_stale_answers_cannot_expand_resources();
-  cancellation_and_concurrent_calls_are_lifetime_safe();
-  progress_is_community_derived_and_restart_remains_idempotent();
-  incompatible_candidates_are_never_called();
-  if (failures == 0) {
-    std::cout << "repair extension contract passed\n";
-  }
+  exact_struct_size_and_incompatible_checks();
+  priority_and_reserve_preservation();
+  adversarial_stale_p99_stop_and_concurrency();
+  if (failures == 0) std::cout << "repair extension contract passed\n";
   return failures == 0 ? 0 : 1;
 }

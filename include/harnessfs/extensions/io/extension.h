@@ -4,6 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef HFS_STATIC_ASSERT
+#ifdef __cplusplus
+#define HFS_STATIC_ASSERT(cond, msg) static_assert((cond), msg)
+#else
+#define HFS_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -16,8 +24,9 @@ extern "C" {
  * verifier, or manufacture a durability receipt.  Mutable buffers are bounded
  * scratch owned by the Community dispatcher.  Only a candidate written into
  * that scratch crosses back to the Community verification and durability
- * path.  No allocator, callback, C++ object, exception, file descriptor, key,
- * socket, or endpoint crosses this boundary.
+ * path.  No allocator, callback, C++ object, exception unwinding, file
+ * descriptor, key, socket, or endpoint crosses this boundary; errors must be
+ * reported strictly via int32_t call status codes.
  */
 #define HFS_IO_EXTENSION_ABI_V1 UINT32_C(0x00010000)
 #define HFS_IO_MAX_BUFFERS_V1 UINT32_C(6)
@@ -131,6 +140,15 @@ typedef struct hfs_io_extension_v1 {
 #define HFS_IO_REQUEST_V1_SIZE ((uint32_t)sizeof(hfs_io_request_v1))
 #define HFS_IO_RESPONSE_V1_SIZE ((uint32_t)sizeof(hfs_io_response_v1))
 #define HFS_IO_EXTENSION_V1_SIZE ((uint32_t)sizeof(hfs_io_extension_v1))
+
+HFS_STATIC_ASSERT(sizeof(hfs_io_contract_v1) == 184,
+                  "hfs_io_contract_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_io_request_v1) == (360 + 12 * sizeof(void*)),
+                  "hfs_io_request_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_io_response_v1) == 328,
+                  "hfs_io_response_v1 size mismatch");
+HFS_STATIC_ASSERT(sizeof(hfs_io_extension_v1) == (16 + 5 * sizeof(void*) + 32),
+                  "hfs_io_extension_v1 size mismatch");
 
 #ifdef __cplusplus
 }

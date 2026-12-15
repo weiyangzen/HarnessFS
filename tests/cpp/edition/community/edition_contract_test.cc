@@ -84,12 +84,6 @@ extern "C" std::int32_t malformed_extension(
   return 0;
 }
 
-extern "C" std::int32_t throwing_extension(
-    void*, const hfs_edition_request_v1*,
-    hfs_edition_extension_decision_v1*) {
-  throw std::runtime_error("extension violated the no-unwind contract");
-}
-
 hfs_edition_extension_v1 descriptor(hfs_edition_decide_v1_fn function,
                                     void* context = nullptr) {
   hfs_edition_extension_v1 result{};
@@ -112,7 +106,48 @@ void community_counts_roles_and_continuity() {
     REQUIRE(result.current_storage_nodes == proposed - 1);
     REQUIRE(result.proposed_storage_nodes == proposed);
     REQUIRE(result.extension == ExtensionDisposition::not_needed);
+    REQUIRE(result.community_storage_profile.has_value());
+    REQUIRE(result.community_storage_profile->policy ==
+            harnessfs::platform::ports::PlacementPolicy::raid5);
+    REQUIRE(result.community_storage_profile->data_shards == proposed - 1);
+    REQUIRE(result.community_storage_profile->parity_shards == 1);
+    REQUIRE(result.community_storage_profile->hot_replicas == 2);
+    REQUIRE(result.community_storage_profile->required_format_features ==
+            harnessfs::format::kCommunityV2FullMask);
+    REQUIRE(!result.community_storage_profile->legacy_raid6_override);
   }
+
+  // Explicit legacy_raid6 compatibility vs default RAID-5 matrix.
+  REQUIRE(!resolve_community_storage_profile(1).has_value());
+  REQUIRE(!resolve_community_storage_profile(5).has_value());
+  const auto p2 = resolve_community_storage_profile(2);
+  REQUIRE(p2.has_value() && p2->data_shards == 1 && p2->parity_shards == 1 &&
+          p2->hot_replicas == 2);
+  REQUIRE(!resolve_community_storage_profile(
+               2, StoragePolicyOverride::legacy_raid6)
+               .has_value());
+  const auto p3_r6 =
+      resolve_community_storage_profile(3, StoragePolicyOverride::legacy_raid6);
+  REQUIRE(p3_r6.has_value() &&
+          p3_r6->policy == harnessfs::platform::ports::PlacementPolicy::raid6 &&
+          p3_r6->data_shards == 1 && p3_r6->parity_shards == 2 &&
+          p3_r6->hot_replicas == 3 && p3_r6->legacy_raid6_override);
+  const auto p4_r6 =
+      resolve_community_storage_profile(4, StoragePolicyOverride::legacy_raid6);
+  REQUIRE(p4_r6.has_value() &&
+          p4_r6->policy == harnessfs::platform::ports::PlacementPolicy::raid6 &&
+          p4_r6->data_shards == 2 && p4_r6->parity_shards == 2 &&
+          p4_r6->hot_replicas == 3 && p4_r6->legacy_raid6_override);
+
+  auto two_node_legacy_r6 = join(1, "storage-2");
+  two_node_legacy_r6.policy_override = StoragePolicyOverride::legacy_raid6;
+  REQUIRE(decide(two_node_legacy_r6).outcome == Outcome::invalid_request);
+
+  auto four_node_legacy_r6 = join(3, "storage-4");
+  four_node_legacy_r6.policy_override = StoragePolicyOverride::legacy_raid6;
+  const auto four_r6_dec = decide(four_node_legacy_r6);
+  REQUIRE(four_r6_dec.admitted());
+  REQUIRE(four_r6_dec.community_storage_profile == p4_r6);
 
   auto client_join = join(4, "client-900", NodeRole::client);
   client_join.current_nodes.push_back(
@@ -186,12 +221,21 @@ void abi_negotiation_and_failures_default_deny() {
   REQUIRE(allowed_context.request.current_storage_nodes == 4);
   REQUIRE(allowed_context.request.proposed_storage_nodes == 5);
   REQUIRE(allowed_context.request.net_expansion == 1);
+  REQUIRE(allowed_context.request.topology_epoch == 9);
   REQUIRE(allowed_context.request.old_identity_length == 0);
   REQUIRE(allowed_context.request.new_identity_length == 9);
   REQUIRE(std::string_view(
               reinterpret_cast<const char*>(
                   allowed_context.request.new_identity),
               allowed_context.request.new_identity_length) == "storage-5");
+  REQUIRE(!admitted.community_storage_profile.has_value());
+
+  auto epoch_proposal = proposal;
+  epoch_proposal.topology_epoch = 42;
+  ExtensionContext epoch_ctx;
+  auto epoch_ext = descriptor(allow_extension, &epoch_ctx);
+  REQUIRE(decide(epoch_proposal, trusted(epoch_ext)).admitted());
+  REQUIRE(epoch_ctx.request.topology_epoch == 42);
 
   ExtensionContext untrusted_context;
   auto untrusted_descriptor = descriptor(allow_extension, &untrusted_context);
@@ -212,15 +256,16 @@ void abi_negotiation_and_failures_default_deny() {
   REQUIRE(decide(proposal, trusted(incompatible)).extension ==
           ExtensionDisposition::incompatible);
   incompatible = descriptor(allow_extension, &allowed_context);
+  incompatible.struct_size = HFS_EDITION_EXTENSION_V1_SIZE + 32U;
+  REQUIRE(decide(proposal, trusted(incompatible)).extension ==
+          ExtensionDisposition::incompatible);
+  incompatible = descriptor(allow_extension, &allowed_context);
   incompatible.reserved[0] = 1;
   REQUIRE(decide(proposal, trusted(incompatible)).extension ==
           ExtensionDisposition::incompatible);
 
   auto failed = descriptor(failed_extension);
   REQUIRE(decide(proposal, trusted(failed)).extension ==
-          ExtensionDisposition::failed);
-  auto unwound = descriptor(throwing_extension);
-  REQUIRE(decide(proposal, trusted(unwound)).extension ==
           ExtensionDisposition::failed);
   auto malformed = descriptor(malformed_extension);
   REQUIRE(decide(proposal, trusted(malformed)).extension ==

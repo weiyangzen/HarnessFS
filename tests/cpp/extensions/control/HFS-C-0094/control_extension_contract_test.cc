@@ -9,7 +9,6 @@
 #include <cstring>
 #include <iostream>
 #include <mutex>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -17,6 +16,7 @@
 namespace {
 
 using namespace harnessfs::extensions::control;
+namespace ports = harnessfs::platform::ports;
 
 int failures{};
 
@@ -29,7 +29,10 @@ void check(bool condition, const char* expression, int line) {
 
 #define CHECK(expression) check(static_cast<bool>(expression), #expression, __LINE__)
 
-enum class Behavior { valid, failed, malformed, over_budget, throwing, blocking };
+enum class Behavior {
+  valid, reorder, starve_no_work, over_credit, stale_fence,
+  failed, malformed, over_budget, blocking, dup_node, phantom_node
+};
 
 struct Context {
   std::atomic<unsigned> schedule_calls{};
@@ -56,19 +59,44 @@ extern "C" std::int32_t schedule_callback(
   auto& context = *static_cast<Context*>(opaque);
   ++context.schedule_calls;
   wait_if_blocked(context);
-  if (context.behavior == Behavior::throwing) throw std::runtime_error("unwind");
   if (context.behavior == Behavior::failed) return 19;
   if (context.behavior == Behavior::malformed) {
     result->struct_size = 1;
     return 0;
   }
   result->work_used = context.behavior == Behavior::over_budget ? 9 : 1;
+  if (context.behavior == Behavior::starve_no_work) {
+    result->outcome = HFS_CONTROL_SCHEDULE_NO_WORK;
+    result->selected_index = UINT32_MAX;
+    return 0;
+  }
+  if (context.behavior == Behavior::over_credit || context.behavior == Behavior::stale_fence) {
+    for (std::uint32_t i = 0; i != request->candidate_count; ++i) {
+      const auto& c = request->candidates[i];
+      if (context.behavior == Behavior::over_credit ? (c.credit_cost > request->available_credits)
+                                                    : (c.fencing_epoch != request->current_fencing_epoch)) {
+        result->outcome = HFS_CONTROL_SCHEDULE_SELECTED;
+        result->selected_index = i;
+        result->selected_ticket = c.ticket;
+        result->selected_enqueue_sequence = c.enqueue_sequence;
+        return 0;
+      }
+    }
+  }
   std::uint32_t first = UINT32_MAX;
   for (std::uint32_t index = 0; index != request->candidate_count; ++index) {
     const auto& candidate = request->candidates[index];
     if ((candidate.flags & HFS_CONTROL_QUEUE_CANCELLED) != 0 ||
         candidate.fencing_epoch != request->current_fencing_epoch ||
         candidate.ticket == 0 || candidate.enqueue_sequence == 0) {
+      continue;
+    }
+    if (context.behavior == Behavior::reorder) {
+      if (candidate.credit_cost <= request->available_credits &&
+          (first == UINT32_MAX ||
+           candidate.enqueue_sequence > request->candidates[first].enqueue_sequence)) {
+        first = index;
+      }
       continue;
     }
     if (first == UINT32_MAX ||
@@ -97,16 +125,21 @@ extern "C" std::int32_t placement_callback(
     hfs_control_placement_result_v1* result) {
   auto& context = *static_cast<Context*>(opaque);
   ++context.placement_calls;
-  if (context.behavior == Behavior::throwing) throw std::runtime_error("unwind");
   if (context.behavior == Behavior::failed) return 23;
   result->work_used = context.behavior == Behavior::over_budget ? 9 : 1;
   result->pg_index = request->pg_index;
   result->target_count = static_cast<std::uint32_t>(context.placement.targets.size());
   result->shard_capacity_bytes = context.placement.shard_capacity_bytes;
   for (std::size_t index = 0; index != context.placement.targets.size(); ++index) {
-    const auto& source = context.placement.targets[index];
+    auto source = context.placement.targets[index];
+    if (context.behavior == Behavior::dup_node && index == 1) {
+      source.node_identity = context.placement.targets[0].node_identity;
+      source.device_identity = context.placement.targets[0].device_identity;
+    } else if (context.behavior == Behavior::phantom_node && index == 0) {
+      source.node_identity = "phantom-node"; source.device_identity = "phantom-dev";
+    }
     auto& target = result->targets[index];
-    target.shard_index = source.shard_index;
+    target.shard_index = static_cast<std::uint32_t>(index);
     target.node_identity_length = static_cast<std::uint32_t>(source.node_identity.size());
     target.device_identity_length =
         static_cast<std::uint32_t>(source.device_identity.size());
@@ -139,15 +172,42 @@ std::vector<QueueItem> queue() {
           {10, 1, 12, 2, false}};
 }
 
-harnessfs::placement::PlacementTable table() {
-  harnessfs::placement::CompileRequest request;
-  request.policy = harnessfs::placement::Policy::raid5;
-  request.nodes = {{"node-a", {{"device-a", 100}}},
-                   {"node-b", {{"device-b", 100}}},
-                   {"node-c", {{"device-c", 100}}}};
-  auto result = harnessfs::placement::compile(request);
-  CHECK(result);
-  return std::move(result.table);
+class FakeResolver final : public ports::PlacementResolverPort {
+ public:
+  ports::Result<ports::PlacementDecision> lookup_pg(
+      const ports::PlacementTableView& t, std::uint32_t pg, std::uint64_t gen,
+      const ports::Digest256& id) const override {
+    if (pg >= t.rows.size() || t.map_generation != gen || t.map_identity != id) {
+      return ports::Result<ports::PlacementDecision>::success({});
+    }
+    const auto& r = t.rows[pg];
+    return ports::Result<ports::PlacementDecision>::success(
+        {true, r.pg_index, gen, id, r.shard_capacity_bytes, r.targets});
+  }
+  ports::Result<ports::PlacementDecision> lookup_pg(
+      std::uint32_t, std::uint64_t, const ports::Digest256&) const override {
+    return ports::Result<ports::PlacementDecision>::success({});
+  }
+  ports::Result<std::vector<ports::PlacementTarget>> resolve_object_targets(
+      const ports::Digest256&, std::uint64_t) const override {
+    return ports::Result<std::vector<ports::PlacementTarget>>::failure(ports::PortErrc::not_found);
+  }
+  ports::Status validate_table(const ports::PlacementTableSpec& s) const override {
+    return ports::validate_placement_table_spec(s);
+  }
+  ports::Status verify_domain_isolation(const ports::FailureDomainCheckRequest& r) const override {
+    return ports::verify_failure_domain_isolation(r);
+  }
+};
+
+ports::PlacementTableSpec table(const ports::Digest256& id) {
+  ports::PlacementTableSpec s;
+  s.policy = ports::PlacementPolicy::raid5; s.k = 2; s.m = 1; s.width = 3;
+  s.map_generation = 41; s.map_identity = id;
+  ports::Digest256 d1{1}, d2{2}, d3{3}, d4{4};
+  s.rows.push_back({0, 1024, {{0, "node-a", "device-a", d1}, {1, "node-b", "device-b", d2}, {2, "node-c", "device-c", d3}}});
+  s.rows.push_back({1, 1024, {{0, "node-b", "device-b", d2}, {1, "node-c", "device-c", d3}, {2, "node-d", "device-d", d4}}});
+  return s;
 }
 
 void community_fallback_preserves_queue_semantics() {
@@ -176,11 +236,17 @@ void community_fallback_preserves_queue_semantics() {
 
 void abi_negotiation_and_registration_ownership() {
   Context context;
-  const auto placement_table = table();
-  std::array<std::uint8_t, 32> identity{};
-  identity[0] = 7;
-  context.placement = lookup_placement(placement_table, 0, 41, identity);
+  FakeResolver resolver;
+  ports::Digest256 identity{7};
+  const auto spec = table(identity);
+  CHECK(resolver.validate_table(spec).ok());
+  const ports::PlacementTableView view{spec.map_generation, spec.map_identity, spec.rows};
+  context.placement = lookup_placement(resolver, view, 0, 41, identity);
   CHECK(context.placement.source == ResultSource::community);
+  std::reverse(context.placement.targets.begin(), context.placement.targets.end());
+  context.placement.targets[0].node_identity = "node-d";
+  context.placement.targets[0].device_identity = "device-d";
+  context.behavior = Behavior::reorder;
   auto extension = descriptor(context);
   hfs_control_extension_handle_v1 handle{};
 
@@ -191,6 +257,10 @@ void abi_negotiation_and_registration_ownership() {
   CHECK(handle.struct_size == HFS_CONTROL_EXTENSION_HANDLE_V1_SIZE);
   CHECK(handle.abi_version == HFS_CONTROL_EXTENSION_ABI_V1);
   CHECK(handle.generation == 0);
+  incompatible = extension;
+  incompatible.struct_size += 32;
+  CHECK(hfs_control_extension_register_v1(&incompatible, &handle) ==
+        HFS_CONTROL_EXTENSION_INCOMPATIBLE);
 
   CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
         HFS_CONTROL_EXTENSION_OK);
@@ -202,11 +272,11 @@ void abi_negotiation_and_registration_ownership() {
 
   const auto scheduled = schedule(queue(), 12, 9);
   CHECK(scheduled.source == ResultSource::extension);
-  CHECK(scheduled.selected_ticket == 10);
+  CHECK(scheduled.selected_ticket == 20 && scheduled.selected_index == 2);
 
-  const auto placed = lookup_placement(placement_table, 0, 41, identity);
+  const auto placed = lookup_placement(resolver, view, 0, 41, identity);
   CHECK(placed.source == ResultSource::extension);
-  CHECK(placed.targets == context.placement.targets);
+  CHECK(placed.targets.size() == 3 && placed.targets[0].node_identity == "node-d");
 
   CHECK(hfs_control_extension_unregister_v1(&handle) == HFS_CONTROL_EXTENSION_OK);
   CHECK(hfs_control_extension_unregister_v1(&handle) ==
@@ -216,37 +286,58 @@ void abi_negotiation_and_registration_ownership() {
 
 void fallback_matrix_and_quarantine() {
   for (const auto behavior : {Behavior::failed, Behavior::malformed,
-                              Behavior::over_budget, Behavior::throwing}) {
+                              Behavior::over_budget, Behavior::starve_no_work,
+                              Behavior::over_credit, Behavior::stale_fence}) {
     Context context;
     context.behavior = behavior;
     auto extension = descriptor(context, false);
     hfs_control_extension_handle_v1 handle{};
     CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
           HFS_CONTROL_EXTENSION_OK);
-    const auto fallback = schedule(queue(), 12, 9);
+    const auto fallback = schedule(queue(), 12, 6);
     CHECK(fallback.source == ResultSource::community);
-    const auto expected = behavior == Behavior::malformed
-                              ? FallbackReason::malformed
-                          : behavior == Behavior::over_budget
-                              ? FallbackReason::over_budget
-                              : FallbackReason::failed;
+    const auto expected = behavior == Behavior::failed ? FallbackReason::failed
+                          : behavior == Behavior::over_budget ? FallbackReason::over_budget
+                                                              : FallbackReason::malformed;
     CHECK(fallback.fallback == expected);
     const auto calls = context.schedule_calls.load();
-    CHECK(schedule(queue(), 12, 9).fallback == FallbackReason::quarantined);
+    CHECK(schedule(queue(), 12, 6).fallback == FallbackReason::quarantined);
     CHECK(context.schedule_calls.load() == calls);
     CHECK(hfs_control_extension_unregister_v1(&handle) ==
           HFS_CONTROL_EXTENSION_OK);
   }
 
+  FakeResolver resolver;
+  ports::Digest256 identity{7};
+  const auto spec = table(identity);
+  const ports::PlacementTableView view{spec.map_generation, spec.map_identity, spec.rows};
+  for (const auto bad : {Behavior::dup_node, Behavior::phantom_node}) {
+    Context ctx;
+    ctx.placement = lookup_placement(resolver, view, 0, 41, identity);
+    ctx.behavior = bad;
+    auto ext = descriptor(ctx, true);
+    hfs_control_extension_handle_v1 h{};
+    CHECK(hfs_control_extension_register_v1(&ext, &h) == HFS_CONTROL_EXTENSION_OK);
+    const auto dec = lookup_placement(resolver, view, 0, 41, identity);
+    CHECK(dec.source == ResultSource::community && dec.fallback == FallbackReason::malformed);
+    CHECK(hfs_control_extension_unregister_v1(&h) == HFS_CONTROL_EXTENSION_OK);
+  }
+
   Context slow;
+  slow.behavior = Behavior::blocking;
   auto extension = descriptor(slow, false);
-  extension.maximum_call_nanoseconds = 1;
+  extension.maximum_call_nanoseconds = 2'000'000;
   hfs_control_extension_handle_v1 handle{};
   CHECK(hfs_control_extension_register_v1(&extension, &handle) ==
         HFS_CONTROL_EXTENSION_OK);
+  const auto started = std::chrono::steady_clock::now();
   const auto fallback = schedule(queue(), 12, 9);
-  CHECK(fallback.source == ResultSource::community);
-  CHECK(fallback.fallback == FallbackReason::slow);
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::steady_clock::now() - started).count();
+  CHECK(fallback.source == ResultSource::community && fallback.fallback == FallbackReason::slow &&
+        ms < 200);
+  { std::unique_lock lk(slow.mutex); slow.condition.wait(lk, [&] { return slow.entered; }); slow.release = true; }
+  slow.condition.notify_all();
   CHECK(hfs_control_extension_unregister_v1(&handle) == HFS_CONTROL_EXTENSION_OK);
 }
 
