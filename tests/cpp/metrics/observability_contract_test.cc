@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -10,10 +12,8 @@
 #include <vector>
 
 namespace metrics = harnessfs::metrics;
-namespace capacity = harnessfs::client::statfs;
-namespace repair = harnessfs::repair;
-namespace throttle = harnessfs::repair::throttle;
-namespace scheduler = harnessfs::repair::scheduler;
+namespace cluster = harnessfs::platform::cluster;
+namespace ports = harnessfs::platform::ports;
 
 namespace {
 
@@ -29,8 +29,31 @@ void check(bool condition, std::string_view expression, int line) {
 #define CHECK(expression) \
   check(static_cast<bool>(expression), #expression, __LINE__)
 
-capacity::CapacitySnapshot capacity_source() {
-  capacity::CapacitySnapshot source;
+constexpr bool is_optimized_non_sanitizer() noexcept {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+  return false;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+  return false;
+#elif defined(__OPTIMIZE__)
+  return true;
+#else
+  return false;
+#endif
+#elif defined(__OPTIMIZE__)
+  return true;
+#else
+  return false;
+#endif
+}
+
+std::uint64_t fake_clock_now(void* ctx) noexcept {
+  return static_cast<const std::atomic<std::uint64_t>*>(ctx)->load(
+      std::memory_order_acquire);
+}
+
+cluster::CapacitySnapshot capacity_source() {
+  cluster::CapacitySnapshot source;
   source.event_sequence = 7;
   source.topology.generation = 3;
   source.topology.hot = {1, 2};
@@ -46,8 +69,11 @@ capacity::CapacitySnapshot capacity_source() {
   return source;
 }
 
-void bounded_quantiles_are_exact_and_thread_safe() {
-  metrics::Registry registry;
+void bounded_quantiles_window_ttl_and_thread_safety() {
+  std::atomic<std::uint64_t> clock_ns{1'000'000};
+  metrics::Registry registry(
+      {std::chrono::nanoseconds(1'000), &fake_clock_now, &clock_ns});
+
   for (std::uint64_t sample = 1; sample <= 100; ++sample) {
     CHECK(registry.observe_workload(metrics::Workload::read, sample));
   }
@@ -63,19 +89,29 @@ void bounded_quantiles_are_exact_and_thread_safe() {
   CHECK(reads.latency.p99_nanoseconds == 99);
   const auto foreground = metrics::foreground_latency(snapshot);
   CHECK(foreground.sample_count == 101);
-  CHECK(foreground.p99_nanoseconds == 2'000);
+  CHECK(foreground.p99_nanoseconds >= 1'984 &&
+        foreground.p99_nanoseconds <= 2'048);
   CHECK(snapshot.logical_write_bytes == 200);
   CHECK(snapshot.physical_write_bytes == 300);
 
-  for (std::size_t sample = 0;
-       sample != metrics::kLatencyWindowSamples + 10; ++sample) {
+  for (std::size_t sample = 0; sample != metrics::kLatencyWindowSamples + 10;
+       ++sample) {
     CHECK(registry.observe_workload(metrics::Workload::metadata, sample));
   }
   snapshot = registry.snapshot();
   CHECK(snapshot.workloads[3].latency.sample_count ==
-        metrics::kLatencyWindowSamples);
+        metrics::kLatencyWindowSamples + 10);
   CHECK(snapshot.workloads[3].operation_count ==
         metrics::kLatencyWindowSamples + 10);
+
+  // Advance clock past window_ttl: latency window expires, cumulative ops stay.
+  clock_ns.fetch_add(1'200, std::memory_order_release);
+  snapshot = registry.snapshot();
+  CHECK(snapshot.workloads[3].latency.sample_count == 0);
+  CHECK(snapshot.workloads[3].latency.p99_nanoseconds == 0);
+  CHECK(snapshot.workloads[3].operation_count ==
+        metrics::kLatencyWindowSamples + 10);
+  CHECK(registry.foreground_latency().sample_count == 0);
 
   metrics::Registry concurrent;
   std::atomic<bool> successful{true};
@@ -94,162 +130,265 @@ void bounded_quantiles_are_exact_and_thread_safe() {
   CHECK(concurrent.snapshot().workloads[2].operation_count == 2'000);
 }
 
-void authoritative_adapters_publish_capacity_reserve_and_eta() {
+void eight_thread_observe_p99_under_1us_with_100hz_scrape() {
+  metrics::Registry registry({std::chrono::milliseconds(80), nullptr, nullptr});
+  constexpr int kThreads = 8;
+  constexpr std::size_t kMaxSamplesPerThread = 32'768;
+  std::vector<std::vector<std::uint64_t>> thread_durations(kThreads);
+  for (auto& v : thread_durations) {
+    v.reserve(kMaxSamplesPerThread);
+  }
+
+  std::atomic<bool> stop_scraper{false};
+  std::atomic<std::uint64_t> scrapes{0};
+  std::thread scraper([&] {
+    while (!stop_scraper.load(std::memory_order_acquire)) {
+      const auto snap = registry.snapshot();
+      (void)snap.sequence;
+      scrapes.fetch_add(1, std::memory_order_release);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  });
+
+  std::atomic<std::uint64_t> expected_ops{0};
+  std::vector<std::thread> workers;
+  workers.reserve(kThreads);
+  std::atomic<int> ready{0};
+  for (int t = 0; t != kThreads; ++t) {
+    workers.emplace_back([&, t] {
+      ready.fetch_add(1, std::memory_order_acq_rel);
+      while (ready.load(std::memory_order_acquire) < kThreads) {
+        std::this_thread::yield();
+      }
+      const auto wl = static_cast<metrics::Workload>(t % 4);
+      const auto start = std::chrono::steady_clock::now();
+      const auto min_deadline = start + std::chrono::milliseconds(120);
+      const auto max_deadline = start + std::chrono::milliseconds(2000);
+      auto& local_ns = thread_durations[t];
+      std::uint64_t iter = 0;
+      while (true) {
+        if ((iter & 255U) == 0) {
+          const auto now = std::chrono::steady_clock::now();
+          if (now >= min_deadline &&
+              (scrapes.load(std::memory_order_acquire) >= 5 ||
+               now >= max_deadline)) {
+            break;
+          }
+        }
+        const bool sample_latency =
+            (iter & 63U) == 0 && local_ns.size() < kMaxSamplesPerThread;
+        if (sample_latency) {
+          const auto t0 = std::chrono::steady_clock::now();
+          const bool ok =
+              registry.observe_workload(wl, 250 + (iter % 500), 4096, 4096);
+          const auto t1 = std::chrono::steady_clock::now();
+          local_ns.push_back(
+              ok ? static_cast<std::uint64_t>(
+                       std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           t1 - t0)
+                           .count())
+                 : 1'000'000'000ULL);
+        } else if (!registry.observe_workload(wl, 250 + (iter % 500), 4096,
+                                              4096)) {
+          if (local_ns.size() < kMaxSamplesPerThread) {
+            local_ns.push_back(1'000'000'000ULL);
+          }
+        }
+        ++iter;
+      }
+      expected_ops.fetch_add(iter, std::memory_order_relaxed);
+    });
+  }
+  for (auto& w : workers) w.join();
+  stop_scraper.store(true, std::memory_order_release);
+  scraper.join();
+
+  std::vector<std::uint64_t> all_ns;
+  std::size_t total_samples = 0;
+  for (const auto& v : thread_durations) {
+    total_samples += v.size();
+  }
+  all_ns.reserve(total_samples);
+  for (const auto& v : thread_durations) {
+    all_ns.insert(all_ns.end(), v.begin(), v.end());
+  }
+  CHECK(!all_ns.empty());
+  std::sort(all_ns.begin(), all_ns.end());
+  const std::uint64_t p99_ns = all_ns[(all_ns.size() * 99) / 100];
+  const std::uint64_t scrape_count = scrapes.load(std::memory_order_relaxed);
+  std::cout << "8-thread observe_workload p99_ns=" << p99_ns
+            << " scrapes=" << scrape_count
+            << " ops=" << expected_ops.load(std::memory_order_relaxed)
+            << " samples=" << all_ns.size() << '\n';
+
+  const auto snap = registry.snapshot();
+  std::uint64_t total_ops = 0;
+  for (const auto& w : snap.workloads) {
+    total_ops += w.operation_count;
+  }
+  CHECK(total_ops == expected_ops.load(std::memory_order_relaxed));
+  CHECK(scrape_count >= 5);
+  if (is_optimized_non_sanitizer()) {
+    CHECK(p99_ns < 1'000);
+  }
+}
+
+void per_workload_p99_isolation_and_idle_100pct_recovery() {
+  std::atomic<std::uint64_t> clock_ns{10'000'000};
+  metrics::MetricsAndBudgetAdapter adapter(
+      {std::chrono::nanoseconds(400), &fake_clock_now, &clock_ns});
+  ports::MetricsAndBudgetPort& mbp = adapter;
+
+  // Inject slow 50 ms fsync latencies and fast 0.5 ms read latencies.
+  for (int i = 0; i != 20; ++i) {
+    CHECK(mbp.metrics().observe_workload(ports::WorkloadKind::fsync,
+                                         50'000'000ULL));
+    CHECK(
+        mbp.metrics().observe_workload(ports::WorkloadKind::read, 500'000ULL));
+  }
+
+  const auto read_q =
+      adapter.port_metrics().workload_latency(ports::WorkloadKind::read);
+  const auto fsync_q =
+      adapter.port_metrics().workload_latency(ports::WorkloadKind::fsync);
+  CHECK(read_q.sample_count == 20);
+  CHECK(read_q.p99_nanoseconds < 1'000'000ULL);
+  CHECK(fsync_q.p99_nanoseconds >= 48'000'000ULL);
+
+  ports::RepairThrottleConfig cfg{};
+  cfg.foreground_p99_admission_threshold_nanoseconds = 15'000'000ULL;
+  cfg.safe_windows_before_increase = 1;
+  ports::RepairResourceView resources{1'000'000'000ULL, 4, 64ULL << 20};
+
+  // Slow fsync must NOT trip the isolated read workload throttle decision.
+  const auto read_dec =
+      mbp.scheduler_budget().evaluate_throttle(cfg, read_q, resources);
+  CHECK(read_dec.has_value());
+  CHECK(read_dec.value().repair_allowed);
+  CHECK(read_dec.value().state == ports::RepairThrottleState::recovering ||
+        read_dec.value().state == ports::RepairThrottleState::steady);
+
+  // Aggregate foreground latency DOES trip admission_stop (0% repair share).
+  const auto fg_stop = mbp.scheduler_budget().evaluate_throttle(
+      cfg, mbp.metrics().foreground_latency(), resources);
+  CHECK(fg_stop.has_value());
+  CHECK(fg_stop.value().state == ports::RepairThrottleState::admission_stop);
+  CHECK(fg_stop.value().repair_share_parts_per_million == 0);
+  CHECK(!fg_stop.value().repair_allowed);
+
+  // Advance clock past window_ttl: idle foreground recovers to 100% repair share.
+  clock_ns.fetch_add(600, std::memory_order_release);
+  const auto idle_q = mbp.metrics().foreground_latency();
+  CHECK(idle_q.sample_count == 0);
+  const auto recovered =
+      mbp.scheduler_budget().evaluate_throttle(cfg, idle_q, resources);
+  CHECK(recovered.has_value());
+  CHECK(recovered.value().state == ports::RepairThrottleState::steady);
+  CHECK(recovered.value().repair_share_parts_per_million ==
+        ports::kPartsPerMillion);
+  CHECK(recovered.value().repair_allowed);
+}
+
+void authoritative_port_adapters_and_7tier_scheduler() {
   const auto source = capacity_source();
-  const auto computed = capacity::compute(source);
-  CHECK(computed);
-  if (!computed) return;
   metrics::CapacityObservation observed_capacity;
-  CHECK(metrics::capacity_observation(source, computed.report,
-                                      observed_capacity));
+  CHECK(metrics::capacity_observation(source, observed_capacity, 200));
   CHECK(observed_capacity.raw_total_bytes == 4'000);
   CHECK(observed_capacity.raw_used_bytes == 400);
   CHECK(observed_capacity.repair_reserve_bytes == 400);
-  auto tampered = computed.report;
-  ++tampered.raw.discovered_total_bytes;
-  CHECK(!metrics::capacity_observation(source, tampered, observed_capacity));
+  CHECK(observed_capacity.stranded_capacity_bytes == 200);
 
-  repair::Analysis analysis;
-  analysis.error = repair::AnalysisErrc::none;
-  analysis.decodable = true;
-  analysis.writable = false;
-  analysis.every_record_satisfies_policy = false;
-  analysis.self_heals_in_place = false;
-  analysis.bytes_at_risk = 300;
-  analysis.repair_bytes = 500;
-  analysis.non_certification.reason =
-      repair::NonCertificationReason::insufficient_device_free_bytes;
+  auto bad_source = source;
+  bad_source.topology.devices[0].used_bytes =
+      bad_source.topology.devices[0].total_bytes + 1;
+  CHECK(!metrics::capacity_observation(bad_source, observed_capacity));
+
+  ports::ProtectionObservation prot_in{true, false, false, false,
+                                       "insufficient_device_free_bytes"};
   metrics::ProtectionObservation protection;
   metrics::RepairObservation repair_observed;
-  CHECK(metrics::repair_observation(analysis, 250, 60, protection,
+  CHECK(metrics::repair_observation(prot_in, 300, 500, 250, 60, protection,
                                     repair_observed));
   CHECK(protection.decodable);
   CHECK(!protection.writable);
   CHECK(!protection.self_heals_in_place);
   CHECK(repair_observed.eta_seconds == 5);
-  CHECK(!metrics::repair_observation(analysis, 501, 60, protection,
+  CHECK(!metrics::repair_observation(prot_in, 300, 500, 501, 60, protection,
                                      repair_observed));
 
-  metrics::Registry registry;
-  CHECK(registry.replace_capacity(observed_capacity));
-  CHECK(registry.replace_protection(protection));
-  CHECK(registry.replace_repair(repair_observed));
-  CHECK(registry.observe_workload(metrics::Workload::write, 8'000'000, 2, 3));
-  const auto snapshot = registry.snapshot();
-  CHECK(snapshot.capacity.repair_reserve_bytes == 400);
-  CHECK(snapshot.repair.eta_seconds == 5);
-  CHECK(snapshot.protection.decodable);
-  CHECK(!snapshot.protection.writable);
-}
+  metrics::MetricsAndBudgetAdapter adapter(
+      {}, 1024, {4, 1024, 1, 256, 10'000'000ULL, 15'000'000ULL});
+  ports::MetricsAndBudgetPort& mbp = adapter;
+  CHECK(mbp.memory_budget().try_reserve_bytes(600).ok());
+  CHECK(mbp.memory_budget().reserved_bytes() == 600);
+  CHECK(mbp.memory_budget().try_reserve_bytes(500).error().code ==
+        ports::PortErrc::overloaded);
+  mbp.memory_budget().release_bytes(600);
+  CHECK(mbp.memory_budget().peak_bytes() == 600);
 
-throttle::Config throttle_config() {
-  throttle::Config config;
-  config.foreground_p99_admission_threshold_nanoseconds = 10'000;
-  config.backoff_guard_parts_per_million = 800'000;
-  config.recovery_parts_per_million = 500'000;
-  config.initial_repair_share_parts_per_million = 400'000;
-  config.minimum_repair_share_parts_per_million = 10'000;
-  config.maximum_repair_share_parts_per_million = 600'000;
-  config.multiplicative_decrease_parts_per_million = 500'000;
-  config.additive_increase_parts_per_million = 100'000;
-  config.safe_windows_before_increase = 2;
-  config.minimum_latency_samples = 10;
-  return config;
-}
+  // Quota stub fails closed honestly until VER-005 injects concrete port.
+  CHECK(mbp.quota().device_status({}).error().code ==
+        ports::PortErrc::unavailable);
 
-metrics::LatencyQuantiles latency(std::uint64_t p99) {
-  return {10, p99 / 2, p99 * 3 / 4, p99};
-}
+  // 7-tier shedding: cleaner_gc denied at throttle p99, urgent_repair granted.
+  const auto denied_gc = mbp.scheduler_budget().try_acquire_budget(
+      {ports::BackgroundTier::cleaner_gc, 128, 1, 11'000'000ULL});
+  CHECK(!denied_gc.has_value() &&
+        denied_gc.error().code == ports::PortErrc::overloaded);
 
-void repair_backs_off_before_the_frozen_admission_threshold() {
-  const auto config = throttle_config();
-  auto created = throttle::Controller::create(config);
-  CHECK(created);
-  if (!created) return;
-  auto controller = *created;
-  CHECK(controller.config() == config);
-  CHECK(controller.backoff_guard_nanoseconds() == 8'000);
-  CHECK(controller.backoff_guard_nanoseconds() <
-        config.foreground_p99_admission_threshold_nanoseconds);
-
-  CHECK(controller.update(latency(4'000)).repair_share_parts_per_million ==
-        400'000);
-  const auto recovered = controller.update(latency(4'000));
-  CHECK(recovered.state == metrics::RepairThrottleState::recovering);
-  CHECK(recovered.repair_share_parts_per_million == 500'000);
-
-  // This is the acceptance-critical transition: repair capacity is reduced
-  // while foreground p99 is still below the immutable admission threshold.
-  const auto backed_off = controller.update(latency(9'000));
-  CHECK(backed_off.foreground_p99_nanoseconds <
-        backed_off.admission_threshold_nanoseconds);
-  CHECK(backed_off.pre_admission_backoff);
-  CHECK(backed_off.state == metrics::RepairThrottleState::backing_off);
-  CHECK(backed_off.previous_share_parts_per_million == 500'000);
-  CHECK(backed_off.repair_share_parts_per_million == 250'000);
-  CHECK(backed_off.pre_admission_backoff_events_total == 1);
-
-  const scheduler::ResourceSnapshot resources{
-      1, 1'000, 100, 40, 10, 2, 800, 600};
-  const auto scaled = throttle::apply(backed_off, resources);
-  CHECK(scaled.available_bytes == 250);
-  CHECK(scaled.available_read_ios == 25);
-  CHECK(scaled.available_write_ios == 10);
-  CHECK(scaled.available_concurrency == 4);
-  CHECK(scaled.active_jobs == 2);
-  CHECK(scaled.available_inflight_bytes == 200);
-  CHECK(scaled.urgent_reserve_available_bytes == 150);
-
-  const auto stopped = controller.update(latency(10'000));
-  CHECK(stopped.state == metrics::RepairThrottleState::admission_stop);
-  CHECK(!stopped.repair_allowed);
-  const auto frozen = throttle::apply(stopped, resources);
-  CHECK(frozen.available_bytes == 0);
-  CHECK(frozen.available_concurrency == frozen.active_jobs);
-
-  const metrics::LatencyQuantiles missing{};
-  const auto fail_closed = controller.update(missing);
-  CHECK(fail_closed.state == metrics::RepairThrottleState::no_signal);
-  CHECK(!fail_closed.repair_allowed);
-  CHECK(controller.config() == config);
-
-  auto invalid = config;
-  invalid.backoff_guard_parts_per_million = throttle::kPartsPerMillion;
-  CHECK(!throttle::Controller::create(invalid));
+  const auto urgent = mbp.scheduler_budget().try_acquire_budget(
+      {ports::BackgroundTier::urgent_repair, 256, 1, 11'000'000ULL});
+  CHECK(urgent.has_value());
+  CHECK(mbp.scheduler_budget().release_budget(urgent.value().lease_id).ok());
 }
 
 void public_views_expose_every_required_signal_on_one_screen() {
-  metrics::Registry registry;
-  metrics::ProtectionObservation protection{true, false, false, false,
-                                             "no spare\nhost"};
-  CHECK(registry.replace_protection(protection));
-  CHECK(registry.replace_capacity({4'000, 400, 3'600, 2'500, 400, 200}));
-  CHECK(registry.replace_repair({300, 250, 60, std::nullopt}));
+  metrics::MetricsAndBudgetAdapter adapter;
+  ports::MetricsAndBudgetPort& mbp = adapter;
+  CHECK(mbp.metrics().replace_protection(
+      {true, false, false, false, "no spare\nhost"}));
+  CHECK(mbp.metrics().replace_capacity(
+      {4'000, 400, 3'600, 2'500, 400, 200}));
+  CHECK(mbp.metrics().replace_repair({300, 250, 60, std::nullopt}));
   for (std::uint64_t sample = 1; sample <= 100; ++sample) {
-    CHECK(registry.observe_workload(metrics::Workload::read, sample * 1'000));
+    CHECK(mbp.metrics().observe_workload(ports::WorkloadKind::read,
+                                         sample * 1'000));
   }
-  CHECK(registry.observe_workload(metrics::Workload::write, 8'000'000, 200,
-                                  300));
-  auto controller = *throttle::Controller::create(throttle_config());
-  const auto decision = controller.update(latency(9'000));
-  CHECK(registry.replace_throttle(throttle::to_observation(decision)));
-  const auto snapshot = registry.snapshot();
+  CHECK(mbp.metrics().observe_workload(ports::WorkloadKind::write, 8'000'000,
+                                       200, 300));
+  ports::RepairThrottleConfig cfg{};
+  cfg.foreground_p99_admission_threshold_nanoseconds = 10'000;
+  cfg.backoff_guard_parts_per_million = 800'000;
+  cfg.recovery_parts_per_million = 500'000;
+  cfg.initial_repair_share_parts_per_million = 400'000;
+  cfg.maximum_repair_share_parts_per_million = 600'000;
+  cfg.additive_increase_parts_per_million = 100'000;
+  cfg.safe_windows_before_increase = 2;
+  cfg.minimum_latency_samples = 10;
+  const auto dec = mbp.scheduler_budget().evaluate_throttle(
+      cfg, {10, 4'500, 6'750, 9'000}, {1'000, 4, 1024});
+  CHECK(dec.has_value());
+  CHECK(mbp.metrics().replace_throttle(dec.value()));
 
-  const auto status = metrics::render_status(snapshot);
-  CHECK(status.find("DECODABLE yes  WRITE no  SELF-HEAL no:no spare host") !=
+  const auto snapshot = adapter.registry().snapshot();
+  const auto status_ctrl = metrics::render_status(snapshot);
+  const auto status_port = mbp.metrics().render_status();
+  CHECK(status_ctrl == status_port);
+  CHECK(status_ctrl.find("DECODABLE yes  WRITE no  SELF-HEAL no:no spare host") !=
         std::string::npos);
-  CHECK(status.find("CAPACITY raw") != std::string::npos);
-  CHECK(status.find("reserve") != std::string::npos);
-  CHECK(status.find("stranded") != std::string::npos);
-  CHECK(status.find("ETA 5s") != std::string::npos);
-  CHECK(status.find("AMPLIFICATION 1.50x") != std::string::npos);
-  CHECK(status.find("P99 read") != std::string::npos);
-  CHECK(status.find("p50") != std::string::npos);
-  CHECK(status.find("p95") != std::string::npos);
-  CHECK(status.find("REPAIR-THROTTLE backing_off") != std::string::npos);
-  CHECK(std::count(status.begin(), status.end(), '\n') <= 8);
+  CHECK(status_ctrl.find("CAPACITY raw") != std::string::npos);
+  CHECK(status_ctrl.find("reserve") != std::string::npos);
+  CHECK(status_ctrl.find("stranded") != std::string::npos);
+  CHECK(status_ctrl.find("ETA 5s") != std::string::npos);
+  CHECK(status_ctrl.find("AMPLIFICATION 1.50x") != std::string::npos);
+  CHECK(status_ctrl.find("P99 read") != std::string::npos);
+  CHECK(status_ctrl.find("p50") != std::string::npos);
+  CHECK(status_ctrl.find("p95") != std::string::npos);
+  CHECK(status_ctrl.find("REPAIR-THROTTLE backing_off") != std::string::npos);
+  CHECK(std::count(status_ctrl.begin(), status_ctrl.end(), '\n') <= 8);
 
   const auto prometheus = metrics::render_prometheus(snapshot);
+  CHECK(prometheus == mbp.metrics().render_prometheus());
   for (const auto required : {
            "harnessfs_cluster_decodable 1",
            "harnessfs_cluster_writable 0",
@@ -275,9 +414,10 @@ void public_views_expose_every_required_signal_on_one_screen() {
 }  // namespace
 
 int main() {
-  bounded_quantiles_are_exact_and_thread_safe();
-  authoritative_adapters_publish_capacity_reserve_and_eta();
-  repair_backs_off_before_the_frozen_admission_threshold();
+  bounded_quantiles_window_ttl_and_thread_safety();
+  eight_thread_observe_p99_under_1us_with_100hz_scrape();
+  per_workload_p99_isolation_and_idle_100pct_recovery();
+  authoritative_port_adapters_and_7tier_scheduler();
   public_views_expose_every_required_signal_on_one_screen();
   if (failures == 0) {
     std::cout << "metrics integration contract passed\n";

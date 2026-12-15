@@ -43,7 +43,7 @@ struct NodeCapacity {
 };
 
 struct CompileRequest {
-  Policy policy{Policy::raid6};
+  Policy policy{Policy::raid5};
   std::vector<NodeCapacity> nodes;
 
   friend bool operator==(const CompileRequest&, const CompileRequest&) =
@@ -111,7 +111,7 @@ struct Authority {
 
 struct PlacementTable {
   std::uint32_t schema_version{1};
-  Policy policy{Policy::raid6};
+  Policy policy{Policy::raid5};
   Geometry geometry;
   std::uint64_t shard_waterline_bytes{};
   std::uint64_t physical_capacity_bytes{};

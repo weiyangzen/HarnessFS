@@ -10,7 +10,7 @@ From the repository root, a normal invocation is:
 
 ```sh
 CARGO_TARGET_DIR=/tmp/hfs-planner-reference \
-  cargo run --manifest-path tools/placement_reference/HFS-C-0097/Cargo.toml -- \
+  cargo run --manifest-path tools/placement_reference/planner_reference/Cargo.toml -- \
   --nodes 4 --node-tb 2,2,2,8 --policy raid5
 ```
 

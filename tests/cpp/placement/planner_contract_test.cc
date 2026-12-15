@@ -405,9 +405,42 @@ void test_json_escaping() {
   }
 }
 
+void test_omitted_policy_defaults_to_community_raid5() {
+  CompileRequest default_req;
+  CHECK(default_req.policy == Policy::raid5);
+  default_req.nodes = {
+      {"node-a", {{"dev-a", 100}}},
+      {"node-b", {{"dev-b", 100}}},
+      {"node-c", {{"dev-c", 100}}},
+      {"node-d", {{"dev-d", 100}}},
+  };
+  const auto res4 = compile(default_req);
+  CHECK(res4);
+  if (res4) {
+    CHECK(res4.table.policy == Policy::raid5);
+    CHECK(res4.table.geometry == (Geometry{3, 1, 4}));
+    CHECK(community_registry_accepts(res4.table));
+  }
+  default_req.nodes.pop_back();
+  const auto res3 = compile(default_req);
+  CHECK(res3);
+  if (res3) {
+    CHECK(res3.table.geometry == (Geometry{2, 1, 3}));
+    CHECK(community_registry_accepts(res3.table));
+  }
+  default_req.nodes.pop_back();
+  const auto res2 = compile(default_req);
+  CHECK(res2);
+  if (res2) {
+    CHECK(res2.table.geometry == (Geometry{1, 1, 2}));
+    CHECK(community_registry_accepts(res2.table));
+  }
+}
+
 }  // namespace
 
 int main() {
+  test_omitted_policy_defaults_to_community_raid5();
   test_policy_geometry_and_authority();
   test_exhaustive_community_capacity_grid();
   test_heterogeneous_devices_are_capacity_bounded();

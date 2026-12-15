@@ -1,7 +1,6 @@
 #pragma once
 
 #include <harnessfs/metrics/observability.hpp>
-#include <harnessfs/repair/scheduler/scheduler.hpp>
 
 #include <cstdint>
 #include <optional>
@@ -78,13 +77,6 @@ class Controller final {
   std::uint32_t repair_share_parts_per_million_{};
   std::uint32_t consecutive_safe_windows_{};
 };
-
-// Applies the controller allowance to the actual repair scheduler resource
-// view. Already-active jobs are preserved; only additional dispatch capacity
-// is scaled. A fail-closed decision therefore admits no new repair work.
-[[nodiscard]] scheduler::ResourceSnapshot apply(
-    const Decision& decision,
-    const scheduler::ResourceSnapshot& resources) noexcept;
 
 [[nodiscard]] metrics::RepairThrottleObservation to_observation(
     const Decision& decision) noexcept;
