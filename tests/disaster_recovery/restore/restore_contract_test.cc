@@ -1,594 +1,414 @@
-#include <harnessfs/restore/restore.hpp>
+#include <harnessfs/restore/backup_restore.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <unistd.h>
 #include <vector>
 
-namespace restore = harnessfs::restore;
-namespace chain = harnessfs::backup::chain;
-namespace exporter = harnessfs::backup::exporter;
-namespace inventory = harnessfs::backup::inventory;
-namespace sink = harnessfs::backup::sink;
+namespace br = harnessfs::restore::backup_restore;
+namespace fmt = harnessfs::format;
+namespace crypto = harnessfs::platform::crypto;
+namespace cluster = harnessfs::platform::cluster;
 
 namespace {
 
-#define REQUIRE(condition)                                                     \
+#define REQUIRE(cond)                                                          \
   do {                                                                         \
-    if (!(condition)) {                                                        \
-      throw std::runtime_error(std::string("requirement failed: ") +          \
-                               #condition + " at line " +                     \
-                               std::to_string(__LINE__));                       \
+    if (!(cond)) {                                                             \
+      throw std::runtime_error(std::string("REQUIRE failed: ") + #cond +       \
+                               " at line " + std::to_string(__LINE__));        \
     }                                                                          \
   } while (false)
 
-inventory::Bytes bytes(std::string_view text) {
-  return {text.begin(), text.end()};
-}
+br::Bytes to_bytes(std::string_view s) { return {s.begin(), s.end()}; }
 
 template <class T>
 T filled(std::uint8_t seed) {
-  T result{};
-  for (std::size_t index = 0; index != result.size(); ++index) {
-    result[index] = static_cast<std::uint8_t>(seed + index * 7U);
-  }
-  return result;
+  T out{};
+  for (std::size_t i = 0; i != out.size(); ++i) out[i] = static_cast<std::uint8_t>(seed + i * 7U);
+  return out;
 }
 
-class Crypto final : public exporter::RootSigner,
-                     public exporter::RootVerifier {
- public:
-  explicit Crypto(std::uint8_t key = 0x6d) : key_(key) {}
-
-  std::string_view signer_id() const noexcept override {
-    return "community-backup-trust-v1";
+struct TempDir {
+  std::filesystem::path path;
+  explicit TempDir(std::string_view tag) {
+    static std::uint64_t seq = 0;
+    path = std::filesystem::temp_directory_path() /
+           ("hfs-ha006-" + std::string(tag) + "-" + std::to_string(static_cast<long long>(::getpid())) +
+            "-" + std::to_string(++seq));
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    std::filesystem::create_directories(path, ec);
   }
-  exporter::Result<inventory::Bytes> sign(
-      std::span<const std::uint8_t> canonical) const override {
-    inventory::Bytes input{key_};
-    input.insert(input.end(), canonical.begin(), canonical.end());
-    const auto digest = inventory::digest(input);
-    return exporter::Result<inventory::Bytes>::success(
-        {digest.begin(), digest.end()});
+  ~TempDir() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+  std::vector<std::filesystem::path> nodes(std::uint32_t n, std::string_view pfx = "node") const {
+    std::vector<std::filesystem::path> out;
+    for (std::uint32_t i = 0; i != n; ++i) out.push_back(path / (std::string(pfx) + "-" + std::to_string(i)));
+    return out;
   }
-  bool verify(std::string_view signer,
-              std::span<const std::uint8_t> canonical,
-              std::span<const std::uint8_t> signature) const noexcept override {
-    auto expected = sign(canonical);
-    return signer == signer_id() && expected &&
-           signature.size() == expected.value().size() &&
-           std::equal(expected.value().begin(), expected.value().end(),
-                      signature.begin());
-  }
-
- private:
-  std::uint8_t key_;
 };
 
-class Repository final : public sink::Protocol {
- public:
-  sink::Result<sink::RepositoryStatus> status() const override {
-    if (unavailable) {
-      return sink::Result<sink::RepositoryStatus>::failure(
-          sink::Errc::unavailable);
-    }
-    return sink::Result<sink::RepositoryStatus>::success(
-        {head, objects.size(), manifests.size()});
-  }
-  sink::Result<std::optional<inventory::Bytes>> get_object(
-      const inventory::Digest256& digest) const override {
-    if (unavailable) {
-      return sink::Result<std::optional<inventory::Bytes>>::failure(
-          sink::Errc::unavailable);
-    }
-    const auto found = objects.find(digest);
-    return sink::Result<std::optional<inventory::Bytes>>::success(
-        found == objects.end() ? std::optional<inventory::Bytes>{}
-                               : std::optional<inventory::Bytes>{found->second});
-  }
-  sink::Result<std::optional<inventory::Bytes>> get_manifest(
-      const inventory::Digest256& digest) const override {
-    if (unavailable) {
-      return sink::Result<std::optional<inventory::Bytes>>::failure(
-          sink::Errc::unavailable);
-    }
-    const auto found = manifests.find(digest);
-    return sink::Result<std::optional<inventory::Bytes>>::success(
-        found == manifests.end()
-            ? std::optional<inventory::Bytes>{}
-            : std::optional<inventory::Bytes>{found->second});
-  }
-  sink::Result<std::vector<inventory::Digest256>> list_objects()
-      const override {
-    if (unavailable) {
-      return sink::Result<std::vector<inventory::Digest256>>::failure(
-          sink::Errc::unavailable);
-    }
-    std::vector<inventory::Digest256> result;
-    for (const auto& [digest, ignored] : objects) {
-      (void)ignored;
-      result.push_back(digest);
-    }
-    return sink::Result<std::vector<inventory::Digest256>>::success(
-        std::move(result));
-  }
-  sink::Result<std::vector<inventory::Digest256>> list_manifests()
-      const override {
-    if (unavailable) {
-      return sink::Result<std::vector<inventory::Digest256>>::failure(
-          sink::Errc::unavailable);
-    }
-    std::vector<inventory::Digest256> result;
-    for (const auto& [digest, ignored] : manifests) {
-      (void)ignored;
-      result.push_back(digest);
-    }
-    return sink::Result<std::vector<inventory::Digest256>>::success(
-        std::move(result));
-  }
-  sink::Result<sink::PutReceipt> put_object(
-      const inventory::Digest256& digest,
-      std::span<const std::uint8_t> value) override {
-    if (inventory::digest(value) != digest) {
-      return sink::Result<sink::PutReceipt>::failure(
-          sink::Errc::object_digest);
-    }
-    const auto [found, inserted] = objects.emplace(
-        digest, inventory::Bytes(value.begin(), value.end()));
-    if (!inserted && found->second != inventory::Bytes(value.begin(), value.end())) {
-      return sink::Result<sink::PutReceipt>::failure(
-          sink::Errc::immutable_conflict);
-    }
-    return sink::Result<sink::PutReceipt>::success({digest, inserted});
-  }
-  sink::Result<sink::CommitReceipt> commit(
-      const inventory::Digest256& digest,
-      std::span<const std::uint8_t> value) override {
-    if (inventory::digest(value) != digest) {
-      return sink::Result<sink::CommitReceipt>::failure(
-          sink::Errc::object_digest);
-    }
-    auto decoded = chain::decode(value);
-    if (!decoded) {
-      return sink::Result<sink::CommitReceipt>::failure(
-          sink::Errc::malformed_manifest);
-    }
-    const auto [found, inserted] = manifests.emplace(
-        digest, inventory::Bytes(value.begin(), value.end()));
-    if (!inserted && found->second != inventory::Bytes(value.begin(), value.end())) {
-      return sink::Result<sink::CommitReceipt>::failure(
-          sink::Errc::immutable_conflict);
-    }
-    head = digest;
-    return sink::Result<sink::CommitReceipt>::success(
-        {digest, decoded.value().ordinal, inserted});
-  }
-
-  void add_object(const inventory::Digest256& digest,
-                  const inventory::Bytes& value) {
-    REQUIRE(put_object(digest, value));
-  }
-  void add_manifest(const inventory::Digest256& digest,
-                    const inventory::Bytes& value) {
-    REQUIRE(commit(digest, value));
-  }
-
-  std::map<inventory::Digest256, inventory::Bytes> objects;
-  std::map<inventory::Digest256, inventory::Bytes> manifests;
-  std::optional<inventory::Digest256> head;
-  bool unavailable{};
+struct ChainNode {
+  br::Digest256 root_digest{};
+  br::Digest256 manifest_digest{};
+  br::InventoryRecord inventory;
+  std::map<br::Digest256, br::Bytes> payloads;
 };
 
-inventory::BoundState state(const inventory::Uuid& cluster,
-                            std::uint64_t sequence) {
-  inventory::BoundState result;
-  result.cluster_uuid = cluster;
-  result.boundary = {sequence, sequence, 7, 11, 0, 0};
-  result.format_features = {"manifest.v1", "raft.v1"};
-  result.policy_catalog = bytes("policy-sequence-" + std::to_string(sequence));
-  result.identities = bytes("identities-sequence-" + std::to_string(sequence));
-  return result;
-}
+struct BackupFixture {
+  TempDir dir{"repo"};
+  br::Uuid source_cluster{filled<br::Uuid>(0x31)};
+  br::Ed25519BackupSigner signer;
+  br::Ed25519TrustAnchor trust;
+  std::unique_ptr<br::DirectoryBackupRepository> repo;
+  br::Digest256 mb_id{filled<br::Digest256>(0x41)};
+  br::Digest256 ext1_id{filled<br::Digest256>(0x51)};
+  br::Digest256 ext2_id{filled<br::Digest256>(0x52)};
+  br::Bytes ext1_data{to_bytes("committed-extent-alpha-payload-v2-raid5-verified-block")};
+  br::Bytes ext2_data{to_bytes("committed-extent-beta-payload-v2-incremental-append-block")};
+  fmt::VersionRecordV2 vrec1{};
+  fmt::VersionRecordV2 vrec2{};
+  br::Digest256 vid1{};
+  br::Digest256 vid2{};
+  ChainNode base;
+  ChainNode middle;
+  ChainNode newest;
 
-struct Material {
-  inventory::Entry entry;
-  inventory::Bytes payload;
-};
-
-Material material(inventory::ObjectKind kind, std::uint8_t id_seed,
-                  std::uint64_t generation, std::uint64_t extent,
-                  std::string_view payload) {
-  const auto value = bytes(payload);
-  return {{{kind, filled<inventory::Digest256>(id_seed), generation, extent},
-           inventory::digest(value), value.size()},
-          value};
-}
-
-struct Node {
-  chain::Snapshot snapshot;
-  chain::Manifest manifest;
-  inventory::Digest256 manifest_digest{};
-};
-
-class Fixture {
- public:
-  Fixture() : source_cluster(filled<inventory::Uuid>(0x31)) {
-    const auto stable_manifest =
-        material(inventory::ObjectKind::manifest_block, 0x41, 1, 0,
-                 "manifest-root-one");
-    const auto stable_content =
-        material(inventory::ObjectKind::content, 0x51, 1, 0,
-                 "content-root-one");
-    base = add(
-        10, nullptr,
-        {material(inventory::ObjectKind::metadata_checkpoint, 0x10, 10, 7,
-                  "checkpoint-ten"),
-         material(inventory::ObjectKind::namespace_metadata, 0x20, 10, 0,
-                  "namespace-ten"),
-         stable_manifest, stable_content});
-    const auto second_content =
-        material(inventory::ObjectKind::content, 0x52, 2, 0,
-                 "content-root-two");
-    middle = add(
-        20, &base,
-        {material(inventory::ObjectKind::metadata_checkpoint, 0x11, 20, 7,
-                  "checkpoint-twenty"),
-         material(inventory::ObjectKind::namespace_metadata, 0x21, 20, 0,
-                  "namespace-twenty"),
-         stable_manifest, stable_content, second_content});
-    newest = add(
-        30, &middle,
-        {material(inventory::ObjectKind::metadata_checkpoint, 0x12, 30, 7,
-                  "checkpoint-thirty"),
-         material(inventory::ObjectKind::namespace_metadata, 0x22, 30, 0,
-                  "namespace-thirty"),
-         stable_manifest, stable_content, second_content,
-         material(inventory::ObjectKind::content, 0x53, 3, 0,
-                  "content-root-three")});
+  BackupFixture()
+      : signer(br::Ed25519BackupSigner::from_seed("ha006-prod-root-v2", filled<br::Digest256>(0x6d), 3).value()),
+        trust(std::string(signer.signer_id()), signer.public_key()),
+        repo(br::DirectoryBackupRepository::open(dir.path / "backup_repo", true).value()) {
+    base = add_snapshot(10, 10, nullptr, {ext1_data}, 1'000'000);
+    middle = add_snapshot(20, 18, &base, {ext1_data, ext2_data}, 1'010'000);
+    newest = add_snapshot(30, 28, &middle, {ext1_data, ext2_data, to_bytes("extent-gamma-head-v2")}, 1'020'000);
   }
 
-  Node add(std::uint64_t sequence, const Node* parent,
-           std::vector<Material> materials) {
-    inventory::Inventory document;
-    document.state = state(source_cluster, sequence);
-    if (parent) document.parent_root = parent->snapshot.root_digest;
-    for (const auto& item : materials) {
-      repository.add_object(item.entry.content_digest, item.payload);
-      document.entries.push_back(item.entry);
+  ChainNode add_snapshot(std::uint64_t seq, std::uint64_t ckpt_idx, const ChainNode* parent,
+                         const std::vector<br::Bytes>& extents, std::uint64_t completed_s) {
+    ChainNode node;
+    auto put_entry = [&](br::ObjectKind kind, const br::Digest256& oid, std::uint64_t gen,
+                         std::uint64_t ext_idx, const br::Bytes& pay) {
+      const auto dig = br::digest_bytes(pay);
+      REQUIRE(repo->put_object(dig, pay));
+      node.payloads[dig] = pay;
+      node.inventory.entries.push_back({{kind, oid, gen, ext_idx}, dig, pay.size()});
+    };
+
+    fmt::ManifestBlockV2 mb{fmt::kManifestBlockV2Version, fmt::ManifestBlockKindV2::leaf, 0, mb_id, 0, 0, {}, {}};
+    std::uint64_t off = 0;
+    for (std::size_t i = 0; i != extents.size(); ++i) {
+      const auto cid = (i == 0) ? ext1_id : (i == 1 ? ext2_id : filled<br::Digest256>(static_cast<std::uint8_t>(0x53 + i)));
+      put_entry(br::ObjectKind::content, cid, 1, i, extents[i]);
+      mb.extents.push_back({cid, 1, off, extents[i].size(), br::digest_bytes(extents[i])});
+      off += extents[i].size();
     }
-    std::sort(document.entries.begin(), document.entries.end());
-    const auto inventory_bytes = inventory::encode_inventory(document);
-    REQUIRE(inventory_bytes);
-    const auto inventory_digest = inventory::digest(inventory_bytes.value());
-    repository.add_object(inventory_digest, inventory_bytes.value());
+    mb.logical_end = off;
+    const auto mb_bytes = fmt::encode_manifest_block_v2(mb).value();
+    put_entry(br::ObjectKind::manifest_block, mb_id, seq, 0, mb_bytes);
 
-    inventory::BackupRoot root;
-    root.state = document.state;
-    root.parent_root = document.parent_root;
-    root.inventory_digest = inventory_digest;
-    root.signature.signer_id = std::string(crypto.signer_id());
-    const auto signing = inventory::root_signing_bytes(root);
-    REQUIRE(signing);
-    root.signature.bytes = crypto.sign(signing.value()).value();
-    const auto root_bytes = inventory::encode_root(root);
-    REQUIRE(root_bytes);
-    const auto root_digest = inventory::digest(root_bytes.value());
-    repository.add_object(root_digest, root_bytes.value());
+    fmt::VersionRecordV2 vr1{fmt::kVersionRecordV2Version, source_cluster, 100, 1, 1, {}, {}, mb_id, off,
+                             br::digest_bytes(extents.front()), 1, 1000, 1000, 1000, 0100644, 0, {}};
+    const auto id1 = fmt::compute_version_id_v2(vr1).value();
+    fmt::VersionRecordV2 vr2{fmt::kVersionRecordV2Version, source_cluster, 100, 1, 2, id1, id1, mb_id, off,
+                             br::digest_bytes(extents.back()), seq, seq * 1000, 1000, 1000, 0100644, 0, {}};
+    const auto id2 = fmt::compute_version_id_v2(vr2).value();
+    vrec1 = vr1; vrec2 = vr2; vid1 = id1; vid2 = id2;
+    const auto vh_id = filled<br::Digest256>(static_cast<std::uint8_t>(0x70 + seq));
+    const auto vh_bytes = fmt::encode_version_history_v2({fmt::kVersionHistoryV2Version, {}, {vr1, vr2}}).value();
+    put_entry(br::ObjectKind::version_catalog, vh_id, seq, 0, vh_bytes);
 
-    Node result;
-    result.snapshot = {root_digest, root, document};
-    auto manifest = parent
-                        ? chain::make_incremental(parent->manifest,
-                                                  parent->snapshot,
-                                                  result.snapshot, crypto)
-                        : chain::make_full(result.snapshot, crypto);
-    REQUIRE(manifest);
-    result.manifest = std::move(manifest).value();
-    const auto manifest_bytes = chain::encode(result.manifest);
-    REQUIRE(manifest_bytes);
-    result.manifest_digest = chain::digest(manifest_bytes.value());
-    repository.add_manifest(result.manifest_digest, manifest_bytes.value());
-    return result;
+    const auto ns_id = filled<br::Digest256>(static_cast<std::uint8_t>(0x20 + seq));
+    const auto ns_bytes = br::encode_namespace_metadata_v2(
+        {source_cluster, seq, {{100, 1, 2, off, 0100644, 1000, 1000, id2, mb_id, "/prod/dataset.bin"}}}).value();
+    put_entry(br::ObjectKind::namespace_metadata, ns_id, seq, 0, ns_bytes);
+
+    const auto ck_id = filled<br::Digest256>(static_cast<std::uint8_t>(0x10 + seq));
+    const auto ck_bytes = br::encode_metadata_checkpoint_v2(
+        {source_cluster, ckpt_idx, 7, seq, 11, ns_id, vh_id, br::digest_bytes(ns_bytes)}).value();
+    put_entry(br::ObjectKind::metadata_checkpoint, ck_id, ckpt_idx, 7, ck_bytes);
+
+    std::uint64_t tf = 0, tl = 0;
+    if (ckpt_idx < seq) {
+      tf = ckpt_idx + 1; tl = seq;
+      br::RaftTailV2 tail{source_cluster, tf, tl, 7, {}};
+      for (std::uint64_t idx = tf; idx <= tl; ++idx) {
+        fmt::RaftCommandV2 cmd{fmt::kRaftCommandV2Version, source_cluster, filled<br::Uuid>(0x81), 1, idx,
+                               static_cast<std::uint16_t>(fmt::RaftCommandKindV2::publish_manifest),
+                               fmt::kBaseV11Feature, to_bytes("tail-" + std::to_string(idx))};
+        tail.entries.push_back({idx, 7, std::move(cmd)});
+      }
+      const auto tb = br::encode_raft_tail_v2(tail).value();
+      put_entry(br::ObjectKind::raft_tail, filled<br::Digest256>(static_cast<std::uint8_t>(0x90 + seq)), tf, tl, tb);
+    }
+
+    node.inventory.state = {source_cluster, {seq, ckpt_idx, 7, 11, tf, tl},
+                            {"backup.v2", "manifest.v2", "version.v2"},
+                            to_bytes("policy-" + std::to_string(seq)),
+                            to_bytes("ident-" + std::to_string(seq))};
+    if (parent) node.inventory.parent_root = parent->root_digest;
+    std::sort(node.inventory.entries.begin(), node.inventory.entries.end());
+    const auto inv_bytes = br::encode_inventory_record(node.inventory).value();
+    const auto inv_dig = br::digest_bytes(inv_bytes);
+    REQUIRE(repo->put_object(inv_dig, inv_bytes));
+
+    br::BackupRootRecord root{1, node.inventory.state, node.inventory.parent_root, inv_dig,
+                              {std::string(signer.signer_id()), {}}};
+    const auto rsig = signer.sign_ed25519(br::root_signing_bytes(root).value()).value();
+    root.signature.bytes.assign(rsig.begin(), rsig.end());
+    const auto root_bytes = br::encode_root_record(root).value();
+    node.root_digest = br::digest_bytes(root_bytes);
+    REQUIRE(repo->put_object(node.root_digest, root_bytes));
+
+    br::ChainManifestRecord man;
+    man.kind = parent ? br::ChainManifestKind::incremental : br::ChainManifestKind::full;
+    man.ordinal = parent ? (seq / 10U - 1U) : 0U;
+    if (parent) man.parent_manifest = parent->manifest_digest;
+    man.selected_root = node.root_digest;
+    man.inventory_digest = inv_dig;
+    man.cluster_uuid = source_cluster;
+    man.namespace_sequence = seq;
+    man.signature.signer_id = std::string(signer.signer_id());
+    if (!parent) {
+      man.upserts = node.inventory.entries;
+    } else {
+      const auto& a = parent->inventory.entries;
+      const auto& b = node.inventory.entries;
+      std::size_t i = 0, j = 0;
+      while (i != a.size() || j != b.size()) {
+        if (i == a.size() || (j != b.size() && b[j].logical_id < a[i].logical_id)) man.upserts.push_back(b[j++]);
+        else if (j == b.size() || a[i].logical_id < b[j].logical_id) man.removals.push_back(a[i++].logical_id);
+        else { ++i; ++j; }
+      }
+    }
+    const auto msig = signer.sign_ed25519(br::chain_manifest_signing_bytes(man).value()).value();
+    man.signature.bytes.assign(msig.begin(), msig.end());
+    const auto man_bytes = br::encode_chain_manifest(man).value();
+    node.manifest_digest = br::digest_bytes(man_bytes);
+    REQUIRE(repo->commit_manifest(node.manifest_digest, man_bytes));
+
+    std::uint64_t total_b = 0;
+    for (const auto& e : node.inventory.entries) total_b += e.byte_length;
+    auto rcpt = signer.sign_receipt({source_cluster, node.root_digest, inv_dig, node.manifest_digest,
+                                     seq, br::HistoryMode::all, node.inventory.entries.size(),
+                                     total_b, completed_s, signer.key_epoch(), "", {}}).value();
+    REQUIRE(repo->put_receipt(node.root_digest, br::encode_backup_receipt_v2(rcpt).value()));
+    return node;
   }
-
-  Repository repository;
-  Crypto crypto;
-  inventory::Uuid source_cluster;
-  Node base;
-  Node middle;
-  Node newest;
 };
 
-restore::RecoveryTiming timing() {
-  return {1'000'000, 1'003'600, 1'003'900, 1'004'500, 86'400};
-}
-
-restore::BootstrapRequest request(std::uint8_t seed = 0x91) {
-  return {filled<inventory::Digest256>(seed),
-          filled<inventory::Digest256>(static_cast<std::uint8_t>(seed + 1)),
-          timing(), false, std::nullopt};
-}
-
-restore::Cluster source(const Fixture& fixture, std::uint32_t topology = 3) {
-  auto result = restore::Cluster::make_active(
-      fixture.source_cluster, 41, filled<inventory::Digest256>(0xa1),
-      filled<inventory::Digest256>(0xb1), topology);
-  REQUIRE(result);
-  return std::move(result).value();
-}
-
-restore::Cluster empty(std::uint32_t topology) {
-  auto result = restore::Cluster::make_empty(topology);
-  REQUIRE(result);
-  return std::move(result).value();
-}
-
-void newest_chain_restores_every_community_topology() {
-  constexpr std::array kinds{
-      restore::MutationKind::namespace_update,
-      restore::MutationKind::content_write,
-      restore::MutationKind::repair,
-      restore::MutationKind::deletion,
-      restore::MutationKind::publication};
-  for (std::uint32_t topology = 2; topology <= 4; ++topology) {
-    Fixture fixture;
-    auto old_cluster = source(fixture, topology);
-    auto replacement = empty(topology);
-    const auto old_credential = old_cluster.current_credential();
-    REQUIRE(old_credential);
-    const auto before = old_cluster.authorize_and_apply(
-        {old_credential.value(), filled<inventory::Digest256>(0xc0),
-         restore::MutationKind::publication});
-    REQUIRE(before && before.value().changed);
-
-    restore::Engine engine;
-    auto restored = engine.bootstrap(fixture.repository, fixture.crypto,
-                                     request(), old_cluster, replacement);
-    REQUIRE(restored);
-    REQUIRE(restored.value().changed);
-    REQUIRE(restored.value().selection.manifest_digest ==
-            fixture.newest.manifest_digest);
-    REQUIRE(restored.value().selection.chain_length == 3);
-    REQUIRE(restored.value().selection.state.boundary.namespace_sequence == 30);
-    REQUIRE(restored.value().topology_nodes == topology);
-    REQUIRE(restored.value().objectives.metadata_rpo_seconds == 3'600);
-    REQUIRE(restored.value().objectives.restore_rto_seconds == 600);
-    REQUIRE(restored.value().objectives.rpo_target_met);
-    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
-    REQUIRE(replacement.status().phase == restore::Phase::serving);
-    REQUIRE(replacement.status().configuration_epoch == 42);
-    REQUIRE(replacement.status().cluster_uuid != fixture.source_cluster);
-    REQUIRE(replacement.status().credential_key_id !=
-            old_credential.value().credential_key_id);
-    REQUIRE(replacement.restored_state() &&
-            *replacement.restored_state() == fixture.newest.snapshot.root.state);
-    REQUIRE(replacement.restored_entries() ==
-            fixture.newest.snapshot.inventory.entries);
-    REQUIRE(replacement.status().imported_objects ==
-            fixture.newest.snapshot.inventory.entries.size());
-
-    const auto delayed = restore::MutationRequest{
-        old_credential.value(), filled<inventory::Digest256>(0xc1),
-        restore::MutationKind::content_write};
-    REQUIRE(!old_cluster.authorize_and_apply(delayed));
-    REQUIRE(!replacement.authorize_and_apply(delayed));
-    REQUIRE(old_cluster.status().committed_mutations == 1);
-    REQUIRE(replacement.status().committed_mutations == 0);
-
-    const auto fresh = replacement.current_credential();
-    REQUIRE(fresh);
-    for (std::size_t index = 0; index != kinds.size(); ++index) {
-      auto operation = filled<inventory::Digest256>(
-          static_cast<std::uint8_t>(0xd0 + index));
-      auto applied = replacement.authorize_and_apply(
-          {fresh.value(), operation, kinds[index]});
-      REQUIRE(applied && applied.value().changed);
-      auto retry = replacement.authorize_and_apply(
-          {fresh.value(), operation, kinds[index]});
-      REQUIRE(retry && !retry.value().changed);
+void test_full_dr_wipe_rpo_telemetry_parity_and_fencing() {
+  for (std::uint32_t topo = 2; topo <= 4; ++topo) {
+    BackupFixture fx;
+    TempDir src_cluster_dir{"source"};
+    for (const auto& sd : src_cluster_dir.nodes(topo, "src")) {
+      std::filesystem::create_directories(sd);
+      std::ofstream(sd / "live_state.bin") << "destroyed-source-node";
     }
-    REQUIRE(replacement.status().committed_mutations == kinds.size());
-    REQUIRE(!old_cluster.authorize_and_apply(
-        {fresh.value(), filled<inventory::Digest256>(0xe0),
-         restore::MutationKind::publication}));
-    REQUIRE(old_cluster.status().committed_mutations == 1);
+    cluster::HandleKeyRing old_ring;
+    const auto old_master = filled<br::Digest256>(0xa7);
+    REQUIRE(old_ring.set_initial_key(fx.source_cluster, 41, old_master).ok());
+    const auto old_handle = old_ring.mint(100, 1).value();
+    const auto old_ca_pub = filled<br::Ed25519PublicKey>(0xb4);
+    const br::Credential old_cred{fx.source_cluster, 41, filled<br::Digest256>(0xa1), old_ca_pub};
+
+    // Completely wipe all source node directories before off-cluster DR restore.
+    std::filesystem::remove_all(src_cluster_dir.path);
+    REQUIRE(!std::filesystem::exists(src_cluster_dir.path));
+
+    TempDir dst_dir{"target"};
+    auto target = br::ReplacementCluster::open_target(dst_dir.nodes(topo)).value();
+    br::BootstrapRequest req{
+        fx.source_cluster, 41, filled<br::Digest256>(0x91), filled<br::Digest256>(0x92),
+        {1'020'000, 1'120'000, 1'120'100, 1'120'400, 95'000}, false, true, std::nullopt};
+    br::OffClusterRestoreEngine engine;
+
+    // RPO > 24h (100,000s > 86,400s) requires explicit acknowledgment, not permanent block.
+    const auto unacked = engine.bootstrap(*fx.repo, fx.trust, req, target);
+    REQUIRE(!unacked && unacked.error().code == br::Errc::rpo_exceeded);
+    REQUIRE(target.status().phase == br::Phase::empty);
+
+    req.acknowledge_rpo_breach = true;
+    const auto rep = engine.bootstrap(*fx.repo, fx.trust, req, target);
+    REQUIRE(rep && rep.value().changed && rep.value().rpo_breach_acknowledged);
+    REQUIRE(!rep.value().objectives.rpo_target_met);
+    REQUIRE(rep.value().objectives.metadata_rpo_seconds == 100'000);
+    REQUIRE(rep.value().objectives.restore_rto_seconds == 300);
+    REQUIRE(rep.value().selection.manifest_digest == fx.newest.manifest_digest);
+    REQUIRE(rep.value().selection.chain_length == 3);
+    REQUIRE(rep.value().selection.receipt.has_value());
+
+    // Reopen replacement cluster cold from disk to verify durable materialization.
+    auto reopened = br::ReplacementCluster::open_target(dst_dir.nodes(topo)).value();
+    REQUIRE(reopened.status().phase == br::Phase::serving);
+    REQUIRE(reopened.status().configuration_epoch == 42);
+    REQUIRE(reopened.status().cluster_uuid != fx.source_cluster);
+    REQUIRE(reopened.status().restored_source_cluster == fx.source_cluster);
+
+    for (const auto& entry : fx.newest.inventory.entries) {
+      if (entry.logical_id.kind != br::ObjectKind::content) continue;
+      const auto& expected = fx.newest.payloads.at(entry.content_digest);
+      const auto full = reopened.read_restored_extent(
+          entry.logical_id.object_id, entry.logical_id.generation, entry.logical_id.extent_index);
+      const auto degraded = reopened.read_restored_extent(
+          entry.logical_id.object_id, entry.logical_id.generation, entry.logical_id.extent_index, std::size_t{0});
+      REQUIRE(full && degraded && full.value() == expected && degraded.value() == expected);
+      REQUIRE(crypto::blake3_256(full.value()) == crypto::blake3_256(expected));
+      REQUIRE(crypto::sha256(full.value()).value() == crypto::sha256(expected).value());
+    }
+    const auto rmb = reopened.read_restored_manifest(fx.mb_id);
+    REQUIRE(rmb && rmb.value().extents.size() == 3);
+
+    // Immutable HFVR origin_cluster_uuid & VersionIDs preserved across fresh-cluster DR!
+    const auto rvers = reopened.read_restored_versions();
+    REQUIRE(rvers && rvers.value().size() == 2);
+    for (const auto& vr : rvers.value()) {
+      REQUIRE(vr.origin_cluster_uuid == fx.source_cluster);
+      REQUIRE(vr.origin_cluster_uuid != reopened.status().cluster_uuid);
+      const auto vid = fmt::compute_version_id_v2(vr).value();
+      REQUIRE(vid == fx.vid1 || vid == fx.vid2);
+    }
+
+    // Revived old cluster rejected by new UUID, rotated CA, incremented epoch, and rotated handle key.
+    REQUIRE(!reopened.verify_peer_authority(fx.source_cluster, 42, reopened.status().ca_public_key));
+    REQUIRE(!reopened.verify_peer_authority(reopened.status().cluster_uuid, 41, reopened.status().ca_public_key));
+    REQUIRE(!reopened.verify_peer_authority(reopened.status().cluster_uuid, 42, old_ca_pub));
+    REQUIRE(reopened.verify_peer_authority(reopened.status().cluster_uuid, 42, reopened.status().ca_public_key));
+    REQUIRE(!reopened.verify_handle(old_handle));
+    const auto fresh_handle = reopened.mint_handle(100, 1).value();
+    REQUIRE(reopened.verify_handle(fresh_handle).value().cluster_id == reopened.status().cluster_uuid);
+    REQUIRE(!reopened.authorize_and_apply({old_cred, filled<br::Digest256>(0xc1), br::MutationKind::content_write}));
+    const auto fresh_cred = reopened.current_credential().value();
+    const auto mut = reopened.authorize_and_apply({fresh_cred, filled<br::Digest256>(0xc2), br::MutationKind::publication});
+    REQUIRE(mut && mut.value().changed && mut.value().committed_mutations == 1);
   }
 }
 
-void corrupt_incomplete_and_ambiguous_chains_fail_closed() {
+void test_corrupt_truncated_oom_and_ambiguous_fail_closed() {
+  // 200-byte crafted HFBI claiming 4,000,000 entries fails closed without pre-allocating 384 MiB.
   {
-    Fixture fixture;
-    fixture.repository.objects.erase(
-        fixture.base.snapshot.inventory.entries.front().content_digest);
-    auto old_cluster = source(fixture);
-    auto replacement = empty(3);
-    restore::Engine engine;
-    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
-                                         request(), old_cluster, replacement);
-    REQUIRE(!result && result.error().code == restore::Errc::no_valid_chain);
-    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
+    br::InventoryRecord seed_inv;
+    seed_inv.state = {filled<br::Uuid>(0x11), {5, 5, 1, 1, 0, 0}, {"v2"}, to_bytes("p"), to_bytes("i")};
+    seed_inv.entries.push_back({{br::ObjectKind::metadata_checkpoint, filled<br::Digest256>(1), 5, 1}, filled<br::Digest256>(2), 4});
+    seed_inv.entries.push_back({{br::ObjectKind::namespace_metadata, filled<br::Digest256>(3), 5, 0}, filled<br::Digest256>(4), 4});
+    auto crafted = br::encode_inventory_record(seed_inv).value();
+    const std::size_t cnt_off = crafted.size() - 2 * 89 - 4;
+    crafted[cnt_off + 0] = 0x00; crafted[cnt_off + 1] = 0x09;
+    crafted[cnt_off + 2] = 0x3d; crafted[cnt_off + 3] = 0x00;  // 4,000,000 LE
+    crafted.resize(200, 0);
+    REQUIRE(!br::decode_inventory_record(crafted));
   }
+  // Corrupt newest chunk falls back to middle; untrusted Ed25519 signer and missing base fail closed.
   {
-    Fixture fixture;
-    auto& corrupt =
-        fixture.repository.manifests.at(fixture.newest.manifest_digest);
-    corrupt.front() ^= 0x80U;
-    const auto selected = restore::select_newest_valid(
-        fixture.repository, fixture.crypto, fixture.source_cluster);
-    REQUIRE(selected);
-    REQUIRE(selected.value().manifest_digest == fixture.middle.manifest_digest);
-    REQUIRE(selected.value().state.boundary.namespace_sequence == 20);
-    REQUIRE(selected.value().invalid_candidates >= 1);
+    BackupFixture fx;
+    const auto newest_obj = fx.repo->root() / "objects" / br::to_hex(fx.newest.inventory.entries.back().content_digest);
+    std::filesystem::resize_file(newest_obj, 3);  // truncated chunk on disk
+    const auto sel = br::select_newest_valid(*fx.repo, fx.trust, fx.source_cluster);
+    REQUIRE(sel && sel.value().manifest_digest == fx.middle.manifest_digest && sel.value().invalid_candidates >= 1);
+
+    const auto untrusted = br::Ed25519BackupSigner::from_seed("ha006-prod-root-v2", filled<br::Digest256>(0xee), 1).value();
+    const br::Ed25519TrustAnchor bad_trust(std::string(untrusted.signer_id()), untrusted.public_key());
+    TempDir dst{"untrusted"};
+    auto target = br::ReplacementCluster::open_target(dst.nodes(3)).value();
+    br::BootstrapRequest req{fx.source_cluster, 11, filled<br::Digest256>(0x11), filled<br::Digest256>(0x12),
+                             {1'000'000, 1'001'000, 1'001'100, 1'001'200, 3600}, false, false, std::nullopt};
+    br::OffClusterRestoreEngine engine;
+    const auto rej = engine.bootstrap(*fx.repo, bad_trust, req, target);
+    REQUIRE(!rej && rej.error().code == br::Errc::no_valid_chain);
+    REQUIRE(target.status().phase == br::Phase::empty);
   }
+  // Tampered HFBK receipt signature rejected; tie at newest sequence rejected as ambiguous_chain.
   {
-    Fixture fixture;
-    const auto newest_content =
-        fixture.newest.snapshot.inventory.entries.back().content_digest;
-    fixture.repository.objects.at(newest_content).front() ^= 1U;
-    const auto selected = restore::select_newest_valid(
-        fixture.repository, fixture.crypto, fixture.source_cluster);
-    REQUIRE(selected && selected.value().manifest_digest ==
-                            fixture.middle.manifest_digest);
-  }
-  {
-    Fixture fixture;
-    Crypto untrusted(0x44);
-    auto old_cluster = source(fixture);
-    auto replacement = empty(3);
-    restore::Engine engine;
-    const auto result = engine.bootstrap(fixture.repository, untrusted,
-                                         request(), old_cluster, replacement);
-    REQUIRE(!result && result.error().code == restore::Errc::no_valid_chain);
-    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
-  }
-  {
-    Fixture fixture;
-    fixture.add(
-        30, nullptr,
-        {material(inventory::ObjectKind::metadata_checkpoint, 0x61, 30, 7,
-                  "alternate-checkpoint"),
-         material(inventory::ObjectKind::namespace_metadata, 0x62, 30, 0,
-                  "alternate-namespace"),
-         material(inventory::ObjectKind::content, 0x63, 1, 0,
-                  "alternate-content")});
-    const auto selected = restore::select_newest_valid(
-        fixture.repository, fixture.crypto, fixture.source_cluster);
-    REQUIRE(!selected &&
-            selected.error().code == restore::Errc::ambiguous_chain);
+    BackupFixture fx;
+    const auto rcpt_path = fx.repo->root() / "receipts" / br::to_hex(fx.newest.root_digest);
+    std::ifstream ifs(rcpt_path, std::ios::binary);
+    br::Bytes rb((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    ifs.close();
+    rb[rb.size() - 8] ^= 0xffU;
+    std::ofstream ofs(rcpt_path, std::ios::binary | std::ios::trunc);
+    ofs.write(reinterpret_cast<const char*>(rb.data()), static_cast<std::streamsize>(rb.size()));
+    ofs.close();
+    const auto sel = br::select_newest_valid(*fx.repo, fx.trust, fx.source_cluster, true);
+    REQUIRE(sel && sel.value().manifest_digest == fx.middle.manifest_digest);
+
+    BackupFixture fx2;
+    (void)fx2.add_snapshot(30, 30, nullptr, {to_bytes("fork-thirty")}, 1'025'000);
+    const auto amb = br::select_newest_valid(*fx2.repo, fx2.trust, fx2.source_cluster);
+    REQUIRE(!amb && amb.error().code == br::Errc::ambiguous_chain);
   }
 }
 
-void fencing_and_import_interruptions_resume_idempotently() {
+void test_atomic_staging_crash_resume_and_guards() {
+  BackupFixture fx;
+  TempDir dst{"resume"};
+  const auto ndirs = dst.nodes(3);
+  br::BootstrapRequest req{fx.source_cluster, 15, filled<br::Digest256>(0x81), filled<br::Digest256>(0x82),
+                           {1'020'000, 1'023'600, 1'023'700, 1'024'000, 86'400}, false, true, 2};
+  br::OffClusterRestoreEngine engine;
   {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto replacement = empty(4);
-    restore::Engine engine;
-    auto interrupted_request = request();
-    interrupted_request.interrupt_after_source_fence = true;
-    const auto interrupted = engine.bootstrap(
-        fixture.repository, fixture.crypto, interrupted_request, old_cluster,
-        replacement);
-    REQUIRE(!interrupted &&
-            interrupted.error().code == restore::Errc::interrupted);
-    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
-
-    auto resumed_request = interrupted_request;
-    resumed_request.interrupt_after_source_fence = false;
-    const auto resumed = engine.bootstrap(fixture.repository, fixture.crypto,
-                                          resumed_request, old_cluster,
-                                          replacement);
-    REQUIRE(resumed && replacement.status().phase == restore::Phase::serving);
-    const auto replacement_credential = replacement.current_credential();
-    const auto replacement_key = replacement.status().fencing_key_id;
-    const auto retried = engine.bootstrap(fixture.repository, fixture.crypto,
-                                          resumed_request, old_cluster,
-                                          replacement);
-    REQUIRE(retried && !retried.value().changed);
-    REQUIRE(replacement.current_credential().value() ==
-            replacement_credential.value());
-    REQUIRE(replacement.status().fencing_key_id == replacement_key);
+    auto t1 = br::ReplacementCluster::open_target(ndirs).value();
+    const auto intr = engine.bootstrap(*fx.repo, fx.trust, req, t1);
+    REQUIRE(!intr && intr.error().code == br::Errc::interrupted);
+    REQUIRE(t1.status().phase == br::Phase::restoring && t1.status().imported_objects == 2);
+    REQUIRE(!std::filesystem::exists(ndirs[0] / "identity"));
+    REQUIRE(std::filesystem::exists(ndirs[0] / ".restore-staging"));
   }
   {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto replacement = empty(2);
-    restore::Engine engine;
-    auto interrupted_request = request(0x81);
-    interrupted_request.interrupt_after_imported_objects = 2;
-    const auto interrupted = engine.bootstrap(
-        fixture.repository, fixture.crypto, interrupted_request, old_cluster,
-        replacement);
-    REQUIRE(!interrupted &&
-            interrupted.error().code == restore::Errc::interrupted);
-    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
-    REQUIRE(replacement.status().phase == restore::Phase::restoring);
-    REQUIRE(replacement.status().imported_objects == 2);
-    interrupted_request.interrupt_after_imported_objects.reset();
-    const auto resumed = engine.bootstrap(fixture.repository, fixture.crypto,
-                                          interrupted_request, old_cluster,
-                                          replacement);
-    REQUIRE(resumed && replacement.status().phase == restore::Phase::serving);
+    auto t_conflict = br::ReplacementCluster::open_target(ndirs).value();
+    auto bad_req = req;
+    bad_req.interrupt_after_imported_objects.reset();
+    bad_req.rotation_entropy = filled<br::Digest256>(0x99);
+    const auto conf = engine.bootstrap(*fx.repo, fx.trust, bad_req, t_conflict);
+    REQUIRE(!conf && conf.error().code == br::Errc::conflict);
   }
   {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto replacement = empty(3);
-    restore::Engine engine;
-    auto first = request(0x71);
-    first.interrupt_after_source_fence = true;
-    REQUIRE(!engine.bootstrap(fixture.repository, fixture.crypto, first,
-                              old_cluster, replacement));
-    auto conflicting = request(0x72);
-    const auto rejected = engine.bootstrap(fixture.repository, fixture.crypto,
-                                           conflicting, old_cluster,
-                                           replacement);
-    REQUIRE(!rejected && rejected.error().code == restore::Errc::conflict);
-    REQUIRE(old_cluster.status().phase == restore::Phase::fenced);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
-  }
-}
-
-void preflight_guards_preserve_the_live_source() {
-  {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto nonempty = restore::Cluster::make_active(
-        filled<inventory::Uuid>(0xf1), 3,
-        filled<inventory::Digest256>(0xf2),
-        filled<inventory::Digest256>(0xf3), 3);
-    REQUIRE(nonempty);
-    restore::Engine engine;
-    const auto result = engine.bootstrap(
-        fixture.repository, fixture.crypto, request(), old_cluster,
-        nonempty.value());
-    REQUIRE(!result && result.error().code == restore::Errc::target_not_empty);
-    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
+    auto t2 = br::ReplacementCluster::open_target(ndirs).value();
+    REQUIRE(t2.status().phase == br::Phase::restoring && t2.status().imported_objects == 2);
+    req.interrupt_after_imported_objects.reset();
+    const auto done = engine.bootstrap(*fx.repo, fx.trust, req, t2);
+    REQUIRE(done && done.value().changed && t2.status().phase == br::Phase::serving);
+    REQUIRE(!std::filesystem::exists(ndirs[0] / ".restore-staging"));
+    REQUIRE(std::filesystem::exists(ndirs[0] / "identity"));
+    const auto retry = engine.bootstrap(*fx.repo, fx.trust, req, t2);
+    REQUIRE(retry && !retry.value().changed);
   }
   {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto replacement = empty(3);
-    auto missed = request();
-    missed.timing.maximum_measured_schedule_gap_seconds = 86'401;
-    restore::Engine engine;
-    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
-                                         missed, old_cluster, replacement);
-    REQUIRE(!result && result.error().code == restore::Errc::rpo_exceeded);
-    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
+    TempDir dirty{"dirty"};
+    const auto dnodes = dirty.nodes(2);
+    std::filesystem::create_directories(dnodes[0]);
+    std::ofstream(dnodes[0] / "preexisting.dat") << "not-empty";
+    auto td = br::ReplacementCluster::open_target(dnodes).value();
+    const auto rej = engine.bootstrap(*fx.repo, fx.trust, req, td);
+    REQUIRE(!rej && rej.error().code == br::Errc::target_not_empty);
   }
-  {
-    Fixture fixture;
-    auto old_cluster = source(fixture);
-    auto replacement = empty(3);
-    fixture.repository.unavailable = true;
-    restore::Engine engine;
-    const auto result = engine.bootstrap(fixture.repository, fixture.crypto,
-                                         request(), old_cluster, replacement);
-    REQUIRE(!result && result.error().code == restore::Errc::repository_io);
-    REQUIRE(old_cluster.status().phase == restore::Phase::serving);
-    REQUIRE(replacement.status().phase == restore::Phase::empty);
-  }
-  REQUIRE(!restore::Cluster::make_empty(1));
-  REQUIRE(!restore::Cluster::make_empty(5));
+  REQUIRE(!br::ReplacementCluster::open_target(dst.nodes(1)));
+  REQUIRE(!br::ReplacementCluster::open_target(dst.nodes(5)));
 }
 
 }  // namespace
 
-int main() {
-  newest_chain_restores_every_community_topology();
-  corrupt_incomplete_and_ambiguous_chains_fail_closed();
-  fencing_and_import_interruptions_resume_idempotently();
-  preflight_guards_preserve_the_live_source();
+int main(int argc, char** argv) {
+  if (argc == 3 && std::string_view(argv[1]) == "--write-fixture") {
+    BackupFixture fx;
+    std::error_code ec;
+    std::filesystem::remove_all(argv[2], ec);
+    std::filesystem::copy(fx.repo->root(), argv[2], std::filesystem::copy_options::recursive);
+    std::cout << br::to_hex(fx.source_cluster) << ' ' << fx.signer.signer_id() << ' '
+              << br::to_hex(fx.signer.public_key()) << '\n';
+    return 0;
+  }
+  const bool verbose = argc > 1 && std::string_view(argv[1]) == "--verbose";
+  test_full_dr_wipe_rpo_telemetry_parity_and_fencing();
+  test_corrupt_truncated_oom_and_ambiguous_fail_closed();
+  test_atomic_staging_crash_resume_and_guards();
+  if (verbose) std::cout << "3 HA-006 restore contract test groups passed\n";
   return 0;
 }

@@ -2,8 +2,7 @@ hfs_add_cpp_module(
   NAME disaster_restore_contract
   TYPE TEST
   SOURCES restore_contract_test.cc
-  MODULE_DEPENDENCIES restore backup_sink backup_chain backup_export
-                      backup_inventory
+  MODULE_DEPENDENCIES restore_backup
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)

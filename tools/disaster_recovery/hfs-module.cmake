@@ -2,7 +2,7 @@ hfs_add_cpp_module(
   NAME disaster_recovery_runner
   TYPE EXECUTABLE
   SOURCES runner.cc
-  MODULE_DEPENDENCIES restore
+  MODULE_DEPENDENCIES restore_backup
 )
 
 if(HFS_ENABLE_CPP)

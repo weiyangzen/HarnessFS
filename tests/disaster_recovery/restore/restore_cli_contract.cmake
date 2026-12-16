@@ -72,3 +72,14 @@ execute_process(
 if(NOT missed_status EQUAL 1 OR NOT missed_output MATCHES "RPO_TARGET_MET no")
   message(FATAL_ERROR "runner did not fail a missed 24-hour RPO gate")
 endif()
+
+execute_process(
+  COMMAND "${HFS_RUNNER}" --backup-completed 1000 --disaster-declared 87401
+          --restore-started 87500 --serving 88000 --maximum-schedule-gap 86401
+          --acknowledge-rpo-breach
+  RESULT_VARIABLE ack_status
+  OUTPUT_VARIABLE ack_output
+)
+if(NOT ack_status EQUAL 0 OR NOT ack_output MATCHES "RPO_TARGET_MET no")
+  message(FATAL_ERROR "runner did not allow acknowledged RPO breach telemetry")
+endif()
