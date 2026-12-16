@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfpr.v22.schema.json",
+  "title": "HarnessFS v2.2 Hypercube Product RAID Geometry Descriptor (HFPR)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "required_features", "dimensions", "field_id", "matrix_id", "order_id", "axis_bits", "axis_parity", "shard_bytes", "data_positions", "total_positions"],
+  "properties": {
+    "version": {"const": "2.2"},
+    "required_features": {"type": "integer", "minimum": 527, "maximum": 3647},
+    "dimensions": {"type": "integer", "minimum": 1, "maximum": 6},
+    "field_id": {"const": 1},
+    "matrix_id": {"const": 1},
+    "order_id": {"const": 1},
+    "axis_bits": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "integer", "minimum": 0, "maximum": 8}},
+    "axis_parity": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "integer", "minimum": 0, "maximum": 2}},
+    "shard_bytes": {"enum": [4096, 16384, 65536, 262144, 1048576, 4194304, 16777216]},
+    "data_positions": {"type": "integer", "minimum": 1},
+    "total_positions": {"type": "integer", "minimum": 2}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFPR",
+    "version": {"current": [2, 2], "accepted": [[2, 2]]},
+    "payloadBytes": 36,
+    "framedBytes": 52,
+    "digestDomain": "HFPR-v2.2\\0",
+    "fieldOrder": [["required_features", "LE64", 8], ["dimensions", "u8", 1], ["field_id", "u8", 1], ["matrix_id", "u8", 1], ["order_id", "u8", 1], ["axis_bits", "Bytes6", 6], ["axis_parity", "Bytes6", 6], ["shard_bytes", "LE32", 4], ["data_positions", "LE32", 4], ["total_positions", "LE32", 4]]
+  }
+}

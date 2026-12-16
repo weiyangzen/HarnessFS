@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/certified-root-txn.v22.schema.json",
+  "title": "HarnessFS CertifiedRootTxnV2 (312 B) & Canonical Raft-Embedded ApplyBundle (<= 512 KiB)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repository_id", "authority_scope", "authority_epoch", "client_uuid", "request_sequence", "expected_policy_root", "expected_security_root", "updates_root", "staged_closure_root", "durability_proof_root", "root_pin_delta", "quota_delta", "update_count", "flags", "apply_bundle"],
+  "properties": {
+    "repository_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "authority_scope": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "authority_epoch": {"type": "integer", "minimum": 1},
+    "client_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "request_sequence": {"type": "integer", "minimum": 1},
+    "expected_policy_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "expected_security_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "updates_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "staged_closure_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "durability_proof_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "root_pin_delta": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "quota_delta": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "update_count": {"type": "integer", "minimum": 1, "maximum": 256},
+    "flags": {"type": "integer", "minimum": 0},
+    "apply_bundle": {"type": "object", "additionalProperties": false, "required": ["bundle_version", "bundle_flags", "principal_id", "session_incarnation", "updates", "kv_deltas"], "properties": {"bundle_version": {"const": 2}, "bundle_flags": {"type": "integer", "minimum": 0, "maximum": 255}, "principal_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "session_incarnation": {"type": "integer", "minimum": 1}, "updates": {"type": "array", "minItems": 1, "maxItems": 256}, "kv_deltas": {"type": "array", "maxItems": 4096}}}
+  },
+  "x-harnessfs-binary": {
+    "opcode": "0x0100",
+    "headerBytes": 312,
+    "maximumApplyBundleBytes": 524288,
+    "updatesDomain": "HFS-REFUPDATES-v2.1\\0",
+    "requestDigestDomain": "HFS-TXN-REQ-v2.2\\0",
+    "idempotencyLookupKey": ["authority_scope", "session_incarnation", "principal_id", "client_uuid", "request_sequence"],
+    "fieldOrder": [["repository_id", "UUID16", 16], ["authority_scope", "Digest32", 32], ["authority_epoch", "LE64", 8], ["client_uuid", "UUID16", 16], ["request_sequence", "LE64", 8], ["expected_policy_root", "Digest32", 32], ["expected_security_root", "Digest32", 32], ["updates_root", "Digest32", 32], ["staged_closure_root", "Digest32", 32], ["durability_proof_root", "Digest32", 32], ["root_pin_delta", "Digest32", 32], ["quota_delta", "Digest32", 32], ["update_count", "LE32", 4], ["flags", "LE32", 4]]
+  }
+}

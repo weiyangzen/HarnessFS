@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfev.v21.schema.json",
+  "title": "HarnessFS v2.1 Signed Collaboration Event Envelope & 8 Typed Payload Codecs (HFEV)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "event_kind", "schema_version", "origin_cluster_uuid", "repository_id", "authority_scope", "authority_epoch", "stream_id", "stream_sequence", "actor_key_id", "actor_key_epoch", "payload_digest", "policy_root", "issued_ns", "sig_alg", "signature"],
+  "properties": {
+    "version": {"const": "2.1"},
+    "event_kind": {"type": "integer", "minimum": 1, "maximum": 8},
+    "schema_version": {"const": 2},
+    "origin_cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "repository_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "authority_scope": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "authority_epoch": {"type": "integer", "minimum": 1},
+    "stream_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "stream_sequence": {"type": "integer", "minimum": 0},
+    "previous_event": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "actor_key_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "actor_key_epoch": {"type": "integer", "minimum": 1},
+    "payload_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "policy_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "issued_ns": {"type": "integer", "minimum": 1},
+    "sig_alg": {"enum": [1, 2]},
+    "signature": {"type": "string", "pattern": "^([0-9a-f]{2})+$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFEV",
+    "version": {"current": [2, 1], "accepted": [[2, 1]]},
+    "unsignedSeq0Bytes": 229,
+    "unsignedSeqNBytes": 261,
+    "originClusterUuidOffset": [4, 20],
+    "signingDomain": "HFEV-SIG-v2.2\\0",
+    "eventIdDomain": "HFEV-ID-v2.1\\0",
+    "payloadDigestDomain": "HFEV-PAYLOAD-v2.1\\0",
+    "sshsigNamespace": "hfs-event-v2.1",
+    "payloadCodecs": {"1": "MR_CREATED", "2": "MR_UPDATED", "3": "REVIEW_COMMENT", "4": "REVIEW_RESOLVED", "5": "APPROVAL_GRANTED", "6": "APPROVAL_REVOKED", "7": "CHECK_COMPLETED", "8": "TRAIN_STATE"}
+  }
+}

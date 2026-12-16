@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/golden-vectors.v22.schema.json",
+  "title": "HarnessFS Wave-6 v2.1/v2.2 Canonical Binary Golden Vector Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["hfgp_v21_logical_proof", "hfgp_v21_physical_proof", "hfpr_v22_4x4_geometry_id", "hfpx_v22_single_layout_digest", "hfpc_v22_packed_index_root", "hfwr_v22_signing_digest", "hfpt_v22_plan_digest", "hfdt_v21_branch_tree_id", "hfcm_v21_subtree_commit_id", "certified_root_txn_v22_request_digest", "hfev_v21_seq0_event_id", "hfev_v21_seq1_event_id"],
+  "properties": {
+    "hfgp_v21_logical_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfgp_v21_physical_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfpr_v22_4x4_geometry_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfpx_v22_single_layout_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfpc_v22_packed_index_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfwr_v22_signing_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfpt_v22_plan_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfdt_v21_branch_tree_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfcm_v21_subtree_commit_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "certified_root_txn_v22_request_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfev_v21_seq0_event_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "hfev_v21_seq1_event_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "x-harnessfs-binary": {
+    "featureLatticeFullMask": "0x0000000000000E3F",
+    "gcMandateMask": "0x0000000000000E30",
+    "retiredRejectedMask": "0x00000000000001C0",
+    "fixedStructByteSizes": [320, 56, 200, 81, 36, 368, 260, 400, 312, 229, 261]
+  },
+  "x-harnessfs-golden-vectors": {
+    "hfgp_v21_logical_proof": "bb9bbabb0754f384ca7ad52b0e0c9bb2c470421fe2be894e18a0549d84e59138",
+    "hfgp_v21_physical_proof": "6bc90193abe52d8e98ba929480e37c55050a84d144e36e2be990921fa8b92a09",
+    "hfpr_v22_4x4_geometry_id": "d31f05aeb16dae5283015151d0cb574310e9626aa877244a760838161c849d14",
+    "hfpx_v22_single_layout_digest": "0492c4262db2d2c8f6b7c977547a80b4269a6ec8ad0b459a69153d7d0ac9354b",
+    "hfpc_v22_packed_index_root": "89553c0dff068b5e4d0132a32d496430c761ded2f5bdd6e1bb5b3431e4bcb177",
+    "hfwr_v22_signing_digest": "35b7626bbc505c5dcd32df6cb5b80b9c6ba037ed5bf54ccb936299182d9b3a1e",
+    "hfpt_v22_plan_digest": "596a9e79a2cfe0767282bf78ec7edc5116900b27f9e3de2d4aad3401dd7523d9",
+    "hfdt_v21_branch_tree_id": "6decdc5a3c2daf411105ed1c107dcaeb83cde5e41576a3a7a4ff3fd9f01dfba8",
+    "hfcm_v21_subtree_commit_id": "1e80d6e2c78dbc5f85f99cef2617ca7ec83d85ffcbad70daf16abd34b6542903",
+    "certified_root_txn_v22_request_digest": "e705bc070c9abade095a3cb18e8d500d471ff67dc2abb9454761c25c8f9fd071",
+    "hfev_v21_seq0_event_id": "23455cfd351b8e9100b4c836b399e8ac4181abc15a502cdac8267d634eb7f6ad",
+    "hfev_v21_seq1_event_id": "d29207f43f40cbee4ac0e812b1beaf91699d76eef18e95179f1fbf5d245d1ce7"
+  }
+}

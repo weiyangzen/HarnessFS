@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfdt.v21.schema.json",
+  "title": "HarnessFS v2.1 MSB-9 Compressed Binary Radix Directory Trie Node (HFDT)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "kind", "key_encoding", "subtree_entries"],
+  "properties": {
+    "version": {"const": "2.1"},
+    "kind": {"enum": [0, 1, 2]},
+    "key_encoding": {"const": 1},
+    "subtree_entries": {"type": "integer", "minimum": 0, "maximum": 4398046511103},
+    "split_bit": {"type": "integer", "minimum": 0, "maximum": 2303},
+    "left_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "right_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "name_hex": {"type": "string", "pattern": "^([0-9a-f]{2}){1,255}$"},
+    "entry_kind": {"enum": [1, 2, 3, 4]},
+    "executable": {"enum": [0, 1]},
+    "target": {"type": "string", "pattern": "^[0-9a-f]{40,66}$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFDT",
+    "version": {"current": [2, 1], "accepted": [[2, 1]]},
+    "headerBytes": 12,
+    "emptyBytes": 12,
+    "branchBytes": 78,
+    "maximumEntryBytes": 306,
+    "keyEncoding": "MSB9_byte_plus_1_with_0x000_terminator",
+    "domains": {"empty": "HFDT-EMPTY-v2.1\\0", "branch": "HFDT-BRANCH-v2.1\\0", "entry": "HFDT-ENTRY-v2.1\\0"},
+    "rules": ["executable_must_be_zero_for_non_file_entries", "reject_empty_nul_slash_dot_dotdot_hfs_git_names", "subtree_entries_lte_2_pow_42_minus_1"]
+  }
+}

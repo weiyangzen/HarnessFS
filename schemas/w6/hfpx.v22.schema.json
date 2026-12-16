@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfpx.v22.schema.json",
+  "title": "HarnessFS v2.2 Immutable Product Stripe Layout (HFPX) & HFPC Packed Container Framing",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "required_features", "cluster_uuid", "authority_scope_id", "cell_uuid", "container_kind", "object_or_container_id", "object_generation", "stripe_index", "logical_offset", "logical_bytes", "authority_epoch", "allocation_gen", "layout_epoch", "placement_epoch", "geometry_id", "logical_content_digest", "packed_index_root", "shard_merkle_root", "placement_root", "membership_root"],
+  "properties": {
+    "version": {"const": "2.2"},
+    "required_features": {"type": "integer", "minimum": 527, "maximum": 3647},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "authority_scope_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "cell_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "container_kind": {"enum": [1, 2]},
+    "object_or_container_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "object_generation": {"type": "integer", "minimum": 1},
+    "stripe_index": {"type": "integer", "minimum": 0},
+    "logical_offset": {"type": "integer", "minimum": 0},
+    "logical_bytes": {"type": "integer", "minimum": 1},
+    "authority_epoch": {"type": "integer", "minimum": 1},
+    "allocation_gen": {"type": "integer", "minimum": 1},
+    "layout_epoch": {"type": "integer", "minimum": 1},
+    "placement_epoch": {"type": "integer", "minimum": 1},
+    "geometry_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "logical_content_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "packed_index_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "shard_merkle_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "placement_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "membership_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFPX",
+    "packedContainerMagic": "HFPC",
+    "version": {"current": [2, 2], "accepted": [[2, 2]]},
+    "payloadBytes": 368,
+    "framedBytes": 384,
+    "digestDomain": "HFPX-v2.2\\0",
+    "packedIndexDomain": "HFPX-PACK-v2.2\\0",
+    "fieldOrder": [["required_features", "LE64", 8], ["cluster_uuid", "UUID16", 16], ["authority_scope_id", "Digest32", 32], ["cell_uuid", "UUID16", 16], ["container_kind", "u8", 1], ["reserved_zero", "Bytes7", 7], ["object_or_container_id", "Digest32", 32], ["object_generation", "LE64", 8], ["stripe_index", "LE64", 8], ["logical_offset", "LE64", 8], ["logical_bytes", "LE64", 8], ["authority_epoch", "LE64", 8], ["allocation_gen", "LE64", 8], ["layout_epoch", "LE64", 8], ["placement_epoch", "LE64", 8], ["geometry_id", "Digest32", 32], ["logical_content_digest", "Digest32", 32], ["packed_index_root", "Digest32", 32], ["shard_merkle_root", "Digest32", 32], ["placement_root", "Digest32", 32], ["membership_root", "Digest32", 32]]
+  }
+}

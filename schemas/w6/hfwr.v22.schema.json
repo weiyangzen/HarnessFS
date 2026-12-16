@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfwr.v22.schema.json",
+  "title": "HarnessFS v2.2 Axis-Indexed Durable Storage Write Receipt (HFWR)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "required_features", "cluster_uuid", "authority_scope_id", "cell_uuid", "layout_digest", "placement_epoch", "flat_index", "axis_coordinates", "shard_bytes", "shard_leaf_digest", "device_incarnation", "signer_node_id", "signer_key_epoch", "ed25519_signature"],
+  "properties": {
+    "version": {"const": "2.2"},
+    "required_features": {"type": "integer", "minimum": 527, "maximum": 3647},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "authority_scope_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "cell_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "layout_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "placement_epoch": {"type": "integer", "minimum": 1},
+    "flat_index": {"type": "integer", "minimum": 0},
+    "axis_coordinates": {"type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "integer", "minimum": 0, "maximum": 255}},
+    "shard_bytes": {"enum": [4096, 16384, 65536, 262144, 1048576, 4194304, 16777216]},
+    "shard_leaf_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "device_incarnation": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "signer_node_id": {"type": "integer", "minimum": 1},
+    "signer_key_epoch": {"type": "integer", "minimum": 1},
+    "ed25519_signature": {"type": "string", "pattern": "^[0-9a-f]{128}$"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFWR",
+    "version": {"current": [2, 2], "accepted": [[2, 2]], "retiredRejected": [[2, 1]]},
+    "payloadBytes": 260,
+    "framedBytes": 276,
+    "signedPrefixBytes": 196,
+    "signingDomain": "HFWR-v2.2\\0",
+    "receiptRootDomain": "HFWR-ROOT-v2.2\\0",
+    "fieldOrder": [["required_features", "LE64", 8], ["cluster_uuid", "UUID16", 16], ["authority_scope_id", "Digest32", 32], ["cell_uuid", "UUID16", 16], ["layout_digest", "Digest32", 32], ["placement_epoch", "LE64", 8], ["flat_index", "LE32", 4], ["axis_coordinates", "Bytes12", 12], ["shard_bytes", "LE32", 4], ["shard_leaf_digest", "Digest32", 32], ["device_incarnation", "UUID16", 16], ["signer_node_id", "LE64", 8], ["signer_key_epoch", "LE64", 8], ["ed25519_signature", "Bytes64", 64]]
+  }
+}

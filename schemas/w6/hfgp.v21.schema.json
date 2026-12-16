@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfgp.v21.schema.json",
+  "title": "HarnessFS Wave-6 v2.1 BLAKE3 proof-gated GC authorization (logical & physical layout retirement)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "cluster_epoch", "frozen_seq", "target_content_id", "target_generation", "grace_epoch", "ref_fences", "required_features", "cluster_uuid", "authority_scope_id", "tombstone_seq", "authority_config_digest", "typed_fence_root", "blake3_proof", "quorum_cert"],
+  "properties": {
+    "version": {"const": "2.1"},
+    "cluster_epoch": {"type": "integer", "minimum": 1},
+    "frozen_seq": {"type": "integer", "minimum": 1},
+    "target_content_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "target_generation": {"type": "integer", "minimum": 1},
+    "grace_epoch": {"type": "integer", "minimum": 0},
+    "ref_fences": {"type": "array", "minItems": 6, "maxItems": 6},
+    "required_features": {"type": "integer", "minimum": 31, "maximum": 3647},
+    "cluster_uuid": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "authority_scope_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "tombstone_seq": {"type": "integer", "minimum": 1},
+    "authority_config_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "typed_fence_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "blake3_proof": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "layout_retire_ext": {"type": "object", "additionalProperties": false, "required": ["layout_digest", "layout_epoch", "device_incarnation"], "properties": {"layout_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "layout_epoch": {"type": "integer", "minimum": 1}, "device_incarnation": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}},
+    "quorum_cert": {"$ref": "https://harnessfs.org/schemas/quorum-cert.v21.schema.json"}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFGP",
+    "version": {"current": [2, 1], "accepted": [[2, 1]]},
+    "fixedBaseBytes": 320,
+    "physicalLayoutRetireExtBytes": 56,
+    "quorumCertHeaderBytes": 200,
+    "quorumCertEntryBytes": 81,
+    "mandateFeatureMask": "0x0000000000000E30",
+    "retiredRejectedMask": "0x00000000000001C0",
+    "proofDomain": "HFGP-PROOF-v2.1\\0",
+    "logicalTargetDomain": "HFGP-TARGET-v2.1-LOGICAL\\0",
+    "physicalTargetDomain": "HFGP-LAYOUT-RETIRE-v2.2\\0",
+    "fieldOrder": [["v20_prefix", "Bytes160", 160], ["required_features", "LE64", 8], ["cluster_uuid", "UUID16", 16], ["authority_scope_id", "Digest32", 32], ["tombstone_seq", "LE64", 8], ["authority_config_digest", "Digest32", 32], ["typed_fence_root", "Digest32", 32], ["blake3_proof", "Digest32", 32], ["layout_retire_ext", "OptPhysicalLayoutRetireExt56", "iff purpose_tag==6"], ["quorum_cert", "QuorumCertV21", "200 + 81*signer_count"]]
+  }
+}

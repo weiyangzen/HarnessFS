@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harnessfs.org/schemas/w6/hfcm.v21.schema.json",
+  "title": "HarnessFS v2.1 Whole-Repository & Subtree Commit Record (HFCM)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "required_features", "repository_id", "tree_root", "parents", "scope_kind", "scope_path", "author_record", "committer_record", "authored_s", "authored_off_m", "committed_s", "committed_off_m", "message_object", "immutable_flags"],
+  "properties": {
+    "version": {"const": "2.1"},
+    "required_features": {"type": "integer", "minimum": 31, "maximum": 3647},
+    "repository_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "tree_root": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "parents": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "scope_kind": {"enum": [1, 2]},
+    "scope_path": {"type": "string", "maxLength": 4096},
+    "base_subtree": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "author_record": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "committer_record": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "authored_s": {"type": "integer"},
+    "authored_off_m": {"type": "integer", "minimum": -1440, "maximum": 1440},
+    "committed_s": {"type": "integer"},
+    "committed_off_m": {"type": "integer", "minimum": -1440, "maximum": 1440},
+    "message_object": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "metadata_sidecar": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "imported_git_envelope": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+    "immutable_flags": {"type": "integer", "minimum": 0}
+  },
+  "x-harnessfs-binary": {
+    "magic": "HFCM",
+    "version": {"current": [2, 1], "accepted": [[2, 1]]},
+    "maximumPayloadBytes": 65536,
+    "digestDomain": "HFCM-ID-v2\\0",
+    "fieldOrder": [["required_features", "LE64", 8], ["repository_id", "UUID16", 16], ["tree_root", "Digest32", 32], ["parent_count", "LE16", 2], ["parents", "Digest32[]", "32*parent_count"], ["scope_kind", "u8", 1], ["scope_path", "Var16", "<=4096"], ["base_subtree", "OptD32", "1|33"], ["author_record", "Digest32", 32], ["committer_record", "Digest32", 32], ["authored_s", "I64", 8], ["authored_off_m", "I16", 2], ["committed_s", "I64", 8], ["committed_off_m", "I16", 2], ["message_object", "Digest32", 32], ["metadata_sidecar", "OptD32", "1|33"], ["imported_git_envelope", "OptD32", "1|33"], ["immutable_flags", "LE32", 4]]
+  }
+}
