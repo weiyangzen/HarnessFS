@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+HFS_ROOT="${DPKG_ROOT:-}"
+
+case "${1:-}" in
+  remove|deconfigure)
+    if [ -z "${HFS_ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+      systemctl stop 'harnessfs-mount@*.service' >/dev/null 2>&1 || true
+      systemctl stop harnessfs.service >/dev/null 2>&1 || true
+    fi
+    ;;
+  upgrade|failed-upgrade)
+    # Preserve active daemon state across rolling upgrade or explicit downgrade.
+    ;;
+  *)
+    echo "prerm called with unknown argument '${1:-}'" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

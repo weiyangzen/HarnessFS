@@ -1,42 +1,47 @@
-foreach(required HFS_CLI)
+foreach(required HFS_CLI HFS_TEST_ROOT)
   if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
     message(FATAL_ERROR "${required} is required")
   endif()
 endforeach()
 
-function(run_join role count expected)
-  execute_process(
-    COMMAND "${HFS_CLI}" join 10.42.0.12 --token redacted-token
-            --disk /dev/nvme1n1 --identity test-${role}-${count}
-            --role ${role} --current-storage ${count} --plan
-    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
-  )
-  if(NOT status EQUAL 0 OR
-     NOT output MATCHES "EDITION_DECISION ${expected}" OR
-     NOT output MATCHES "PLAN_ONLY yes" OR
-     NOT output MATCHES "NO_CHANGES_APPLIED" OR
-     output MATCHES "redacted-token")
-    message(FATAL_ERROR
-      "join CLI contract failed: status=${status} stdout=${output} stderr=${error}")
-  endif()
-endfunction()
+file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
+file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
 
-run_join(storage 1 admitted)
-run_join(storage 2 admitted)
-run_join(storage 3 admitted)
-run_join(storage 4 enterprise_required)
-run_join(client 4 admitted)
-run_join(witness 4 admitted)
-
+# 1. Raw --token on CLI argv must fail closed with exit code 2 (SEC-008/SEC-009).
 execute_process(
-  COMMAND "${HFS_CLI}" join 10.42.0.15 --token ignored --disk /dev/nvme4n1
-          --identity storage-5 --role storage --current-storage 4
-          --apply edition-plan-v1:stale
-  RESULT_VARIABLE denied_apply OUTPUT_VARIABLE denied_output
-  ERROR_VARIABLE denied_error
+  COMMAND "${HFS_CLI}" join 127.0.0.1:1 --token argv-secret-must-fail
+          --disk /dev/nvme1n1 --identity node-2 --role storage
+          --current-storage 1 --plan
+  RESULT_VARIABLE argv_status OUTPUT_VARIABLE argv_out ERROR_VARIABLE argv_err
 )
-if(NOT denied_apply EQUAL 0 OR
-   NOT denied_output MATCHES "EDITION_DECISION enterprise_required" OR
-   NOT denied_output MATCHES "NO_CHANGES_APPLIED")
-  message(FATAL_ERROR "fifth-node apply did not remain plan-only")
+if(NOT argv_status EQUAL 2 OR NOT argv_err MATCHES "--token-file")
+  message(FATAL_ERROR "CLI accepted forbidden --token on argv: rc=${argv_status} err=${argv_err}")
+endif()
+
+# 2. Symlink --token-file must fail closed via O_NOFOLLOW.
+set(tok_real "${HFS_TEST_ROOT}/token.secret")
+set(tok_link "${HFS_TEST_ROOT}/token.symlink")
+file(WRITE "${tok_real}" "hfs-join-v1:test-id:0123456789abcdef0123456789abcdef0123456789abcdef\n")
+file(CREATE_LINK "${tok_real}" "${tok_link}" SYMBOLIC)
+execute_process(
+  COMMAND "${HFS_CLI}" join 127.0.0.1:1 --token-file "${tok_link}"
+          --disk /dev/nvme1n1 --identity node-2 --role storage
+          --current-storage 1 --plan
+  RESULT_VARIABLE sym_status OUTPUT_VARIABLE sym_out ERROR_VARIABLE sym_err
+)
+if(NOT sym_status EQUAL 2)
+  message(FATAL_ERROR "symlink --token-file was not rejected: rc=${sym_status}")
+endif()
+
+# 3. Unreachable join endpoint must fail closed on --plan without leaking secret.
+execute_process(
+  COMMAND "${HFS_CLI}" join 127.0.0.1:1 --token-file "${tok_real}"
+          --disk /dev/nvme1n1 --identity node-2 --role storage
+          --current-storage 1 --plan
+  RESULT_VARIABLE net_status OUTPUT_VARIABLE net_out ERROR_VARIABLE net_err
+)
+if(net_status EQUAL 0 OR
+   net_out MATCHES "0123456789abcdef0123456789abcdef" OR
+   net_err MATCHES "0123456789abcdef0123456789abcdef")
+  message(FATAL_ERROR "unreachable join --plan did not fail closed cleanly: rc=${net_status}")
 endif()

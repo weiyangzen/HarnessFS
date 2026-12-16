@@ -7,6 +7,7 @@ find_program(OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
 find_program(DPKG_DEB_EXECUTABLE NAMES dpkg-deb REQUIRED)
 find_program(DPKG_EXECUTABLE NAMES dpkg REQUIRED)
 find_program(DPKG_QUERY_EXECUTABLE NAMES dpkg-query REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
 file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
 
@@ -116,8 +117,13 @@ endforeach()
 list(LENGTH executables executable_count)
 if(NOT executable_count EQUAL 2 OR
    NOT inventory MATCHES "\\./usr/bin/hfs([^d]|$)" OR
-   NOT inventory MATCHES "\\./usr/bin/hfsd")
-  message(FATAL_ERROR "package must contain exactly the hfs and hfsd executables:\n${inventory}")
+   NOT inventory MATCHES "\\./usr/bin/hfsd" OR
+   NOT inventory MATCHES "\\./usr/lib/systemd/system/harnessfs\\.service" OR
+   NOT inventory MATCHES "\\./usr/lib/systemd/system/harnessfs-mount@\\.service" OR
+   NOT inventory MATCHES "\\./usr/lib/udev/rules\\.d/99-harnessfs-disks\\.rules" OR
+   NOT inventory MATCHES "\\./usr/share/doc/harnessfs/sbom\\.spdx\\.json" OR
+   NOT inventory MATCHES "\\./usr/share/doc/harnessfs/sbom\\.cdx\\.json")
+  message(FATAL_ERROR "package payload mismatch:\n${inventory}")
 endif()
 string(TOLOWER "${inventory}" lower_inventory)
 foreach(forbidden "hfs.ko" "sidecar" "/hfs-mount" "/hfs-supervisor" "/hfs-web")
@@ -126,11 +132,36 @@ foreach(forbidden "hfs.ko" "sidecar" "/hfs-mount" "/hfs-supervisor" "/hfs-web")
   endif()
 endforeach()
 
-# Use dpkg's alternate root and database to exercise real installation,
-# upgrade, and explicit downgrade without mutating the host package database.
+set(extracted "${HFS_TEST_ROOT}/extracted")
+execute_process(COMMAND "${DPKG_DEB_EXECUTABLE}" -x "${first_deb}" "${extracted}" RESULT_VARIABLE ext_rc)
+execute_process(COMMAND "${DPKG_DEB_EXECUTABLE}" -e "${first_deb}" "${extracted}/DEBIAN" RESULT_VARIABLE ctl_rc)
+if(NOT ext_rc EQUAL 0 OR NOT ctl_rc EQUAL 0)
+  message(FATAL_ERROR "failed to unpack DEB payload/control")
+endif()
+file(READ "${extracted}/DEBIAN/control" control_text)
+if(NOT control_text MATCHES "Depends: libc6, libstdc\\+\\+6, fuse3, libssl3t64 \\| libssl3, libisal2, liburing2" OR
+   NOT EXISTS "${extracted}/DEBIAN/postinst" OR
+   NOT EXISTS "${extracted}/DEBIAN/prerm" OR
+   NOT EXISTS "${extracted}/DEBIAN/postrm")
+  message(FATAL_ERROR "DEBIAN control/maintainer scripts failed SEC-009 contract:\n${control_text}")
+endif()
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" "${HFS_PACKAGING}/../sbom/generate_sbom.py"
+          --verify-only
+          --hfs-binary "${extracted}/usr/bin/hfs"
+          --hfsd-binary "${extracted}/usr/bin/hfsd"
+          --packaging-dir "${HFS_PACKAGING}"
+          --spdx-out "${extracted}/usr/share/doc/harnessfs/sbom.spdx.json"
+          --cdx-out "${extracted}/usr/share/doc/harnessfs/sbom.cdx.json"
+  RESULT_VARIABLE sbom_verify_rc ERROR_VARIABLE sbom_verify_err
+)
+if(NOT sbom_verify_rc EQUAL 0)
+  message(FATAL_ERROR "embedded DEB binary SBOM verification failed: ${sbom_verify_err}")
+endif()
+
 build_deb(upgrade 0.2.0 upgrade_deb)
 set(root "${HFS_TEST_ROOT}/root")
-file(MAKE_DIRECTORY "${root}/var/lib/dpkg/updates")
+file(MAKE_DIRECTORY "${root}/var/lib/dpkg/updates" "${root}/var/lib/dpkg/info")
 file(WRITE "${root}/var/lib/dpkg/status" "")
 set(package_path "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 foreach(operation
@@ -145,7 +176,7 @@ foreach(operation
     set(downgrade)
   endif()
   execute_process(
-    COMMAND "${HFS_CMAKE_COMMAND}" -E env "PATH=${package_path}"
+    COMMAND "${HFS_CMAKE_COMMAND}" -E env "PATH=${package_path}" "DPKG_ROOT=${root}"
             "${DPKG_EXECUTABLE}" "--root=${root}"
             "--admindir=${root}/var/lib/dpkg" --force-not-root
             --force-script-chrootless --force-depends ${downgrade}

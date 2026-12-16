@@ -1,0 +1,43 @@
+# Hardened two-binary OCI Containerfile for HarnessFS (SEC-009).
+# Ships ONLY /usr/bin/hfs and /usr/bin/hfsd with zero external DB/daemon fleet.
+# Server runtime: docker/podman run --read-only --cap-drop=ALL --security-opt=no-new-privileges:true
+# FUSE mount runtime (opt-in): add --cap-add=SYS_ADMIN --device=/dev/fuse ONLY for FUSE/passthrough mounts.
+
+FROM ubuntu:24.04
+
+ARG HFS_VERSION=0.1.0
+LABEL org.opencontainers.image.title="HarnessFS Community" \
+      org.opencontainers.image.description="Privilege-hardened HarnessFS two-binary server and FUSE3 client runtime" \
+      org.opencontainers.image.version="${HFS_VERSION}" \
+      org.opencontainers.image.url="https://github.com/weiyangzen/HarnessFS" \
+      org.opencontainers.image.source="https://github.com/weiyangzen/HarnessFS" \
+      org.opencontainers.image.vendor="HarnessFS Community" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      ca-certificates \
+      fuse3 \
+      libisal2 \
+      libssl3t64 \
+      liburing2; \
+    rm -rf /var/lib/apt/lists/*; \
+    groupadd --system --gid 987 harnessfs; \
+    useradd --system --uid 987 --gid 987 --home-dir /var/lib/harnessfs \
+      --no-create-home --shell /usr/sbin/nologin harnessfs; \
+    install -d -m 0750 -o 987 -g 987 /var/lib/harnessfs /run/harnessfs; \
+    install -d -m 0750 -o 0 -g 987 /etc/harnessfs /etc/harnessfs/mounts /etc/harnessfs/disks-by-uuid; \
+    find /bin /sbin /usr -xdev -perm /6000 -type f ! -path /usr/bin/fusermount3 -exec chmod a-s {} +
+
+COPY --chmod=0755 hfs /usr/bin/hfs
+COPY --chmod=0755 hfsd /usr/bin/hfsd
+COPY --chmod=0644 community-package-inventory.v1.json /usr/share/doc/harnessfs/community-package-inventory.v1.json
+COPY --chmod=0644 sbom.spdx.json /usr/share/doc/harnessfs/sbom.spdx.json
+COPY --chmod=0644 sbom.cdx.json /usr/share/doc/harnessfs/sbom.cdx.json
+
+ENV HFS_STATE_DIRECTORY=/var/lib/harnessfs
+VOLUME ["/var/lib/harnessfs"]
+USER 987:987
+ENTRYPOINT ["/usr/bin/hfsd", "--server"]

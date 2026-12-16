@@ -1,54 +1,106 @@
 {
   "schema_version": 1,
-  "document_namespace": "https://harnessfs.invalid/spdx/community/source-v1",
+  "document_namespace": "https://harnessfs.org/spdx/community/binary-v2",
   "project": {
     "id": "harnessfs-community",
     "name": "HarnessFS Community",
     "version": "0.1.0",
-    "supplier": "Organization: HarnessFS Community",
+    "supplier": "Organization: HarnessFS Community (security@harnessfs.org)",
     "license": "Apache-2.0",
-    "source": "https://harnessfs.invalid/community/source"
+    "copyright": "Copyright 2026 HarnessFS Community contributors",
+    "source": "https://github.com/weiyangzen/HarnessFS",
+    "purl": "pkg:deb/ubuntu/harnessfs@0.1.0?distro=ubuntu-24.04"
   },
   "shipped_components": [
     {
       "id": "hfs-cli",
       "name": "hfs",
+      "kind": "executable",
       "version": "0.1.0",
       "install_path": "/usr/bin/hfs",
       "license": "Apache-2.0",
+      "copyright": "Copyright 2026 HarnessFS Community contributors",
       "source_path": "src/cli/main.cc",
       "source_sha256": "ed644cc3e5eb4b0df80f043bb267cd88acf05bdf771512b299bcbaec1d99497e",
+      "purl": "pkg:generic/harnessfs/hfs@0.1.0",
       "dependencies": [
         "glibc-runtime",
         "libstdcxx-runtime",
         "openssl-library-runtime",
-        "openssl-tool-runtime"
+        "libisal-runtime"
+      ],
+      "static_libraries": [
+        "libblake3-static"
       ]
     },
     {
       "id": "hfs-daemon",
       "name": "hfsd",
+      "kind": "executable",
       "version": "0.1.0",
       "install_path": "/usr/bin/hfsd",
       "license": "Apache-2.0",
+      "copyright": "Copyright 2026 HarnessFS Community contributors",
       "source_path": "src/daemon/core/main.cc",
-      "source_sha256": "03a31d0c43840663eee4125306bd4f34c1a47674e84361b6f45f080ca0860b07",
+      "source_sha256": "d61bf6be3ccac3ea4bf9bca4ee05b518273b23c6fb66d917d5969aaa1c52641b",
+      "purl": "pkg:generic/harnessfs/hfsd@0.1.0",
       "dependencies": [
         "glibc-runtime",
         "libstdcxx-runtime",
+        "fuse3-runtime",
         "openssl-library-runtime",
-        "openssl-tool-runtime"
+        "libisal-runtime",
+        "liburing-runtime"
+      ],
+      "static_libraries": [
+        "rocksdb-static",
+        "libfuse3-static",
+        "libblake3-static"
       ]
     },
     {
       "id": "harnessfs-service",
       "name": "harnessfs.service",
+      "kind": "config",
       "version": "0.1.0",
-      "install_path": "/lib/systemd/system/harnessfs.service",
+      "install_path": "/usr/lib/systemd/system/harnessfs.service",
       "license": "Apache-2.0",
+      "copyright": "Copyright 2026 HarnessFS Community contributors",
       "source_path": "packaging/debian/harnessfs.service",
-      "source_sha256": "84d51c7daa0014838c28b5bcb0610d4c459af2c2786b28c923c2beec4f3cc004",
-      "dependencies": []
+      "source_sha256": "6a6e906e6d6d4da41f4ffba850b5cd5ee0900c8e85aa7807b00fd48541586aed",
+      "purl": "pkg:generic/harnessfs/harnessfs.service@0.1.0",
+      "dependencies": [],
+      "static_libraries": []
+    },
+    {
+      "id": "harnessfs-mount-service",
+      "name": "harnessfs-mount@.service",
+      "kind": "config",
+      "version": "0.1.0",
+      "install_path": "/usr/lib/systemd/system/harnessfs-mount@.service",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2026 HarnessFS Community contributors",
+      "source_path": "packaging/debian/harnessfs-mount@.service",
+      "source_sha256": "a4cd54f52a474ffb5bc4009ccc1ddebd035da75c643be7182b31c7138c50a1df",
+      "purl": "pkg:generic/harnessfs/harnessfs-mount-service@0.1.0",
+      "dependencies": [
+        "fuse3-runtime"
+      ],
+      "static_libraries": []
+    },
+    {
+      "id": "harnessfs-udev-rules",
+      "name": "99-harnessfs-disks.rules",
+      "kind": "config",
+      "version": "0.1.0",
+      "install_path": "/usr/lib/udev/rules.d/99-harnessfs-disks.rules",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2026 HarnessFS Community contributors",
+      "source_path": "packaging/udev/99-harnessfs-disks.rules",
+      "source_sha256": "22b76bc750bb568b03930e208f4973c6fa9709300ce669384131b68b6889c1b1",
+      "purl": "pkg:generic/harnessfs/99-harnessfs-disks.rules@0.1.0",
+      "dependencies": [],
+      "static_libraries": []
     }
   ],
   "dependencies": [
@@ -58,10 +110,12 @@
       "package_name": "libc6",
       "version": "2.39",
       "license": "LGPL-2.1-or-later",
+      "copyright": "Copyright 1991-2024 Free Software Foundation, Inc.",
       "download_location": "https://ftp.gnu.org/gnu/glibc/glibc-2.39.tar.xz",
       "sha256": "f77bd47cf8170c57365ae7bf86696c118adb3b120d3259c64c502d3dc1e2d926",
+      "purl": "pkg:deb/ubuntu/libc6@2.39?distro=ubuntu-24.04",
       "distribution": "system-dynamic",
-      "source_obligation": "Preserve LGPL notices and provide or offer the corresponding library source when redistributing the library; HarnessFS does not bundle or modify it."
+      "source_obligation": "Preserve LGPL notices and provide or offer corresponding library source when redistributing the library; HarnessFS dynamically links system libc6."
     },
     {
       "id": "libstdcxx-runtime",
@@ -69,10 +123,25 @@
       "package_name": "libstdc++6",
       "version": "13.2.0",
       "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+      "copyright": "Copyright 1988-2023 Free Software Foundation, Inc.",
       "download_location": "https://ftp.gnu.org/gnu/gcc/gcc-13.2.0/gcc-13.2.0.tar.xz",
       "sha256": "e0e48554cc6e4f261d55ddee9ab69075c1021c2963b3e59e99f3a0e11e14c3a2",
+      "purl": "pkg:deb/ubuntu/libstdc++6@13.2.0?distro=ubuntu-24.04",
       "distribution": "system-dynamic",
-      "source_obligation": "Preserve GCC Runtime Library Exception and GPL notices and provide or offer corresponding library source when redistributing the library; HarnessFS does not bundle or modify it."
+      "source_obligation": "Preserve GCC Runtime Library Exception and GPL notices when redistributing the library; HarnessFS dynamically links system libstdc++6."
+    },
+    {
+      "id": "fuse3-runtime",
+      "name": "FUSE3 userspace mount utilities",
+      "package_name": "fuse3",
+      "version": "3.18.2",
+      "license": "LGPL-2.1-or-later",
+      "copyright": "Copyright 2001-2024 Miklos Szeredi and libfuse contributors",
+      "download_location": "https://github.com/libfuse/libfuse/releases/download/fuse-3.18.2/fuse-3.18.2.tar.gz",
+      "sha256": "f01de85717e20adf5f98aff324acd85dd73d61a5ca3834d573dcf0bd6e54a298",
+      "purl": "pkg:deb/ubuntu/fuse3@3.14.0?distro=ubuntu-24.04",
+      "distribution": "system-dynamic",
+      "source_obligation": "Uses system /usr/bin/fusermount3 and /dev/fuse helper utilities while statically linking pinned libfuse 3.18.2 protocol library."
     },
     {
       "id": "openssl-library-runtime",
@@ -80,21 +149,76 @@
       "package_name": "libssl3t64 | libssl3",
       "version": "3.0.13",
       "license": "Apache-2.0",
+      "copyright": "Copyright 1998-2024 The OpenSSL Project Authors",
       "download_location": "https://www.openssl.org/source/old/3.0/openssl-3.0.13.tar.gz",
       "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+      "purl": "pkg:deb/ubuntu/libssl3t64@3.0.13?distro=ubuntu-24.04",
       "distribution": "system-dynamic",
-      "source_obligation": "Preserve the Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS dynamically links the system library and does not bundle or modify it."
+      "source_obligation": "Preserve Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS dynamically links system libssl3t64/libcrypto."
     },
     {
-      "id": "openssl-tool-runtime",
-      "name": "OpenSSL command-line tool",
-      "package_name": "openssl",
-      "version": "3.0.13",
-      "license": "Apache-2.0",
-      "download_location": "https://www.openssl.org/source/old/3.0/openssl-3.0.13.tar.gz",
-      "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+      "id": "libisal-runtime",
+      "name": "Intel Intelligent Storage Acceleration Library (ISA-L)",
+      "package_name": "libisal2",
+      "version": "2.31.0",
+      "license": "BSD-3-Clause",
+      "copyright": "Copyright 2011-2024 Intel Corporation",
+      "download_location": "https://github.com/intel/isa-l/archive/refs/tags/v2.31.0.tar.gz",
+      "sha256": "e218b7b2e241cfb8e8b68f54a6e5eed80968cc387c4b1af03708b54e9fb236f1",
+      "purl": "pkg:deb/ubuntu/libisal2@2.31.0?distro=ubuntu-24.04",
       "distribution": "system-dynamic",
-      "source_obligation": "Preserve the Apache-2.0 license and upstream notices when redistributing OpenSSL; HarnessFS invokes the system tool for offline package and provenance signatures and does not bundle or modify it."
+      "source_obligation": "Preserve Intel ISA-L BSD-3-Clause copyright notice and disclaimer in binary distributions."
+    },
+    {
+      "id": "liburing-runtime",
+      "name": "Linux io_uring userspace library",
+      "package_name": "liburing2",
+      "version": "2.5",
+      "license": "MIT",
+      "copyright": "Copyright 2019-2024 Jens Axboe",
+      "download_location": "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.5.tar.gz",
+      "sha256": "456f5f882165630f0dc7b75e8fd53bd01a955d5d4720729b4323097e6e9f2a98",
+      "purl": "pkg:deb/ubuntu/liburing2@2.5?distro=ubuntu-24.04",
+      "distribution": "system-dynamic",
+      "source_obligation": "Preserve MIT/LGPL-2.1 notices when linking liburing2 on Linux."
+    }
+  ],
+  "static_embedded_libraries": [
+    {
+      "id": "rocksdb-static",
+      "name": "RocksDB",
+      "version": "9.10.0",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2011-2024 Meta Platforms, Inc. and affiliates",
+      "download_location": "https://deb.debian.org/debian/pool/main/r/rocksdb/rocksdb_9.10.0.orig.tar.gz",
+      "sha256": "fdccab16133c9d927a183c2648bcea8d956fb41eb1df2aacaa73eb0b95e43724",
+      "purl": "pkg:generic/rocksdb@9.10.0",
+      "distribution": "static-archive",
+      "source_obligation": "Statically linked into /usr/bin/hfsd in PLT-000 to avoid illegal Debian wildcard globs; preserve Apache-2.0 notices."
+    },
+    {
+      "id": "libfuse3-static",
+      "name": "libfuse3 protocol archive",
+      "version": "3.18.2",
+      "license": "LGPL-2.1-or-later",
+      "copyright": "Copyright 2001-2024 Miklos Szeredi and libfuse contributors",
+      "download_location": "https://github.com/libfuse/libfuse/releases/download/fuse-3.18.2/fuse-3.18.2.tar.gz",
+      "sha256": "f01de85717e20adf5f98aff324acd85dd73d61a5ca3834d573dcf0bd6e54a298",
+      "purl": "pkg:github/libfuse/libfuse@fuse-3.18.2",
+      "distribution": "static-archive",
+      "source_obligation": "Statically linked into /usr/bin/hfsd in PLT-000 to avoid Ubuntu 24.04 libfuse3 3.14 conflicts while runtime-probing Tier-A/B/C kernel capabilities."
+    },
+    {
+      "id": "libblake3-static",
+      "name": "BLAKE3 C/SIMD library",
+      "version": "1.8.2",
+      "license": "Apache-2.0",
+      "copyright": "Copyright 2019-2024 Jack O'Connor and Samuel Neves",
+      "download_location": "https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.2.tar.gz",
+      "sha256": "6b51aefe515969785da02e87befafc7fdc7a065cd3458cf1141f29267749e81f",
+      "purl": "pkg:github/BLAKE3-team/BLAKE3@1.8.2",
+      "distribution": "static-archive",
+      "source_obligation": "Statically linked into /usr/bin/hfs and /usr/bin/hfsd in PLT-000; preserve Apache-2.0 notices."
     }
   ]
 }

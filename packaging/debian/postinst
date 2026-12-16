@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+
+HFS_ROOT="${DPKG_ROOT:-}"
+
+ensure_harnessfs_account() {
+  if [ -n "${HFS_ROOT}" ]; then
+    return 0
+  fi
+  if ! getent group harnessfs >/dev/null 2>&1; then
+    if command -v groupadd >/dev/null 2>&1; then
+      groupadd --system harnessfs
+    elif command -v addgroup >/dev/null 2>&1; then
+      addgroup --system harnessfs
+    fi
+  fi
+  if ! getent passwd harnessfs >/dev/null 2>&1; then
+    if command -v useradd >/dev/null 2>&1; then
+      useradd --system --gid harnessfs --home-dir /var/lib/harnessfs \
+        --no-create-home --shell /usr/sbin/nologin harnessfs
+    elif command -v adduser >/dev/null 2>&1; then
+      adduser --system --ingroup harnessfs --home /var/lib/harnessfs \
+        --no-create-home --shell /usr/sbin/nologin harnessfs
+    fi
+  fi
+}
+
+case "${1:-}" in
+  configure)
+    ensure_harnessfs_account
+    install -d -m 0750 "${HFS_ROOT}/var/lib/harnessfs" \
+      "${HFS_ROOT}/etc/harnessfs" \
+      "${HFS_ROOT}/etc/harnessfs/mounts" \
+      "${HFS_ROOT}/etc/harnessfs/disks-by-uuid"
+    if [ -z "${HFS_ROOT}" ] && getent passwd harnessfs >/dev/null 2>&1; then
+      chown harnessfs:harnessfs /var/lib/harnessfs
+      chown root:harnessfs /etc/harnessfs /etc/harnessfs/mounts /etc/harnessfs/disks-by-uuid
+    fi
+    if [ -z "${HFS_ROOT}" ] && [ -d /run/udev ] && command -v udevadm >/dev/null 2>&1; then
+      udevadm control --reload-rules || true
+      udevadm trigger --subsystem-match=block --action=change || true
+    fi
+    if [ -z "${HFS_ROOT}" ] && [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+      systemctl daemon-reload || true
+    fi
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+  *)
+    echo "postinst called with unknown argument '${1:-}'" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

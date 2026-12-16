@@ -1,0 +1,20 @@
+# HarnessFS UUID-scoped block-device ACL rules (SEC-009).
+# Grants u:harnessfs:rw ONLY to verified HarnessFS-UUID or enrolled block devices; never uses GROUP="disk" or blanket kernel globs.
+
+ACTION=="remove", GOTO="harnessfs_disks_end"
+SUBSYSTEM!="block", GOTO="harnessfs_disks_end"
+ENV{DEVTYPE}!="disk|partition", GOTO="harnessfs_disks_end"
+
+# 1. Formatted HarnessFS superblock with non-empty filesystem UUID
+ENV{ID_FS_TYPE}=="harnessfs", ENV{ID_FS_UUID_ENC}=="?*", ENV{HFS_ACL_SCOPE}="uuid"
+
+# 2. Dedicated HarnessFS GPT partition type GUID with non-empty partition UUID
+ENV{ID_PART_ENTRY_TYPE}=="78346866-7332-4d30-8f41-6861726e6573", ENV{ID_PART_ENTRY_UUID}=="?*", ENV{HFS_ACL_SCOPE}="partuuid"
+
+# 3. Operator-enrolled per-UUID marker under /etc/harnessfs/disks-by-uuid/<ID_FS_UUID_ENC>
+ENV{ID_FS_UUID_ENC}=="?*", TEST=="/etc/harnessfs/disks-by-uuid/$env{ID_FS_UUID_ENC}", ENV{HFS_ACL_SCOPE}="enrolled_uuid"
+ENV{ID_PART_ENTRY_UUID}=="?*", TEST=="/etc/harnessfs/disks-by-uuid/$env{ID_PART_ENTRY_UUID}", ENV{HFS_ACL_SCOPE}="enrolled_partuuid"
+
+ENV{HFS_ACL_SCOPE}=="?*", MODE="0660", RUN+="/usr/bin/setfacl -m u:harnessfs:rw $devnode"
+
+LABEL="harnessfs_disks_end"

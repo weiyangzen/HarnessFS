@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "edition": "Community",
+  "dedicated_service_user": "harnessfs",
   "product_executables": [
     "/usr/bin/hfs",
     "/usr/bin/hfsd"
@@ -8,6 +9,25 @@
   "hfsd_modes": [
     "server",
     "mount"
+  ],
+  "systemd_units": [
+    "/usr/lib/systemd/system/harnessfs.service",
+    "/usr/lib/systemd/system/harnessfs-mount@.service"
+  ],
+  "udev_rules": [
+    "/usr/lib/udev/rules.d/99-harnessfs-disks.rules"
+  ],
+  "sbom_artifacts": [
+    "/usr/share/doc/harnessfs/sbom.spdx.json",
+    "/usr/share/doc/harnessfs/sbom.cdx.json"
+  ],
+  "debian_depends": [
+    "libc6",
+    "libstdc++6",
+    "fuse3",
+    "libssl3t64 | libssl3",
+    "libisal2",
+    "liburing2"
   ],
   "optional_supervisor": {
     "shipped": false,
@@ -19,6 +39,12 @@
     "sidecar",
     "web-server",
     "mount-binary",
-    "supervisor-binary"
+    "supervisor-binary",
+    "external-db",
+    "etcd",
+    "consul",
+    "postgresql",
+    "redis",
+    "python-daemon"
   ]
 }

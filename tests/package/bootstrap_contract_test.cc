@@ -80,9 +80,14 @@ std::string secret(unsigned value) {
   return std::string(48, static_cast<char>('a' + value));
 }
 
+std::string psk_secret(unsigned value) {
+  return std::string(48, static_cast<char>('A' + value));
+}
+
 IssuedToken issue(Service& service, unsigned value, std::uint64_t now = 100) {
   auto issued = service.issue_token(
-      {"token-" + std::to_string(value), secret(value), now, now + 300});
+      {"token-" + std::to_string(value), secret(value), now, now + 300,
+       psk_secret(value)});
   REQUIRE(issued);
   return *issued.value;
 }
@@ -111,8 +116,7 @@ void pending_to_serving_and_two_through_four_join() {
   MemoryStore store;
   Mutations mutations;
   const edition::DecisionEngine decisions;
-  const edition::AdmissionCoordinator admissions(decisions);
-  Service service(store, admissions, mutations);
+  Service service(store, decisions, mutations, []() { return 101ULL; });
   REQUIRE(service.initialize_pending("cluster-1", "storage-1").code ==
           Errc::none);
   REQUIRE(store.state->phase == Phase::pending);
@@ -148,8 +152,7 @@ void edition_boundary_precedes_tokens_and_mutation() {
   MemoryStore store;
   Mutations mutations;
   const edition::DecisionEngine decisions;
-  const edition::AdmissionCoordinator admissions(decisions);
-  Service service(store, admissions, mutations);
+  Service service(store, decisions, mutations, []() { return 101ULL; });
   REQUIRE(service.initialize_pending("cluster-2", "storage-1").code ==
           Errc::none);
   join(service, issue(service, 1), "storage-2", edition::NodeRole::storage);
@@ -199,18 +202,18 @@ void expiry_restart_and_abandoned_cleanup() {
   std::filesystem::remove_all(root, ignored);
   Mutations mutations;
   const edition::DecisionEngine decisions;
-  const edition::AdmissionCoordinator admissions(decisions);
   FileStateStore first(root);
-  Service service(first, admissions, mutations);
+  Service service(first, decisions, mutations, []() { return 500ULL; });
   REQUIRE(service.initialize_pending("cluster-3", "storage-1").code ==
           Errc::none);
   const auto expiring = issue(service, 1, 500);
 
   FileStateStore restarted_store(root);
-  Service restarted(restarted_store, admissions, mutations);
+  Service restarted(restarted_store, decisions, mutations,
+                    []() { return 801ULL; });
   JoinRequest late{edition::Operation::join, "storage-2",
                    edition::NodeRole::storage, {}, false, expiring.encoded,
-                   801};
+                   1};
   const auto expired = restarted.plan_join(late);
   REQUIRE(!expired && expired.error.code == Errc::token_expired);
 

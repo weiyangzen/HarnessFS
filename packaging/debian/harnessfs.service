@@ -1,21 +1,60 @@
 [Unit]
-Description=HarnessFS Community server
-After=network-online.target
+Description=HarnessFS Distributed Storage and Raft Server
+Documentation=https://github.com/weiyangzen/HarnessFS
+After=network-online.target local-fs.target systemd-udevd.service
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+User=harnessfs
+Group=harnessfs
+EnvironmentFile=-/etc/default/harnessfs
 Environment=HFS_STATE_DIRECTORY=/var/lib/harnessfs
-Environment=HFS_BOOTSTRAP_LISTEN=0.0.0.0:7420
-ExecStart=/usr/bin/hfsd
+ExecStart=/usr/bin/hfsd --server $HFS_SERVER_ARGS
 Restart=on-failure
 RestartSec=2s
+TimeoutStartSec=30s
+TimeoutStopSec=30s
 StateDirectory=harnessfs
+StateDirectoryMode=0750
 RuntimeDirectory=harnessfs
-NoNewPrivileges=true
-PrivateTmp=true
+RuntimeDirectoryMode=0750
+ConfigurationDirectory=harnessfs
+ConfigurationDirectoryMode=0750
+UMask=0077
+LimitNOFILE=65536
+LimitCORE=0
+# NUMA / NIC-IRQ core pinning guidance: configure CPUAffinity= and NUMAPolicy=bind via drop-in override.
+# CPUAffinity=0-7
+NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=yes
+PrivateTmp=yes
+PrivateMounts=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+DevicePolicy=closed
+DeviceAllow=block-* rw
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service @aio
+SystemCallFilter=~@mount @module @swap @reboot @obsolete @debug @raw-io @privileged @resources @clock @cpu-emulation
 ReadWritePaths=/var/lib/harnessfs /run/harnessfs
 
 [Install]

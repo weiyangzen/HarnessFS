@@ -3,20 +3,42 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "HarnessFS-Community-package",
-  "documentNamespace": "https://harnessfs.invalid/spdx/community-package-v1",
+  "documentNamespace": "https://harnessfs.org/spdx/community-package-v2",
   "creationInfo": {
     "created": "1970-01-01T00:00:00Z",
-    "creators": ["Tool: HarnessFS deterministic package metadata v1"]
+    "creators": [
+      "Organization: HarnessFS Community (security@harnessfs.org)",
+      "Tool: hfs-binary-sbom-generator-2.0.0"
+    ],
+    "licenseListVersion": "3.24"
   },
   "packages": [
     {
       "name": "harnessfs",
       "SPDXID": "SPDXRef-Package-harnessfs",
-      "downloadLocation": "NOASSERTION",
+      "versionInfo": "0.1.0",
+      "supplier": "Organization: HarnessFS Community (security@harnessfs.org)",
+      "downloadLocation": "https://github.com/weiyangzen/HarnessFS",
+      "homepage": "https://github.com/weiyangzen/HarnessFS",
       "filesAnalyzed": false,
-      "licenseConcluded": "NOASSERTION",
-      "licenseDeclared": "NOASSERTION",
-      "copyrightText": "NOASSERTION"
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "Copyright 2026 HarnessFS Community contributors",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:deb/ubuntu/harnessfs@0.1.0?distro=ubuntu-24.04"
+        }
+      ],
+      "comment": "Baseline SPDX package metadata; packaging/CMakeLists.txt invokes sbom/generate_sbom.py at build time to embed binary-hashed SPDX 2.3 and CycloneDX 1.5 SBOMs for /usr/bin/hfs and /usr/bin/hfsd."
+    }
+  ],
+  "relationships": [
+    {
+      "spdxElementId": "SPDXRef-DOCUMENT",
+      "relationshipType": "DESCRIBES",
+      "relatedSpdxElement": "SPDXRef-Package-harnessfs"
     }
   ]
 }

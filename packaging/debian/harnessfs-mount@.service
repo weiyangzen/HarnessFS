@@ -1,0 +1,56 @@
+[Unit]
+Description=HarnessFS Distributed FUSE3 Mount (%I)
+Documentation=https://github.com/weiyangzen/HarnessFS
+After=network-online.target local-fs.target
+Wants=network-online.target
+ConditionPathExists=/etc/harnessfs/mounts/%i.conf
+
+[Service]
+Type=notify
+NotifyAccess=main
+Environment=HFS_MOUNT_POINT=/mnt/harnessfs/%i
+Environment=HFS_ALLOWED_UID_RANGE=1000-65533
+Environment=HFS_ROOT_SQUASH=65534:65534
+Environment=HFS_MOUNT_EXTRA_ARGS=
+EnvironmentFile=/etc/harnessfs/mounts/%i.conf
+# Tier-A/C drops CAP_SYS_ADMIN immediately post-mount; retain only when --enable-passthrough is set in HFS_MOUNT_EXTRA_ARGS.
+ExecStart=/usr/bin/hfsd --mount --mountpoint ${HFS_MOUNT_POINT} --allow-other --allowed-uid-range ${HFS_ALLOWED_UID_RANGE} --root-squash ${HFS_ROOT_SQUASH} $HFS_MOUNT_EXTRA_ARGS
+ExecStop=/usr/bin/fusermount3 -u ${HFS_MOUNT_POINT}
+Restart=on-failure
+RestartSec=2s
+TimeoutStartSec=30s
+TimeoutStopSec=30s
+RuntimeDirectory=harnessfs-mount-%i
+RuntimeDirectoryMode=0750
+UMask=0077
+LimitNOFILE=65536
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_ADMIN
+AmbientCapabilities=CAP_SYS_ADMIN
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+KeyringMode=private
+DevicePolicy=closed
+DeviceAllow=/dev/fuse rw
+SystemCallArchitectures=native
+SystemCallErrorNumber=EPERM
+SystemCallFilter=@system-service @mount @aio
+SystemCallFilter=~@module @swap @reboot @obsolete @debug @raw-io @clock @cpu-emulation
+ReadWritePaths=/run/harnessfs-mount-%i
+
+[Install]
+WantedBy=multi-user.target

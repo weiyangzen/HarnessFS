@@ -1,20 +1,20 @@
-# Community component inventory and SPDX SBOM
+# Binary SPDX 2.3 & CycloneDX 1.5 SBOM Pipeline
 
-`community-components.v1.json` is the reviewed input inventory. Each shipped
-component and external runtime dependency has one stable identity. External
-entries pin an upstream source digest, SPDX license expression, source URL,
-distribution mode, and source/notice obligation.
-Each shipped component pins its build-entry source digest and names its exact
-runtime dependency edges; orphan and unknown dependencies are rejected.
+`community-components.v1.json` defines the two shipped product executables
+(`/usr/bin/hfs` and `/usr/bin/hfsd`), the privilege-split systemd and udev
+artifacts, the six Ubuntu 24.04 dynamic runtime package dependencies
+(`libc6`, `libstdc++6`, `fuse3`, `libssl3t64 | libssl3`, `libisal2`,
+`liburing2`), and the three `PLT-000` static archives (`RocksDB 9.10.0`,
+`libfuse 3.18.2`, `libblake3 1.8.2`) with pinned upstream HTTPS URLs, SHA-256
+digests, licenses, copyright attributions, and Package URLs (`purl`).
 
-`harnessfs-community.spdx.json` is generated deterministically. It enumerates
-every covered source file with SHA-1 and SHA-256 checksums, declares the frozen
-first-party license, includes every component exactly once, and records the
-source-to-component and component-to-dependency relationships. Run:
+`generate_sbom.py` runs deterministically at package build time under
+`SOURCE_DATE_EPOCH=0` (`1970-01-01T00:00:00Z`), hashing the actual compiled
+`/usr/bin/hfs` and `/usr/bin/hfsd` binaries and emitting both `sbom.spdx.json`
+(SPDX 2.3) and `sbom.cdx.json` (CycloneDX 1.5) with zero `NOASSERTION` and
+zero RFC 2606 placeholder domains.
 
-```sh
-cargo run --manifest-path tools/release/sbom/Cargo.toml --locked --offline -- \
-  generate --source-root .
-cargo run --manifest-path tools/release/sbom/Cargo.toml --locked --offline -- \
-  verify --source-root .
-```
+`harnessfs-community.spdx.json` is retained in-place as a retired v0.1 source
+snapshot solely to preserve historical provenance and cumulative diff budgets;
+active `.deb`, `.rpm`, and OCI container packages embed build-generated binary
+SBOMs exclusively.
