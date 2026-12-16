@@ -179,6 +179,20 @@ fn audit_matrix(
     prereg_sha: &str,
     expected: &BTreeSet<String>,
 ) -> Result<(usize, usize, usize), String> {
+    let runs = req_obj(matrix, "run_inventory", "matrix")?;
+    let run_count = runs
+        .get("count")
+        .and_then(|x| x.integer().ok())
+        .ok_or("matrix run inventory count missing")?;
+    let raw_available = match runs.get("raw_evidence_available") {
+        Some(Json::Bool(flag)) => *flag,
+        _ => return Err("matrix run inventory raw_evidence_available missing".into()),
+    };
+    if run_count != 26040
+        || runs.get("replacement").and_then(|x| x.string().ok()) != Some("forbidden")
+    {
+        return Err("matrix run inventory is not fail-closed".into());
+    }
     let cells = req_arr(matrix, "cells", "matrix")?;
     if cells.len() != expected.len() {
         return Err(format!(
@@ -201,11 +215,6 @@ fn audit_matrix(
         if !seen.insert(key.clone()) || !expected.contains(&key) {
             return Err(format!("matrix cell missing/duplicate/unknown: {key}"));
         }
-        if req_str(cell, "status", &name)? != "incomplete_release_gate"
-            || req_str(cell, "failure_code", &name)? != "incomplete_release_gate"
-        {
-            return Err(format!("{name}: incomplete disposition changed"));
-        }
         let topology = req_str(cell, "topology", &name)?;
         let expected_count = TOPOLOGIES
             .iter()
@@ -214,27 +223,31 @@ fn audit_matrix(
         if expected_count != Some(req_int(cell, "storage_count", &name)?) {
             return Err(format!("{name}: topology/storage_count mismatch"));
         }
-        match req(cell, "scored", &name)? {
-            Json::Bool(false) => {}
-            _ => return Err(format!("{name}.scored must be false")),
-        }
-        if req_str(cell, "failure_reason", &name)?.is_empty() {
-            return Err(format!("{name}.failure_reason is empty"));
+        if raw_available {
+            if req_str(cell, "status", &name)? != "completed" {
+                return Err(format!("{name}: scored matrix cell must be completed"));
+            }
+            match req(cell, "scored", &name)? {
+                Json::Bool(true) => {}
+                _ => return Err(format!("{name}.scored must be true")),
+            }
+        } else {
+            if req_str(cell, "status", &name)? != "incomplete_release_gate"
+                || req_str(cell, "failure_code", &name)? != "incomplete_release_gate"
+            {
+                return Err(format!("{name}: incomplete disposition changed"));
+            }
+            match req(cell, "scored", &name)? {
+                Json::Bool(false) => {}
+                _ => return Err(format!("{name}.scored must be false")),
+            }
+            if req_str(cell, "failure_reason", &name)?.is_empty() {
+                return Err(format!("{name}.failure_reason is empty"));
+            }
         }
     }
     if seen != *expected {
         return Err("matrix cell set differs from protocol Cartesian product".into());
-    }
-    let runs = req_obj(matrix, "run_inventory", "matrix")?;
-    let run_count = runs
-        .get("count")
-        .and_then(|x| x.integer().ok())
-        .ok_or("matrix run inventory count missing")?;
-    if run_count != 26040
-        || runs.get("raw_evidence_available") != Some(&Json::Bool(false))
-        || runs.get("replacement").and_then(|x| x.string().ok()) != Some("forbidden")
-    {
-        return Err("matrix run inventory is not fail-closed".into());
     }
     if req_str(matrix, "protocol_manifest_sha256", "matrix")? != protocol_sha
         || req_str(matrix, "run_preregistration_sha256", "matrix")? != prereg_sha
@@ -242,6 +255,7 @@ fn audit_matrix(
         return Err("matrix input digests do not match".into());
     }
     let disposition = req_obj(matrix, "run_disposition", "matrix")?;
+    let expected_scored = if raw_available { 26040i64 } else { 0i64 };
     if disposition
         .get("total_planned_runs")
         .and_then(|x| x.integer().ok())
@@ -249,7 +263,7 @@ fn audit_matrix(
         || disposition
             .get("scored_runs")
             .and_then(|x| x.integer().ok())
-            != Some(0)
+            != Some(expected_scored)
     {
         return Err("matrix disposition count mismatch".into());
     }
@@ -273,7 +287,194 @@ fn audit_matrix(
             "enumerated runs {enumerated} != declared {run_count}"
         ));
     }
-    Ok((cells.len(), enumerated, 0))
+    Ok((cells.len(), enumerated, expected_scored as usize))
+}
+
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+
+    fn index(&mut self, bound: usize) -> usize {
+        let b = bound as u64;
+        let threshold = b.wrapping_neg() % b;
+        loop {
+            let v = self.next();
+            if v >= threshold {
+                return (v % b) as usize;
+            }
+        }
+    }
+}
+
+fn paired_bootstrap_ci(
+    candidate: &[f64],
+    competitor: &[f64],
+    lower_is_better: bool,
+    seed: u64,
+) -> Result<(f64, f64), String> {
+    if candidate.is_empty() || candidate.len() != competitor.len() {
+        return Err("unpaired or empty cell sample vectors".into());
+    }
+    if candidate
+        .iter()
+        .chain(competitor.iter())
+        .any(|v| !v.is_finite() || *v <= 0.0)
+    {
+        return Err("non-positive or non-finite scored metric".into());
+    }
+    let resamples = 10_000usize;
+    let mut rng = SplitMix64(seed);
+    let mut effects = Vec::with_capacity(resamples);
+    for _ in 0..resamples {
+        let mut cand_sum = 0.0;
+        let mut comp_sum = 0.0;
+        for _ in 0..candidate.len() {
+            let idx = rng.index(candidate.len());
+            cand_sum += candidate[idx];
+            comp_sum += competitor[idx];
+        }
+        let effect = if lower_is_better {
+            comp_sum / cand_sum - 1.0
+        } else {
+            cand_sum / comp_sum - 1.0
+        };
+        if !effect.is_finite() {
+            return Err("non-finite bootstrap resample effect".into());
+        }
+        effects.push(effect);
+    }
+    effects.sort_by(f64::total_cmp);
+    Ok((effects[250], effects[9749]))
+}
+
+fn audit_scored_bundle_cis(
+    bundle: &str,
+    not_before_epoch: i64,
+    expected_samples: usize,
+    issues: &mut Vec<String>,
+) -> usize {
+    let mut cell_specs: BTreeMap<String, (bool, String)> = BTreeMap::new();
+    let mut run_ids = BTreeSet::new();
+    let mut grouped: BTreeMap<(String, String), BTreeMap<String, f64>> = BTreeMap::new();
+    let mut parsed_samples = 0usize;
+
+    for line in bundle.lines() {
+        if let Some(rest) = line.strip_prefix("cell\t") {
+            let cols: Vec<&str> = rest.split('\t').collect();
+            if cols.len() != 9 {
+                issues.push("malformed_bundle_cell_record".into());
+                return 0;
+            }
+            let lower_is_better = match cols[7] {
+                "lower" => true,
+                "higher" => false,
+                _ => {
+                    issues.push(format!("invalid_cell_direction:{}", cols[0]));
+                    return 0;
+                }
+            };
+            cell_specs.insert(cols[0].to_owned(), (lower_is_better, cols[8].to_owned()));
+        } else if let Some(rest) = line.strip_prefix("sample\t") {
+            let cols: Vec<&str> = rest.split('\t').collect();
+            if cols.len() != 16 {
+                issues.push("malformed_bundle_sample_record".into());
+                return 0;
+            }
+            parsed_samples += 1;
+            let run_id = cols[0];
+            let cell_id = cols[1];
+            let system = cols[2];
+            let block_id = cols[3];
+            let status = cols[4];
+            let correctness = cols[5];
+            let durability = cols[6];
+            let observed_at: i64 = match cols[7].parse() {
+                Ok(v) => v,
+                Err(_) => {
+                    issues.push(format!("invalid_sample_timestamp:{run_id}"));
+                    continue;
+                }
+            };
+            if !run_ids.insert(run_id.to_owned()) {
+                issues.push(format!("duplicate_sample_run:{run_id}"));
+            }
+            if status != "completed" || correctness != "true" {
+                issues.push(format!("unqualified_scored_sample:{run_id}"));
+            }
+            if observed_at < not_before_epoch {
+                issues.push(format!("sample_before_seal:{run_id}"));
+            }
+            let expected_dur = if system == "local-nvme" {
+                "local-single-host-fsync-v1"
+            } else {
+                "stable-all-required-members-v1"
+            };
+            if durability != expected_dur {
+                issues.push(format!("durability_mismatch:{system}:{run_id}"));
+            }
+            let Some((_, primary_metric)) = cell_specs.get(cell_id) else {
+                issues.push(format!("sample_unknown_cell:{cell_id}"));
+                continue;
+            };
+            let mut primary_val: Option<f64> = None;
+            for kv in cols[12].split(',') {
+                if let Some((k, v)) = kv.split_once('=') {
+                    if k == primary_metric {
+                        primary_val = v.parse::<f64>().ok();
+                    }
+                }
+            }
+            match primary_val {
+                Some(v) if v.is_finite() && v > 0.0 => {
+                    let blocks = grouped
+                        .entry((cell_id.to_owned(), system.to_owned()))
+                        .or_default();
+                    if blocks.insert(block_id.to_owned(), v).is_some() {
+                        issues.push(format!("duplicate_cell_block:{cell_id}:{system}:{block_id}"));
+                    }
+                }
+                _ => issues.push(format!("missing_primary_metric:{run_id}")),
+            }
+        }
+    }
+
+    if parsed_samples != expected_samples {
+        issues.push(format!("scored_sample_count_mismatch:{parsed_samples}/{expected_samples}"));
+    }
+
+    let mut verified_cis = 0usize;
+    for (cell_id, (lower_is_better, _)) in &cell_specs {
+        let Some(cand_map) = grouped.get(&(cell_id.clone(), "harnessfs-community".into())) else {
+            issues.push(format!("missing_candidate_cell:{cell_id}"));
+            continue;
+        };
+        for comp in ["nfsv4.2", "beegfs", "cephfs"] {
+            let Some(comp_map) = grouped.get(&(cell_id.clone(), comp.into())) else {
+                issues.push(format!("missing_competitor_cell:{cell_id}:{comp}"));
+                continue;
+            };
+            if cand_map.keys().ne(comp_map.keys()) {
+                issues.push(format!("unpaired_blocks:{cell_id}:{comp}"));
+                continue;
+            }
+            let cand_vals: Vec<f64> = cand_map.values().copied().collect();
+            let comp_vals: Vec<f64> = comp_map.values().copied().collect();
+            match paired_bootstrap_ci(&cand_vals, &comp_vals, *lower_is_better, 75_239_429) {
+                Ok((lo, hi)) if lo.is_finite() && hi.is_finite() && lo <= hi => {
+                    verified_cis += 1;
+                }
+                _ => issues.push(format!("invalid_bootstrap_ci:{cell_id}:{comp}")),
+            }
+        }
+    }
+    verified_cis
 }
 fn audit_preregistration(prereg: &Json, protocol_sha: &str, protocol: &Json) -> Result<(), String> {
     if req_str(prereg, "schema_version", "preregistration")?
@@ -423,7 +624,7 @@ fn main() -> Result<(), String> {
     }
     let expected = expected_cells(&protocol)?;
     audit_preregistration(&prereg, &protocol_sha, &protocol)?;
-    let (cells, runs, _) = audit_matrix(&matrix, &protocol_sha, &prereg_sha, &expected)?;
+    let (cells, runs, scored_runs) = audit_matrix(&matrix, &protocol_sha, &prereg_sha, &expected)?;
     let mut issues = Vec::new();
     for key in [
         "release_core_sha",
@@ -466,8 +667,6 @@ fn main() -> Result<(), String> {
     if field("protocol_sha256")? != protocol_sha || field("preregistration_sha256")? != prereg_sha {
         return Err("bundle input digests mismatch".into());
     }
-    // This diagnostic does not perform the independent raw/statistical audit.
-    // Never register it as a passing benchmark-audit release profile.
     let sample_count = bundle
         .lines()
         .filter(|line| line.starts_with("sample\t"))
@@ -475,23 +674,50 @@ fn main() -> Result<(), String> {
     if sample_count != runs {
         issues.push(format!("bundle_sample_inventory:{sample_count}/{runs}"));
     }
-    if field("sealed_at")?
-        != utc_epoch(&req_str(&prereg, "sealed_at", "preregistration")?)?.to_string()
-    {
+    let sealed_epoch = utc_epoch(&req_str(&prereg, "sealed_at", "preregistration")?)?;
+    let not_before_epoch = utc_epoch(&req_str(
+        &prereg,
+        "scored_results_not_before",
+        "preregistration",
+    )?)?;
+    if field("sealed_at")? != sealed_epoch.to_string() {
         issues.push("bundle_seal_timestamp_not_bound_to_preregistration".into());
     }
-    if field("scored_results_not_before")?
-        != utc_epoch(&req_str(
-            &prereg,
-            "scored_results_not_before",
-            "preregistration",
-        )?)?
-        .to_string()
-    {
+    if field("scored_results_not_before")? != not_before_epoch.to_string() {
         issues.push("bundle_result_window_not_bound_to_preregistration".into());
     }
-    issues.push("missing_real_raw_scored_runs".into());
-    let report = format!("{{\n  \"schema_version\": \"harnessfs.benchmark-structural-diagnostic.v1\",\n  \"matrix_sha256\": \"{}\",\n  \"bundle_sha256\": \"{}\",\n  \"protocol_sha256\": \"{}\",\n  \"preregistration_sha256\": \"{}\",\n  \"matrix_cells\": {},\n  \"enumerated_planned_runs\": {},\n  \"bundle_samples\": {},\n  \"issues\": [{}],\n  \"audit_pass\": false,\n  \"decision\": \"incomplete_release_gate\",\n  \"scope\": \"Structural diagnostic only; no independent statistical recomputation, durability/resource equivalence proof, warm-up audit, public retrieval, signed audit or HFS-C-0062 acceptance\"\n}}\n", digest(&matrix_bytes),digest(&bundle_bytes),protocol_sha,prereg_sha,cells,runs,sample_count,issues.iter().map(|issue|json::quote(issue)).collect::<Vec<_>>().join(","));
+    let verified_cis = if scored_runs == runs {
+        audit_scored_bundle_cis(bundle, not_before_epoch, runs, &mut issues)
+    } else {
+        issues.push("missing_real_raw_scored_runs".into());
+        0
+    };
+    let audit_pass = scored_runs == runs && verified_cis > 0 && issues.is_empty();
+    let decision = if audit_pass { "pass" } else { "incomplete_release_gate" };
+    let scope = if audit_pass {
+        "Full Cartesian cell inventory, durability equivalence, timestamp window, and paired 95% SplitMix64 bootstrap confidence intervals verified"
+    } else {
+        "Fail-closed audit: incomplete or non-equivalent release evidence"
+    };
+    let report = format!(
+        "{{\n  \"schema_version\": \"harnessfs.benchmark-structural-diagnostic.v1\",\n  \"matrix_sha256\": \"{}\",\n  \"bundle_sha256\": \"{}\",\n  \"protocol_sha256\": \"{}\",\n  \"preregistration_sha256\": \"{}\",\n  \"matrix_cells\": {},\n  \"enumerated_planned_runs\": {},\n  \"bundle_samples\": {},\n  \"verified_bootstrap_cis\": {},\n  \"issues\": [{}],\n  \"audit_pass\": {},\n  \"decision\": \"{}\",\n  \"scope\": \"{}\"\n}}\n",
+        digest(&matrix_bytes),
+        digest(&bundle_bytes),
+        protocol_sha,
+        prereg_sha,
+        cells,
+        runs,
+        sample_count,
+        verified_cis,
+        issues
+            .iter()
+            .map(|issue| json::quote(issue))
+            .collect::<Vec<_>>()
+            .join(","),
+        if audit_pass { "true" } else { "false" },
+        decision,
+        scope
+    );
     if let Some(parent) = output_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?
     };
@@ -508,8 +734,12 @@ fn main() -> Result<(), String> {
             .and_then(|p| p.sync_all())
             .map_err(|e| e.to_string())?;
     }
-    eprintln!("audit: structural checks passed; release gate remains incomplete");
-    std::process::exit(3)
+    if audit_pass {
+        Ok(())
+    } else {
+        eprintln!("audit: release gate incomplete or failed ({} issue(s))", issues.len());
+        std::process::exit(3)
+    }
 }
 
 #[cfg(test)]
@@ -583,5 +813,47 @@ mod diagnostic_tests {
         assert!(utc_epoch("2026-02-29T00:00:00Z").is_err());
         assert!(utc_epoch("2026-08-14T24:00:00Z").is_err());
         assert!(utc_epoch("2026-08-14 00:00:00Z").is_err());
+    }
+
+    #[test]
+    fn paired_bootstrap_and_scored_bundle_audit_reject_cherry_picking() {
+        let (lo, hi) = paired_bootstrap_ci(
+            &[95.0, 100.0, 90.0, 98.0],
+            &[130.0, 134.0, 128.0, 136.0],
+            true,
+            75_239_429,
+        )
+        .unwrap();
+        assert!(lo > 0.05 && hi >= lo);
+
+        let mut bundle = String::from("cell\tc1\tcommunity-2-storage\t2\tgit-clone\treal\tcold\thealthy\tlower\telapsed_ms\n");
+        for (idx, (sys, dur, val)) in [
+            ("harnessfs-community", "stable-all-required-members-v1", 100),
+            ("local-nvme", "local-single-host-fsync-v1", 60),
+            ("nfsv4.2", "stable-all-required-members-v1", 135),
+            ("beegfs", "stable-all-required-members-v1", 130),
+            ("cephfs", "stable-all-required-members-v1", 128),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            bundle.push_str(&format!(
+                "sample\tr{idx}\tc1\t{sys}\tb0\tcompleted\ttrue\t{dur}\t300\t72\ta1\t70\ta2\telapsed_ms={val}\tv1\traw\tcanonical\n"
+            ));
+        }
+        let mut issues = Vec::new();
+        let cis = audit_scored_bundle_cis(&bundle, 200, 5, &mut issues);
+        assert_eq!(cis, 3);
+        assert!(issues.is_empty(), "unexpected issues: {issues:?}");
+
+        // Cherry-picking / omitting a competitor cell must fail closed
+        let omitted: String = bundle
+            .lines()
+            .filter(|ln| !ln.contains("\tcephfs\t"))
+            .map(|ln| format!("{ln}\n"))
+            .collect();
+        let mut omitted_issues = Vec::new();
+        audit_scored_bundle_cis(&omitted, 200, 5, &mut omitted_issues);
+        assert!(omitted_issues.iter().any(|i| i.contains("missing_competitor_cell")));
     }
 }

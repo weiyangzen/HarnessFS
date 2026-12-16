@@ -361,3 +361,55 @@ fn temp_path(label: &str) -> PathBuf {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     std::env::temp_dir().join(format!("hfs-{label}-{}-{nonce}.ledger", std::process::id()))
 }
+
+#[test]
+fn batched_scheduler_ledger_handles_10000_plus_runs_under_500ms_with_at_most_2_create_fsyncs() {
+    use std::time::Instant;
+    let plan = ExperimentPlan::community().unwrap();
+    assert_eq!(plan.schedule().len(), 26_040);
+
+    let path = temp_path("batch-10k");
+    let t_create = Instant::now();
+    let mut scheduler = DurableScheduler::create(&path, plan.clone()).unwrap();
+    let create_ms = t_create.elapsed().as_millis();
+    assert!(
+        scheduler.fsync_count() <= 2,
+        "expected <= 2 fsyncs during DurableScheduler::create, got {}",
+        scheduler.fsync_count()
+    );
+    assert!(
+        create_ms < 500,
+        "DurableScheduler::create took {create_ms} ms (must be < 500 ms)"
+    );
+    assert_eq!(scheduler.ledger().path(), path.as_path());
+
+    // Batch-record 10,000 setup-failed runs in a single durable batch + verify O(R) cursor advancement
+    let batch_events: Vec<LedgerEvent> = plan
+        .schedule()
+        .iter()
+        .take(10_000)
+        .map(|run_id| LedgerEvent::SetupFailed {
+            run_id: run_id.to_hex(),
+            stage: "precheck".into(),
+            detail: "diagnostic".into(),
+            raw_sample: b"r".to_vec(),
+            parser_input: b"p".to_vec(),
+        })
+        .collect();
+
+    let t_batch = Instant::now();
+    scheduler.record_batch(batch_events).unwrap();
+    let next_work = scheduler.next().unwrap();
+    let batch_ms = t_batch.elapsed().as_millis();
+    assert!(
+        scheduler.fsync_count() <= 3,
+        "expected <= 3 total fsyncs after create + 10k batch, got {}",
+        scheduler.fsync_count()
+    );
+    assert!(
+        batch_ms < 500,
+        "10,000-run batch record + cursor advance took {batch_ms} ms (must be < 500 ms)"
+    );
+    assert!(matches!(next_work, NextWork::Warmup(_)));
+    fs::remove_file(path).unwrap();
+}

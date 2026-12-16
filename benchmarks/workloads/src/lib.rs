@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -106,6 +106,7 @@ pub enum WorkloadError {
     InvalidDigest,
     EmptyOutput,
     ContentMismatch { expected: ContentDigest, observed: ContentDigest },
+    UnresolvedToken { workload_id: String, token: String },
 }
 
 impl fmt::Display for WorkloadError {
@@ -116,7 +117,63 @@ impl fmt::Display for WorkloadError {
 
 impl std::error::Error for WorkloadError {}
 
+fn substitute_tokens(
+    workload_id: &str,
+    raw: &str,
+    bindings: &BTreeMap<&str, &str>,
+) -> Result<String, WorkloadError> {
+    let mut resolved = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(open) = rest.find('{') {
+        resolved.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            return Err(WorkloadError::UnresolvedToken {
+                workload_id: workload_id.into(),
+                token: rest[open..].into(),
+            });
+        };
+        let key = &after_open[..close];
+        let Some(val) = bindings.get(key).copied().filter(|v| !v.is_empty()) else {
+            return Err(WorkloadError::UnresolvedToken {
+                workload_id: workload_id.into(),
+                token: format!("{{{key}}}"),
+            });
+        };
+        if val.contains('{') || val.contains('}') {
+            return Err(WorkloadError::UnresolvedToken {
+                workload_id: workload_id.into(),
+                token: val.into(),
+            });
+        }
+        resolved.push_str(val);
+        rest = &after_open[close + 1..];
+    }
+    if rest.contains('}') {
+        return Err(WorkloadError::UnresolvedToken {
+            workload_id: workload_id.into(),
+            token: rest.into(),
+        });
+    }
+    resolved.push_str(rest);
+    Ok(resolved)
+}
+
 impl Workload {
+    /// Resolve all `{key}` runtime argument tokens into an executable argv
+    /// (`argv[0] = program`), failing closed if any token remains unresolved.
+    pub fn resolve_argv(
+        &self,
+        bindings: &BTreeMap<&str, &str>,
+    ) -> Result<Vec<String>, WorkloadError> {
+        let mut argv = Vec::with_capacity(self.command.arguments.len() + 1);
+        argv.push(substitute_tokens(self.id, self.command.program, bindings)?);
+        for arg in self.command.arguments {
+            argv.push(substitute_tokens(self.id, arg, bindings)?);
+        }
+        Ok(argv)
+    }
+
     /// Verify the canonical content/tree/trace bytes emitted by the adapter.
     /// Timing is deliberately absent from this API so callers cannot treat an
     /// unverified result as a scored sample.
@@ -155,25 +212,40 @@ pub fn inventory() -> Vec<Workload> {
         workload("archive-extract", Real, "completion_time_ms", Lower, EmptyDestination,
                  TreeDigest, "/usr/bin/tar", &["--extract", "--file", "{dataset}", "--directory", "{work}"]),
         workload("tree-walk", Real, "completion_time_ms", Lower, RestoredDataset,
-                 TreeDigest, "/usr/bin/find", &["{work}", "-xdev", "-printf", "%P\\0"]),
+                 TreeDigest, "/usr/bin/find", &["{work}", "-xdev", "-print0"]),
         workload("artifact-publication", Real, "completion_time_ms", Lower, EmptyDestination,
-                 ArtifactDigestAfterStablePublish, "{adapter}", &["publish", "--source", "{dataset}", "--destination", "{work}", "--fsync"]),
+                 ArtifactDigestAfterStablePublish, "hfs_benchmark_adapter_runner",
+                 &["publish", "--source", "{dataset}", "--destination", "{work}", "--fsync"]),
         workload("sequential-read", Macro, "throughput_bytes_per_second", Higher, RestoredDataset,
-                 ByteDigest, "{io-tool}", &["sequential-read", "--input", "{dataset}", "--direct=1", "--verify=sha256"]),
+                 ByteDigest, "/usr/bin/fio",
+                 &["--name=sequential-read", "--rw=read", "--filename={dataset}", "--bs=1048576",
+                   "--size={bytes}", "--direct={direct}", "--ioengine=psync", "--output-format=json"]),
         workload("sequential-write", Macro, "throughput_bytes_per_second", Higher, EmptyWorkingTree,
-                 WriteReadbackDigest, "{io-tool}", &["sequential-write", "--output", "{work}", "--direct=1", "--fsync=1", "--verify=sha256"]),
+                 WriteReadbackDigest, "/usr/bin/fio",
+                 &["--name=sequential-write", "--rw=write", "--filename={work}", "--bs=1048576",
+                   "--size={bytes}", "--direct={direct}", "--fsync_on_close=1", "--verify=sha256",
+                   "--do_verify=1", "--ioengine=psync", "--output-format=json"]),
         workload("random-4k-read", Macro, "throughput_operations_per_second", Higher, RestoredDataset,
-                 ByteDigest, "{io-tool}", &["random-read", "--input", "{dataset}", "--block-size=4096", "--direct=1", "--verify=sha256"]),
+                 ByteDigest, "/usr/bin/fio",
+                 &["--name=random-4k-read", "--rw=randread", "--filename={dataset}", "--bs=4096",
+                   "--size={bytes}", "--direct={direct}", "--ioengine=psync", "--output-format=json"]),
         workload("random-4k-write", Macro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
-                 WriteReadbackDigest, "{io-tool}", &["random-write", "--output", "{work}", "--block-size=4096", "--direct=1", "--fsync=1", "--verify=sha256"]),
+                 WriteReadbackDigest, "/usr/bin/fio",
+                 &["--name=random-4k-write", "--rw=randwrite", "--filename={work}", "--bs=4096",
+                   "--size={bytes}", "--direct={direct}", "--end_fsync=1", "--verify=sha256",
+                   "--do_verify=1", "--ioengine=psync", "--output-format=json"]),
         workload("metadata-lookup", Micro, "latency_ns", Lower, RestoredDataset,
-                 OperationTraceDigest, "{metadata-tool}", &["lookup", "--root", "{work}", "--emit-trace"]),
+                 OperationTraceDigest, "hfs_benchmark_adapter_runner",
+                 &["metadata", "lookup", "--root", "{work}", "--emit-trace"]),
         workload("metadata-getattr", Micro, "latency_ns", Lower, RestoredDataset,
-                 OperationTraceDigest, "{metadata-tool}", &["getattr", "--root", "{work}", "--emit-trace"]),
+                 OperationTraceDigest, "hfs_benchmark_adapter_runner",
+                 &["metadata", "getattr", "--root", "{work}", "--emit-trace"]),
         workload("metadata-create-unlink", Micro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
-                 OperationTraceDigest, "{metadata-tool}", &["create-unlink", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
+                 OperationTraceDigest, "hfs_benchmark_adapter_runner",
+                 &["metadata", "create-unlink", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
         workload("metadata-rename", Micro, "throughput_operations_per_second", Higher, EmptyWorkingTree,
-                 OperationTraceDigest, "{metadata-tool}", &["rename", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
+                 OperationTraceDigest, "hfs_benchmark_adapter_runner",
+                 &["metadata", "rename", "--root", "{work}", "--fsync-parent", "--emit-trace"]),
     ]
 }
 
@@ -207,6 +279,14 @@ pub fn validate_inventory(workloads: &[Workload]) -> Result<(), WorkloadError> {
         || workload.command.arguments.iter().any(|argument| argument.is_empty()))
     {
         return Err(WorkloadError::InvalidInventory("workloads require complete process argv and metrics".into()));
+    }
+    for workload in workloads {
+        if workload.command.program.contains('{') || workload.command.program.contains('}') {
+            return Err(WorkloadError::UnresolvedToken {
+                workload_id: workload.id.into(),
+                token: workload.command.program.into(),
+            });
+        }
     }
     let counts = [WorkloadKind::Real, WorkloadKind::Macro, WorkloadKind::Micro]
         .map(|kind| workloads.iter().filter(|workload| workload.kind == kind).count());

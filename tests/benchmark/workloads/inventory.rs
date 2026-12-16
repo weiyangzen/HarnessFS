@@ -1,7 +1,7 @@
 use harnessfs_benchmark_workloads::{
-    inventory, sha256, validate_inventory, WorkloadKind,
+    inventory, sha256, validate_inventory, WorkloadError, WorkloadKind,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
 fn inventory_is_exact_complete_and_process_argv_only() {
@@ -17,10 +17,36 @@ fn inventory_is_exact_complete_and_process_argv_only() {
     assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Real).count(), 8);
     assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Macro).count(), 4);
     assert_eq!(workloads.iter().filter(|workload| workload.kind == WorkloadKind::Micro).count(), 4);
-    for workload in workloads {
+    for workload in &workloads {
         assert!(!matches!(workload.command.program, "/bin/sh" | "/usr/bin/sh" | "sh"));
+        assert!(!workload.command.program.contains('{') && !workload.command.program.contains('}'));
         assert!(!workload.command.arguments.is_empty());
+        for arg in workload.command.arguments {
+            assert!(!arg.contains("{adapter}") && !arg.contains("{io-tool}") && !arg.contains("{metadata-tool}"));
+        }
     }
+
+    for direct in ["1", "0"] {
+        let bindings = BTreeMap::from([
+            ("dataset", "/mnt/bench/dataset"),
+            ("work", "/mnt/bench/work"),
+            ("build", "/mnt/bench/build"),
+            ("revision", "0123456789abcdef0123456789abcdef01234567"),
+            ("bytes", "1048576"),
+            ("direct", direct),
+        ]);
+        for workload in &workloads {
+            let argv = workload.resolve_argv(&bindings).unwrap();
+            assert!(argv.len() >= 2);
+            assert!(argv.iter().all(|a| !a.is_empty() && !a.contains('{') && !a.contains('}')));
+        }
+    }
+
+    let empty_bindings = BTreeMap::new();
+    assert!(matches!(
+        workloads[0].resolve_argv(&empty_bindings),
+        Err(WorkloadError::UnresolvedToken { .. })
+    ));
 }
 
 #[test]

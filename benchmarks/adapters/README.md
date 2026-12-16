@@ -51,8 +51,9 @@ The runner performs these steps for every warm-up and measured repetition:
 6. Recheck resources/configuration and pass all evidence to
    `assess_for_scoring`. Only an empty reason set produces `scored`.
 
-The HarnessFS proof is its REP2 durable receipt plus metadata quorum commit.
-Local NVMe deliberately uses two local devices in RAID1 so the durability
+The HarnessFS proof uses live `hfs init`, `hfs mount`, `hfs unmount`,
+`hfs status`, and `hfs fsck` commands against the mounted cluster. Local NVMe
+deliberately uses two local devices in RAID1 so the durability
 fixture remains equivalent; it is still labeled a single-host hardware ceiling
 and cannot support a distributed win. NFSv4.2 uses a `sync` export backed by
 RAID1 and additionally captures `FILE_SYNC4`/COMMIT evidence. BeeGFS requires

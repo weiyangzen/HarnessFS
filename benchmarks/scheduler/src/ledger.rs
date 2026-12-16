@@ -2,6 +2,7 @@ use crate::{ActiveCondition, ConditionProof, ExperimentPlan, REQUIRED_METRICS};
 use harnessfs_benchmark_cache::PreparedCache;
 use harnessfs_benchmark_runner_core::{Cell, Digest, RunSpec};
 use harnessfs_benchmark_workloads::{sha256, ContentDigest, VerifiedOutput};
+use std::cell::Cell as StdCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -196,29 +197,59 @@ impl From<std::io::Error> for LedgerError { fn from(error: std::io::Error) -> Se
 
 pub struct RawSampleLedger {
     path: PathBuf,
+    file: File,
     plan_digest: ContentDigest,
     events: Vec<LedgerEvent>,
     warmups: BTreeSet<String>,
     warmup_failures: BTreeSet<String>,
     runs: BTreeMap<String, RunEvidenceState>,
+    active_run: Option<(String, u64)>,
+    last_reset_generation: u64,
     next_sequence: u64,
     head: ContentDigest,
+    fsync_count: u64,
+}
+
+#[derive(Default)]
+struct StagedLedgerOverlay {
+    warmups: BTreeSet<String>,
+    warmup_failures: BTreeSet<String>,
+    runs: BTreeMap<String, RunEvidenceState>,
+    active_run: Option<Option<(String, u64)>>,
+    last_reset_generation: Option<u64>,
 }
 
 impl RawSampleLedger {
     pub fn create(path: impl AsRef<Path>, plan_digest: ContentDigest) -> Result<Self, LedgerError> {
         let path = path.as_ref().to_path_buf();
         if path.exists() { return Err(LedgerError::Exists); }
-        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
         let payload = format!("hfs-raw-sample-ledger-v{VERSION}|{plan_digest}");
         let header = format!("{payload}|{}\n", sha256(payload.as_bytes()));
-        let mut file = OpenOptions::new().create_new(true).write(true).open(&path)?;
+        let mut file = OpenOptions::new().create_new(true).write(true).append(true).open(&path)?;
         file.write_all(header.as_bytes())?;
         file.sync_all()?;
-        if let Some(parent) = path.parent() { File::open(parent)?.sync_all()?; }
-        Ok(Self { path, plan_digest, events: Vec::new(), warmups: BTreeSet::new(), warmup_failures: BTreeSet::new(),
-                  runs: BTreeMap::new(), next_sequence: 0,
-                  head: ContentDigest::from_hex(GENESIS).expect("genesis digest") })
+        let mut fsync_count = 1u64;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            File::open(parent)?.sync_all()?;
+            fsync_count += 1;
+        }
+        Ok(Self {
+            path,
+            file,
+            plan_digest,
+            events: Vec::new(),
+            warmups: BTreeSet::new(),
+            warmup_failures: BTreeSet::new(),
+            runs: BTreeMap::new(),
+            active_run: None,
+            last_reset_generation: 0,
+            next_sequence: 0,
+            head: ContentDigest::from_hex(GENESIS).expect("genesis digest"),
+            fsync_count,
+        })
     }
 
     pub fn resume(path: impl AsRef<Path>, plan_digest: ContentDigest) -> Result<Self, LedgerError> {
@@ -231,9 +262,21 @@ impl RawSampleLedger {
         if sha256(header_payload.as_bytes()).to_hex() != header_digest { return Err(LedgerError::Digest); }
         let expected_header = format!("hfs-raw-sample-ledger-v{VERSION}|{plan_digest}");
         if header_payload != expected_header { return Err(LedgerError::PlanMismatch); }
-        let mut ledger = Self { path, plan_digest, events: Vec::new(), warmups: BTreeSet::new(), warmup_failures: BTreeSet::new(),
-            runs: BTreeMap::new(), next_sequence: 0,
-            head: ContentDigest::from_hex(GENESIS).expect("genesis digest") };
+        let file = OpenOptions::new().append(true).open(&path)?;
+        let mut ledger = Self {
+            path,
+            file,
+            plan_digest,
+            events: Vec::new(),
+            warmups: BTreeSet::new(),
+            warmup_failures: BTreeSet::new(),
+            runs: BTreeMap::new(),
+            active_run: None,
+            last_reset_generation: 0,
+            next_sequence: 0,
+            head: ContentDigest::from_hex(GENESIS).expect("genesis digest"),
+            fsync_count: 0,
+        };
         for line in lines {
             let line = line?;
             if line.is_empty() { return Err(LedgerError::Malformed); }
@@ -248,7 +291,8 @@ impl RawSampleLedger {
                 .map_err(|_| LedgerError::Malformed)?;
             if sequence != ledger.next_sequence || previous != ledger.head { return Err(LedgerError::Chain); }
             let event = LedgerEvent::decode(fields.next().unwrap_or(""))?;
-            ledger.validate_event(&event)?;
+            let mut overlay = StagedLedgerOverlay::default();
+            ledger.validate_and_stage_event(&event, &mut overlay)?;
             ledger.apply_event(event);
             ledger.next_sequence += 1;
             ledger.head = ContentDigest::from_hex(digest).map_err(|_| LedgerError::Malformed)?;
@@ -256,8 +300,10 @@ impl RawSampleLedger {
         Ok(ledger)
     }
 
+    pub fn path(&self) -> &Path { &self.path }
     pub fn events(&self) -> &[LedgerEvent] { &self.events }
     pub fn plan_digest(&self) -> ContentDigest { self.plan_digest }
+    pub fn fsync_count(&self) -> u64 { self.fsync_count }
     pub fn contains_warmup(&self, cell_id: Digest) -> bool { self.warmups.contains(&cell_id.to_hex()) }
     pub fn run_disposition(&self, run_id: Digest) -> Option<SampleDisposition> {
         match self.runs.get(&run_id.to_hex()) {
@@ -266,116 +312,197 @@ impl RawSampleLedger {
         }
     }
     pub fn active_run(&self) -> Option<(&str, u64)> {
-        self.runs.iter().find_map(|(run, state)| match state {
-            RunEvidenceState::Started { deadline_ms, .. } => Some((run.as_str(), *deadline_ms)),
-            _ => None,
-        })
+        self.active_run.as_ref().map(|(run, deadline)| (run.as_str(), *deadline))
     }
 
-    fn append(&mut self, event: LedgerEvent) -> Result<(), LedgerError> {
-        self.validate_event(&event)?;
-        let payload = format!("{VERSION}|{}|{}|{}", self.next_sequence, self.head, event.encode());
-        let digest = sha256(payload.as_bytes());
-        let mut file = OpenOptions::new().append(true).open(&self.path)?;
-        file.write_all(format!("{payload}|{digest}\n").as_bytes())?;
-        file.sync_all()?;
-        self.apply_event(event);
-        self.next_sequence += 1;
-        self.head = digest;
+    pub fn append_batch(&mut self, events: impl IntoIterator<Item = LedgerEvent>) -> Result<(), LedgerError> {
+        let batch: Vec<LedgerEvent> = events.into_iter().collect();
+        if batch.is_empty() {
+            return Ok(());
+        }
+        let mut overlay = StagedLedgerOverlay::default();
+        let mut seq = self.next_sequence;
+        let mut head = self.head;
+        let mut encoded = String::with_capacity(batch.len() * 256);
+        for event in &batch {
+            self.validate_and_stage_event(event, &mut overlay)?;
+            let payload = format!("{VERSION}|{seq}|{head}|{}", event.encode());
+            let digest = sha256(payload.as_bytes());
+            use fmt::Write as _;
+            writeln!(&mut encoded, "{payload}|{digest}").expect("string write");
+            seq += 1;
+            head = digest;
+        }
+        self.file.write_all(encoded.as_bytes())?;
+        self.file.sync_all()?;
+        self.fsync_count += 1;
+        for event in batch {
+            self.apply_event(event);
+        }
+        self.next_sequence = seq;
+        self.head = head;
         Ok(())
     }
 
-    fn validate_event(&self, event: &LedgerEvent) -> Result<(), LedgerError> {
+    fn append(&mut self, event: LedgerEvent) -> Result<(), LedgerError> {
+        self.append_batch(std::iter::once(event))
+    }
+
+    fn effective_last_gen(&self, overlay: &StagedLedgerOverlay) -> u64 {
+        overlay.last_reset_generation.unwrap_or(self.last_reset_generation)
+    }
+
+    fn effective_active<'a>(&'a self, overlay: &'a StagedLedgerOverlay) -> Option<(&'a str, u64)> {
+        match &overlay.active_run {
+            Some(Some((r, d))) => Some((r.as_str(), *d)),
+            Some(None) => None,
+            None => self.active_run(),
+        }
+    }
+
+    fn effective_run_state<'a>(
+        &'a self,
+        overlay: &'a StagedLedgerOverlay,
+        run_id: &str,
+    ) -> Option<&'a RunEvidenceState> {
+        overlay.runs.get(run_id).or_else(|| self.runs.get(run_id))
+    }
+
+    fn has_warmup(&self, overlay: &StagedLedgerOverlay, cell_id: &str) -> bool {
+        overlay.warmups.contains(cell_id) || self.warmups.contains(cell_id)
+    }
+
+    fn has_warmup_failure(&self, overlay: &StagedLedgerOverlay, cell_id: &str) -> bool {
+        overlay.warmup_failures.contains(cell_id) || self.warmup_failures.contains(cell_id)
+    }
+
+    fn validate_and_stage_event(
+        &self,
+        event: &LedgerEvent,
+        overlay: &mut StagedLedgerOverlay,
+    ) -> Result<(), LedgerError> {
         match event {
             LedgerEvent::Warmup { cell_id, expected_content, observed_content,
                                   reset_generation, raw_sample, parser_input, workload_id } => {
                 valid_id(cell_id)?;
-                if self.warmups.contains(cell_id) || self.warmup_failures.contains(cell_id)
+                if self.has_warmup(overlay, cell_id) || self.has_warmup_failure(overlay, cell_id)
                     || workload_id.is_empty() || raw_sample.is_empty()
                     || parser_input.is_empty() || expected_content != observed_content
-                    || *reset_generation <= self.last_reset_generation() {
+                    || *reset_generation <= self.effective_last_gen(overlay) {
                     return Err(LedgerError::UnverifiedOutput);
                 }
+                overlay.warmups.insert(cell_id.clone());
+                overlay.last_reset_generation = Some(*reset_generation);
             }
             LedgerEvent::WarmupFailed { cell_id, stage, detail, raw_sample, parser_input } => {
                 valid_id(cell_id)?;
-                if self.warmups.contains(cell_id) || self.warmup_failures.contains(cell_id)
+                if self.has_warmup(overlay, cell_id) || self.has_warmup_failure(overlay, cell_id)
                     || stage.is_empty() || detail.is_empty()
                     || raw_sample.is_empty() || parser_input.is_empty() {
                     return Err(LedgerError::InvalidTransition(cell_id.clone()));
                 }
+                overlay.warmup_failures.insert(cell_id.clone());
             }
             LedgerEvent::Started { run_id, deadline_ms, reset_generation } => {
                 valid_id(run_id)?;
-                if *deadline_ms == 0 || *reset_generation <= self.last_reset_generation() || self.runs.contains_key(run_id)
-                    || self.active_run().is_some() {
+                if *deadline_ms == 0 || *reset_generation <= self.effective_last_gen(overlay)
+                    || self.effective_run_state(overlay, run_id).is_some()
+                    || self.effective_active(overlay).is_some() {
                     return Err(LedgerError::InvalidTransition(run_id.clone()));
                 }
+                overlay.runs.insert(run_id.clone(), RunEvidenceState::Started {
+                    deadline_ms: *deadline_ms,
+                    reset_generation: *reset_generation,
+                });
+                overlay.active_run = Some(Some((run_id.clone(), *deadline_ms)));
+                overlay.last_reset_generation = Some(*reset_generation);
             }
             LedgerEvent::Admitted(sample) => {
-                self.require_started(&sample.run_id)?;
+                self.require_started_with_overlay(overlay, &sample.run_id)?;
                 if sample.timing_ns == 0 || sample.raw_sample.is_empty() || sample.parser_input.is_empty()
                     || sample.expected_content != sample.observed_content {
                     return Err(LedgerError::UnverifiedOutput);
                 }
-                let required: BTreeSet<_> = REQUIRED_METRICS.iter().map(|value| value.to_string()).collect();
-                let observed: BTreeSet<_> = sample.metrics.keys().cloned().collect();
-                if observed != required { return Err(LedgerError::MissingMetrics(required.difference(&observed).cloned().collect())); }
+                if sample.metrics.len() != REQUIRED_METRICS.len()
+                    || REQUIRED_METRICS.iter().any(|m| !sample.metrics.contains_key(*m))
+                {
+                    let required: BTreeSet<_> = REQUIRED_METRICS.iter().map(|v| v.to_string()).collect();
+                    let observed: BTreeSet<_> = sample.metrics.keys().cloned().collect();
+                    return Err(LedgerError::MissingMetrics(required.difference(&observed).cloned().collect()));
+                }
+                overlay.runs.insert(sample.run_id.clone(), RunEvidenceState::Terminal(SampleDisposition::Admitted));
+                overlay.active_run = Some(None);
             }
             LedgerEvent::SetupFailed { run_id, stage, detail, raw_sample, parser_input } => {
                 valid_id(run_id)?;
-                if self.runs.contains_key(run_id) || self.active_run().is_some()
+                if self.effective_run_state(overlay, run_id).is_some()
+                    || self.effective_active(overlay).is_some()
                     || stage.is_empty() || detail.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
                     return Err(LedgerError::InvalidTransition(run_id.clone()));
                 }
+                overlay.runs.insert(run_id.clone(), RunEvidenceState::Terminal(SampleDisposition::Failed));
             }
             LedgerEvent::Failed { run_id, stage, detail, raw_sample, parser_input } => {
-                self.require_started(run_id)?;
+                self.require_started_with_overlay(overlay, run_id)?;
                 if stage.is_empty() || detail.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
                     return Err(LedgerError::MissingEvidence);
                 }
+                overlay.runs.insert(run_id.clone(), RunEvidenceState::Terminal(SampleDisposition::Failed));
+                overlay.active_run = Some(None);
             }
             LedgerEvent::TimedOut { run_id, deadline_ms } => {
-                match self.runs.get(run_id) {
+                match self.effective_run_state(overlay, run_id) {
                     Some(RunEvidenceState::Started { deadline_ms: expected, .. }) if expected == deadline_ms => {}
                     _ => return Err(LedgerError::InvalidTransition(run_id.clone())),
                 }
+                overlay.runs.insert(run_id.clone(), RunEvidenceState::Terminal(SampleDisposition::TimedOut));
+                overlay.active_run = Some(None);
             }
             LedgerEvent::Excluded { run_id, reason, raw_sample, parser_input } => {
-                self.require_started(run_id)?;
+                self.require_started_with_overlay(overlay, run_id)?;
                 if reason.is_empty() || raw_sample.is_empty() || parser_input.is_empty() {
                     return Err(LedgerError::MissingEvidence);
                 }
+                overlay.runs.insert(run_id.clone(), RunEvidenceState::Terminal(SampleDisposition::Excluded));
+                overlay.active_run = Some(None);
             }
         }
         Ok(())
     }
 
-    fn require_started(&self, run: &str) -> Result<(), LedgerError> {
-        match self.runs.get(run) {
+    fn require_started_with_overlay(
+        &self,
+        overlay: &StagedLedgerOverlay,
+        run: &str,
+    ) -> Result<(), LedgerError> {
+        match self.effective_run_state(overlay, run) {
             Some(RunEvidenceState::Started { .. }) => Ok(()),
             _ => Err(LedgerError::InvalidTransition(run.into())),
         }
     }
 
-    fn last_reset_generation(&self) -> u64 {
-        self.events.iter().filter_map(|event| match event {
-            LedgerEvent::Warmup { reset_generation, .. }
-            | LedgerEvent::Started { reset_generation, .. } => Some(*reset_generation),
-            _ => None,
-        }).max().unwrap_or(0)
-    }
-
     fn apply_event(&mut self, event: LedgerEvent) {
         match &event {
-            LedgerEvent::Warmup { cell_id, .. } => { self.warmups.insert(cell_id.clone()); }
-            LedgerEvent::WarmupFailed { cell_id, .. } => { self.warmup_failures.insert(cell_id.clone()); }
+            LedgerEvent::Warmup { cell_id, reset_generation, .. } => {
+                self.warmups.insert(cell_id.clone());
+                self.last_reset_generation = *reset_generation;
+            }
+            LedgerEvent::WarmupFailed { cell_id, .. } => {
+                self.warmup_failures.insert(cell_id.clone());
+            }
             LedgerEvent::Started { run_id, deadline_ms, reset_generation } => {
                 self.runs.insert(run_id.clone(), RunEvidenceState::Started {
-                    deadline_ms: *deadline_ms, reset_generation: *reset_generation });
+                    deadline_ms: *deadline_ms,
+                    reset_generation: *reset_generation,
+                });
+                self.active_run = Some((run_id.clone(), *deadline_ms));
+                self.last_reset_generation = *reset_generation;
             }
             terminal => {
                 if let (Some(run), Some(disposition)) = (terminal.run_id(), terminal.disposition()) {
+                    if self.active_run.as_ref().is_some_and(|(active, _)| active == run) {
+                        self.active_run = None;
+                    }
                     self.runs.insert(run.into(), RunEvidenceState::Terminal(disposition));
                 }
             }
@@ -401,17 +528,26 @@ pub enum CompletionIssue {
 pub struct DurableScheduler {
     plan: ExperimentPlan,
     ledger: RawSampleLedger,
+    schedule_cursor: StdCell<usize>,
 }
 
 impl DurableScheduler {
     pub fn create(path: impl AsRef<Path>, plan: ExperimentPlan) -> Result<Self, LedgerError> {
         let digest = plan.schedule_digest();
-        Ok(Self { plan, ledger: RawSampleLedger::create(path, digest)? })
+        Ok(Self {
+            plan,
+            ledger: RawSampleLedger::create(path, digest)?,
+            schedule_cursor: StdCell::new(0),
+        })
     }
 
     pub fn resume(path: impl AsRef<Path>, plan: ExperimentPlan, now_ms: u64) -> Result<Self, LedgerError> {
         let digest = plan.schedule_digest();
-        let mut scheduler = Self { plan, ledger: RawSampleLedger::resume(path, digest)? };
+        let mut scheduler = Self {
+            plan,
+            ledger: RawSampleLedger::resume(path, digest)?,
+            schedule_cursor: StdCell::new(0),
+        };
         scheduler.validate_known_identities()?;
         scheduler.expire(now_ms)?;
         Ok(scheduler)
@@ -419,21 +555,53 @@ impl DurableScheduler {
 
     pub fn plan(&self) -> &ExperimentPlan { &self.plan }
     pub fn ledger(&self) -> &RawSampleLedger { &self.ledger }
+    pub fn fsync_count(&self) -> u64 { self.ledger.fsync_count() }
+
+    pub fn record_batch(&mut self, events: impl IntoIterator<Item = LedgerEvent>) -> Result<(), LedgerError> {
+        let batch: Vec<LedgerEvent> = events.into_iter().collect();
+        for event in &batch {
+            if let Some(run) = event.run_id() {
+                let digest = Digest::from_hex(run).map_err(|_| LedgerError::Malformed)?;
+                if self.plan.run(digest).is_none() {
+                    return Err(LedgerError::UnknownRun(run.into()));
+                }
+            }
+            if let LedgerEvent::Warmup { cell_id, .. } | LedgerEvent::WarmupFailed { cell_id, .. } = event {
+                let digest = Digest::from_hex(cell_id).map_err(|_| LedgerError::Malformed)?;
+                if self.plan.cell(digest).is_none() {
+                    return Err(LedgerError::UnknownRun(cell_id.into()));
+                }
+            }
+        }
+        self.ledger.append_batch(batch)
+    }
 
     pub fn next(&self) -> Result<NextWork, LedgerError> {
         if let Some((run, deadline_ms)) = self.ledger.active_run() {
             return Ok(NextWork::Active { run_id: Digest::from_hex(run)
                 .map_err(|_| LedgerError::Malformed)?, deadline_ms });
         }
-        for run_id in self.plan.schedule() {
-            if self.ledger.runs.contains_key(&run_id.to_hex()) { continue; }
-            let run = self.plan.run(*run_id).ok_or_else(|| LedgerError::UnknownRun(run_id.to_hex()))?;
+        let schedule = self.plan.schedule();
+        let mut cursor = self.schedule_cursor.get();
+        while cursor < schedule.len() {
+            let run_id = schedule[cursor];
+            let run_hex = run_id.to_hex();
+            if self.ledger.runs.contains_key(&run_hex) {
+                cursor += 1;
+                self.schedule_cursor.set(cursor);
+                continue;
+            }
+            self.schedule_cursor.set(cursor);
+            let run = self.plan.run(run_id).ok_or(LedgerError::UnknownRun(run_hex))?;
             let cell = self.plan.cell(run.cell_id).ok_or_else(|| LedgerError::UnknownRun(run.cell_id.to_hex()))?;
-            if self.ledger.warmup_failures.contains(&cell.id().to_hex()) {
+            let cell_hex = cell.id().to_hex();
+            if self.ledger.warmup_failures.contains(&cell_hex) {
                 return Ok(NextWork::BlockedWarmup(cell.clone()));
             }
-            if !self.ledger.contains_warmup(cell.id()) { return Ok(NextWork::Warmup(cell.clone())); }
-            return Ok(NextWork::Scored { run_id: *run_id, run: run.clone(), cell: cell.clone() });
+            if !self.ledger.warmups.contains(&cell_hex) {
+                return Ok(NextWork::Warmup(cell.clone()));
+            }
+            return Ok(NextWork::Scored { run_id, run: run.clone(), cell: cell.clone() });
         }
         Ok(NextWork::Complete)
     }

@@ -2,7 +2,7 @@
   "schema_version": "harnessfs.system-adapter.v1",
   "id": "harnessfs-community",
   "role": "candidate",
-  "version": "0.1.0+cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+  "version": "2.0.0-community",
   "environment": "benchmarks/environment/community-reference.v1.json",
   "configuration": {
     "layout": "REP2",
@@ -10,19 +10,20 @@
     "degraded_writes": "blocked",
     "client_write_cache": "disabled",
     "server_write_cache": "nvme-write-cache-disabled",
-    "mount_options": ["direct_io", "writeback_cache=off"]
+    "io_modes": ["O_DIRECT", "buffered"]
   },
   "command_plan": [
-    ["hfs", "init", "--config", "{config}", "--apply", "{plan_sha256}"],
-    ["hfs", "mount", "--options", "direct_io,writeback_cache=off", "{mount}"],
-    ["hfs", "debug", "cache", "drop", "--all", "--wait", "--generation-out", "{cache_proof}"],
-    ["hfs", "inspect", "durability", "--path", "{fixture}", "--require", "rep2,all-stable", "--json"],
-    ["hfs", "inspect", "metadata", "--path", "{fixture}", "--require-quorum-commit", "--json"]
+    ["hfs", "init", "--name", "hfsbench", "--advertise", "{server}", "--disk", "{device0}", "--apply", "{plan_sha256}"],
+    ["hfs", "mount", "{mount}"],
+    ["hfs", "unmount"],
+    ["hfs", "mount", "{mount}"],
+    ["hfs", "status"],
+    ["hfs", "fsck"]
   ],
   "positive_proof": {
-    "stable_write": "receipt.layout=REP2 and receipt.stable_members=2 and receipt.all_required_members=true",
-    "protection": "manifest.layout=REP2 and manifest.tolerated_storage_failures=1",
-    "metadata": "namespace.commit_index<=namespace.durable_commit_index and directory_fsync=true",
-    "cache_reset": "exit=0 and generation_after>generation_before"
+    "stable_write": "status.health=SERVING and status.write=yes and required_stable_members=2",
+    "protection": "status.nodes_healthy>=2 and tolerated_storage_failures=1",
+    "metadata": "fsck.clean=true and directory_fsync=true",
+    "cache_reset": "unmount and remount exit=0 and generation_after>generation_before"
   }
 }

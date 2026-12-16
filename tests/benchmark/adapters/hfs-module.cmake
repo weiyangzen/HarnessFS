@@ -1,10 +1,18 @@
 if(EXISTS "${HFS_REPOSITORY_ROOT}/benchmarks/adapters/system_adapter.cc")
+  find_package(Threads REQUIRED)
+
   hfs_add_cpp_module(
     NAME benchmark_adapters
     TYPE STATIC_LIBRARY
     ROOT_RELATIVE
-    SOURCES benchmarks/adapters/system_adapter.cc
+    SOURCES
+      benchmarks/adapters/system_adapter.cc
+      benchmarks/runner/adapters/workload_runner.cc
+    MODULE_DEPENDENCIES crypto
   )
+  if(HFS_ENABLE_CPP)
+    target_link_libraries(hfs_benchmark_adapters PUBLIC Threads::Threads)
+  endif()
 
   hfs_add_cpp_module(
     NAME benchmark_adapter_runner

@@ -114,4 +114,47 @@ struct Assessment {
 
 [[nodiscard]] const char* disposition_name(Disposition disposition);
 
+struct AdapterVariables {
+  std::string server;
+  std::string device0;
+  std::string device1;
+  std::string mount;
+  std::string config;
+  std::string fixture;
+  std::string capture;
+  std::string cache_proof;
+  std::string plan_sha256;
+  std::string monitors;
+  std::string storage_identity;
+  std::string hfs_bin;
+};
+
+struct ExpandedCommandPlan {
+  bool ok{false};
+  std::string error_reason;
+  std::vector<Command> commands;
+};
+
+struct HfsCliProof {
+  bool serving{false};
+  bool write_admitted{false};
+  bool fsck_clean{false};
+  std::uint32_t healthy_nodes{0};
+  std::uint32_t total_nodes{0};
+};
+
+[[nodiscard]] bool has_unresolved_token(std::string_view text) noexcept;
+
+[[nodiscard]] ExpandedCommandPlan expand_adapter_commands(
+    const AdapterRecipe& recipe, const AdapterVariables& vars);
+
+[[nodiscard]] ExpandedCommandPlan fault_repair_commands(
+    std::string_view system_id, std::string_view condition,
+    const AdapterVariables& vars);
+
+[[nodiscard]] std::string extract_hfs_plan_hash(std::string_view plan_output);
+
+[[nodiscard]] HfsCliProof parse_hfs_cli_proof(std::string_view status_output,
+                                              std::string_view fsck_output);
+
 }  // namespace harnessfs::benchmark

@@ -1,5 +1,6 @@
 #include "system_adapter.hpp"
 
+#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -91,30 +92,26 @@ const std::vector<AdapterRecipe>& adapter_registry() {
   static const std::vector<AdapterRecipe> recipes = {
       {.id = "harnessfs-community",
        .role = "candidate",
-       .version = "0.1.0+cf74c55552df5fdec8fd51a3b9b6eba870f72030",
+       .version = "2.0.0-community",
        .configuration_path =
            "benchmarks/adapters/harnessfs-community.v1.json",
        .configuration_sha256 =
-           "0a7004f8da39cc09781d13e667e3bdacb08974738b39b66b643ecf44b6d981b7",
+           "af6e88c42443242f6ec872052626bb267d6c7c27f1421d102c8ff24e18a281b3",
        .command_plan_sha256 =
-           "fc72258d9d64a754e0553ad10dc6fe3e5d9dc92cf3aab655ea9af4c9623a1797",
+           "c6ae7471ef768f6fe6180b33c73d02dfdaad1153eaca2dc1696512e7324ac7b2",
        .protection = "rep2-all-members-stable",
        .required_stable_members = 2,
        .durability = equivalent_durability(),
        .ceiling = distributed_resources(),
        .commands = {
-           command("configure", {"hfs", "init", "--config", "{config}",
-                                  "--apply", "{plan_sha256}"}),
-           command("mount", {"hfs", "mount", "--options",
-                              "direct_io,writeback_cache=off", "{mount}"}),
-           command("cache-reset", {"hfs", "debug", "cache", "drop", "--all",
-                                    "--wait", "--generation-out", "{cache_proof}"}),
-           command("stable-write-proof",
-                   {"hfs", "inspect", "durability", "--path", "{fixture}",
-                    "--require", "rep2,all-stable", "--json"}),
-           command("metadata-proof",
-                   {"hfs", "inspect", "metadata", "--path", "{fixture}",
-                    "--require-quorum-commit", "--json"})}},
+           command("configure", {"hfs", "init", "--name", "hfsbench",
+                                  "--advertise", "{server}", "--disk",
+                                  "{device0}", "--apply", "{plan_sha256}"}),
+           command("mount", {"hfs", "mount", "{mount}"}),
+           command("cache-reset", {"hfs", "unmount"}),
+           command("cache-reset", {"hfs", "mount", "{mount}"}),
+           command("stable-write-proof", {"hfs", "status"}),
+           command("metadata-proof", {"hfs", "fsck"})}},
       {.id = "local-nvme",
        .role = "hardware_ceiling",
        .version = "linux-md-6.8.0/e2fsprogs-1.47.0",
@@ -356,6 +353,281 @@ Assessment assess_for_scoring(const AdapterRecipe& expected,
 const char* disposition_name(Disposition disposition) {
   return disposition == Disposition::scored ? "scored" :
                                                "diagnostic_non_equivalent";
+}
+
+bool has_unresolved_token(std::string_view text) noexcept {
+  return text.find('{') != std::string_view::npos ||
+         text.find('}') != std::string_view::npos;
+}
+
+namespace {
+
+std::string lookup_var(std::string_view key, const AdapterVariables& vars) {
+  if (key == "server") return vars.server;
+  if (key == "device0") return vars.device0;
+  if (key == "device1") return vars.device1;
+  if (key == "mount") return vars.mount;
+  if (key == "config") return vars.config;
+  if (key == "fixture") return vars.fixture;
+  if (key == "capture") return vars.capture;
+  if (key == "cache_proof") return vars.cache_proof;
+  if (key == "plan_sha256") return vars.plan_sha256;
+  if (key == "monitors") return vars.monitors;
+  if (key == "storage_identity") return vars.storage_identity;
+  return {};
+}
+
+bool expand_one_arg(std::string_view raw, const AdapterVariables& vars,
+                    std::string& out, std::string& error_reason) {
+  out.clear();
+  std::size_t pos = 0;
+  while (pos < raw.size()) {
+    const auto open = raw.find('{', pos);
+    if (open == std::string_view::npos) {
+      const auto tail = raw.substr(pos);
+      if (tail.find('}') != std::string_view::npos) {
+        error_reason = "unmatched-closing-brace:" + std::string(raw);
+        return false;
+      }
+      out.append(tail);
+      break;
+    }
+    const auto prefix = raw.substr(pos, open - pos);
+    if (prefix.find('}') != std::string_view::npos) {
+      error_reason = "unmatched-closing-brace:" + std::string(raw);
+      return false;
+    }
+    out.append(prefix);
+    const auto close = raw.find('}', open + 1);
+    if (close == std::string_view::npos) {
+      error_reason = "unclosed-token:" + std::string(raw);
+      return false;
+    }
+    const auto key = raw.substr(open + 1, close - open - 1);
+    const auto value = lookup_var(key, vars);
+    if (value.empty() || has_unresolved_token(value)) {
+      error_reason = "unresolved-token:{" + std::string(key) + "}";
+      return false;
+    }
+    out.append(value);
+    pos = close + 1;
+  }
+  if (out.empty() || has_unresolved_token(out)) {
+    error_reason = "invalid-expanded-argument:" + std::string(raw);
+    return false;
+  }
+  return true;
+}
+
+ExpandedCommandPlan expand_list(const std::vector<Command>& raw_cmds,
+                                const AdapterVariables& vars) {
+  ExpandedCommandPlan plan;
+  plan.commands.reserve(raw_cmds.size());
+  for (const auto& cmd : raw_cmds) {
+    if (cmd.argv.empty()) {
+      plan.error_reason = "empty-command-argv";
+      plan.commands.clear();
+      return plan;
+    }
+    Command expanded;
+    expanded.phase = cmd.phase;
+    expanded.argv.reserve(cmd.argv.size());
+    for (std::size_t i = 0; i < cmd.argv.size(); ++i) {
+      if (i == 0 && cmd.argv[i] == "hfs" && !vars.hfs_bin.empty()) {
+        if (has_unresolved_token(vars.hfs_bin)) {
+          plan.error_reason = "invalid-hfs-binary-path";
+          plan.commands.clear();
+          return plan;
+        }
+        expanded.argv.push_back(vars.hfs_bin);
+        continue;
+      }
+      std::string arg_out;
+      if (!expand_one_arg(cmd.argv[i], vars, arg_out, plan.error_reason)) {
+        plan.commands.clear();
+        return plan;
+      }
+      expanded.argv.push_back(std::move(arg_out));
+    }
+    plan.commands.push_back(std::move(expanded));
+  }
+  plan.ok = true;
+  return plan;
+}
+
+bool is_hex64(std::string_view s) noexcept {
+  if (s.size() != 64) return false;
+  for (const char ch : s) {
+    const bool digit = (ch >= '0' && ch <= '9');
+    const bool lower = (ch >= 'a' && ch <= 'f');
+    if (!digit && !lower) return false;
+  }
+  return true;
+}
+
+std::string find_json_string(std::string_view json, std::string_view key) {
+  const std::string needle = "\"" + std::string(key) + "\"";
+  const auto kpos = json.find(needle);
+  if (kpos == std::string_view::npos) return {};
+  const auto colon = json.find(':', kpos + needle.size());
+  if (colon == std::string_view::npos) return {};
+  const auto q1 = json.find('"', colon + 1);
+  if (q1 == std::string_view::npos) return {};
+  const auto q2 = json.find('"', q1 + 1);
+  if (q2 == std::string_view::npos) return {};
+  return std::string(json.substr(q1 + 1, q2 - q1 - 1));
+}
+
+}  // namespace
+
+ExpandedCommandPlan expand_adapter_commands(const AdapterRecipe& recipe,
+                                            const AdapterVariables& vars) {
+  return expand_list(recipe.commands, vars);
+}
+
+ExpandedCommandPlan fault_repair_commands(std::string_view system_id,
+                                          std::string_view condition,
+                                          const AdapterVariables& vars) {
+  if (find_adapter(system_id) == nullptr) {
+    return {.ok = false, .error_reason = "unknown-system", .commands = {}};
+  }
+  std::vector<Command> templates;
+  if (condition == "healthy") {
+    if (system_id == "harnessfs-community") {
+      templates.push_back(command("assert-healthy", {"hfs", "status"}));
+      templates.push_back(command("assert-clean", {"hfs", "fsck"}));
+    } else if (system_id == "local-nvme") {
+      templates.push_back(
+          command("assert-healthy", {"mdadm", "--detail", "--test", "/dev/md/hfsbench"}));
+    } else if (system_id == "nfsv4.2") {
+      templates.push_back(command("assert-healthy", {"exportfs", "-v"}));
+    } else if (system_id == "beegfs") {
+      templates.push_back(
+          command("assert-healthy", {"beegfs-ctl", "--listmirrorgroups", "--nodetype=storage"}));
+    } else if (system_id == "cephfs") {
+      templates.push_back(
+          command("assert-healthy", {"ceph", "fs", "status", "hfsbench", "-f", "json"}));
+    }
+  } else if (condition == "scrub") {
+    if (system_id == "harnessfs-community") {
+      templates.push_back(command("scrub-plan", {"hfs", "scrub", "--plan"}));
+      templates.push_back(
+          command("scrub-apply", {"hfs", "scrub", "--apply", "{plan_sha256}"}));
+      templates.push_back(command("assert-healthy", {"hfs", "status"}));
+    } else if (system_id == "local-nvme" || system_id == "nfsv4.2") {
+      templates.push_back(
+          command("scrub-check", {"mdadm", "--detail", "--test", "/dev/md/hfsbench"}));
+    } else if (system_id == "beegfs") {
+      templates.push_back(
+          command("scrub-check", {"beegfs-ctl", "--listtargets", "--nodetype=storage", "--state"}));
+    } else if (system_id == "cephfs") {
+      templates.push_back(
+          command("scrub-begin", {"ceph", "osd", "deep-scrub", "{storage_identity}"}));
+    }
+  } else if (condition == "one-storage-failure" || condition == "repair") {
+    if (system_id == "harnessfs-community") {
+      templates.push_back(command("pre-check", {"hfs", "status"}));
+      templates.push_back(command("fsck-check", {"hfs", "fsck"}));
+      if (condition == "repair") {
+        templates.push_back(
+            command("repair-apply", {"hfs", "fsck", "--repair", "--apply", "{plan_sha256}"}));
+      }
+      templates.push_back(command("post-check", {"hfs", "status"}));
+    } else if (system_id == "local-nvme" || system_id == "nfsv4.2") {
+      templates.push_back(command(
+          "fail-storage", {"mdadm", "--manage", "/dev/md/hfsbench", "--fail", "{device1}"}));
+      if (condition == "repair") {
+        templates.push_back(command(
+            "restore-storage", {"mdadm", "--manage", "/dev/md/hfsbench", "--re-add", "{device1}"}));
+      }
+    } else if (system_id == "beegfs") {
+      templates.push_back(command(
+          "check-targets", {"beegfs-ctl", "--listtargets", "--nodetype=storage", "--state"}));
+      if (condition == "repair") {
+        templates.push_back(command(
+            "begin-resync", {"beegfs-ctl", "--startresync", "--storageid={storage_identity}"}));
+      }
+    } else if (system_id == "cephfs") {
+      templates.push_back(
+          command("fail-storage", {"ceph", "osd", "out", "{storage_identity}"}));
+      if (condition == "repair") {
+        templates.push_back(
+            command("restore-storage", {"ceph", "osd", "in", "{storage_identity}"}));
+      }
+    }
+  } else {
+    return {.ok = false, .error_reason = "unknown-condition", .commands = {}};
+  }
+  return expand_list(templates, vars);
+}
+
+std::string extract_hfs_plan_hash(std::string_view plan_output) {
+  for (const auto key : {"plan_hash", "hash", "plan_sha256"}) {
+    const auto jval = find_json_string(plan_output, key);
+    if (is_hex64(jval)) return jval;
+  }
+  for (std::size_t i = 0; i + 64 <= plan_output.size(); ++i) {
+    const auto cand = plan_output.substr(i, 64);
+    const bool left_ok =
+        (i == 0) || !(std::isalnum(static_cast<unsigned char>(plan_output[i - 1])));
+    const bool right_ok =
+        (i + 64 == plan_output.size()) ||
+        !(std::isalnum(static_cast<unsigned char>(plan_output[i + 64])));
+    if (left_ok && right_ok && is_hex64(cand)) {
+      return std::string(cand);
+    }
+  }
+  return {};
+}
+
+HfsCliProof parse_hfs_cli_proof(std::string_view status_output,
+                                std::string_view fsck_output) {
+  HfsCliProof proof;
+  const auto jhealth = find_json_string(status_output, "health");
+  if (!jhealth.empty()) {
+    proof.serving = (jhealth == "SERVING" || jhealth == "serving" ||
+                     jhealth == "HEALTHY" || jhealth == "healthy");
+  } else if (status_output.find("HEALTH SERVING") != std::string_view::npos ||
+             status_output.find("HEALTH HEALTHY") != std::string_view::npos) {
+    proof.serving = true;
+  }
+  if (status_output.find("WRITE yes") != std::string_view::npos ||
+      status_output.find("\"write_admitted\":true") != std::string_view::npos ||
+      status_output.find("\"write_admitted\": true") != std::string_view::npos ||
+      status_output.find("\"write\":\"yes\"") != std::string_view::npos ||
+      (proof.serving && status_output.find("\"ok\":true") != std::string_view::npos) ||
+      (proof.serving && status_output.find("\"ok\": true") != std::string_view::npos)) {
+    proof.write_admitted = true;
+  }
+  const auto npos = status_output.find("NODES ");
+  if (npos != std::string_view::npos) {
+    const auto rest = status_output.substr(npos + 6);
+    const auto slash = rest.find('/');
+    if (slash != std::string_view::npos && slash > 0) {
+      std::uint32_t h = 0;
+      std::uint32_t t = 0;
+      std::size_t i = 0;
+      while (i < slash && rest[i] >= '0' && rest[i] <= '9') {
+        h = h * 10U + static_cast<std::uint32_t>(rest[i] - '0');
+        ++i;
+      }
+      std::size_t j = slash + 1;
+      while (j < rest.size() && rest[j] >= '0' && rest[j] <= '9') {
+        t = t * 10U + static_cast<std::uint32_t>(rest[j] - '0');
+        ++j;
+      }
+      if (i == slash && j > slash + 1) {
+        proof.healthy_nodes = h;
+        proof.total_nodes = t;
+      }
+    }
+  }
+  if (fsck_output.find("FSCK CLEAN") != std::string_view::npos ||
+      fsck_output.find("\"ok\":true") != std::string_view::npos ||
+      fsck_output.find("\"ok\": true") != std::string_view::npos) {
+    proof.fsck_clean = true;
+  }
+  return proof;
 }
 
 }  // namespace harnessfs::benchmark

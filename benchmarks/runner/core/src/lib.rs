@@ -31,11 +31,18 @@ impl Digest {
 
     pub fn to_hex(self) -> String {
         let mut output = String::with_capacity(64);
-        for byte in self.0 {
-            use fmt::Write as _;
-            write!(&mut output, "{byte:02x}").expect("writing to String cannot fail");
-        }
+        self.write_hex(&mut output);
         output
+    }
+
+    fn write_hex(self, output: &mut String) {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut buf = [0u8; 64];
+        for (i, byte) in self.0.iter().copied().enumerate() {
+            buf[i * 2] = HEX[(byte >> 4) as usize];
+            buf[i * 2 + 1] = HEX[(byte & 0x0f) as usize];
+        }
+        output.push_str(std::str::from_utf8(&buf).expect("ascii hex"));
     }
 }
 
@@ -216,15 +223,15 @@ pub fn expand_cells(
     Ok(cells)
 }
 
-pub fn build_plan(mut cells: Vec<Cell>, rules: &PlanRules) -> Result<ProtocolPlan, RunnerError> {
+pub fn build_plan(cells: Vec<Cell>, rules: &PlanRules) -> Result<ProtocolPlan, RunnerError> {
     rules.validate()?;
-    cells.sort_by_key(Cell::id);
-    let cell_ids: BTreeSet<_> = cells.iter().map(Cell::id).collect();
-    if cell_ids.len() != cells.len() {
+    let mut keyed_cells: Vec<(Digest, Cell)> = cells.into_iter().map(|c| (c.id(), c)).collect();
+    keyed_cells.sort_by(|a, b| a.0.cmp(&b.0));
+    if keyed_cells.windows(2).any(|w| w[0].0 == w[1].0) {
         return Err(RunnerError::InvalidPlan("duplicate cell identity".into()));
     }
     let mut topology_counts = BTreeMap::new();
-    for cell in &cells {
+    for (_, cell) in &keyed_cells {
         if let Some(previous) = topology_counts.insert(cell.topology.clone(), cell.storage_count) {
             if previous != cell.storage_count {
                 return Err(RunnerError::InvalidPlan("one topology cannot have multiple storage counts".into()));
@@ -236,19 +243,23 @@ pub fn build_plan(mut cells: Vec<Cell>, rules: &PlanRules) -> Result<ProtocolPla
     {
         return Err(RunnerError::InvalidPlan("fault identity sets must exactly match planned topologies".into()));
     }
+    let mut sorted_identities: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (topology, storage_count) in &topology_counts {
-        if rules.fault_identities_by_topology[topology].len() != *storage_count as usize {
+        let ids = &rules.fault_identities_by_topology[topology];
+        if ids.len() != *storage_count as usize {
             return Err(RunnerError::InvalidPlan("every storage identity in each topology is required".into()));
         }
+        let mut cloned = ids.clone();
+        cloned.sort();
+        sorted_identities.insert(topology.as_str(), cloned);
     }
-    let mut runs = Vec::new();
-    for cell in &cells {
+    let mut keyed_runs: Vec<(Digest, RunSpec)> = Vec::new();
+    for (cell_id, cell) in &keyed_cells {
         if cell.requires_fault_identities() {
-            let mut identities = rules.fault_identities_by_topology[&cell.topology].clone();
-            identities.sort();
-            for fault_identity in identities {
+            for fault_identity in &sorted_identities[cell.topology.as_str()] {
                 for repetition in 0..rules.fault_repetitions {
-                    runs.push(RunSpec { cell_id: cell.id(), repetition, fault_identity: Some(fault_identity.clone()) });
+                    let spec = RunSpec { cell_id: *cell_id, repetition, fault_identity: Some(fault_identity.clone()) };
+                    keyed_runs.push((spec.id(), spec));
                 }
             }
         } else {
@@ -257,32 +268,34 @@ pub fn build_plan(mut cells: Vec<Cell>, rules: &PlanRules) -> Result<ProtocolPla
                 WorkloadClass::Real => rules.real_repetitions,
             };
             for repetition in 0..count {
-                runs.push(RunSpec { cell_id: cell.id(), repetition, fault_identity: None });
+                let spec = RunSpec { cell_id: *cell_id, repetition, fault_identity: None };
+                keyed_runs.push((spec.id(), spec));
             }
         }
     }
-    runs.sort_by_key(RunSpec::id);
-    let run_ids: BTreeSet<_> = runs.iter().map(RunSpec::id).collect();
-    if run_ids.len() != runs.len() {
+    keyed_runs.sort_by(|a, b| a.0.cmp(&b.0));
+    if keyed_runs.windows(2).any(|w| w[0].0 == w[1].0) {
         return Err(RunnerError::InvalidPlan("duplicate run identity".into()));
     }
     // Each independently reset repetition is its own randomized block.  Fault
     // identities remain distinct blocks so one failed device never changes the
     // order or membership of another device's repetitions.
     let mut blocks: BTreeMap<(bool, Option<String>, u32), Vec<Digest>> = BTreeMap::new();
-    for run in &runs {
+    for (run_id, run) in &keyed_runs {
         blocks
             .entry((run.fault_identity.is_some(), run.fault_identity.clone(), run.repetition))
             .or_default()
-            .push(run.id());
+            .push(*run_id);
     }
-    let mut schedule = Vec::with_capacity(runs.len());
+    let mut schedule = Vec::with_capacity(keyed_runs.len());
     for (block, mut run_ids) in blocks {
         run_ids.sort();
         let block_seed = rules.seed ^ block_seed(&block);
         deterministic_shuffle(&mut run_ids, block_seed);
         schedule.extend(run_ids);
     }
+    let cells = keyed_cells.into_iter().map(|(_, c)| c).collect();
+    let runs = keyed_runs.into_iter().map(|(_, r)| r).collect();
     Ok(ProtocolPlan { cells, runs, schedule })
 }
 
@@ -503,14 +516,45 @@ enum Transition {
 }
 
 impl Transition {
-    fn encode(&self) -> String {
+    fn write_encoded(&self, out: &mut String) {
+        use fmt::Write as _;
         match self {
-            Self::Configure { ceiling, timeout_ms } => format!("configure|{}|{timeout_ms}", ceiling.encode()),
-            Self::Enqueue { run } => format!("enqueue|{run}"),
-            Self::Start { run, started_ms, deadline_ms, resources } => format!("start|{run}|{started_ms}|{deadline_ms}|{}", resources.encode()),
-            Self::Complete { run, result_digest, equivalent, correct, metrics } => format!("complete|{run}|{result_digest}|{}|{}|{}", bit(*equivalent), bit(*correct), metrics.iter().cloned().collect::<Vec<_>>().join(",")),
-            Self::Fail { run, reason } => format!("fail|{run}|{}", hex_encode(reason.as_bytes())),
-            Self::Timeout { run, deadline_ms } => format!("timeout|{run}|{deadline_ms}"),
+            Self::Configure { ceiling, timeout_ms } => {
+                write!(out, "configure|{}|{timeout_ms}", ceiling.encode()).expect("string write");
+            }
+            Self::Enqueue { run } => {
+                out.push_str("enqueue|");
+                run.write_hex(out);
+            }
+            Self::Start { run, started_ms, deadline_ms, resources } => {
+                out.push_str("start|");
+                run.write_hex(out);
+                write!(out, "|{started_ms}|{deadline_ms}|{}", resources.encode()).expect("string write");
+            }
+            Self::Complete { run, result_digest, equivalent, correct, metrics } => {
+                out.push_str("complete|");
+                run.write_hex(out);
+                out.push('|');
+                result_digest.write_hex(out);
+                write!(out, "|{}|{}|", bit(*equivalent), bit(*correct)).expect("string write");
+                for (i, m) in metrics.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(m);
+                }
+            }
+            Self::Fail { run, reason } => {
+                out.push_str("fail|");
+                run.write_hex(out);
+                out.push('|');
+                out.push_str(&hex_encode(reason.as_bytes()));
+            }
+            Self::Timeout { run, deadline_ms } => {
+                out.push_str("timeout|");
+                run.write_hex(out);
+                write!(out, "|{deadline_ms}").expect("string write");
+            }
         }
     }
 
@@ -546,14 +590,23 @@ struct JournalEntry {
 }
 
 impl JournalEntry {
-    fn create(sequence: u64, previous: Digest, transition: Transition) -> Self {
-        let payload = format!("{JOURNAL_VERSION}|{sequence}|{previous}|{}", transition.encode());
-        let digest = sha256(payload.as_bytes());
-        Self { sequence, previous, transition, digest }
-    }
-
-    fn encode(&self) -> String {
-        format!("{JOURNAL_VERSION}|{}|{}|{}|{}\n", self.sequence, self.previous, self.transition.encode(), self.digest)
+    fn append_encoded(
+        sequence: u64,
+        previous: Digest,
+        transition: &Transition,
+        out: &mut String,
+    ) -> Digest {
+        use fmt::Write as _;
+        let line_start = out.len();
+        write!(out, "{JOURNAL_VERSION}|{sequence}|").expect("string write");
+        previous.write_hex(out);
+        out.push('|');
+        transition.write_encoded(out);
+        let digest = sha256(&out.as_bytes()[line_start..]);
+        out.push('|');
+        digest.write_hex(out);
+        out.push('\n');
+        digest
     }
 
     fn decode(line: &str) -> Result<Self, RunnerError> {
@@ -577,11 +630,13 @@ impl JournalEntry {
 
 pub struct Runner {
     path: PathBuf,
+    file: File,
     states: BTreeMap<Digest, RunState>,
     pool: ResourcePool,
     timeout_ms: u64,
     next_sequence: u64,
     journal_head: Digest,
+    fsync_count: u64,
 }
 
 impl Runner {
@@ -589,27 +644,73 @@ impl Runner {
         if timeout_ms == 0 { return Err(RunnerError::InvalidPlan("timeout must be nonzero".into())); }
         let path = path.as_ref().to_path_buf();
         if path.exists() { return Err(RunnerError::JournalExists); }
-        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
-        File::create(&path)?.sync_all()?;
-        let mut runner = Self { path, states: BTreeMap::new(), pool: ResourcePool::new(ceiling)?, timeout_ms, next_sequence: 0, journal_head: GENESIS_DIGEST };
-        runner.record(Transition::Configure { ceiling, timeout_ms })?;
+        let pool = ResourcePool::new(ceiling)?;
         let mut ids: Vec<_> = run_ids.into_iter().collect();
         ids.sort();
         if ids.is_empty() { return Err(RunnerError::InvalidPlan("runner requires at least one run".into())); }
         if ids.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(RunnerError::InvalidPlan("runner identities must be unique".into()));
         }
-        for run in ids { runner.record(Transition::Enqueue { run })?; }
-        Ok(runner)
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        let mut batch = String::with_capacity((ids.len() + 1) * 168);
+        let mut next_sequence = 0u64;
+        let mut journal_head = GENESIS_DIGEST;
+        let cfg_tx = Transition::Configure { ceiling, timeout_ms };
+        journal_head = JournalEntry::append_encoded(next_sequence, journal_head, &cfg_tx, &mut batch);
+        next_sequence += 1;
+
+        let mut states = BTreeMap::new();
+        for run in ids {
+            states.insert(run, RunState::Pending);
+            let enq_tx = Transition::Enqueue { run };
+            journal_head = JournalEntry::append_encoded(next_sequence, journal_head, &enq_tx, &mut batch);
+            next_sequence += 1;
+        }
+
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .append(true)
+            .open(&path)
+            .map_err(|err| {
+                if err.kind() == io::ErrorKind::AlreadyExists {
+                    RunnerError::JournalExists
+                } else {
+                    RunnerError::Io(err)
+                }
+            })?;
+        file.write_all(batch.as_bytes())?;
+        file.sync_all()?;
+        let mut fsync_count = 1u64;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Ok(dir) = File::open(parent) {
+                if dir.sync_all().is_ok() {
+                    fsync_count += 1;
+                }
+            }
+        }
+        let _ = &path;
+        Ok(Self {
+            path,
+            file,
+            states,
+            pool,
+            timeout_ms,
+            next_sequence,
+            journal_head,
+            fsync_count,
+        })
     }
 
     pub fn resume(path: impl AsRef<Path>, now_ms: u64) -> Result<Self, RunnerError> {
         let path = path.as_ref().to_path_buf();
-        let file = File::open(&path)?;
+        let reader_file = File::open(&path)?;
         let mut entries = Vec::new();
         let mut next_sequence = 0;
         let mut journal_head = GENESIS_DIGEST;
-        for line in BufReader::new(file).lines() {
+        for line in BufReader::new(reader_file).lines() {
             let line = line?;
             if line.is_empty() { return Err(RunnerError::Malformed("blank journal line".into())); }
             let entry = JournalEntry::decode(&line)?;
@@ -624,7 +725,17 @@ impl Runner {
             Some(Transition::Configure { ceiling, timeout_ms }) if *timeout_ms > 0 => (*ceiling, *timeout_ms),
             _ => return Err(RunnerError::Malformed("journal must begin with a valid frozen configuration".into())),
         };
-        let mut runner = Self { path, states: BTreeMap::new(), pool: ResourcePool::new(ceiling)?, timeout_ms, next_sequence: 0, journal_head: GENESIS_DIGEST };
+        let append_file = OpenOptions::new().append(true).open(&path)?;
+        let mut runner = Self {
+            path,
+            file: append_file,
+            states: BTreeMap::new(),
+            pool: ResourcePool::new(ceiling)?,
+            timeout_ms,
+            next_sequence: 0,
+            journal_head: GENESIS_DIGEST,
+            fsync_count: 0,
+        };
         for entry in entries {
             runner.apply(&entry.transition)?;
             runner.next_sequence += 1;
@@ -655,33 +766,60 @@ impl Runner {
             RunState::Running { deadline_ms, .. } if now_ms >= *deadline_ms => Some((*run, *deadline_ms)),
             _ => None,
         }).collect();
-        for (run, deadline_ms) in &expired { self.record(Transition::Timeout { run: *run, deadline_ms: *deadline_ms })?; }
+        if !expired.is_empty() {
+            let transitions: Vec<_> = expired
+                .iter()
+                .map(|(run, deadline_ms)| Transition::Timeout { run: *run, deadline_ms: *deadline_ms })
+                .collect();
+            self.record_batch(&transitions)?;
+        }
         Ok(expired.into_iter().map(|(run, _)| run).collect())
     }
 
+    pub fn path(&self) -> &Path { &self.path }
     pub fn state(&self, run: Digest) -> Option<&RunState> { self.states.get(&run) }
     pub fn states(&self) -> &BTreeMap<Digest, RunState> { &self.states }
     pub fn allocated_resources(&self) -> Resources { self.pool.allocated() }
     pub fn journal_head(&self) -> Digest { self.journal_head }
+    pub fn fsync_count(&self) -> u64 { self.fsync_count }
 
     fn record(&mut self, transition: Transition) -> Result<(), RunnerError> {
-        match &transition {
-            Transition::Configure { .. } if self.next_sequence != 0 => return Err(RunnerError::JournalInvariant("configuration may appear only at genesis".into())),
-            Transition::Configure { .. } => {}
-            _ if self.next_sequence == 0 => return Err(RunnerError::JournalInvariant("journal configuration is missing".into())),
-            _ => {}
+        self.record_batch(std::slice::from_ref(&transition))
+    }
+
+    fn record_batch(&mut self, transitions: &[Transition]) -> Result<(), RunnerError> {
+        if transitions.is_empty() {
+            return Ok(());
         }
-        let mut staged_states = self.states.clone();
+        let mut overlay: BTreeMap<Digest, RunState> = BTreeMap::new();
         let mut staged_pool = self.pool.clone();
-        apply_transition(&mut staged_states, &mut staged_pool, self.timeout_ms, &transition)?;
-        let entry = JournalEntry::create(self.next_sequence, self.journal_head, transition);
-        let mut file = OpenOptions::new().append(true).open(&self.path)?;
-        file.write_all(entry.encode().as_bytes())?;
-        file.sync_all()?;
-        self.states = staged_states;
+        let mut seq = self.next_sequence;
+        let mut head = self.journal_head;
+        let mut encoded = String::with_capacity(transitions.len() * 192);
+        for transition in transitions {
+            match transition {
+                Transition::Configure { .. } if seq != 0 => {
+                    return Err(RunnerError::JournalInvariant("configuration may appear only at genesis".into()));
+                }
+                Transition::Configure { .. } => {}
+                _ if seq == 0 => {
+                    return Err(RunnerError::JournalInvariant("journal configuration is missing".into()));
+                }
+                _ => {}
+            }
+            stage_transition(&self.states, &mut overlay, &mut staged_pool, self.timeout_ms, transition)?;
+            head = JournalEntry::append_encoded(seq, head, transition, &mut encoded);
+            seq += 1;
+        }
+        self.file.write_all(encoded.as_bytes())?;
+        self.file.sync_all()?;
+        self.fsync_count += 1;
+        for (run, next_state) in overlay {
+            self.states.insert(run, next_state);
+        }
         self.pool = staged_pool;
-        self.next_sequence += 1;
-        self.journal_head = entry.digest;
+        self.next_sequence = seq;
+        self.journal_head = head;
         Ok(())
     }
 
@@ -694,6 +832,82 @@ impl Runner {
         }
         apply_transition(&mut self.states, &mut self.pool, self.timeout_ms, transition)
     }
+}
+
+fn lookup_run_state<'a>(
+    base: &'a BTreeMap<Digest, RunState>,
+    overlay: &'a BTreeMap<Digest, RunState>,
+    run: &Digest,
+) -> Option<&'a RunState> {
+    overlay.get(run).or_else(|| base.get(run))
+}
+
+fn stage_transition(
+    base: &BTreeMap<Digest, RunState>,
+    overlay: &mut BTreeMap<Digest, RunState>,
+    pool: &mut ResourcePool,
+    timeout_ms: u64,
+    transition: &Transition,
+) -> Result<(), RunnerError> {
+    match transition {
+        Transition::Configure { ceiling, timeout_ms: frozen_timeout } => {
+            if !base.is_empty() || !overlay.is_empty() || pool.allocated() != Resources::default()
+                || pool.ceiling() != *ceiling || timeout_ms != *frozen_timeout
+            {
+                return Err(RunnerError::JournalInvariant("frozen runner configuration changed".into()));
+            }
+        }
+        Transition::Enqueue { run } => {
+            if lookup_run_state(base, overlay, run).is_some() {
+                return Err(RunnerError::InvalidTransition("duplicate enqueue".into()));
+            }
+            overlay.insert(*run, RunState::Pending);
+        }
+        Transition::Start { run, started_ms, deadline_ms, resources } => {
+            if *deadline_ms <= *started_ms {
+                return Err(RunnerError::InvalidTransition("deadline must follow start".into()));
+            }
+            match lookup_run_state(base, overlay, run) {
+                Some(RunState::Pending) => {}
+                _ => return Err(RunnerError::InvalidTransition("only a pending run may start".into())),
+            }
+            pool.reserve(*resources)?;
+            overlay.insert(*run, RunState::Running { started_ms: *started_ms, deadline_ms: *deadline_ms, resources: *resources });
+        }
+        Transition::Complete { run, result_digest, equivalent, correct, metrics } => {
+            let resources = match lookup_run_state(base, overlay, run) {
+                Some(RunState::Running { resources, .. }) => *resources,
+                _ => return Err(RunnerError::InvalidTransition("only a running run may become terminal".into())),
+            };
+            pool.release(resources)?;
+            overlay.insert(*run, RunState::Completed {
+                result_digest: *result_digest,
+                equivalent: *equivalent,
+                correct: *correct,
+                metrics: metrics.clone(),
+            });
+        }
+        Transition::Fail { run, reason } => {
+            let resources = match lookup_run_state(base, overlay, run) {
+                Some(RunState::Running { resources, .. }) => *resources,
+                _ => return Err(RunnerError::InvalidTransition("only a running run may become terminal".into())),
+            };
+            pool.release(resources)?;
+            overlay.insert(*run, RunState::Failed { reason: reason.clone() });
+        }
+        Transition::Timeout { run, deadline_ms } => {
+            let (resources, recorded_deadline) = match lookup_run_state(base, overlay, run) {
+                Some(RunState::Running { resources, deadline_ms, .. }) => (*resources, *deadline_ms),
+                _ => return Err(RunnerError::InvalidTransition("only a running run may time out".into())),
+            };
+            if recorded_deadline != *deadline_ms {
+                return Err(RunnerError::JournalInvariant("timeout deadline changed".into()));
+            }
+            pool.release(resources)?;
+            overlay.insert(*run, RunState::TimedOut { deadline_ms: *deadline_ms });
+        }
+    }
+    Ok(())
 }
 
 fn apply_transition(states: &mut BTreeMap<Digest, RunState>, pool: &mut ResourcePool, timeout_ms: u64, transition: &Transition) -> Result<(), RunnerError> {
@@ -970,8 +1184,7 @@ fn digest_fields<'a>(domain: &[u8], fields: impl IntoIterator<Item = &'a [u8]>) 
     sha256(&bytes)
 }
 
-fn sha256(input: &[u8]) -> Digest {
-    const INITIAL: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+fn sha256_compress(state: &mut [u32; 8], chunk: &[u8]) {
     const K: [u32; 64] = [
         0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
         0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
@@ -982,29 +1195,52 @@ fn sha256(input: &[u8]) -> Digest {
         0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
         0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
     ];
-    let bit_len = (input.len() as u64).wrapping_mul(8);
-    let mut padded = input.to_vec(); padded.push(0x80);
-    while padded.len() % 64 != 56 { padded.push(0); }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-    let mut state = INITIAL;
-    for chunk in padded.chunks_exact(64) {
-        let mut words = [0u32; 64];
-        for (index, word) in words[..16].iter_mut().enumerate() { *word = u32::from_be_bytes(chunk[index*4..index*4+4].try_into().expect("four bytes")); }
-        for index in 16..64 {
-            let s0 = words[index-15].rotate_right(7) ^ words[index-15].rotate_right(18) ^ (words[index-15] >> 3);
-            let s1 = words[index-2].rotate_right(17) ^ words[index-2].rotate_right(19) ^ (words[index-2] >> 10);
-            words[index] = words[index-16].wrapping_add(s0).wrapping_add(words[index-7]).wrapping_add(s1);
-        }
-        let [mut a,mut b,mut c,mut d,mut e,mut f,mut g,mut h] = state;
-        for index in 0..64 {
-            let s1=e.rotate_right(6)^e.rotate_right(11)^e.rotate_right(25); let choice=(e&f)^(!e&g);
-            let temp1=h.wrapping_add(s1).wrapping_add(choice).wrapping_add(K[index]).wrapping_add(words[index]);
-            let s0=a.rotate_right(2)^a.rotate_right(13)^a.rotate_right(22); let majority=(a&b)^(a&c)^(b&c);
-            let temp2=s0.wrapping_add(majority); h=g; g=f; f=e; e=d.wrapping_add(temp1); d=c; c=b; b=a; a=temp1.wrapping_add(temp2);
-        }
-        for (slot, value) in state.iter_mut().zip([a,b,c,d,e,f,g,h]) { *slot=slot.wrapping_add(value); }
+    let mut words = [0u32; 64];
+    for (index, word) in words[..16].iter_mut().enumerate() {
+        *word = u32::from_be_bytes(chunk[index * 4..index * 4 + 4].try_into().expect("four bytes"));
     }
-    let mut output=[0u8;32]; for (index,value) in state.iter().enumerate(){output[index*4..index*4+4].copy_from_slice(&value.to_be_bytes());} Digest(output)
+    for index in 16..64 {
+        let s0 = words[index - 15].rotate_right(7) ^ words[index - 15].rotate_right(18) ^ (words[index - 15] >> 3);
+        let s1 = words[index - 2].rotate_right(17) ^ words[index - 2].rotate_right(19) ^ (words[index - 2] >> 10);
+        words[index] = words[index - 16].wrapping_add(s0).wrapping_add(words[index - 7]).wrapping_add(s1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for index in 0..64 {
+        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let choice = (e & f) ^ (!e & g);
+        let temp1 = h.wrapping_add(s1).wrapping_add(choice).wrapping_add(K[index]).wrapping_add(words[index]);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let majority = (a & b) ^ (a & c) ^ (b & c);
+        let temp2 = s0.wrapping_add(majority);
+        h = g; g = f; f = e; e = d.wrapping_add(temp1); d = c; c = b; b = a; a = temp1.wrapping_add(temp2);
+    }
+    for (slot, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *slot = slot.wrapping_add(value);
+    }
+}
+
+fn sha256(input: &[u8]) -> Digest {
+    const INITIAL: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    let mut state = INITIAL;
+    let mut chunks = input.chunks_exact(64);
+    for chunk in &mut chunks {
+        sha256_compress(&mut state, chunk);
+    }
+    let rem = chunks.remainder();
+    let bit_len = (input.len() as u64).wrapping_mul(8);
+    let mut tail = [0u8; 128];
+    tail[..rem.len()].copy_from_slice(rem);
+    tail[rem.len()] = 0x80;
+    let total_tail = if rem.len() < 56 { 64 } else { 128 };
+    tail[total_tail - 8..total_tail].copy_from_slice(&bit_len.to_be_bytes());
+    for chunk in tail[..total_tail].chunks_exact(64) {
+        sha256_compress(&mut state, chunk);
+    }
+    let mut output = [0u8; 32];
+    for (index, value) in state.iter().enumerate() {
+        output[index * 4..index * 4 + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    Digest(output)
 }
 
 #[cfg(test)]
@@ -1140,5 +1376,40 @@ mod tests {
         sample.observed_at="2026-08-11T15:14:59Z".into(); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::ScoredBeforeSeal)));
         sample.observed_at="2026-02-30T00:00:00Z".into(); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::Malformed(_))));
         sample.observed_at="2026-08-11T15:15:01Z".into(); sample.manifest_digest=run("changed"); assert!(matches!(validate_scored_sample(&seal,case,run_id,&sample),Err(RunnerError::ManifestDigest)));
+    }
+
+    #[test]
+    fn batched_create_10000_runs_completes_under_500ms_with_at_most_2_fsyncs() {
+        use std::time::Instant;
+        let path = temp_journal("batch10k");
+        let ids: Vec<Digest> = (0u32..10_240u32)
+            .map(|i| sha256(&i.to_le_bytes()))
+            .collect();
+        let t0 = Instant::now();
+        let mut runner = Runner::create(&path, ids.iter().copied(), ceiling(), 1_000).unwrap();
+        let elapsed = t0.elapsed();
+        assert!(
+            runner.fsync_count() <= 2,
+            "expected <= 2 fsyncs during Runner::create, observed {}",
+            runner.fsync_count()
+        );
+        assert!(
+            elapsed.as_millis() < 500,
+            "Runner::create(10240) took {} ms (must be < 500 ms)",
+            elapsed.as_millis()
+        );
+        assert_eq!(runner.states().len(), 10_240);
+        assert_eq!(runner.path(), path.as_path());
+
+        let first = ids[0];
+        runner.start(first, 10, lease()).unwrap();
+        let head = runner.journal_head();
+        drop(runner);
+
+        let resumed = Runner::resume(&path, 25).unwrap();
+        assert_eq!(resumed.states().len(), 10_240);
+        assert_eq!(resumed.journal_head(), head);
+        assert!(matches!(resumed.state(first), Some(RunState::Running { started_ms: 10, .. })));
+        fs::remove_file(path).unwrap();
     }
 }
