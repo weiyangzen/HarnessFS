@@ -1,5 +1,4 @@
 #include <harnessfs/control/control.hpp>
-#include <harnessfs/one_host/assembly.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -100,8 +99,8 @@ void test_plan_apply_identity_and_idempotency() {
   CHECK(status);
   if (!status) return;
   CHECK(status.value().cluster_id == first.value().cluster_id);
-  CHECK(status.value().phase == ClusterPhase::serving);
-  CHECK(status.value().writable);
+  CHECK(status.value().phase == ClusterPhase::pending);
+  CHECK(!status.value().writable);
   CHECK(status.value().healthy_nodes == 1);
   CHECK(status.value().topology_epoch == 1);
   struct stat state_metadata {};
@@ -111,7 +110,7 @@ void test_plan_apply_identity_and_idempotency() {
   const auto rendered = format_status(status.value());
   CHECK(rendered.find("EDITION Community  VALIDATED 2-4") !=
         std::string::npos);
-  CHECK(rendered.find("WRITE yes") != std::string::npos);
+  CHECK(rendered.find("WRITE no") != std::string::npos);
   CHECK(std::count(rendered.begin(), rendered.end(), '\n') == 2);
 
   const auto retry_plan = control->plan_initialize(request);
@@ -250,8 +249,6 @@ void test_joined_member_projection_is_durable_and_monotonic() {
   const auto disk = root / "disk";
   make_device(disk);
   constexpr std::string_view cluster = "cluster-community-test";
-  CHECK(harnessfs::one_host::initialize(disk, cluster));
-  CHECK(harnessfs::one_host::promote_serving(disk, cluster));
 
   const auto state = root / "state";
   auto first = persist_joined_member_status(

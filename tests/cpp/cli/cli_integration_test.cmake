@@ -55,8 +55,8 @@ endif()
 
 run_cli(0 applied applied_error init --name harness --advertise 10.42.0.11
         --disk "${device}" --allow-existing-signature --apply "${init_hash}")
-if(NOT applied MATCHES "changed=yes.*phase=SERVING")
-  message(FATAL_ERROR "initial apply did not reopen SERVING state: ${applied}")
+if(NOT applied MATCHES "changed=yes.*phase=PENDING")
+  message(FATAL_ERROR "initial 1-node apply did not seal PENDING state: ${applied}")
 endif()
 run_cli(0 retried retry_error init --name harness --advertise 10.42.0.11
         --disk "${device}" --allow-existing-signature --apply "${init_hash}")
@@ -65,13 +65,23 @@ if(NOT retried MATCHES "changed=no.*already initialized")
 endif()
 
 run_cli(0 status status_error status)
-foreach(required_text "HEALTH OK" "EDITION Community  VALIDATED 2-4"
-                      "WRITE yes")
+foreach(required_text "HEALTH PENDING" "EDITION Community  VALIDATED 2-4"
+                      "WRITE no")
   string(FIND "${status}" "${required_text}" found)
   if(found EQUAL -1)
     message(FATAL_ERROR "status omitted: ${required_text}\n${status}")
   endif()
 endforeach()
+run_cli(0 status_json status_json_err status --json)
+if(NOT status_json MATCHES "\"schema_version\":\"hfs\\.cli\\.v2\"" OR
+   NOT status_json MATCHES "\"phase\":\"pending\"")
+  message(FATAL_ERROR "status --json did not emit hfs.cli.v2 pending envelope: ${status_json}")
+endif()
+run_cli(0 jt_json jt_json_err join-token --ttl 300 --json)
+if(NOT jt_json MATCHES "\"schema_version\":\"hfs\\.cli\\.v2\"" OR
+   NOT jt_json MATCHES "\"command\":\"join-token\"")
+  message(FATAL_ERROR "join-token --json failed on PENDING node: ${jt_json}")
+endif()
 run_cli(0 fsck_output fsck_error fsck)
 if(NOT fsck_output MATCHES "FSCK CLEAN.*changed=no")
   message(FATAL_ERROR "read-only fsck failed: ${fsck_output}")

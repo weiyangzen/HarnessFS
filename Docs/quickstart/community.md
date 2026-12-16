@@ -1,15 +1,17 @@
 # HarnessFS Community quickstart
 
-This is the complete first-cluster path for the signed Ubuntu Community
-package. It needs two Ubuntu storage hosts, one explicitly selected empty block
-device on each host, working name resolution or fixed host addresses, and
-`/dev/fuse` on the client. The ten-minute release measurement starts after the
-package and its detached signature have downloaded.
+This is the complete first-cluster path for the signed Ubuntu Community v2.0
+package (`2-4` storage nodes, default plain `raid5`: `REP2` on 2 nodes, `2+1`
+on 3 nodes, `3+1` on 4 nodes). It needs two Ubuntu storage hosts, one explicitly
+selected empty block device on each host, OpenSSL 3 mTLS 1.3 reachability
+between cluster hosts, and `/dev/fuse` on the mount client.
 
-HarnessFS does not require Kubernetes, etcd, ZooKeeper, PostgreSQL, an object
-store, or a configuration-file edit. Commands that can change a disk or
-membership first print an immutable plan. Review the identities in that plan,
-then apply its exact hash.
+HarnessFS ships exactly two executables (`hfsd` and `hfs`) with privilege-split
+systemd units (`harnessfs.service` for `hfsd --server` and
+`harnessfs-mount@.service` for `hfsd --mount`), requiring zero external
+databases or Python daemons. Commands that mutate a disk or membership print an
+immutable plan first (`--plan`) and execute only when `--apply` matches that
+exact plan hash; `--json` emits the canonical `hfs.cli.v2` envelope.
 
 ## 1. Verify and install the same package on both nodes
 
@@ -23,75 +25,68 @@ openssl dgst -sha256 -verify harnessfs-release.pub \
 sudo apt install ./harnessfs_VERSION_ARCH.deb
 dpkg-query -W -f='${Status} ${Version}\n' harnessfs
 hfsd --version
+hfs --version
 ```
 
 Continue only after OpenSSL prints `Verified OK`, dpkg reports `install ok
-installed`, and both nodes show the same version. Never use an unverified
-package or copy a plan hash between clusters.
+installed`, and both nodes report the same `hfsd` and `hfs` version.
 
-## 2. Initialize node 1
+## 2. Initialize node 1 (PENDING until 2-node quorum)
 
-Choose the advertised address and disk explicitly. The first command is
-read-only:
-
-```bash
-sudo hfs init --name harness --advertise 10.42.0.11 \
-  --disk /dev/nvme1n1 --plan
-```
-
-Confirm the printed model, serial/WWN, capacity, signatures, cluster identity,
-and `NO_CHANGES_APPLIED`. Apply the `PLAN_HASH` from that same output:
+Choose the advertised mTLS address and block device explicitly. A single-node
+`init` seals the v2.0 `'HFSP'` device header in `PENDING` state (`WRITE no`)
+until node 2 joins and establishes a 2-node Raft quorum:
 
 ```bash
-sudo hfs init --name harness --advertise 10.42.0.11 \
-  --disk /dev/nvme1n1 --apply 'PLAN_HASH_FROM_PREVIOUS_COMMAND'
-sudo systemctl enable --now harnessfs
+sudo hfs init --name harness --advertise 10.42.0.11:7443 --disk /dev/nvme1n1 --policy raid5 --plan
 ```
 
-The packaged service exposes the authenticated bootstrap endpoint on TCP 7420;
-allow that port from the other cluster hosts, but not from untrusted networks.
-`systemctl is-active harnessfs` must report `active` before issuing a token.
+Confirm the printed device identity, `PLAN_HASH`, and `NO_CHANGES_APPLIED`,
+then apply that exact hash and start `harnessfs.service`:
 
-Issue a ten-minute, single-use join token on node 1:
+```bash
+sudo hfs init --name harness --advertise 10.42.0.11:7443 --disk /dev/nvme1n1 --policy raid5 --apply 'PLAN_HASH_FROM_PREVIOUS_COMMAND'
+sudo systemctl enable --now harnessfs.service
+```
+
+Issue a ten-minute, single-use join token on node 1 (`join-token` operates in
+both `PENDING` and `SERVING` phases):
 
 ```bash
 sudo hfs join-token --ttl 600
 ```
 
-Copy the `JOIN_TOKEN hfsj_v1_...` value to node 2 over the protected operator
-channel. Treat it as a secret; it expires automatically and cannot be reused.
+Transfer the `JOIN_TOKEN hfsj_v1_...` secret to `/run/harnessfs/join.tok`
+(`0600`) on node 2 over a protected operator channel. Passing `--token` on CLI
+`argv` is forbidden so secrets never leak into `/proc/<pid>/cmdline`.
 
-## 3. Join node 2
+## 3. Join node 2 and reach SERVING quorum
 
-On node 2, plan the join against node 1. The storage count is derived by the
-authenticated endpoint; it is shown here so the edition decision is easy to
-audit:
-
-```bash
-sudo hfs join 10.42.0.11 --token 'hfsj_v1_...' \
-  --disk /dev/nvme1n1 --identity storage-2 --role storage \
-  --current-storage 1 --plan
-```
-
-Review the endpoint, disk identity, `EDITION_DECISION admitted`, and the
-proposed two-node roster. Submit the printed `JOIN_PLAN` through the same
-command's authenticated apply path:
+On node 2, plan the authenticated TLS 1.3 PSK join using `--token-file`:
 
 ```bash
-sudo hfs join 10.42.0.11 --token 'hfsj_v1_...' \
-  --disk /dev/nvme1n1 --identity storage-2 --role storage \
-  --current-storage 1 --apply 'JOIN_PLAN_FROM_PREVIOUS_COMMAND'
+sudo hfs join 10.42.0.11:7420 --token-file /run/harnessfs/join.tok --disk /dev/nvme1n1 --identity storage-2 --role storage --current-storage 1 --plan
 ```
 
-Wait for `hfs status` to report `NODES 2/2`, `WRITE yes`, and the expected
-policy. A net fifth storage-node plan reports `enterprise_required` and
-`NO_CHANGES_APPLIED`; clients and metadata-only witnesses do not consume the
-Community two-through-four storage-node allowance.
+Review `EDITION_DECISION admitted` and apply the printed `JOIN_PLAN` ID:
 
-## 4. Mount and verify a durable file
+```bash
+sudo hfs join 10.42.0.11:7420 --token-file /run/harnessfs/join.tok --disk /dev/nvme1n1 --identity storage-2 --role storage --current-storage 1 --apply 'JOIN_PLAN_FROM_PREVIOUS_COMMAND'
+sudo systemctl enable --now harnessfs.service
+hfs status
+hfs status --json
+```
 
-On either authorized client, mount, write, force the file durable, remember its
-digest, remount, and verify the bytes:
+Once both voters commit membership, `hfs status` transitions from `PENDING` to
+`HEALTH OK`, `NODES 2/2`, `POLICY raid5`, `COLD REP2`, and `WRITE yes`. A fifth
+storage-node plan reports `enterprise_required` with `NO_CHANGES_APPLIED`.
+
+## 4. Mount, verify a durable file, and use `.hfs/` versioning & backup
+
+Start the unprivileged FUSE3 mount unit (`sudo systemctl start harnessfs-mount@hfs.service`
+or `sudo hfs mount /hfs`), verify durable file persistence, and exercise file
+versioning (`.hfs/{versions,snapshots,tags,branches}`), snapshots, scrub, and
+signed off-cluster backup/restore plans:
 
 ```bash
 sudo mkdir -p /hfs
@@ -99,26 +94,22 @@ sudo hfs mount /hfs
 sudo sh -c 'printf "%s\n" "HarnessFS durable quickstart" > /hfs/quickstart.txt'
 sudo sync -f /hfs/quickstart.txt
 sha256sum /hfs/quickstart.txt | sudo tee /var/tmp/hfs-quickstart.sha256
+hfs version policy / --mode auto_coalesce --max-versions 16 --json
+hfs snapshot create quickstart-snap --json
+hfs snapshot list --json
 sudo hfs unmount
 sudo hfs mount /hfs
 sudo sha256sum --check /var/tmp/hfs-quickstart.sha256
+hfs scrub --plan
+hfs backup create /var/backups/harnessfs --sequence 1 --plan
+hfs restore verify /var/backups/harnessfs --plan
+hfs recover-quorum --disk /dev/nvme1n1 --plan
 hfs status
 ```
 
-Success is `quickstart.txt: OK`. `hfs status` is bounded to a 120-column,
-30-row terminal and contains exactly one `NEXT` command. Stop and follow that
-command if health, write admission, or self-healing is degraded.
-
 ## Add nodes 3 and 4
 
-Issue a fresh single-use token for each host and repeat the node-2 join with a
-unique identity, the next explicit disk, and the observed current storage
-count. The Community release admits nodes 3 and 4 with the same binaries. It
-rejects node 5 at the edition decision before token consumption, Raft
-membership, device formatting, or shard placement.
-
-Before production data, run `hfs scrub --plan` and keep an off-cluster backup.
-Backup/empty-cluster restore, upgrade/rollback, snapshot, repair,
-rebalance/proof-gated GC, fencing, repair-flow, and foreground-p99 gates are
-part of the `community-production` release profile, not optional quickstart
-substitutes.
+Issue a fresh single-use token for each host and repeat the `--token-file` join
+with `--current-storage 2` (`2+1` plain RAID-5) and `--current-storage 3`
+(`3+1` plain RAID-5). Community v2.0 rejects storage node 5 before token
+consumption, Raft membership mutation, device formatting, or shard placement.

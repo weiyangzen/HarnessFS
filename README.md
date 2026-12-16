@@ -112,25 +112,32 @@ cluster offline.
        disks      disks                    disks
 ```
 
-`hfsd` is the only long-running executable. Server mode, mount mode, and the
-optional mount supervisor may be isolated OS processes of that same executable;
-they are not separately deployed products. The `hfs` CLI uses the same control
-library. A node may hold multiple disks, but placement never treats two disks
-in the same node as independent failure domains.
+`hfsd` is the only long-running executable, deployed via privilege-split systemd
+units (`harnessfs.service` running `hfsd --server` with OpenSSL 3 mTLS 1.3 RPC
+and RocksDB 9-CF MVCC metadata/storage, and `harnessfs-mount@.service` running
+`hfsd --mount` with FUSE3 and the read-only `.hfs/` version shadow tree). The
+compiled C++20 `hfs` CLI shares the same control plane, emits the frozen
+`hfs.cli.v2` `--json` envelope for agent/automation harnesses, and ships zero
+extra daemons or runtime Python. A node may hold multiple disks, never treating
+two disks in the same host as independent failure domains.
 
 ## Default Policies
 
-HarnessFS exposes intent rather than raw `k+m` arithmetic:
+Community v2.0 (`2-4` storage nodes, feature mask `0x0F`) defaults to plain 1D
+`raid5` (`REP2` on 2 nodes, `2+1` on 3 nodes, `3+1` on 4 nodes), with optional
+`raid6` on `3-4` nodes (`REP3` on 3 nodes, `2+2` on 4 nodes):
 
 ```text
-raid5     HOT=REP2; COLD has one parity shard, width capped at five nodes
-raid6     HOT=REP3; COLD has two parity shards, width capped at six nodes
+raid5     default in Community v2.0; HOT=REP2; COLD=REP2 (2n), 2+1 (3n), 3+1 (4n)
+raid6     optional on >=3 nodes; HOT=REP3; COLD=REP3 (3n), 2+2 (4n), capped at 4+2
 ```
 
-On two nodes raid5 is explicit REP2; raid6 is unavailable. On three nodes the
-raid6 layout is explicit REP3. The planner reports separate fully-COLD and
+Node 1 `hfs init` seals a `PENDING` (`WRITE no`) v2.0 device identity until a
+second storage node commits 2-node Raft quorum (`SERVING`). The planner reports
+separate fully-COLD and
 fully-HOT capacity endpoints. A live mixed namespace is admitted by actual raw
-bytes, including staging generations and metadata overhead; it never inherits
+bytes, including staging generations, retained file versions, and metadata
+overhead; it never inherits
 one fictional universal "usable" number.
 
 The small-cluster policy table is normative in the
@@ -173,27 +180,29 @@ implementation delta is not.
 ## UX Sketch
 
 ```bash
-# First node. The plan is read-only until explicitly applied.
-sudo hfs init --name harness --advertise 10.42.0.11 \
-  --disk /dev/nvme1n1 --policy raid6
+# Node 1 seals a PENDING v2.0 device identity; destructive plans are read-only until applied.
+sudo hfs init --name harness --advertise 10.42.0.11:7443 --disk /dev/nvme1n1 --policy raid5 --plan
+sudo hfs init --name harness --advertise 10.42.0.11:7443 --disk /dev/nvme1n1 --policy raid5 --apply "$INIT_PLAN_HASH"
 
-# Storage nodes 2-4 use a short-lived, cluster-bound join token in Community.
-sudo hfs join 10.42.0.11 --token hfsj_... --disk /dev/nvme1n1
+# Storage nodes 2-4 join via a short-lived token file (--token on CLI argv is forbidden).
+sudo hfs join-token --ttl 600 --json
+sudo hfs join 10.42.0.11:7420 --token-file /run/harnessfs/join.tok --disk /dev/nvme1n1 --identity storage-2 --role storage --current-storage 1 --plan
 
-# A net fifth storage node is Enterprise-only and remains plan-first.
-sudo hfs license install ./harnessfs-enterprise.jwt --plan
-sudo hfs join 10.42.0.11 --token hfsj_... --disk /dev/nvme1n1 --plan
-
+# Privilege-split mount, hfs.cli.v2 --json status, policy, and file versioning (.hfs/ shadow tree).
 sudo hfs mount /hfs
 hfs status
-hfs policy set /hfs/scratch raid5
-hfs policy set /hfs/artifacts raid6
-hfs backup create s3://offsite/harnessfs --incremental --plan
-hfs restore verify s3://offsite/harnessfs/snap-... --plan
+hfs status --json
+hfs policy set /scratch raid5
+hfs version policy / --mode auto_coalesce --max-versions 16 --json
+hfs snapshot create pre-release --json
+hfs version fork / /ws-agent-1 --json
 
-# Replacement is explicit and identity-safe.
-hfs disk replace node-3/disk-1 /dev/nvme2n1 --plan
-hfs disk replace node-3/disk-1 /dev/nvme2n1 --apply
+# Ed25519-signed backup, off-cluster restore verification, quorum salvage, and disk replacement.
+hfs backup create /var/backups/harnessfs --sequence 1 --incremental --plan
+hfs restore verify /var/backups/harnessfs --plan
+hfs recover-quorum --disk /dev/nvme1n1 --plan
+hfs disk replace node-2/disk-0 /dev/nvme2n1 --plan
+hfs disk replace node-2/disk-0 /dev/nvme2n1 --apply "$REPLACE_PLAN_HASH"
 ```
 
 No command selects or formats an unlisted disk. Destructive operations print

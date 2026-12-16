@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME control_contract
     TYPE TEST
     SOURCES control_contract_test.cc
-    MODULE_DEPENDENCIES control
+    MODULE_DEPENDENCIES control restore_control
   )
 
   if(HFS_BUILD_TESTING)
@@ -18,13 +18,51 @@ if(HFS_ENABLE_CPP)
     TYPE TEST
     ROOT_RELATIVE
     SOURCES tests/cpp/cli/command_contract_test.cc src/cli/commands.cc
-    MODULE_DEPENDENCIES control
+    MODULE_DEPENDENCIES control restore_control
   )
 
   if(HFS_BUILD_TESTING)
     target_include_directories(
       hfs_cli_command_contract
-      PRIVATE "${HFS_REPOSITORY_ROOT}/include"
+      PRIVATE
+        "${HFS_REPOSITORY_ROOT}/src/cli"
+        "${HFS_REPOSITORY_ROOT}/include"
+    )
+  endif()
+
+  hfs_add_cpp_module(
+    NAME cli_v2_contract
+    TYPE TEST
+    ROOT_RELATIVE
+    SOURCES
+      tests/cpp/cli/cli_v2_contract_test.cc
+      src/cli/commands.cc
+      src/cli/unified_commands.cc
+    MODULE_DEPENDENCIES
+      control
+      community_bootstrap
+      operation_plan
+      backup_inventory
+      edition_community
+      community_upgrade
+      community_upgrade_control
+      restore
+      restore_control
+      one_host
+      daemon_mount_assembly
+      crypto
+      cluster
+      format
+      platform_ports
+  )
+
+  if(HFS_BUILD_TESTING)
+    target_include_directories(
+      hfs_cli_v2_contract
+      PRIVATE
+        "${HFS_REPOSITORY_ROOT}"
+        "${HFS_REPOSITORY_ROOT}/src/cli"
+        "${HFS_REPOSITORY_ROOT}/include"
     )
   endif()
 endif()
