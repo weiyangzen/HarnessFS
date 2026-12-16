@@ -26,9 +26,13 @@
 
 #if defined(__linux__) && __has_include(<fuse3/fuse_lowlevel.h>)
 #ifndef FUSE_USE_VERSION
-#define FUSE_USE_VERSION 31
+#define FUSE_USE_VERSION 312
 #endif
 #include <fuse3/fuse_lowlevel.h>
+#if __has_include(<linux/fs.h>)
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#endif
 #define HFS_HAS_LIBFUSE3 1
 #else
 #define HFS_HAS_LIBFUSE3 0
@@ -427,6 +431,10 @@ namespace {
 
 #if HFS_HAS_LIBFUSE3
 
+platform::cluster::CallerIdentity to_caller_id(const CallerContext& c) {
+  return {c.uid, c.gid, c.supplementary_groups};
+}
+
 class FuseReply final : public ReplySink {
  public:
   FuseReply(struct fuse_session* session, fuse_req_t request,
@@ -437,6 +445,11 @@ class FuseReply final : public ReplySink {
         readlink_(readlink),
         invalidate_entry_inode_(invalidate_entry_inode) {
     if (file_info != nullptr) file_info_ = *file_info;
+  }
+
+  void set_cache_ttl(double attr_s, double entry_s) noexcept override {
+    attr_ttl_ = attr_s > 0.0 ? attr_s : 0.0;
+    entry_ttl_ = entry_s > 0.0 ? entry_s : 0.0;
   }
 
   void error(int number) noexcept override {
@@ -451,10 +464,8 @@ class FuseReply final : public ReplySink {
       (void)::fuse_reply_err(request_, err.number);
       return;
     }
-    // Zero TTLs keep correctness independent of callback invalidation until
-    // capability leases are connected by the namespace client.
-    entry.attr_timeout = 0.0;
-    entry.entry_timeout = 0.0;
+    entry.attr_timeout = attr_ttl_;
+    entry.entry_timeout = entry_ttl_;
     if (invalidate_entry_inode_ && session_ != nullptr) {
       (void)::fuse_lowlevel_notify_inval_inode(
           session_, static_cast<fuse_ino_t>(inode.number), -1, 0);
@@ -468,7 +479,7 @@ class FuseReply final : public ReplySink {
       (void)::fuse_reply_err(request_, err.number);
       return;
     }
-    (void)::fuse_reply_attr(request_, &attrs, 0.0);
+    (void)::fuse_reply_attr(request_, &attrs, attr_ttl_);
   }
 
   void opened(const OpenReply& reply) noexcept override {
@@ -486,8 +497,8 @@ class FuseReply final : public ReplySink {
       (void)::fuse_reply_err(request_, err.number);
       return;
     }
-    entry.attr_timeout = 0.0;
-    entry.entry_timeout = 0.0;
+    entry.attr_timeout = attr_ttl_;
+    entry.entry_timeout = entry_ttl_;
     file_info_.fh = reply.handle;
     file_info_.direct_io = reply.direct_io ? 1U : 0U;
     file_info_.keep_cache = reply.keep_cache ? 1U : 0U;
@@ -496,10 +507,7 @@ class FuseReply final : public ReplySink {
 
   void data(std::span<const std::byte> bytes) noexcept override {
     if (readlink_) {
-      if (bytes.empty()) {
-        (void)::fuse_reply_readlink(request_, "");
-        return;
-      }
+      if (bytes.empty()) { (void)::fuse_reply_readlink(request_, ""); return; }
       if (std::memchr(bytes.data(), '\0', bytes.size()) != nullptr) {
         (void)::fuse_reply_err(request_, EIO);
         return;
@@ -520,40 +528,73 @@ class FuseReply final : public ReplySink {
   void written(std::size_t count) noexcept override {
     (void)::fuse_reply_write(request_, count);
   }
-
+  void copied(std::size_t count) noexcept override {
+    (void)::fuse_reply_write(request_, count);
+  }
   void empty() noexcept override { (void)::fuse_reply_err(request_, 0); }
 
   void directory(const ModelDirectory& value, std::uint64_t offset,
                  std::size_t maximum) noexcept override {
+    const std::size_t begin = offset == 0 ? 0 : static_cast<std::uint32_t>(offset);
+    ModelDirectoryPage page{value.parent, value.generation, {}, begin, 0, false};
+    if (begin < value.entries.size()) {
+      page.entries.assign(value.entries.begin() + static_cast<std::ptrdiff_t>(begin),
+                          value.entries.end());
+    }
+    (void)directory_page(page, maximum, false);
+  }
+
+  std::size_t directory_page(const ModelDirectoryPage& page,
+                             std::size_t maximum, bool plus) noexcept override {
     std::vector<char> buffer;
+    std::size_t used = 0;
+    std::size_t added = 0;
     try {
-      const std::size_t begin = offset == 0 ? 0 : static_cast<std::uint32_t>(offset);
-      if (maximum > 0 && begin < value.entries.size()) {
-        buffer.reserve(std::min<std::size_t>(maximum, 4096));
-      }
-      for (std::size_t index = begin; index < value.entries.size(); ++index) {
-        if (index >= 0xfffffffeULL) break;
-        struct stat attrs{};
-        if (const Error err = fill_stat_from_inode(value.entries[index].inode, attrs);
-            err) {
-          (void)::fuse_reply_err(request_, err.number);
-          return;
+      const std::size_t cap = std::min<std::size_t>(maximum, 1024U * 1024U);
+      if (cap > 0 && !page.entries.empty()) buffer.resize(cap);
+      for (std::size_t i = 0; i < page.entries.size() && used < cap; ++i) {
+        off_t next = 0;
+        if (page.entries[i].next_offset != 0) {
+          next = static_cast<off_t>(page.entries[i].next_offset);
+        } else {
+          if (page.start_index + i >= 0xfffffffeULL) break;
+          next = static_cast<off_t>(
+              encode_page_offset(page.generation, page.start_index + i + 1));
         }
-        const auto next =
-            static_cast<off_t>(encode_readdir_offset(value.generation, index + 1));
-        const std::size_t needed = ::fuse_add_direntry(
-            request_, nullptr, 0, value.entries[index].name.c_str(), &attrs, next);
-        if (needed > maximum - buffer.size()) break;
-        const std::size_t prior = buffer.size();
-        buffer.resize(prior + needed);
-        (void)::fuse_add_direntry(request_, buffer.data() + prior, needed,
-                                  value.entries[index].name.c_str(), &attrs, next);
+        std::size_t needed = 0;
+        if (plus) {
+          struct fuse_entry_param e{};
+          e.ino = static_cast<fuse_ino_t>(page.entries[i].inode.number);
+          e.generation = page.entries[i].inode.generation;
+          if (const Error err = fill_stat_from_inode(page.entries[i].inode, e.attr); err) {
+            (void)::fuse_reply_err(request_, err.number);
+            return 0;
+          }
+          e.attr_timeout = attr_ttl_;
+          e.entry_timeout = entry_ttl_;
+          needed = ::fuse_add_direntry_plus(
+              request_, buffer.data() + used, cap - used,
+              page.entries[i].name.c_str(), &e, next);
+        } else {
+          struct stat attrs{};
+          if (const Error err = fill_stat_from_inode(page.entries[i].inode, attrs); err) {
+            (void)::fuse_reply_err(request_, err.number);
+            return 0;
+          }
+          needed = ::fuse_add_direntry(
+              request_, buffer.data() + used, cap - used,
+              page.entries[i].name.c_str(), &attrs, next);
+        }
+        if (needed > cap - used) break;
+        used += needed;
+        ++added;
       }
     } catch (const std::bad_alloc&) {
       (void)::fuse_reply_err(request_, ENOMEM);
-      return;
+      return 0;
     }
-    (void)::fuse_reply_buf(request_, buffer.empty() ? "" : buffer.data(), buffer.size());
+    (void)::fuse_reply_buf(request_, used == 0 ? "" : buffer.data(), used);
+    return added;
   }
 
   void statfs(const ModelStatfs& value) noexcept override {
@@ -596,6 +637,8 @@ class FuseReply final : public ReplySink {
   struct fuse_file_info file_info_{};
   bool readlink_{};
   bool invalidate_entry_inode_{};
+  double attr_ttl_{0.0};
+  double entry_ttl_{0.0};
 };
 
 class LibfuseSession final : public LowLevelSession {
@@ -613,38 +656,30 @@ class LibfuseSession final : public LowLevelSession {
 
     dispatcher_ = &dispatcher;
     operations_ = {};
-    operations_.lookup = &lookup_callback;
-    operations_.getattr = &getattr_callback;
-    operations_.setattr = &setattr_callback;
-    operations_.readlink = &readlink_callback;
-    operations_.mknod = &mknod_callback;
-    operations_.mkdir = &mkdir_callback;
-    operations_.unlink = &unlink_callback;
-    operations_.rmdir = &rmdir_callback;
-    operations_.symlink = &symlink_callback;
-    operations_.rename = &rename_callback;
-    operations_.link = &link_callback;
-    operations_.open = &open_callback;
-    operations_.read = &read_callback;
-    operations_.write = &write_callback;
-    operations_.flush = &flush_callback;
-    operations_.release = &release_callback;
-    operations_.fsync = &fsync_callback;
-    operations_.opendir = &opendir_callback;
-    operations_.readdir = &readdir_callback;
+    operations_.init = &init_callback;
+    operations_.forget = &forget_callback;
+    operations_.forget_multi = &forget_multi_callback;
+    operations_.lookup = &lookup_callback; operations_.getattr = &getattr_callback;
+    operations_.setattr = &setattr_callback; operations_.readlink = &readlink_callback;
+    operations_.mknod = &mknod_callback; operations_.mkdir = &mkdir_callback;
+    operations_.unlink = &unlink_callback; operations_.rmdir = &rmdir_callback;
+    operations_.symlink = &symlink_callback; operations_.rename = &rename_callback;
+    operations_.link = &link_callback; operations_.open = &open_callback;
+    operations_.read = &read_callback; operations_.write = &write_callback;
+    operations_.write_buf = &write_buf_callback; operations_.flush = &flush_callback;
+    operations_.release = &release_callback; operations_.fsync = &fsync_callback;
+    operations_.opendir = &opendir_callback; operations_.readdir = &readdir_callback;
+    operations_.readdirplus = &readdirplus_callback;
     operations_.releasedir = &releasedir_callback;
-    operations_.fsyncdir = &fsyncdir_callback;
-    operations_.statfs = &statfs_callback;
-    operations_.setxattr = &setxattr_callback;
-    operations_.getxattr = &getxattr_callback;
+    operations_.fsyncdir = &fsyncdir_callback; operations_.statfs = &statfs_callback;
+    operations_.setxattr = &setxattr_callback; operations_.getxattr = &getxattr_callback;
     operations_.listxattr = &listxattr_callback;
     operations_.removexattr = &removexattr_callback;
-    operations_.access = &access_callback;
-    operations_.create = &create_callback;
-    operations_.getlk = &getlk_callback;
-    operations_.setlk = &setlk_callback;
-    operations_.fallocate = &fallocate_callback;
+    operations_.access = &access_callback; operations_.create = &create_callback;
+    operations_.getlk = &getlk_callback; operations_.setlk = &setlk_callback;
+    operations_.ioctl = &ioctl_callback; operations_.fallocate = &fallocate_callback;
     operations_.lseek = &lseek_callback;
+    operations_.copy_file_range = &copy_file_range_callback;
 
     std::array<char, 10> program{'h', 'a', 'r', 'n', 'e', 's', 's', 'f', 's', '\0'};
     std::array<char, 3> option{'-', 'o', '\0'};
@@ -656,6 +691,17 @@ class LibfuseSession final : public LowLevelSession {
       dispatcher_ = nullptr;
       return {EINVAL};
     }
+    dispatcher_->set_invalidation_callback(
+        [this](std::uint64_t ino, std::uint64_t parent, std::string_view name) {
+          if (session_ == nullptr || !mounted_.load(std::memory_order_acquire)) return;
+          if (parent != 0 && !name.empty()) {
+            (void)::fuse_lowlevel_notify_inval_entry(
+                session_, static_cast<fuse_ino_t>(parent), name.data(), name.size());
+          } else if (ino != 0) {
+            (void)::fuse_lowlevel_notify_inval_inode(
+                session_, static_cast<fuse_ino_t>(ino), -1, 0);
+          }
+        });
     return {};
   }
 
@@ -674,7 +720,35 @@ class LibfuseSession final : public LowLevelSession {
 
   Error loop() override {
     if (session_ == nullptr || !mounted_.load(std::memory_order_acquire)) return {EINVAL};
-    const int result = ::fuse_session_loop(session_);
+    const auto policy = dispatcher_ ? dispatcher_->loop_policy() : MountLoopPolicy{};
+    unsigned max_threads = std::max(1U, policy.max_threads);
+    if (dispatcher_ && dispatcher_->metrics_and_budget() != nullptr) {
+      const std::size_t limit =
+          dispatcher_->metrics_and_budget()->memory_budget().limit_bytes();
+      if (limit > 0) {
+        const std::size_t budget_mb = limit / (1024ULL * 1024ULL);
+        if (budget_mb == 0) {
+          max_threads = 1U;
+        } else if (budget_mb < max_threads) {
+          max_threads = static_cast<unsigned>(budget_mb);
+        }
+      }
+    }
+    const unsigned idle_threads = std::min(policy.max_idle_threads, max_threads);
+#if defined(FUSE_VERSION) && FUSE_VERSION >= FUSE_MAKE_VERSION(3, 12)
+    struct fuse_loop_cfg* cfg = ::fuse_loop_cfg_create();
+    if (cfg == nullptr) return {ENOMEM};
+    ::fuse_loop_cfg_set_clone_fd(cfg, 1);
+    ::fuse_loop_cfg_set_max_threads(cfg, max_threads);
+    ::fuse_loop_cfg_set_idle_threads(cfg, idle_threads);
+    const int result = ::fuse_session_loop_mt(session_, cfg);
+    ::fuse_loop_cfg_destroy(cfg);
+#else
+    struct fuse_loop_config cfg{};
+    cfg.clone_fd = 1;
+    cfg.max_idle_threads = idle_threads;
+    const int result = ::fuse_session_loop_mt(session_, &cfg);
+#endif
     if (result == 0) return {};
     if (result == std::numeric_limits<int>::min()) return {EIO};
     return {result < 0 ? -result : EIO};
@@ -691,6 +765,7 @@ class LibfuseSession final : public LowLevelSession {
   }
 
   void destroy() noexcept override {
+    if (dispatcher_ != nullptr) dispatcher_->set_invalidation_callback({});
     if (session_ != nullptr) ::fuse_session_destroy(session_);
     session_ = nullptr;
     dispatcher_ = nullptr;
@@ -780,20 +855,52 @@ class LibfuseSession final : public LowLevelSession {
     fn(*self, std::move(owned));
   }
 
+  static void init_callback(void* userdata, struct fuse_conn_info* conn) {
+    auto* self = static_cast<LibfuseSession*>(userdata);
+    if (conn == nullptr) return;
+    unsigned wanted = FUSE_CAP_ASYNC_READ | FUSE_CAP_PARALLEL_DIROPS | FUSE_CAP_POSIX_ACL;
+#ifdef FUSE_CAP_SPLICE_WRITE
+    wanted |= FUSE_CAP_SPLICE_WRITE;
+#endif
+#ifdef FUSE_CAP_SPLICE_MOVE
+    wanted |= FUSE_CAP_SPLICE_MOVE;
+#endif
+    conn->want |= (conn->capable & wanted);
+    conn->want &= ~FUSE_CAP_WRITEBACK_CACHE;
+    conn->max_pages = 256;
+    conn->max_write = 1024U * 1024U;
+    conn->max_readahead = 4U * 1024U * 1024U;
+    if (self != nullptr && self->dispatcher_ != nullptr) {
+      const auto p = self->dispatcher_->loop_policy();
+      conn->max_background = p.max_background;
+      conn->congestion_threshold = p.congestion_threshold;
+    }
+  }
+  static void forget_callback(fuse_req_t req, fuse_ino_t ino, std::uint64_t nlookup) {
+    if (auto* self = from(req); self && self->dispatcher_) self->dispatcher_->forget(ino, nlookup);
+    (void)::fuse_reply_none(req);
+  }
+  static void forget_multi_callback(fuse_req_t req, std::size_t count,
+                                    struct fuse_forget_data* forgets) {
+    if (auto* self = from(req); self && self->dispatcher_ && forgets) {
+      for (std::size_t i = 0; i < count; ++i) self->dispatcher_->forget(forgets[i].ino, forgets[i].nlookup);
+    }
+    (void)::fuse_reply_none(req);
+  }
   static void lookup_callback(fuse_req_t req, fuse_ino_t parent, const char* name) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->lookup(std::move(owned), parent, name);
+      s.dispatcher_->lookup(std::move(owned), parent, name, to_caller_id(c));
     });
   }
   static void getattr_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info* info) {
-    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
-      s.dispatcher_->getattr(std::move(owned), ino);
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+      s.dispatcher_->getattr(std::move(owned), ino, to_caller_id(c));
     });
   }
   static void setattr_callback(fuse_req_t req, fuse_ino_t ino, struct stat* attr,
                                int to_set, struct fuse_file_info* info) {
-    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (attr == nullptr) { owned.reply_error(EINVAL); return; }
       constexpr SetattrMask kMask{FUSE_SET_ATTR_MODE, FUSE_SET_ATTR_UID,
           FUSE_SET_ATTR_GID, FUSE_SET_ATTR_SIZE, FUSE_SET_ATTR_ATIME,
@@ -803,7 +910,8 @@ class LibfuseSession final : public LowLevelSession {
         owned.reply_error(err.number);
         return;
       }
-      s.dispatcher_->setattr(std::move(owned), ino, changes, info == nullptr ? 0 : info->fh);
+      s.dispatcher_->setattr(std::move(owned), ino, changes,
+                             info == nullptr ? 0 : info->fh, to_caller_id(c));
     });
   }
   static void readlink_callback(fuse_req_t req, fuse_ino_t ino) {
@@ -817,7 +925,7 @@ class LibfuseSession final : public LowLevelSession {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
       s.dispatcher_->make_node(std::move(owned), parent, name,
           static_cast<std::uint32_t>(mode), static_cast<std::uint64_t>(device),
-          {}, c.uid, c.gid);
+          {}, to_caller_id(c));
     });
   }
   static void mkdir_callback(fuse_req_t req, fuse_ino_t parent, const char* name, mode_t mode) {
@@ -829,38 +937,39 @@ class LibfuseSession final : public LowLevelSession {
       if (name == nullptr || target == nullptr) { owned.reply_error(EINVAL); return; }
       const auto* bytes = reinterpret_cast<const std::byte*>(target);
       s.dispatcher_->make_node(std::move(owned), parent, name, S_IFLNK | 0777U, 0,
-          std::span<const std::byte>(bytes, std::strlen(target)), c.uid, c.gid);
+          std::span<const std::byte>(bytes, std::strlen(target)), to_caller_id(c));
     });
   }
   static void link_callback(fuse_req_t req, fuse_ino_t ino, fuse_ino_t parent, const char* name) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->link(std::move(owned), ino, parent, name);
+      s.dispatcher_->link(std::move(owned), ino, parent, name, to_caller_id(c));
     }, false, true);
   }
   static void unlink_callback(fuse_req_t req, fuse_ino_t parent, const char* name) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->unlink(std::move(owned), parent, name);
+      s.dispatcher_->unlink(std::move(owned), parent, name, to_caller_id(c));
     });
   }
   static void rmdir_callback(fuse_req_t req, fuse_ino_t parent, const char* name) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->rmdir(std::move(owned), parent, name);
+      s.dispatcher_->rmdir(std::move(owned), parent, name, to_caller_id(c));
     });
   }
   static void rename_callback(fuse_req_t req, fuse_ino_t parent, const char* name,
                               fuse_ino_t new_parent, const char* new_name, unsigned int flags) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr || new_name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->rename(std::move(owned), parent, name, new_parent, new_name, flags);
+      s.dispatcher_->rename(std::move(owned), parent, name, new_parent, new_name,
+                            flags, to_caller_id(c));
     });
   }
   static void open_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info* info) {
-    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (info == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->open(std::move(owned), ino, info->flags);
+      s.dispatcher_->open(std::move(owned), ino, info->flags, to_caller_id(c));
     });
   }
   static void create_callback(fuse_req_t req, fuse_ino_t parent, const char* name,
@@ -868,7 +977,7 @@ class LibfuseSession final : public LowLevelSession {
     run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (info == nullptr || name == nullptr) { owned.reply_error(EINVAL); return; }
       s.dispatcher_->create(std::move(owned), parent, name,
-          static_cast<std::uint32_t>(mode), info->flags, c.uid, c.gid);
+          static_cast<std::uint32_t>(mode), info->flags, to_caller_id(c));
     });
   }
   static void read_callback(fuse_req_t req, fuse_ino_t ino, std::size_t size,
@@ -886,6 +995,51 @@ class LibfuseSession final : public LowLevelSession {
       }
       s.dispatcher_->write(std::move(owned), ino, info->fh, static_cast<std::uint64_t>(off),
           std::span<const std::byte>(reinterpret_cast<const std::byte*>(data), size));
+    });
+  }
+  static void write_buf_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_bufvec* bufv,
+                                 off_t off, struct fuse_file_info* info) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+      if (info == nullptr || bufv == nullptr || off < 0) { owned.reply_error(EINVAL); return; }
+      if (bufv->count == 1 && (bufv->buf[0].flags & FUSE_BUF_IS_FD) == 0) {
+        const std::span<const std::byte> span(
+            static_cast<const std::byte*>(bufv->buf[0].mem), bufv->buf[0].size);
+        s.dispatcher_->write_buf(std::move(owned), ino, info->fh,
+                                 static_cast<std::uint64_t>(off), std::span{&span, 1});
+        return;
+      }
+      const std::size_t total = ::fuse_buf_size(bufv);
+      auto* mb = s.dispatcher_->metrics_and_budget();
+      if (mb != nullptr && !mb->memory_budget().try_reserve_bytes(total).ok()) {
+        owned.reply_error(EAGAIN);
+        return;
+      }
+      struct ReleaseGuard {
+        platform::ports::MemoryBudgetPort* budget{nullptr};
+        std::size_t bytes{0};
+        ~ReleaseGuard() {
+          if (budget != nullptr && bytes > 0) budget->release_bytes(bytes);
+        }
+      } guard{mb != nullptr ? &mb->memory_budget() : nullptr, total};
+      try {
+        std::vector<std::byte> staging(total);
+        struct fuse_bufvec dst{};
+        dst.count = 1;
+        dst.buf[0].size = total;
+        dst.buf[0].mem = staging.data();
+        dst.buf[0].fd = -1;
+        const ssize_t copied = ::fuse_buf_copy(&dst, bufv, static_cast<fuse_buf_copy_flags>(0));
+        if (copied < 0) {
+          owned.reply_error(static_cast<int>(-copied));
+          return;
+        }
+        const std::span<const std::byte> span(staging.data(), static_cast<std::size_t>(copied));
+        s.dispatcher_->write_buf_prereserved(
+            std::move(owned), ino, info->fh, static_cast<std::uint64_t>(off),
+            std::span{&span, 1});
+      } catch (const std::bad_alloc&) {
+        owned.reply_error(ENOMEM);
+      }
     });
   }
   static void release_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info* info) {
@@ -906,21 +1060,31 @@ class LibfuseSession final : public LowLevelSession {
     });
   }
   static void opendir_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info* info) {
-    run_authorized(req, info, true, [&](LibfuseSession&, Request owned, const CallerContext&) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (info == nullptr) { owned.reply_error(EINVAL); return; }
-      info->fh = ino;
-      owned.reply_open({ino, false, false});
+      s.dispatcher_->opendir(std::move(owned), ino, to_caller_id(c));
     });
   }
   static void readdir_callback(fuse_req_t req, fuse_ino_t ino, std::size_t size,
                                off_t off, struct fuse_file_info* info) {
-    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (info == nullptr || off < 0) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->readdir(std::move(owned), ino, static_cast<std::uint64_t>(off), size);
+      s.dispatcher_->readdir(std::move(owned), ino, static_cast<std::uint64_t>(off),
+                             size, info->fh, to_caller_id(c));
     });
   }
-  static void releasedir_callback(fuse_req_t req, fuse_ino_t, struct fuse_file_info* info) {
-    run_with_ctx(req, info, false, [](LibfuseSession&, Request owned) { owned.reply_empty(); });
+  static void readdirplus_callback(fuse_req_t req, fuse_ino_t ino, std::size_t size,
+                                   off_t off, struct fuse_file_info* info) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+      if (info == nullptr || off < 0) { owned.reply_error(EINVAL); return; }
+      s.dispatcher_->readdirplus(std::move(owned), ino, static_cast<std::uint64_t>(off),
+                                 size, info->fh, to_caller_id(c));
+    });
+  }
+  static void releasedir_callback(fuse_req_t req, fuse_ino_t ino, struct fuse_file_info* info) {
+    run_with_ctx(req, info, true, [&](LibfuseSession& s, Request owned) {
+      s.dispatcher_->releasedir(std::move(owned), ino, info->fh);
+    });
   }
   static void fsyncdir_callback(fuse_req_t req, fuse_ino_t, int, struct fuse_file_info* info) {
     run_authorized(req, info, false, [&](LibfuseSession&, Request owned, const CallerContext&) {
@@ -935,34 +1099,66 @@ class LibfuseSession final : public LowLevelSession {
   }
   static void setxattr_callback(fuse_req_t req, fuse_ino_t ino, const char* name,
                                 const char* value, std::size_t size, int flags) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr || (value == nullptr && size != 0)) {
         owned.reply_error(EINVAL); return;
       }
       s.dispatcher_->setxattr(std::move(owned), ino, name,
-          {reinterpret_cast<const std::byte*>(value), size}, flags);
+          {reinterpret_cast<const std::byte*>(value), size}, flags, to_caller_id(c));
     });
   }
   static void getxattr_callback(fuse_req_t req, fuse_ino_t ino, const char* name, std::size_t size) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->getxattr(std::move(owned), ino, name, size);
+      s.dispatcher_->getxattr(std::move(owned), ino, name, size, to_caller_id(c));
     });
   }
   static void listxattr_callback(fuse_req_t req, fuse_ino_t ino, std::size_t size) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
-      s.dispatcher_->listxattr(std::move(owned), ino, size);
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+      s.dispatcher_->listxattr(std::move(owned), ino, size, to_caller_id(c));
     });
   }
   static void removexattr_callback(fuse_req_t req, fuse_ino_t ino, const char* name) {
-    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext&) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
       if (name == nullptr) { owned.reply_error(EINVAL); return; }
-      s.dispatcher_->removexattr(std::move(owned), ino, name);
+      s.dispatcher_->removexattr(std::move(owned), ino, name, to_caller_id(c));
     });
   }
-  static void access_callback(fuse_req_t req, fuse_ino_t, int) {
-    run_authorized(req, nullptr, false, [&](LibfuseSession&, Request owned, const CallerContext&) {
-      handle_access_request(std::move(owned));
+  static void access_callback(fuse_req_t req, fuse_ino_t ino, int mask) {
+    run_authorized(req, nullptr, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+      if (s.dispatcher_->has_posix_auth()) s.dispatcher_->access(std::move(owned), ino, to_caller_id(c), mask);
+      else handle_access_request(std::move(owned));
+    });
+  }
+  static void ioctl_callback(fuse_req_t req, fuse_ino_t dst_ino, unsigned int cmd,
+                             void*, struct fuse_file_info* info, unsigned,
+                             const void* in_buf, std::size_t in_bufsz, std::size_t) {
+    run_authorized(req, info, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+#ifdef FICLONE
+      if (cmd == FICLONE && in_buf && in_bufsz >= sizeof(std::uint64_t)) {
+        std::uint64_t src_ino = 0;
+        std::memcpy(&src_ino, in_buf, sizeof(src_ino));
+        s.dispatcher_->ficlone(std::move(owned), src_ino, dst_ino, to_caller_id(c));
+        return;
+      }
+#else
+      (void)dst_ino; (void)cmd; (void)in_buf; (void)in_bufsz; (void)s; (void)c;
+#endif
+      owned.reply_error(ENOTTY);
+    });
+  }
+  static void copy_file_range_callback(fuse_req_t req, fuse_ino_t ino_in, off_t off_in,
+                                       struct fuse_file_info* fi_in, fuse_ino_t ino_out,
+                                       off_t off_out, struct fuse_file_info* fi_out,
+                                       std::size_t len, int flags) {
+    run_authorized(req, fi_out, true, [&](LibfuseSession& s, Request owned, const CallerContext& c) {
+      if (fi_in == nullptr || fi_out == nullptr || off_in < 0 || off_out < 0) {
+        owned.reply_error(EINVAL); return;
+      }
+      s.dispatcher_->copy_file_range(std::move(owned),
+          {ino_in, fi_in->fh, static_cast<std::uint64_t>(off_in),
+           ino_out, fi_out->fh, static_cast<std::uint64_t>(off_out),
+           len, static_cast<std::uint32_t>(flags)}, to_caller_id(c));
     });
   }
   static ModelLock model_lock(const struct flock& lock,

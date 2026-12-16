@@ -2,7 +2,9 @@
 #include <harnessfs/client/core/mount.hpp>
 
 #include <array>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +12,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +22,23 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+namespace {
+std::atomic<bool> g_count_new{false};
+std::atomic<std::size_t> g_new_calls{0};
+}  // namespace
+
+void* operator new(std::size_t sz) {
+  if (g_count_new.load(std::memory_order_relaxed)) {
+    g_new_calls.fetch_add(1, std::memory_order_relaxed);
+  }
+  void* p = std::malloc(sz == 0 ? 1U : sz);
+  if (!p) throw std::bad_alloc();
+  return p;
+}
+
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace core = harnessfs::client::core;
 
@@ -52,12 +72,19 @@ struct ReplyState {
   core::OpenReply opened{};
   core::Bytes data;
   std::size_t written{};
+  double attr_ttl_s{-1.0};
+  double entry_ttl_s{-1.0};
+  core::ModelDirectoryPage dir_page{};
 };
 
 class RecordingReply final : public core::ReplySink {
  public:
   explicit RecordingReply(std::shared_ptr<ReplyState> state)
       : state_(std::move(state)) {}
+  void set_cache_ttl(double attr_s, double entry_s) noexcept override {
+    state_->attr_ttl_s = attr_s;
+    state_->entry_ttl_s = entry_s;
+  }
   void error(int number) noexcept override {
     state_->kind = ReplyKind::error;
     state_->error = number;
@@ -91,6 +118,13 @@ class RecordingReply final : public core::ReplySink {
   void empty() noexcept override {
     state_->kind = ReplyKind::empty;
     ++state_->calls;
+  }
+  std::size_t directory_page(const core::ModelDirectoryPage& page,
+                             std::size_t, bool) noexcept override {
+    state_->kind = ReplyKind::empty;
+    state_->dir_page = page;
+    ++state_->calls;
+    return page.entries.size();
   }
 
  private:
@@ -241,10 +275,9 @@ void flags_append_sync_and_exclusive_writer() {
          "flag-test file is added");
   core::Dispatcher dispatcher(model);
 
-  const std::array<std::pair<int, int>, 4> unsupported{{
+  const std::array<std::pair<int, int>, 3> unsupported{{
       {O_RDONLY | O_TRUNC, EINVAL},
       {O_RDONLY | O_DIRECTORY, ENOTDIR},
-      {O_RDONLY | direct_flag(), EOPNOTSUPP},
       {O_WRONLY | O_CREAT, EOPNOTSUPP},
   }};
   for (const auto& [flags, expected] : unsupported) {
@@ -290,6 +323,24 @@ void flags_append_sync_and_exclusive_writer() {
   dispatcher.release(std::move(sync_close_request), 7, sync_reply->opened.handle);
   expect(sync_close_reply->kind == ReplyKind::empty,
          "synchronous writer closes without a duplicate generation");
+
+  auto [direct_req, direct_rep] = request();
+  dispatcher.open(std::move(direct_req), 7, O_RDWR | direct_flag());
+  expect(direct_rep->kind == ReplyKind::open &&
+             direct_rep->opened.direct_io && !direct_rep->opened.keep_cache,
+         "O_DIRECT open succeeds with direct_io=true and keep_cache=false");
+  const auto direct_payload = bytes("direct-io");
+  auto [dw_req, dw_rep] = request();
+  dispatcher.write(std::move(dw_req), 7, direct_rep->opened.handle, 0, direct_payload);
+  expect(dw_rep->kind == ReplyKind::written && dw_rep->written == direct_payload.size(),
+         "O_DIRECT write succeeds");
+  auto [dr_req, dr_rep] = request();
+  dispatcher.read(std::move(dr_req), 7, direct_rep->opened.handle, 0, 32);
+  expect(dr_rep->kind == ReplyKind::data && text(dr_rep->data) == "direct-io",
+         "O_DIRECT read succeeds");
+  auto [dc_req, dc_rep] = request();
+  dispatcher.release(std::move(dc_req), 7, direct_rep->opened.handle);
+  expect(dc_rep->kind == ReplyKind::empty, "O_DIRECT release succeeds");
 }
 
 class FakeSession final : public core::LowLevelSession {
@@ -368,8 +419,13 @@ void low_level_mount_lifecycle_remounts_in_order() {
   expect(static_cast<bool>(core::make_libfuse_session()),
          "production libfuse low-level backend is constructible");
   auto production = core::make_libfuse_session();
+#if defined(__linux__)
   expect(!production->create(dispatcher, "/tmp/harnessfs-contract-source"),
          "installed libfuse accepts the low-level operations ABI");
+#else
+  expect(production->create(dispatcher, "/tmp/harnessfs-contract-source").number == ENOSYS,
+         "non-Linux host reports ENOSYS for libfuse session");
+#endif
   production->destroy();
 }
 
@@ -431,6 +487,167 @@ void live_libfuse_round_trip_when_requested() {
   expect(::rmdir(directory) == 0, "live-mount temporary directory is removed");
 }
 
+namespace cl = harnessfs::platform::cluster;
+namespace pts = harnessfs::platform::ports;
+
+class CountingFileModel final : public core::FileModel {
+ public:
+  explicit CountingFileModel(std::shared_ptr<core::FileModel> inner) : inner_(std::move(inner)) {}
+  core::Result<core::Inode> lookup(std::uint64_t p, std::string_view n) override { ++lookup_calls; return inner_->lookup(p, n); }
+  core::Result<core::Inode> getattr(std::uint64_t i) override { ++getattr_calls; return inner_->getattr(i); }
+  core::Result<core::ModelOpen> open(std::uint64_t i, std::uint64_t g, int f) override { return inner_->open(i, g, f); }
+  core::Result<core::ModelRead> read(std::uint64_t t, std::uint64_t o, std::size_t s) override { return inner_->read(t, o, s); }
+  core::Result<core::ModelWrite> write(std::uint64_t t, std::uint64_t o, std::span<const std::byte> d, bool a, bool s) override { return inner_->write(t, o, d, a, s); }
+  core::Result<core::Inode> flush(std::uint64_t t, bool d) override { return inner_->flush(t, d); }
+  core::Result<core::Inode> close(std::uint64_t t) override { return inner_->close(t); }
+  core::Result<core::Inode> unlink(std::uint64_t, std::string_view) override { return core::Result<core::Inode>::success(regular(7, 41, 3)); }
+  core::Result<core::ModelDirectoryPage> directory_page(std::uint64_t i, std::uint64_t o, std::size_t m) override { return inner_->directory_page(i, o, m); }
+  core::Result<core::ModelDirectory> directory(std::uint64_t i) override { return inner_->directory(i); }
+  std::atomic<int> lookup_calls{0}, getattr_calls{0};
+ private:
+  std::shared_ptr<core::FileModel> inner_;
+};
+
+class MockAuthEnforcer final : public cl::PosixAuthEnforcer {
+ public:
+  template <class T> using CResult = cl::Result<T>;
+  cl::Status check_access(const cl::CallerIdentity& c, const cl::InodeAuthMetadata& m, cl::AccessMask req) const noexcept override {
+    if (c.uid == 0U) return cl::Status::success();
+    std::uint8_t bits = 0;
+    if (c.uid == m.uid) bits = static_cast<std::uint8_t>((m.mode >> 6U) & 7U);
+    else {
+      bool in_grp = (c.gid == m.gid);
+      for (const auto sg : c.supplementary_groups) if (sg == m.gid) { in_grp = true; break; }
+      bits = in_grp ? static_cast<std::uint8_t>((m.mode >> 3U) & 7U) : static_cast<std::uint8_t>(m.mode & 7U);
+    }
+    if ((bits & static_cast<std::uint8_t>(req)) == static_cast<std::uint8_t>(req)) return cl::Status::success();
+    return cl::Status::failure(cl::ClusterError{cl::ClusterErrc::access_denied, EACCES, {}});
+  }
+  CResult<std::pair<std::uint32_t, std::uint32_t>> resolve_create_mode_and_gid(
+      const cl::CallerIdentity& c, const cl::InodeAuthMetadata&, cl::InodeKind, std::uint32_t mode) const noexcept override {
+    return CResult<std::pair<std::uint32_t, std::uint32_t>>::success({mode & 07777U, c.gid});
+  }
+  cl::Status check_chmod(const cl::CallerIdentity&, const cl::InodeAuthMetadata&, std::uint32_t&) const noexcept override { return cl::Status::success(); }
+  cl::Status check_chown(const cl::CallerIdentity&, const cl::InodeAuthMetadata&, std::optional<std::uint32_t>, std::optional<std::uint32_t>, std::uint32_t&) const noexcept override { return cl::Status::success(); }
+  cl::Status check_sticky_remove(const cl::CallerIdentity&, const cl::InodeAuthMetadata&, const cl::InodeAuthMetadata&) const noexcept override { return cl::Status::success(); }
+  cl::Status check_xattr_set(const cl::CallerIdentity&, const cl::InodeAuthMetadata&, std::string_view, std::size_t, std::size_t, std::size_t, std::size_t, bool) const noexcept override { return cl::Status::success(); }
+  cl::Status validate_acl(cl::InodeKind, cl::AclType, std::span<const cl::PosixAclEntry>) const noexcept override { return cl::Status::success(); }
+};
+
+class MockShadowHook final : public cl::VersionShadowHook {
+ public:
+  template <class T> using CResult = cl::Result<T>;
+  static constexpr cl::InodeId kShadowDir = cl::kVirtualInodeBit | 1ULL, kShadowFile = cl::kVirtualInodeBit | 2ULL;
+  bool is_shadow_entry_name(std::string_view name) const noexcept override { return name == cl::kShadowDirectoryName; }
+  bool handles_inode(cl::InodeId ino) const noexcept override { return cl::is_virtual_inode(ino); }
+  CResult<cl::ShadowInodeAttr> lookup(const cl::CallerIdentity&, cl::InodeId, std::string_view name) override {
+    if (name == ".hfs") return CResult<cl::ShadowInodeAttr>::success({kShadowDir, 1, 0, static_cast<std::uint32_t>(S_IFDIR | 0555), 0, 0, 2});
+    return CResult<cl::ShadowInodeAttr>::success({kShadowFile, 1, 6, static_cast<std::uint32_t>(S_IFREG | 0444), 0, 0, 1});
+  }
+  CResult<cl::ShadowInodeAttr> getattr(const cl::CallerIdentity&, cl::InodeId ino) override {
+    return CResult<cl::ShadowInodeAttr>::success({ino, 1, 6, static_cast<std::uint32_t>(S_IFREG | 0444), 0, 0, 1});
+  }
+  CResult<cl::ShadowOpenResult> open(const cl::CallerIdentity&, cl::InodeId, bool w) override {
+    return w ? CResult<cl::ShadowOpenResult>::failure({cl::ClusterErrc::read_only_fs, EROFS, {}})
+             : CResult<cl::ShadowOpenResult>::success({77ULL, 1ULL, true});
+  }
+  CResult<std::vector<cl::Byte>> read(std::uint64_t, std::uint64_t, std::size_t) override {
+    const std::string s = "shadow";
+    return CResult<std::vector<cl::Byte>>::success(std::vector<cl::Byte>(
+        reinterpret_cast<const std::uint8_t*>(s.data()), reinterpret_cast<const std::uint8_t*>(s.data() + s.size())));
+  }
+  CResult<std::vector<cl::ShadowDirEntry>> readdir(const cl::CallerIdentity&, cl::InodeId) override {
+    return CResult<std::vector<cl::ShadowDirEntry>>::success({cl::ShadowDirEntry{"snap1", cl::ShadowInodeAttr{kShadowFile, 1, 6, static_cast<std::uint32_t>(S_IFREG | 0444)}}});
+  }
+  cl::Status release(std::uint64_t) override { return cl::Status::success(); }
+  cl::Status ficlone(const cl::CallerIdentity&, cl::InodeId, cl::InodeId) override { ++ficlone_calls; return cl::Status::success(); }
+  CResult<std::size_t> copy_file_range(const cl::CallerIdentity&, const cl::CopyFileRangeRequest& req) override { ++copy_calls; return CResult<std::size_t>::success(req.length); }
+  int ficlone_calls{0}, copy_calls{0};
+};
+
+class MockCapPort final : public pts::CapabilityAuthPort {
+ public:
+  template <class T> using PResult = pts::Result<T>;
+  pts::Status register_key_role(const pts::ScopedKeyDescriptor&) override { return pts::Status::success(); }
+  pts::Status revoke_issuer(const pts::Digest256&, std::uint64_t) override { return pts::Status::success(); }
+  PResult<pts::VerifiedCapabilityView> verify_capability(std::span<const pts::Byte>, std::uint64_t now_s, const pts::AuthorityScope&) override {
+    pts::VerifiedCapabilityView v{}; v.verified = active; v.grant.expires_at_s = now_s + lease_remaining_s;
+    return PResult<pts::VerifiedCapabilityView>::success(v);
+  }
+  pts::Status check_and_mark_replay(std::span<const pts::Byte, 16>, std::uint64_t, std::uint64_t) override { return pts::Status::success(); }
+  PResult<harnessfs::format::DurableReceiptV2> sign_receipt_v2(const harnessfs::format::DurableReceiptV2&) override {
+    return PResult<harnessfs::format::DurableReceiptV2>::failure({pts::PortErrc::unsupported_feature, ENOTSUP, 0, {}});
+  }
+  pts::Status verify_receipt_v2(const harnessfs::format::DurableReceiptV2&) const override { return pts::Status::success(); }
+  pts::Status verify_quorum_cert_v21(const pts::QuorumCertVerifyInput&) const override { return pts::Status::success(); }
+  pts::Status authorize_fenced_action(const pts::VerifiedCapabilityView&, pts::CapabilityOperation, std::uint64_t) const override {
+    return active ? pts::Status::success() : pts::Status::failure({pts::PortErrc::stale_epoch, ESTALE, 0, {}});
+  }
+  pts::ReplayLedgerStats replay_stats() const noexcept override { return {}; }
+  bool active{true};
+  std::uint64_t lease_remaining_s{5};
+};
+
+void perf001_zero_alloc_cache_auth_shadow_ttl_and_forget() {
+  {
+    core::InodeCache cache; const auto sample = regular(7, 41, 3);
+    expect(!cache.remember(sample), "pre-warm inode cache");
+    g_new_calls.store(0, std::memory_order_relaxed); g_count_new.store(true, std::memory_order_release);
+    auto ok = core::Result<core::Inode>::success(sample), err = core::Result<core::Inode>::failure(ENOENT);
+    auto hit = cache.find(7, 41);
+    g_count_new.store(false, std::memory_order_release);
+    expect(ok.has_value() && !err.has_value() && hit.has_value() && g_new_calls.load(std::memory_order_relaxed) == 0U,
+           "Result<Inode> and InodeCache::find perform 0 heap allocations");
+  }
+  {
+    auto base = std::make_shared<core::MemoryFileModel>();
+    expect(!base->add_regular_file(1, "cached", regular(7, 41, 3), bytes("abc")), "add file for cache read-through");
+    auto counting = std::make_shared<CountingFileModel>(base);
+    auto cache = std::make_shared<core::InodeCache>();
+    core::Dispatcher disp(counting, cache);
+    auto [l1_req, l1_rep] = request(); disp.lookup(std::move(l1_req), 1, "cached");
+    expect(l1_rep->kind == ReplyKind::entry && counting->lookup_calls == 1, "first lookup hits model");
+    auto [l2_req, l2_rep] = request(); disp.lookup(std::move(l2_req), 1, "cached");
+    expect(l2_rep->kind == ReplyKind::entry && counting->lookup_calls == 1, "second lookup serves from active InodeCache::find_entry");
+    auto [g1_req, g1_rep] = request(); disp.getattr(std::move(g1_req), 7);
+    expect(g1_rep->kind == ReplyKind::attributes && counting->getattr_calls == 0, "getattr serves from active InodeCache::find_latest");
+    expect(cache->nlookup_count(7) == 2U, "nlookup incremented twice");
+    disp.forget(7, 1); expect(cache->nlookup_count(7) == 1U, "partial forget keeps cache");
+    disp.forget(7, 1); expect(cache->nlookup_count(7) == 0U && !cache->find(7, 41), "final forget evicts inode from InodeCache");
+    auto [g2_req, g2_rep] = request(); disp.getattr(std::move(g2_req), 7);
+    expect(counting->getattr_calls == 1, "getattr misses after forget eviction");
+    auto [u_req, u_rep] = request(); disp.unlink(std::move(u_req), 1, "cached");
+    expect(u_rep->kind == ReplyKind::empty && !cache->find_entry(1, "cached"), "unlink invalidates dentry cache");
+  }
+  {
+    auto model = std::make_shared<core::MemoryFileModel>();
+    core::Inode group_file{11, 1, 1, 0, static_cast<std::uint32_t>(S_IFREG | 0640), 1000, 2000};
+    expect(!model->add_regular_file(1, "sec", group_file, bytes("secret")), "add group-readable file");
+    MockAuthEnforcer auth; MockShadowHook shadow; MockCapPort cap;
+    core::DispatcherOptions opts{};
+    opts.auth_enforcer = &auth; opts.version_shadow = &shadow; opts.capability_auth = &cap; opts.capability_token = {1U};
+    opts.loop_policy.max_attr_ttl_s = 10.0; opts.loop_policy.max_entry_ttl_s = 10.0;
+    core::Dispatcher disp(model, {}, std::move(opts));
+    const cl::CallerIdentity allowed{1001, 3000, {2000}}, denied{1001, 3000, {4000}};
+    auto [a_req, a_rep] = request(); disp.access(std::move(a_req), 11, allowed, 4);
+    expect(a_rep->kind == ReplyKind::empty, "access() allows supplementary group member");
+    auto [d_req, d_rep] = request(); disp.access(std::move(d_req), 11, denied, 4);
+    expect(d_rep->kind == ReplyKind::error && d_rep->error == EACCES, "access() denies non-member with EACCES");
+    auto [sl_req, sl_rep] = request(); disp.lookup(std::move(sl_req), 1, ".hfs", allowed);
+    expect(sl_rep->kind == ReplyKind::entry && sl_rep->inode.number == MockShadowHook::kShadowDir, "VersionShadowHook intercepts .hfs lookup");
+    auto [fc_req, fc_rep] = request(); disp.ficlone(std::move(fc_req), 11, 12, allowed);
+    expect(fc_rep->kind == ReplyKind::empty && shadow.ficlone_calls == 1, "ficlone dispatches to VersionShadowHook");
+    auto [cp_req, cp_rep] = request(); disp.copy_file_range(std::move(cp_req), {11, 0, 0, 12, 0, 0, 64, 0}, allowed);
+    expect(cp_rep->kind == ReplyKind::written && cp_rep->written == 64U && shadow.copy_calls == 1, "copy_file_range dispatches to VersionShadowHook");
+    cap.lease_remaining_s = 3;
+    auto [ttl_req, ttl_rep] = request(); disp.getattr(std::move(ttl_req), 11, allowed);
+    expect(ttl_rep->kind == ReplyKind::attributes && ttl_rep->attr_ttl_s > 0.0 && ttl_rep->attr_ttl_s <= 3.0, "capability-bounded TTL reflects active lease");
+    cap.active = false;
+    auto [exp_req, exp_rep] = request(); disp.getattr(std::move(exp_req), 11, allowed);
+    expect(exp_rep->kind == ReplyKind::attributes && exp_rep->attr_ttl_s == 0.0, "expired/revoked capability drops TTL to 0.0");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -439,6 +656,7 @@ int main() {
   flags_append_sync_and_exclusive_writer();
   low_level_mount_lifecycle_remounts_in_order();
   live_libfuse_round_trip_when_requested();
+  perf001_zero_alloc_cache_auth_shadow_ttl_and_forget();
   if (failures != 0) {
     std::cerr << failures << " client core contract assertion(s) failed\n";
     return 1;

@@ -3,6 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME client_core
     TYPE STATIC_LIBRARY
     SOURCES core.cc model.cc
+    MODULE_DEPENDENCIES cluster platform_ports
   )
   target_include_directories(
     hfs_client_core

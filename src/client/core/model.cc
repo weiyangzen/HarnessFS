@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -64,8 +65,8 @@ struct MemoryFileModel::Impl {
     return Result<Inode>::success(opened.attributes);
   }
 
-  std::mutex mutex;
-  std::condition_variable writer_released;
+  mutable std::shared_mutex mutex;
+  std::condition_variable_any writer_released;
   std::unordered_map<std::uint64_t, File> files;
   std::map<std::pair<std::uint64_t, std::string>, std::uint64_t> dentries;
   std::unordered_map<std::uint64_t, OpenFile> handles;
@@ -90,7 +91,7 @@ Error MemoryFileModel::add_regular_file(std::uint64_t parent,
       name.find('\0') != std::string_view::npos) {
     return {EINVAL};
   }
-  std::lock_guard lock(impl_->mutex);
+  std::unique_lock lock(impl_->mutex);
   const auto directory = impl_->files.find(parent);
   if (directory == impl_->files.end()) return {ENOENT};
   if (!S_ISDIR(directory->second.inode.mode)) return {ENOTDIR};
@@ -111,7 +112,7 @@ Result<Inode> MemoryFileModel::lookup(std::uint64_t parent,
       name.find('\0') != std::string_view::npos) {
     return Result<Inode>::failure(EINVAL);
   }
-  std::lock_guard lock(impl_->mutex);
+  std::shared_lock lock(impl_->mutex);
   const auto directory = impl_->files.find(parent);
   if (directory == impl_->files.end()) return Result<Inode>::failure(ENOENT);
   if (!S_ISDIR(directory->second.inode.mode)) {
@@ -125,7 +126,7 @@ Result<Inode> MemoryFileModel::lookup(std::uint64_t parent,
 }
 
 Result<Inode> MemoryFileModel::getattr(std::uint64_t inode) {
-  std::lock_guard lock(impl_->mutex);
+  std::shared_lock lock(impl_->mutex);
   const auto found = impl_->files.find(inode);
   if (found == impl_->files.end()) return Result<Inode>::failure(ENOENT);
   return Result<Inode>::success(found->second.inode);
@@ -179,7 +180,7 @@ Result<ModelOpen> MemoryFileModel::open(std::uint64_t inode,
 Result<ModelRead> MemoryFileModel::read(std::uint64_t token,
                                         std::uint64_t offset,
                                         std::size_t size) {
-  std::lock_guard lock(impl_->mutex);
+  std::shared_lock lock(impl_->mutex);
   auto found = impl_->handles.find(token);
   if (found == impl_->handles.end()) return Result<ModelRead>::failure(EBADF);
   if (!wants_read(found->second.flags)) return Result<ModelRead>::failure(EBADF);
@@ -199,7 +200,7 @@ Result<ModelWrite> MemoryFileModel::write(std::uint64_t token,
                                           std::uint64_t offset,
                                           std::span<const std::byte> data,
                                           bool append, bool synchronous) {
-  std::lock_guard lock(impl_->mutex);
+  std::unique_lock lock(impl_->mutex);
   auto found = impl_->handles.find(token);
   if (found == impl_->handles.end()) return Result<ModelWrite>::failure(EBADF);
   auto& opened = found->second;
@@ -233,7 +234,7 @@ Result<ModelWrite> MemoryFileModel::write(std::uint64_t token,
 }
 
 Result<Inode> MemoryFileModel::flush(std::uint64_t token, bool /*data_only*/) {
-  std::lock_guard lock(impl_->mutex);
+  std::unique_lock lock(impl_->mutex);
   auto found = impl_->handles.find(token);
   if (found == impl_->handles.end()) return Result<Inode>::failure(EBADF);
   return impl_->publish(found->second);
@@ -253,6 +254,24 @@ Result<Inode> MemoryFileModel::close(std::uint64_t token) {
   lock.unlock();
   impl_->writer_released.notify_all();
   return published;
+}
+
+Result<ModelDirectory> MemoryFileModel::directory(std::uint64_t inode) {
+  std::shared_lock lock(impl_->mutex);
+  const auto found = impl_->files.find(inode);
+  if (found == impl_->files.end()) return Result<ModelDirectory>::failure(ENOENT);
+  if (!S_ISDIR(found->second.inode.mode)) {
+    return Result<ModelDirectory>::failure(ENOTDIR);
+  }
+  ModelDirectory dir{inode, found->second.inode.generation, {}};
+  for (auto it = impl_->dentries.lower_bound({inode, std::string{}});
+       it != impl_->dentries.end() && it->first.first == inode; ++it) {
+    const auto child = impl_->files.find(it->second);
+    if (child != impl_->files.end()) {
+      dir.entries.push_back({it->first.second, child->second.inode});
+    }
+  }
+  return Result<ModelDirectory>::success(std::move(dir));
 }
 
 }  // namespace harnessfs::client::core

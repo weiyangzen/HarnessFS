@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME client_namespace_ops
     TYPE STATIC_LIBRARY
     SOURCES namespace_ops.cc
-    MODULE_DEPENDENCIES client_core
+    MODULE_DEPENDENCIES client_core cluster platform_ports
   )
   target_include_directories(
     hfs_client_namespace_ops
