@@ -21,7 +21,9 @@
 
 #include <fcntl.h>
 #include <dirent.h>
+#ifdef __linux__
 #include <linux/falloc.h>
+#endif
 #include <poll.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -184,9 +186,16 @@ int main() {
   const char* daemon_env = std::getenv("HFS_HFSD");
   check(cli_env != nullptr && daemon_env != nullptr,
         "test receives built hfs and hfsd paths");
-  check(::access("/dev/fuse", R_OK | W_OK) == 0,
-        "clean deployment has usable /dev/fuse");
   if (cli_env == nullptr || daemon_env == nullptr) return 1;
+  const char* blk_env = std::getenv("HFS_BLOCK_DEVICE");
+  struct stat blk_st{};
+  const bool has_real_blk =
+      blk_env != nullptr && *blk_env != '\0' &&
+      ::stat(blk_env, &blk_st) == 0 && S_ISBLK(blk_st.st_mode);
+  if (::access("/dev/fuse", R_OK | W_OK) != 0 || !has_real_blk) {
+    std::cerr << "UNQUALIFIED_ENV: one_host_deployment requires Linux /dev/fuse and real block device HFS_BLOCK_DEVICE\n";
+    return 77;
+  }
   const std::string cli(cli_env);
   const std::string daemon(daemon_env);
 
@@ -197,15 +206,10 @@ int main() {
   check(made != nullptr, "clean deployment root creates");
   if (made == nullptr) return 1;
   const std::filesystem::path root(made);
-  const auto device = root / "device";
+  const std::filesystem::path device(blk_env);
   const auto state = root / "state";
   const auto mountpoint = root / "mount";
   std::filesystem::create_directory(mountpoint);
-  int device_fd = ::open(device.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
-  check(device_fd >= 0 && ::ftruncate(device_fd, 1LL << 40) == 0,
-        "clean task-owned sparse device is one TiB");
-  if (device_fd >= 0) ::close(device_fd);
-  ::setenv("HFS_ALLOW_FILE_DEVICE", "1", 1);
   ::setenv("HFS_STATE_DIRECTORY", state.c_str(), 1);
   ::setenv("HFS_HFSD", daemon.c_str(), 1);
 

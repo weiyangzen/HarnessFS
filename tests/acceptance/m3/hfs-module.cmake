@@ -10,6 +10,6 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
   )
   set_tests_properties(
     acceptance.community_production
-    PROPERTIES LABELS "cpp;integration;community-production" TIMEOUT 600
+    PROPERTIES LABELS "cpp;integration;community-production" TIMEOUT 600 SKIP_RETURN_CODE 77
   )
 endif()

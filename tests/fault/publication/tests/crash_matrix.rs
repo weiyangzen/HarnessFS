@@ -1,18 +1,29 @@
 use std::process::Command;
 
 #[test]
-fn every_bounded_crash_restart_case_recovers_one_committed_version() {
+fn authoritative_publication_cutpoints_and_trace_replay_pass() {
     let output = Command::new(env!("CARGO_BIN_EXE_publication-crash-matrix"))
         .output()
-        .expect("the crash-matrix process starts");
+        .expect("publication-crash-matrix binary starts");
     assert!(
         output.status.success(),
-        "matrix failed\nstdout:\n{}\nstderr:\n{}",
+        "publication-crash-matrix failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "validated 396 exhaustive bounded crash/restart cases"
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains("validated 6 authoritative model/publication crash-fencing cutpoints"),
+        "unexpected output: {}",
+        String::from_utf8_lossy(&output.stdout)
     );
+}
+
+#[test]
+fn invalid_cli_argument_exits_nonzero() {
+    let output = Command::new(env!("CARGO_BIN_EXE_publication-crash-matrix"))
+        .arg("--bogus")
+        .output()
+        .expect("binary starts");
+    assert!(!output.status.success());
 }

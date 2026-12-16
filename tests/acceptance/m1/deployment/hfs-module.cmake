@@ -12,6 +12,7 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
     PROPERTIES
       LABELS "cpp;integration;one-host-deployment"
       TIMEOUT 120
+      SKIP_RETURN_CODE 77
       ENVIRONMENT
         "HFS_CLI=$<TARGET_FILE:hfs_hfs>;HFS_HFSD=$<TARGET_FILE:hfs_hfsd>"
   )

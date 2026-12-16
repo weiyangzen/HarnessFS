@@ -3,5 +3,41 @@
 version = 3
 
 [[package]]
-name = "harnessfs-publication-crash-matrix"
+name = "harnessfs-model-core"
 version = "0.1.0"
+
+[[package]]
+name = "harnessfs-model-namespace"
+version = "0.1.0"
+dependencies = [
+ "harnessfs-model-core",
+]
+
+[[package]]
+name = "harnessfs-model-publication"
+version = "0.1.0"
+
+[[package]]
+name = "harnessfs-model-replay"
+version = "0.1.0"
+dependencies = [
+ "harnessfs-model-core",
+ "harnessfs-model-namespace",
+ "harnessfs-model-publication",
+ "harnessfs-model-session",
+]
+
+[[package]]
+name = "harnessfs-model-session"
+version = "0.1.0"
+dependencies = [
+ "harnessfs-model-core",
+]
+
+[[package]]
+name = "harnessfs-publication-crash-matrix"
+version = "0.2.0"
+dependencies = [
+ "harnessfs-model-publication",
+ "harnessfs-model-replay",
+]

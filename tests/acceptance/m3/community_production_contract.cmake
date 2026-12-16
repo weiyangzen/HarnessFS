@@ -64,6 +64,7 @@ set(release_tests
     cpp.coldifier_contract
     cpp.raft_fault_matrix
     cpp.failover_history_matrix
+    cpp.ha_cluster_fault_suite
     cpp.metrics_integration_contract)
 list(JOIN release_tests "|" release_regex)
 execute_process(
@@ -96,21 +97,38 @@ if(NOT EXISTS "${installed_cli}" OR NOT EXISTS "${installed_daemon}")
 endif()
 file(REMOVE_RECURSE "${HFS_TEST_ROOT}")
 file(MAKE_DIRECTORY "${HFS_TEST_ROOT}")
-set(device "${HFS_TEST_ROOT}/node-1-device")
+# Honest Tier T1 qualification: certify real 4-host HarnessFS RAID-5/RAID-6 with
+# fdatasync strictly enabled and real block devices (zero file-device or foreign FS substitution).
+execute_process(
+  COMMAND /usr/bin/env bash "${HFS_SOURCE_ROOT}/tests/acceptance/m3/four_host_raid_cert.sh"
+          --hfsd "${installed_daemon}" --hfs "${installed_cli}"
+          --work-dir "${HFS_TEST_ROOT}"
+  RESULT_VARIABLE raid_cert_rc
+  OUTPUT_VARIABLE raid_cert_out
+  ERROR_VARIABLE raid_cert_err
+  TIMEOUT 480
+)
+if(raid_cert_rc EQUAL 77)
+  message(FATAL_ERROR "UNQUALIFIED_ENV (requires Linux KVM root + /dev/fuse + 4 block devices; never exit 0): ${raid_cert_out}${raid_cert_err}")
+elseif(NOT raid_cert_rc EQUAL 0)
+  message(FATAL_ERROR "4-host RAID-5/RAID-6 certification failed (${raid_cert_rc}): ${raid_cert_out}${raid_cert_err}")
+endif()
+if(NOT DEFINED ENV{HFS_ACCEPTANCE_BLOCK_DEVICES} OR "$ENV{HFS_ACCEPTANCE_BLOCK_DEVICES}" STREQUAL "")
+  message(FATAL_ERROR "UNQUALIFIED_ENV: HFS_ACCEPTANCE_BLOCK_DEVICES must list 4 real block devices")
+endif()
+string(REPLACE "," ";" block_devices "$ENV{HFS_ACCEPTANCE_BLOCK_DEVICES}")
+list(LENGTH block_devices block_dev_count)
+if(block_dev_count LESS 4)
+  message(FATAL_ERROR "HFS_ACCEPTANCE_BLOCK_DEVICES requires >= 4 real block devices")
+endif()
+list(GET block_devices 0 device)
 set(state "${HFS_TEST_ROOT}/state")
 set(coordinator_state "${state}")
 set(active_state "${state}")
-file(WRITE "${device}" "")
-find_program(HFS_TRUNCATE_EXECUTABLE NAMES truncate REQUIRED)
 find_program(HFS_FUSERMOUNT_EXECUTABLE NAMES fusermount3 REQUIRED)
 find_program(HFS_FLOCK_EXECUTABLE NAMES flock REQUIRED)
 find_program(HFS_MOUNTPOINT_EXECUTABLE NAMES mountpoint REQUIRED)
 find_program(HFS_SHA256SUM_EXECUTABLE NAMES sha256sum REQUIRED)
-execute_process(COMMAND "${HFS_TRUNCATE_EXECUTABLE}" -s 1T "${device}"
-                RESULT_VARIABLE truncate_status TIMEOUT 10)
-if(NOT truncate_status EQUAL 0)
-  message(FATAL_ERROR "unable to create the clean sparse acceptance device")
-endif()
 
 function(run_installed expected output_variable error_variable)
   set(command_output "${HFS_TEST_ROOT}/installed-command.stdout")
@@ -118,7 +136,6 @@ function(run_installed expected output_variable error_variable)
   file(REMOVE "${command_output}" "${command_error}")
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
-            HFS_ALLOW_FILE_DEVICE=1
             "HFS_STATE_DIRECTORY=${active_state}"
             "HFS_HFSD=${installed_daemon}"
             "${installed_cli}" ${ARGN}
@@ -145,7 +162,6 @@ endfunction()
 function(stop_mount mountpoint output_variable)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
-            HFS_ALLOW_FILE_DEVICE=1
             "HFS_STATE_DIRECTORY=${active_state}"
             "HFS_HFSD=${installed_daemon}"
             "${installed_cli}" unmount
@@ -298,19 +314,10 @@ start_coordinator()
 # roster used for edition admission.
 foreach(current RANGE 1 3)
   math(EXPR proposed "${current} + 1")
-  set(join_device "${HFS_TEST_ROOT}/node-${proposed}-device")
+  list(GET block_devices ${current} join_device)
   set(node_state "${HFS_TEST_ROOT}/node-${proposed}-state")
   file(MAKE_DIRECTORY "${node_state}")
-  # The coordinator and each joining host have independent durable control
-  # state. Reusing the coordinator state would correctly trigger the local
-  # identity fence instead of exercising joined-member persistence.
   set(active_state "${node_state}")
-  file(WRITE "${join_device}" "")
-  execute_process(COMMAND "${HFS_TRUNCATE_EXECUTABLE}" -s 1T "${join_device}"
-                  RESULT_VARIABLE join_truncate_status TIMEOUT 10)
-  if(NOT join_truncate_status EQUAL 0)
-    message(FATAL_ERROR "unable to create node ${proposed} sparse device")
-  endif()
   # Use the hermetic listener while retaining the public address in docs.
   run_installed(0 join_output join_error join "${endpoint}"
                 --token "${join_token}"
