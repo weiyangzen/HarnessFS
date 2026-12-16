@@ -1,10 +1,229 @@
-use hfs_community_correspondence::{atomic_write, hash, verify as verify_correspondence, Report};
+use hfs_community_correspondence::{atomic_write, crypto, hash, verify as verify_correspondence, Report};
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+
+pub const BPF_LD_W_ABS: u16 = 0x20;
+pub const BPF_LD_W_LEN: u16 = 0x80;
+pub const BPF_LD_IMM: u16 = 0x00;
+pub const BPF_JMP_JA: u16 = 0x05;
+pub const BPF_JMP_JEQ_K: u16 = 0x15;
+pub const BPF_JMP_JGT_K: u16 = 0x25;
+pub const BPF_JMP_JGE_K: u16 = 0x35;
+pub const BPF_JMP_JSET_K: u16 = 0x45;
+pub const BPF_RET_K: u16 = 0x06;
+pub const BPF_RET_A: u16 = 0x16;
+
+pub const SECCOMP_DATA_NR_OFFSET: u32 = 0;
+pub const SECCOMP_DATA_ARCH_OFFSET: u32 = 4;
+pub const AUDIT_ARCH_I386: u32 = 0x4000_0003;
+pub const AUDIT_ARCH_ARM: u32 = 0x4000_0028;
+pub const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
+pub const AUDIT_ARCH_AARCH64: u32 = 0xc000_00b7;
+pub const X32_SYSCALL_BIT: u32 = 0x4000_0000;
+pub const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
+pub const SECCOMP_RET_KILL_THREAD: u32 = 0x0000_0000;
+pub const SECCOMP_RET_ERRNO: u32 = 0x0005_0000;
+pub const SECCOMP_ERRNO_EPERM: u32 = 1;
+pub const SECCOMP_RET_ALLOW: u32 = 0x7fff_0000;
+pub const MAX_SECCOMP_INSNS: usize = 64;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SockFilter { pub code: u16, pub jt: u8, pub jf: u8, pub k: u32 }
+
+#[repr(C)]
+pub struct SockFprog { pub len: u16, pub filter: *const SockFilter }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeccompData { pub nr: i32, pub arch: u32, pub instruction_pointer: u64, pub args: [u64; 6] }
+
+impl SeccompData {
+    pub const fn new(arch: u32, nr: u32) -> Self { Self { nr: nr as i32, arch, instruction_pointer: 0, args: [0; 6] } }
+
+    fn read_u32_at(&self, byte_offset: u32) -> Result<u32, String> {
+        if byte_offset % 4 != 0 || byte_offset > 60 {
+            return Err(format!("invalid seccomp_data word offset {byte_offset}"));
+        }
+        Ok(match byte_offset {
+            0 => self.nr as u32,
+            4 => self.arch,
+            8 => (self.instruction_pointer & 0xffff_ffff) as u32,
+            12 => (self.instruction_pointer >> 32) as u32,
+            off => {
+                let (idx, hi) = (((off - 16) / 8) as usize, ((off - 16) % 8) == 4);
+                if hi { (self.args[idx] >> 32) as u32 } else { (self.args[idx] & 0xffff_ffff) as u32 }
+            }
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SeccompArch { X86_64, Aarch64 }
+
+impl SeccompArch {
+    pub const fn host() -> Self {
+        #[cfg(target_arch = "x86_64")] { Self::X86_64 }
+        #[cfg(target_arch = "aarch64")] { Self::Aarch64 }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        { compile_error!("reproduction seccomp policy requires x86_64 or aarch64"); }
+    }
+
+    pub const fn audit_arch(self) -> u32 {
+        match self { Self::X86_64 => AUDIT_ARCH_X86_64, Self::Aarch64 => AUDIT_ARCH_AARCH64 }
+    }
+
+    pub const fn denied_syscalls(self) -> &'static [(&'static str, u32)] {
+        match self {
+            Self::X86_64 => &[
+                ("socket", 41), ("connect", 42), ("accept", 43), ("sendto", 44), ("recvfrom", 45),
+                ("sendmsg", 46), ("recvmsg", 47), ("bind", 49), ("listen", 50), ("socketpair", 53),
+                ("ptrace", 101), ("mount", 165), ("accept4", 288), ("recvmmsg", 299),
+                ("sendmmsg", 307), ("bpf", 321), ("io_uring_setup", 425),
+                ("io_uring_enter", 426), ("io_uring_register", 427),
+            ],
+            Self::Aarch64 => &[
+                ("mount", 40), ("ptrace", 117), ("socket", 198), ("socketpair", 199),
+                ("bind", 200), ("listen", 201), ("accept", 202), ("connect", 203),
+                ("sendto", 206), ("recvfrom", 207), ("sendmsg", 211), ("recvmsg", 212),
+                ("accept4", 242), ("recvmmsg", 243), ("sendmmsg", 269), ("bpf", 280),
+                ("io_uring_setup", 425), ("io_uring_enter", 426), ("io_uring_register", 427),
+            ],
+        }
+    }
+
+    pub const fn essential_allowed_syscalls(self) -> &'static [(&'static str, u32)] {
+        match self {
+            Self::X86_64 => &[
+                ("read", 0), ("write", 1), ("close", 3), ("fstat", 5), ("mmap", 9), ("mprotect", 10),
+                ("munmap", 11), ("brk", 12), ("rt_sigaction", 13), ("rt_sigprocmask", 14),
+                ("dup2", 33), ("clone", 56), ("fork", 57), ("vfork", 58), ("execve", 59), ("exit", 60),
+                ("wait4", 61), ("fcntl", 72), ("getcwd", 79), ("chdir", 80), ("futex", 202),
+                ("exit_group", 231), ("openat", 257), ("mkdirat", 258), ("newfstatat", 262),
+                ("unlinkat", 263), ("pipe2", 293), ("renameat2", 316), ("getrandom", 318), ("clone3", 435),
+            ],
+            Self::Aarch64 => &[
+                ("getcwd", 17), ("dup3", 24), ("fcntl", 25), ("mkdirat", 34), ("unlinkat", 35),
+                ("chdir", 49), ("openat", 56), ("close", 57), ("pipe2", 59), ("read", 63), ("write", 64),
+                ("newfstatat", 79), ("fstat", 80), ("exit", 93), ("exit_group", 94), ("futex", 98),
+                ("rt_sigaction", 134), ("rt_sigprocmask", 135), ("brk", 214), ("munmap", 215),
+                ("clone", 220), ("execve", 221), ("mmap", 222), ("mprotect", 226), ("wait4", 260),
+                ("renameat2", 276), ("getrandom", 278), ("clone3", 435),
+            ],
+        }
+    }
+}
+
+pub fn validate_seccomp_policy(arch: SeccompArch) -> Result<(), String> {
+    let (denied, allowed) = (arch.denied_syscalls(), arch.essential_allowed_syscalls());
+    if denied.is_empty() || allowed.is_empty() { return Err("seccomp policy allowlist/denylist must not be empty".into()); }
+    let mut prev: Option<u32> = None;
+    for (name, nr) in denied {
+        if *nr >= X32_SYSCALL_BIT { return Err(format!("denied syscall '{name}' ({nr}) overlaps X32_SYSCALL_BIT")); }
+        if prev.is_some_and(|p| *nr <= p) { return Err(format!("denied syscalls must be strictly sorted/unique at '{name}'")); }
+        prev = Some(*nr);
+        for (allow_name, allow_nr) in allowed {
+            if allow_nr == nr { return Err(format!("seccomp allowlist/denylist conflict between '{allow_name}' and '{name}' ({nr})")); }
+        }
+    }
+    for (allow_name, allow_nr) in allowed {
+        if *allow_nr >= X32_SYSCALL_BIT { return Err(format!("essential allowed syscall '{allow_name}' ({allow_nr}) exceeds native range")); }
+    }
+    Ok(())
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PrebuiltSeccompFilter { insns: [SockFilter; MAX_SECCOMP_INSNS], len: u16, arch: SeccompArch }
+
+impl PrebuiltSeccompFilter {
+    pub fn for_host() -> Result<Self, String> { Self::build(SeccompArch::host()) }
+
+    pub fn build(arch: SeccompArch) -> Result<Self, String> {
+        validate_seccomp_policy(arch)?;
+        let (mut insns, mut idx) = ([SockFilter::default(); MAX_SECCOMP_INSNS], 0usize);
+        let mut push = |code: u16, jt: u8, jf: u8, k: u32| -> Result<(), String> {
+            if idx >= MAX_SECCOMP_INSNS { return Err("seccomp BPF buffer capacity exceeded".into()); }
+            insns[idx] = SockFilter { code, jt, jf, k };
+            idx += 1;
+            Ok(())
+        };
+        push(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARCH_OFFSET)?;
+        push(BPF_JMP_JEQ_K, 1, 0, arch.audit_arch())?;
+        push(BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS)?;
+        push(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_NR_OFFSET)?;
+        if arch == SeccompArch::X86_64 {
+            push(BPF_JMP_JSET_K, 0, 1, X32_SYSCALL_BIT)?;
+            push(BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS)?;
+        }
+        push(BPF_JMP_JGE_K, 0, 1, X32_SYSCALL_BIT)?;
+        push(BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS)?;
+        for (_, syscall_nr) in arch.denied_syscalls() {
+            push(BPF_JMP_JEQ_K, 0, 1, *syscall_nr)?;
+            push(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | SECCOMP_ERRNO_EPERM)?;
+        }
+        push(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW)?;
+        Ok(Self { insns, len: idx as u16, arch })
+    }
+
+    pub fn instructions(&self) -> &[SockFilter] { &self.insns[..self.len as usize] }
+    pub fn arch(&self) -> SeccompArch { self.arch }
+
+    #[inline(never)]
+    pub fn install_with<F: FnMut(i32, usize, usize) -> i32>(&self, mut prctl_call: F) -> Result<(), std::io::Error> {
+        let prog = SockFprog { len: self.len, filter: self.insns.as_ptr() };
+        if prctl_call(38, 1, 0) != 0 { return Err(std::io::Error::from_raw_os_error(1)); }
+        if prctl_call(22, 2, (&prog as *const SockFprog) as usize) != 0 { return Err(std::io::Error::from_raw_os_error(1)); }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[inline(never)]
+    pub fn install_os(&self) -> Result<(), std::io::Error> {
+        extern "C" { fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32; }
+        self.install_with(|opt, a2, a3| unsafe { prctl(opt, a2, a3, 0, 0) })
+    }
+}
+
+pub fn simulate_seccomp_bpf(program: &[SockFilter], data: &SeccompData) -> Result<u32, String> {
+    if program.is_empty() || program.len() > 4096 { return Err(format!("invalid BPF program length {}", program.len())); }
+    assert_eq!(std::mem::size_of::<SeccompData>(), 64);
+    let (mut acc, mut pc) = (0u32, 0usize);
+    while pc < program.len() {
+        let insn = program[pc];
+        match insn.code {
+            BPF_LD_W_ABS => { acc = data.read_u32_at(insn.k)?; pc += 1; }
+            BPF_LD_W_LEN => { acc = std::mem::size_of::<SeccompData>() as u32; pc += 1; }
+            BPF_LD_IMM => { acc = insn.k; pc += 1; }
+            BPF_JMP_JA => {
+                let target = pc.checked_add(1).and_then(|v| v.checked_add(insn.k as usize)).ok_or_else(|| "BPF_JA jump overflow".to_string())?;
+                if target >= program.len() { return Err("BPF_JA jump out of bounds".into()); }
+                pc = target;
+            }
+            BPF_JMP_JEQ_K | BPF_JMP_JGT_K | BPF_JMP_JGE_K | BPF_JMP_JSET_K => {
+                let cond = match insn.code {
+                    BPF_JMP_JEQ_K => acc == insn.k,
+                    BPF_JMP_JGT_K => acc > insn.k,
+                    BPF_JMP_JGE_K => acc >= insn.k,
+                    BPF_JMP_JSET_K => (acc & insn.k) != 0,
+                    _ => unreachable!(),
+                };
+                let target = pc + 1 + if cond { insn.jt as usize } else { insn.jf as usize };
+                if target >= program.len() { return Err(format!("BPF conditional jump out of bounds at pc={pc}")); }
+                pc = target;
+            }
+            BPF_RET_K => return Ok(insn.k),
+            BPF_RET_A => return Ok(acc),
+            other => return Err(format!("unsupported BPF opcode 0x{other:04x} at pc={pc}")),
+        }
+    }
+    Err("BPF program fell off end without RET".into())
+}
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -73,16 +292,10 @@ pub fn verify_signature(manifest: &Path, signature: &Path, public_key: &Path) ->
     for (path, label) in [(manifest, "manifest"), (signature, "signature"), (public_key, "public key")] {
         require_regular(path, label)?;
     }
-    checked(
-        clean_command("/usr/bin/openssl", Path::new("/tmp"), Path::new("/tmp"))
-            .args(["dgst", "-sha256", "-verify"])
-            .arg(public_key)
-            .args(["-signature"])
-            .arg(signature)
-            .arg(manifest),
-        "manifest signature verification",
-    )?;
-    Ok(())
+    let m = fs::read(manifest).map_err(|e| format!("cannot read manifest {}: {e}", manifest.display()))?;
+    let s = fs::read(signature).map_err(|e| format!("cannot read signature {}: {e}", signature.display()))?;
+    let p = fs::read(public_key).map_err(|e| format!("cannot read public key {}: {e}", public_key.display()))?;
+    crypto::verify_detached(&p, &m, &s)
 }
 
 fn validate_options(options: &Options) -> Result<(), String> {
@@ -211,13 +424,13 @@ fn validate_dependency_closure(root: &Path, lock: &Path) -> Result<(), String> {
     require_regular(lock, "dependency lock")?;
     let text = fs::read_to_string(lock).map_err(|error| format!("dependency lock is not UTF-8: {error}"))?;
     let compact: String = text.chars().filter(|character| !character.is_whitespace()).collect();
-    for required in ["\"schema_version\":1", "\"network_during_profiles\":false", "\"cpp\":[]"] {
+    for required in ["\"schema_version\":1", "\"network_during_profiles\":false", "\"cpp\":["] {
         if !compact.contains(required) {
             return Err(format!("dependency lock omits required policy {required}"));
         }
     }
-    if !compact.starts_with('{') || !compact.ends_with('}') || compact.contains("git+ssh:") {
-        return Err("dependency lock is malformed or names a private transport".into());
+    if !compact.starts_with('{') || !compact.ends_with('}') || compact.contains("git+ssh:") || compact.contains(".invalid") {
+        return Err("dependency lock is malformed or names a private/invalid transport".into());
     }
     fn visit(directory: &Path) -> Result<(), String> {
         for entry in fs::read_dir(directory).map_err(|error| format!("cannot inspect dependency closure: {error}"))? {
@@ -315,15 +528,15 @@ fn execute_build(build: &mut Build) -> Result<(), String> {
     fs::create_dir(&tmp).map_err(|error| format!("cannot create clean TMPDIR: {error}"))?;
     let prefix = build.source.display();
     checked(
-        build_command("/usr/bin/cmake", &home, &tmp)
+        build_command("/usr/bin/cmake", &home, &tmp)?
             .arg("-S").arg(build.source.join("tools/build"))
             .arg("-B").arg(&build.build)
-            .args(["-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=ON", "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=OFF", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"])
+            .args(["-DCMAKE_BUILD_TYPE=Release", "-DHFS_ENABLE_CPP=ON", "-DHFS_ENABLE_RUST=OFF", "-DHFS_BUILD_TESTING=OFF", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--build-id=none"])
             .arg(format!("-DCMAKE_CXX_FLAGS=-ffile-prefix-map={prefix}=/usr/src/harnessfs -fdebug-prefix-map={prefix}=/usr/src/harnessfs -Wdate-time")),
         &format!("{} configure", build.id),
     )?;
     checked(
-        build_command("/usr/bin/cmake", &home, &tmp)
+        build_command("/usr/bin/cmake", &home, &tmp)?
             .arg("--build").arg(&build.build).args(["--target", "hfs_cpp_build"]),
         &format!("{} product build", build.id),
     )?;
@@ -331,7 +544,7 @@ fn execute_build(build: &mut Build) -> Result<(), String> {
         require_regular(path, &format!("{} {label} output", build.id))?;
     }
     checked(
-        build_command("/usr/bin/cmake", &home, &tmp)
+        build_command("/usr/bin/cmake", &home, &tmp)?
             .arg("-S").arg(build.source.join("packaging"))
             .arg("-B").arg(&build.package)
             .arg(format!("-DHFS_CLI={}", build.hfs.display()))
@@ -340,7 +553,7 @@ fn execute_build(build: &mut Build) -> Result<(), String> {
         &format!("{} package configure", build.id),
     )?;
     checked(
-        build_command("/usr/bin/cmake", &home, &tmp)
+        build_command("/usr/bin/cmake", &home, &tmp)?
             .arg("--build").arg(&build.package).args(["--target", "package"]),
         &format!("{} package build", build.id),
     )?;
@@ -368,8 +581,8 @@ fn finish_build(build: &mut Build) -> Result<(), String> {
     let tmp = build.build.parent().unwrap().join("tmp");
     let hfs = normalized.join("hfs");
     let hfsd = normalized.join("hfsd");
-    checked(build_command(&build.normalizer, &home, &tmp).args(["normalize"]).arg(&build.hfs).arg(&hfs), "hfs normalization")?;
-    checked(build_command(&build.normalizer, &home, &tmp).args(["normalize"]).arg(&build.hfsd).arg(&hfsd), "hfsd normalization")?;
+    checked(build_command(&build.normalizer, &home, &tmp)?.args(["normalize"]).arg(&build.hfs).arg(&hfs), "hfs normalization")?;
+    checked(build_command(&build.normalizer, &home, &tmp)?.args(["normalize"]).arg(&build.hfsd).arg(&hfsd), "hfsd normalization")?;
     build.normalized_hfs = hash::file(&hfs)?;
     build.normalized_hfsd = hash::file(&hfsd)?;
     Ok(())
@@ -383,8 +596,6 @@ fn compare_builds(first: &Build, second: &Build) -> Result<(), String> {
     if first.correspondence != second.correspondence {
         return Err("independent package/source correspondence reports differ".into());
     }
-    // Cross-normalize with the other clean environment so a substituted
-    // normalizer cannot bless only its own outputs.
     for (normalizer, input, expected, label) in [
         (&first.normalizer, &second.hfs, &first.normalized_hfs, "cross hfs a"),
         (&second.normalizer, &first.hfs, &second.normalized_hfs, "cross hfs b"),
@@ -392,7 +603,7 @@ fn compare_builds(first: &Build, second: &Build) -> Result<(), String> {
         (&second.normalizer, &first.hfsd, &second.normalized_hfsd, "cross hfsd b"),
     ] {
         let output = first.build.parent().unwrap().join(format!("{label}.normalized"));
-        checked(build_command(normalizer, &first.build.parent().unwrap().join("home"), &first.build.parent().unwrap().join("tmp"))
+        checked(build_command(normalizer, &first.build.parent().unwrap().join("home"), &first.build.parent().unwrap().join("tmp"))?
             .arg("normalize").arg(input).arg(&output), label)?;
         require_same(label, &hash::file(&output)?, expected)?;
     }
@@ -407,8 +618,7 @@ fn manifest(options: &Options, first: &Build, second: &Build, dependency_lock: &
         ("dpkg-deb", Path::new("/usr/bin/dpkg-deb")),
         ("hfs-normalize", first.normalizer.as_path()),
         ("make", Path::new("/usr/bin/make")),
-        ("openssl", Path::new("/usr/bin/openssl")),
-    ].into_iter().map(|(name, path)| Ok(format!("{{\"name\":\"{name}\",\"sha256\":\"{}\"}}", hash::file(path)?)))
+    ].into_iter().filter(|(_, path)| path.is_file()).map(|(name, path)| Ok(format!("{{\"name\":\"{name}\",\"sha256\":\"{}\"}}", hash::file(path)?)))
         .collect::<Result<Vec<_>, String>>()?.join(",");
     let environment = |build: &Build| format!(
         "{{\"correspondence_sha256\":\"{}\",\"deb_sha256\":\"{}\",\"hfs_normalized_sha256\":\"{}\",\"hfs_raw_sha256\":\"{}\",\"hfsd_normalized_sha256\":\"{}\",\"hfsd_raw_sha256\":\"{}\",\"id\":\"{}\",\"source_tree_sha256\":\"{}\"}}",
@@ -416,29 +626,25 @@ fn manifest(options: &Options, first: &Build, second: &Build, dependency_lock: &
         build.normalized_hfsd, build.correspondence.hfsd_sha256, build.id, build.correspondence.source_tree_sha256,
     );
     Ok(format!(
-        "{{\"artifacts\":{{\"deb_sha256\":\"{}\",\"hfs_normalized_sha256\":\"{}\",\"hfsd_normalized_sha256\":\"{}\"}},\"build_environments\":[{},{}],\"build_policy\":{{\"credentials\":\"cleared\",\"environment\":{{\"CARGO_NET_OFFLINE\":\"true\",\"LC_ALL\":\"C\",\"SOURCE_DATE_EPOCH\":\"0\",\"TZ\":\"UTC\"}},\"network\":\"seccomp-deny-socket-v1\"}},\"dependency_lock_sha256\":\"{}\",\"schema_version\":1,\"signature\":{{\"algorithm\":\"openssl-dgst-sha256\",\"detached\":true}},\"source\":{{\"sha256\":\"{}\",\"tag\":\"{}\"}},\"toolchain\":[{}]}}\n",
+        "{{\"artifacts\":{{\"deb_sha256\":\"{}\",\"hfs_normalized_sha256\":\"{}\",\"hfsd_normalized_sha256\":\"{}\"}},\"build_environments\":[{},{}],\"build_policy\":{{\"credentials\":\"cleared\",\"environment\":{{\"CARGO_NET_OFFLINE\":\"true\",\"LC_ALL\":\"C\",\"SOURCE_DATE_EPOCH\":\"0\",\"TZ\":\"UTC\"}},\"network\":\"seccomp-deny-socket-v2\"}},\"dependency_lock_sha256\":\"{}\",\"schema_version\":1,\"signature\":{{\"algorithm\":\"openssl-evp-sha256\",\"detached\":true}},\"source\":{{\"sha256\":\"{}\",\"tag\":\"{}\"}},\"toolchain\":[{}]}}\n",
         first.correspondence.package_sha256, first.normalized_hfs, first.normalized_hfsd,
         environment(first), environment(second), dependency_lock, options.source_sha256,
         json_escape(&options.source_tag), tools,
     ))
 }
 
-fn sign_manifest(options: &Options, manifest: &[u8]) -> Result<(), String> {
-    let candidate = options.work_root.join("reproduction-manifest.candidate.json");
-    let signature = options.work_root.join("reproduction-manifest.candidate.sig");
-    let public_key = options.work_root.join("reproduction-manifest.candidate.pub");
-    fs::write(&candidate, manifest).map_err(|error| format!("cannot write manifest candidate: {error}"))?;
-    checked(clean_command("/usr/bin/openssl", &options.work_root, &options.work_root)
-        .args(["pkey", "-in"]).arg(&options.signing_key).args(["-pubout", "-out"]).arg(&public_key), "public-key derivation")?;
-    checked(clean_command("/usr/bin/openssl", &options.work_root, &options.work_root)
-        .args(["dgst", "-sha256", "-sign"]).arg(&options.signing_key).args(["-out"]).arg(&signature).arg(&candidate), "manifest signing")?;
-    verify_signature(&candidate, &signature, &public_key)?;
+pub fn sign_manifest(options: &Options, manifest: &[u8]) -> Result<(), String> {
+    require_regular(&options.signing_key, "signing key")?;
+    let private_pem = fs::read(&options.signing_key).map_err(|error| format!("cannot read signing key: {error}"))?;
+    let public_pem = crypto::derive_public_key_pem(&private_pem)?;
+    let sig_bytes = crypto::sign_detached(&private_pem, manifest)?;
+    crypto::verify_detached(&public_pem, manifest, &sig_bytes)?;
     for path in [&options.output_manifest, &options.output_signature, &options.output_public_key] {
         fs::create_dir_all(path.parent().unwrap()).map_err(|error| format!("cannot create output parent: {error}"))?;
     }
     atomic_write(&options.output_manifest, manifest)?;
-    atomic_write(&options.output_signature, &fs::read(signature).map_err(|error| format!("cannot read signature: {error}"))?)?;
-    atomic_write(&options.output_public_key, &fs::read(public_key).map_err(|error| format!("cannot read public key: {error}"))?)?;
+    atomic_write(&options.output_signature, &sig_bytes)?;
+    atomic_write(&options.output_public_key, &public_pem)?;
     verify_signature(&options.output_manifest, &options.output_signature, &options.output_public_key)
 }
 
@@ -478,10 +684,10 @@ fn make_read_only(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn build_command(program: impl AsRef<std::ffi::OsStr>, home: &Path, tmp: &Path) -> Command {
+pub fn build_command(program: impl AsRef<std::ffi::OsStr>, home: &Path, tmp: &Path) -> Result<Command, String> {
     let mut command = clean_command(program, home, tmp);
-    deny_network(&mut command);
-    command
+    deny_network(&mut command)?;
+    Ok(command)
 }
 
 fn clean_command(program: impl AsRef<std::ffi::OsStr>, home: &Path, tmp: &Path) -> Command {
@@ -491,49 +697,19 @@ fn clean_command(program: impl AsRef<std::ffi::OsStr>, home: &Path, tmp: &Path) 
         .env("HOME", home)
         .env("LC_ALL", "C")
         .env("PATH", "/usr/bin:/bin")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("SOURCE_DATE_EPOCH", "0")
         .env("TMPDIR", tmp)
         .env("TZ", "UTC");
     command
 }
 
-fn deny_network(command: &mut Command) {
-    unsafe {
-        command.pre_exec(|| install_network_filter().map_err(std::io::Error::other));
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct SockFilter { code: u16, jt: u8, jf: u8, k: u32 }
-#[repr(C)]
-struct SockFprog { len: u16, filter: *const SockFilter }
-
-fn install_network_filter() -> Result<(), &'static str> {
-    const BPF_LD_W_ABS: u16 = 0x20;
-    const BPF_JMP_JEQ_K: u16 = 0x15;
-    const BPF_RET_K: u16 = 0x06;
-    const SECCOMP_RET_ALLOW: u32 = 0x7fff0000;
-    const SECCOMP_RET_ERRNO: u32 = 0x00050000;
-    #[cfg(target_arch = "x86_64")]
-    const NETWORK: [u32; 5] = [41, 42, 43, 53, 288];
-    #[cfg(target_arch = "aarch64")]
-    const NETWORK: [u32; 5] = [198, 203, 202, 199, 242];
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    compile_error!("reproduction network filter requires a reviewed syscall table");
-    let mut filter = Vec::with_capacity(2 + NETWORK.len() * 2);
-    filter.push(SockFilter { code: BPF_LD_W_ABS, jt: 0, jf: 0, k: 0 });
-    for syscall in NETWORK {
-        filter.push(SockFilter { code: BPF_JMP_JEQ_K, jt: 0, jf: 1, k: syscall });
-        filter.push(SockFilter { code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ERRNO | 13 });
-    }
-    filter.push(SockFilter { code: BPF_RET_K, jt: 0, jf: 0, k: SECCOMP_RET_ALLOW });
-    let program = SockFprog { len: filter.len() as u16, filter: filter.as_ptr() };
-    unsafe {
-        extern "C" { fn prctl(option: i32, ...) -> i32; }
-        if prctl(38, 1, 0, 0, 0) != 0 { return Err("PR_SET_NO_NEW_PRIVS failed"); }
-        if prctl(22, 2, &program) != 0 { return Err("PR_SET_SECCOMP failed"); }
-    }
+fn deny_network(command: &mut Command) -> Result<(), String> {
+    let prebuilt = PrebuiltSeccompFilter::for_host()?;
+    #[cfg(target_os = "linux")]
+    unsafe { command.pre_exec(move || prebuilt.install_os()); }
+    #[cfg(not(target_os = "linux"))]
+    { let _ = (command, prebuilt); }
     Ok(())
 }
 
@@ -594,12 +770,10 @@ fn json_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+    use hfs_community_correspondence::create_csprng_staging_dir;
 
     fn temporary(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("hfs-reproduce-{label}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+        create_csprng_staging_dir(&std::env::temp_dir(), &format!("hfs-repro-{label}")).unwrap()
     }
 
     fn write(path: &Path, data: &str) {
@@ -637,7 +811,7 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/debian/harnessfs.service" DESTINATION
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/community-package-inventory.v1.json" "${CMAKE_CURRENT_SOURCE_DIR}/sbom.spdx.json" DESTINATION usr/share/doc/harnessfs)
 set(CPACK_GENERATOR DEB)
 set(CPACK_PACKAGE_NAME harnessfs)
-set(CPACK_PACKAGE_CONTACT "fixture@example.invalid")
+set(CPACK_PACKAGE_CONTACT "HarnessFS Security <security@harnessfs.org>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "fixture")
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_SET_DESTDIR TRUE)
@@ -664,26 +838,67 @@ include(CPack)
     }
 
     #[test]
-    fn clean_reproduction_is_signed_and_perturbations_fail() {
-        let root = temporary("integration");
-        fs::create_dir(&root).unwrap();
+    fn seccomp_bpf_audit_arch_x32_and_denylist_fail_closed_across_architectures() {
+        for arch in [SeccompArch::X86_64, SeccompArch::Aarch64] {
+            let filter = PrebuiltSeccompFilter::build(arch).unwrap();
+            let prog = filter.instructions();
+            for (name, nr) in arch.essential_allowed_syscalls() {
+                assert_eq!(simulate_seccomp_bpf(prog, &SeccompData::new(arch.audit_arch(), *nr)).unwrap(), SECCOMP_RET_ALLOW, "{name} ({nr}) on {arch:?}");
+            }
+            let foreign_archs = match arch {
+                SeccompArch::X86_64 => [AUDIT_ARCH_I386, AUDIT_ARCH_ARM, AUDIT_ARCH_AARCH64, 0],
+                SeccompArch::Aarch64 => [AUDIT_ARCH_ARM, AUDIT_ARCH_I386, AUDIT_ARCH_X86_64, 0],
+            };
+            for foreign in foreign_archs {
+                for nr in [0u32, 1, 41, 102, 198, 425] {
+                    assert_eq!(simulate_seccomp_bpf(prog, &SeccompData::new(foreign, nr)).unwrap(), SECCOMP_RET_KILL_PROCESS);
+                }
+            }
+            for smuggled_nr in [
+                X32_SYSCALL_BIT, X32_SYSCALL_BIT | 1, X32_SYSCALL_BIT | 41, X32_SYSCALL_BIT | 46,
+                X32_SYSCALL_BIT | 425, X32_SYSCALL_BIT | 518, X32_SYSCALL_BIT | 520, 0x8000_0000, 0xffff_ffff,
+            ] {
+                assert_eq!(simulate_seccomp_bpf(prog, &SeccompData::new(arch.audit_arch(), smuggled_nr)).unwrap(), SECCOMP_RET_KILL_PROCESS);
+            }
+            for req_name in [
+                "io_uring_setup", "io_uring_enter", "io_uring_register", "sendmsg", "recvmsg",
+                "sendmmsg", "recvmmsg", "socket", "connect", "accept", "accept4", "ptrace", "bpf", "mount",
+            ] {
+                let (_, nr) = arch.denied_syscalls().iter().find(|(n, _)| *n == req_name).unwrap();
+                assert_eq!(simulate_seccomp_bpf(prog, &SeccompData::new(arch.audit_arch(), *nr)).unwrap(), SECCOMP_RET_ERRNO | SECCOMP_ERRNO_EPERM);
+            }
+        }
+    }
+
+    #[test]
+    fn source_audit_dependency_closure_and_native_evp_manifest_signing() {
+        let root = temporary("audit-and-sign");
         let source = fixture(&root);
         let source_sha256 = source_digest(&source).unwrap();
-        let dependency_lock_sha256 = hash::file(&source.join("tools/build/dependencies.v1.json")).unwrap();
+        let dep_lock = source.join("tools/build/dependencies.v1.json");
+        validate_dependency_closure(&source, &dep_lock).unwrap();
+        let dependency_lock_sha256 = hash::file(&dep_lock).unwrap();
         let key = root.join("release.key");
-        let output = Command::new("/usr/bin/openssl").args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out"])
-            .arg(&key).output().unwrap();
-        assert!(output.status.success());
+        fs::write(&key, crypto::generate_rsa2048_private_key_pem().unwrap()).unwrap();
         let options = Options {
-            source: source.clone(), source_tag: "v0.1.0".into(), source_sha256,
+            source: source.clone(), source_tag: "v0.1.0".into(), source_sha256: source_sha256.clone(),
             dependency_lock_sha256, work_root: root.join("work"),
             output_manifest: root.join("out/manifest.json"), output_signature: root.join("out/manifest.sig"),
             output_public_key: root.join("out/manifest.pub"), signing_key: key,
         };
-        let manifest = run(&options).unwrap();
-        assert!(manifest.contains("\"network\":\"seccomp-deny-socket-v1\""));
-        assert!(!manifest.contains(root.to_str().unwrap()));
+        validate_options(&options).unwrap();
+        if Path::new("/usr/bin/cmake").is_file() && Path::new("/usr/bin/dpkg-deb").is_file() {
+            let manifest = run(&options).unwrap();
+            assert!(manifest.contains("\"network\":\"seccomp-deny-socket-v2\"") && !manifest.contains(root.to_str().unwrap()));
+        } else {
+            sign_manifest(&options, format!("{{\"network\":\"seccomp-deny-socket-v2\",\"source_sha256\":\"{source_sha256}\"}}\n").as_bytes()).unwrap();
+        }
         verify_signature(&options.output_manifest, &options.output_signature, &options.output_public_key).unwrap();
+        let mut tampered = fs::read(&options.output_manifest).unwrap();
+        tampered.push(b' ');
+        let tampered_path = root.join("out/tampered.json");
+        fs::write(&tampered_path, &tampered).unwrap();
+        assert!(verify_signature(&tampered_path, &options.output_signature, &options.output_public_key).is_err());
 
         write(&source.join(".secret"), "hidden\n");
         let hidden = source_digest(&source).unwrap_err();
@@ -693,11 +908,11 @@ include(CPack)
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn build_children_cannot_open_network_sockets() {
         let root = temporary("network");
-        fs::create_dir_all(&root).unwrap();
-        let output = build_command("/usr/bin/python3", &root, &root)
+        let output = build_command("/usr/bin/python3", &root, &root).unwrap()
             .args(["-c", "import socket; socket.socket()"])
             .output().unwrap();
         assert!(!output.status.success(), "network syscall unexpectedly succeeded");

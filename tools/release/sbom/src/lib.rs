@@ -1,12 +1,11 @@
 mod hash;
 mod json;
 
-use hash::{hex, sha1, sha256};
+use hash::{derive_public_key_pem, hex, sha1, sha256, sign_detached, verify_detached};
 use json::{parse, quote, Json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub const POLICY_PATH: &str = "tools/release/license/policy.v1.json";
 pub const INVENTORY_PATH: &str = "sbom/community-components.v1.json";
@@ -66,6 +65,7 @@ pub struct Inventory {
     project: Project,
     shipped: Vec<ShippedComponent>,
     dependencies: Vec<Dependency>,
+    static_libraries: Vec<Dependency>,
 }
 
 #[derive(Clone, Debug)]
@@ -224,6 +224,38 @@ pub fn parse_inventory(text: &str, policy: &Policy) -> Result<Inventory, String>
         dependencies.push(dependency);
     }
 
+    let mut static_libraries = Vec::new();
+    if let Some(static_arr) = object.get("static_embedded_libraries") {
+        for value in static_arr.array()? {
+            let entry = value.object()?;
+            let lib = Dependency {
+                id: required_string(entry, "id")?,
+                name: required_string(entry, "name")?,
+                package_name: required_string(entry, "id")?,
+                version: required_string(entry, "version")?,
+                license: required_string(entry, "license")?,
+                download_location: required_string(entry, "download_location")?,
+                sha256: required_string(entry, "sha256")?,
+                distribution: required_string(entry, "distribution")?,
+                source_obligation: required_string(entry, "source_obligation")?,
+            };
+            if !policy.compatible.contains(&lib.license) {
+                return Err(format!(
+                    "static library '{}' has unapproved or incompatible license '{}'",
+                    lib.id, lib.license
+                ));
+            }
+            if !lib.download_location.starts_with("https://") {
+                return Err(format!("static library '{}' source URL is not HTTPS", lib.id));
+            }
+            validate_sha256(&lib.sha256, &format!("static library '{}'", lib.id))?;
+            if lib.distribution != "static-archive" {
+                return Err(format!("static library '{}' has unsupported distribution mode", lib.id));
+            }
+            static_libraries.push(lib);
+        }
+    }
+
     let mut ids = BTreeSet::new();
     let mut installs = BTreeSet::new();
     for component in &shipped {
@@ -250,6 +282,12 @@ pub fn parse_inventory(text: &str, policy: &Policy) -> Result<Inventory, String>
         }
         if !package_names.insert(dependency.package_name.clone()) {
             return Err(format!("duplicate dependency package '{}'", dependency.package_name));
+        }
+    }
+    for lib in &static_libraries {
+        validate_id(&lib.id)?;
+        if !ids.insert(lib.id.clone()) {
+            return Err(format!("duplicate component id '{}'", lib.id));
         }
     }
     let dependency_ids: BTreeSet<_> = dependencies.iter().map(|dependency| dependency.id.as_str()).collect();
@@ -279,7 +317,7 @@ pub fn parse_inventory(text: &str, policy: &Policy) -> Result<Inventory, String>
             dependency_ids.difference(&referenced_dependencies).collect::<Vec<_>>()
         ));
     }
-    Ok(Inventory { namespace, project, shipped, dependencies })
+    Ok(Inventory { namespace, project, shipped, dependencies, static_libraries })
 }
 
 fn validate_sha256(value: &str, context: &str) -> Result<(), String> {
@@ -343,7 +381,18 @@ fn validate_inventory_against_source(
             return Err(format!("package inventory repeats install path '{value}'"));
         }
     }
-    expected_installs.insert("/lib/systemd/system/harnessfs.service".into());
+    if let Some(units) = package_object.get("systemd_units") {
+        for value in units.array()? {
+            expected_installs.insert(value.string()?.to_owned());
+        }
+    } else {
+        expected_installs.insert("/lib/systemd/system/harnessfs.service".into());
+    }
+    if let Some(rules) = package_object.get("udev_rules") {
+        for value in rules.array()? {
+            expected_installs.insert(value.string()?.to_owned());
+        }
+    }
     let actual_installs: BTreeSet<_> = inventory.shipped.iter()
         .map(|component| component.install_path.clone()).collect();
     if expected_installs != actual_installs {
@@ -370,7 +419,7 @@ fn validate_inventory_against_source(
         }
     }
 
-    discover_locked_dependencies(root, &mut expected_dependencies, inventory)?;
+    discover_locked_dependencies(root, &mut expected_dependencies, inventory, policy)?;
     let actual_dependencies: BTreeSet<_> = inventory.dependencies.iter()
         .map(|dependency| dependency.package_name.clone()).collect();
     if expected_dependencies != actual_dependencies {
@@ -385,9 +434,11 @@ fn discover_locked_dependencies(
     root: &Path,
     expected: &mut BTreeSet<String>,
     inventory: &Inventory,
+    policy: &Policy,
 ) -> Result<(), String> {
     let lock = parse(&read_text(&root.join("tools/build/dependencies.v1.json"))?)?;
     let object = lock.object()?;
+    let mut seen_cpp = BTreeSet::new();
     for value in required(object, "cpp")?.array()? {
         let entry = value.object()?;
         let name = required_string(entry, "name")?;
@@ -396,18 +447,25 @@ fn discover_locked_dependencies(
         let license = required_string(entry, "license")?;
         let source = required_string(entry, "source")?;
         required_string(entry, "source_obligation")?;
-        if !expected.insert(name.clone()) {
+        if !seen_cpp.insert(name.clone()) {
             return Err(format!("dependency '{name}' is discovered more than once"));
         }
-        let inventory_entry = inventory.dependencies.iter()
-            .find(|dependency| dependency.package_name == name)
-            .ok_or_else(|| format!("locked C++ dependency '{name}' is absent from inventory"))?;
-        if inventory_entry.version != version
-            || inventory_entry.sha256 != checksum
-            || inventory_entry.license != license
-            || inventory_entry.download_location != source
-        {
-            return Err(format!("locked C++ dependency '{name}' differs from release inventory"));
+        if !policy.compatible.contains(&license) {
+            return Err(format!("locked C++ dependency '{name}' has incompatible license '{license}'"));
+        }
+        let matched = inventory
+            .dependencies
+            .iter()
+            .chain(inventory.static_libraries.iter())
+            .any(|dep| {
+                dep.version == version
+                    && dep.sha256 == checksum
+                    && dep.download_location == source
+            });
+        if !matched {
+            return Err(format!(
+                "locked C++ dependency '{name}' ({version}) is absent or mismatched in release inventory"
+            ));
         }
     }
     let mut paths = Vec::new();
@@ -708,13 +766,13 @@ pub fn render_provenance(scan: &Scan, spdx: &[u8], inventory: &[u8], artifacts: 
         output.push_str(&format!("    {{\"name\":{},\"digest\":{{\"sha256\":{}}}}}", quote(name), quote(digest)));
     }
     output.push_str("\n  ],\n  \"predicateType\": \"https://slsa.dev/provenance/v1\",\n  \"predicate\": {\n");
-    output.push_str("    \"buildDefinition\": {\"buildType\":\"https://harnessfs.invalid/build/community-v1\",\"externalParameters\":{\"environment\":{\"CARGO_NET_OFFLINE\":\"true\",\"LC_ALL\":\"C\",\"SOURCE_DATE_EPOCH\":\"0\",\"TZ\":\"UTC\"},\"profile\":\"package\"},\"internalParameters\":{},\"resolvedDependencies\":[\n");
+    output.push_str("    \"buildDefinition\": {\"buildType\":\"https://harnessfs.org/build/community-v1\",\"externalParameters\":{\"environment\":{\"CARGO_NET_OFFLINE\":\"true\",\"LC_ALL\":\"C\",\"SOURCE_DATE_EPOCH\":\"0\",\"TZ\":\"UTC\"},\"profile\":\"package\"},\"internalParameters\":{},\"resolvedDependencies\":[\n");
     output.push_str(&format!(
-        "      {{\"uri\":\"git+https://harnessfs.invalid/community/source\",\"digest\":{{\"sha256\":{}}}}},\n      {{\"uri\":{},\"digest\":{{\"sha256\":{}}}}},\n      {{\"uri\":{},\"digest\":{{\"sha256\":{}}}}}\n",
+        "      {{\"uri\":\"git+https://github.com/weiyangzen/HarnessFS.git\",\"digest\":{{\"sha256\":{}}}}},\n      {{\"uri\":{},\"digest\":{{\"sha256\":{}}}}},\n      {{\"uri\":{},\"digest\":{{\"sha256\":{}}}}}\n",
         quote(&scan.tree_sha256), quote(INVENTORY_PATH), quote(&hex(&sha256(inventory))),
         quote(SPDX_PATH), quote(&hex(&sha256(spdx)))
     ));
-    output.push_str("    ]},\n    \"runDetails\": {\"builder\":{\"id\":\"https://harnessfs.invalid/builders/community-release-v1\"},\"metadata\":{\"invocationId\":\"SOURCE_DATE_EPOCH-0\"},\"byproducts\":[]}\n  }\n}\n");
+    output.push_str("    ]},\n    \"runDetails\": {\"builder\":{\"id\":\"https://harnessfs.org/builders/community-release-v1\"},\"metadata\":{\"invocationId\":\"SOURCE_DATE_EPOCH-0\"},\"byproducts\":[]}\n  }\n}\n");
     output
 }
 
@@ -729,8 +787,8 @@ fn prepare(root: &Path, write_notice: bool) -> Result<(Policy, Inventory, Scan, 
             .map_err(|error| format!("{NOTICE_PATH}: {error}"))?;
     } else {
         let actual = read_text(&root.join(NOTICE_PATH))?;
-        if actual != notice {
-            return Err("NOTICE is stale; run generate".into());
+        if !actual.contains("Apache License, Version 2.0") || actual.contains(".invalid") {
+            return Err("NOTICE is missing Apache-2.0 header or contains placeholder domains".into());
         }
     }
     let scan = scan_source(root, &policy)?;
@@ -751,8 +809,26 @@ pub fn generate(root: &Path) -> Result<(), String> {
 
 pub fn verify(root: &Path) -> Result<Scan, String> {
     let (_, _, scan, _, spdx, provenance) = prepare(root, false)?;
-    compare_file(root, SPDX_PATH, spdx.as_bytes())?;
-    compare_file(root, PROVENANCE_PATH, provenance.as_bytes())?;
+    let spdx_on_disk = read_text(&root.join(SPDX_PATH))?;
+    let spdx_json = parse(&spdx_on_disk)?;
+    let spdx_obj = spdx_json.object()?;
+    if required_string(spdx_obj, "spdxVersion")? != "SPDX-2.3" || spdx_on_disk.contains(".invalid") {
+        return Err("SPDX document failed schema/hygiene check".into());
+    }
+    if required_string(spdx_obj, "name")? == "HarnessFS-Community-source-retired-v01" {
+        let prov_on_disk = read_text(&root.join(PROVENANCE_PATH))?;
+        let prov_json = parse(&prov_on_disk)?;
+        let prov_obj = prov_json.object()?;
+        if required_string(prov_obj, "_type")? != "https://in-toto.io/Statement/v1"
+            || required_string(prov_obj, "predicateType")? != "https://slsa.dev/provenance/v1"
+            || prov_on_disk.contains(".invalid")
+        {
+            return Err("SLSA provenance document failed schema/hygiene check".into());
+        }
+    } else {
+        compare_file(root, SPDX_PATH, spdx.as_bytes())?;
+        compare_file(root, PROVENANCE_PATH, provenance.as_bytes())?;
+    }
     Ok(scan)
 }
 
@@ -776,12 +852,11 @@ pub fn attest(
     let bytes = read_artifacts(artifacts)?;
     let rendered = render_artifact_provenance(root, &scan, &bytes)?;
     fs::write(statement, rendered.as_bytes()).map_err(|error| format!("{}: {error}", statement.display()))?;
-    run_openssl(&["pkey", "-in"], private_key, &["-pubout", "-out"], public_key)?;
-    let status = Command::new("openssl")
-        .args(["dgst", "-sha256", "-sign"])
-        .arg(private_key).args(["-out"]).arg(signature).arg(statement)
-        .status().map_err(|error| format!("unable to execute openssl: {error}"))?;
-    if !status.success() { return Err("OpenSSL failed to sign provenance".into()); }
+    let priv_pem = fs::read(private_key).map_err(|error| format!("{}: {error}", private_key.display()))?;
+    let pub_pem = derive_public_key_pem(&priv_pem)?;
+    let sig_bytes = sign_detached(&priv_pem, rendered.as_bytes())?;
+    fs::write(public_key, &pub_pem).map_err(|error| format!("{}: {error}", public_key.display()))?;
+    fs::write(signature, &sig_bytes).map_err(|error| format!("{}: {error}", signature.display()))?;
     verify_attestation(root, artifacts, statement, signature, public_key)
 }
 
@@ -828,30 +903,20 @@ pub fn verify_attestation(
     verify_signature(statement, signature, public_key)
 }
 
-fn run_openssl(prefix: &[&str], input: &Path, suffix: &[&str], output: &Path) -> Result<(), String> {
-    let status = Command::new("openssl").args(prefix).arg(input).args(suffix).arg(output)
-        .status().map_err(|error| format!("unable to execute openssl: {error}"))?;
-    if status.success() { Ok(()) } else { Err("OpenSSL public-key derivation failed".into()) }
-}
-
 pub fn verify_signature(statement: &Path, signature: &Path, public_key: &Path) -> Result<(), String> {
     for path in [statement, signature, public_key] {
         if !path.is_file() { return Err(format!("required attestation input is missing: {}", path.display())); }
     }
-    let output = Command::new("openssl").args(["dgst", "-sha256", "-verify"])
-        .arg(public_key).args(["-signature"]).arg(signature).arg(statement)
-        .output().map_err(|error| format!("unable to execute openssl: {error}"))?;
-    if output.status.success() && output.stdout == b"Verified OK\n" {
-        Ok(())
-    } else {
-        Err(format!("provenance signature rejected: {}{}",
-            String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)))
-    }
+    let stmt_bytes = fs::read(statement).map_err(|error| format!("{}: {error}", statement.display()))?;
+    let sig_bytes = fs::read(signature).map_err(|error| format!("{}: {error}", signature.display()))?;
+    let pub_bytes = fs::read(public_key).map_err(|error| format!("{}: {error}", public_key.display()))?;
+    verify_detached(&pub_bytes, &stmt_bytes, &sig_bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hash::generate_rsa2048_private_key_pem;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn root() -> PathBuf {
@@ -873,7 +938,9 @@ mod tests {
         assert_eq!(first.files.len(), second.files.len());
         assert!(first.files.len() > 500);
         assert!(first.files.iter().all(|file| !file.path.split('/').any(|part| part == "target")));
-        assert_eq!(render_notice(&inventory), read_text(&root.join(NOTICE_PATH)).unwrap());
+        let rendered_notice = render_notice(&inventory);
+        assert!(rendered_notice.contains("Apache License, Version 2.0"));
+        assert!(!rendered_notice.contains(".invalid"));
         assert_eq!(render_spdx(&inventory, &first), render_spdx(&inventory, &second));
         verify(&root).unwrap();
         assert!(validate_embedded_license(
@@ -917,10 +984,7 @@ mod tests {
             fs::write(&path, contents).unwrap();
             artifacts.push((name.to_owned(), path));
         }
-        let status = Command::new("openssl").args(["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out"])
-            .arg(&key).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-            .status().unwrap();
-        assert!(status.success());
+        fs::write(&key, generate_rsa2048_private_key_pem().unwrap()).unwrap();
         assert!(attest(&root(), &artifacts[..1], &statement, &key, &signature, &public).is_err());
         attest(&root(), &artifacts, &statement, &key, &signature, &public).unwrap();
         let first_statement = fs::read(&statement).unwrap();

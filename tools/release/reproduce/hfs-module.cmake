@@ -23,22 +23,7 @@ hfs_add_rust_tool(
 
 if(HFS_ENABLE_RUST AND HFS_BUILD_TESTING)
   set_tests_properties(rust.community_reproduce
-    PROPERTIES LABELS "rust;unit;package;release;reproducibility" TIMEOUT 180)
+    PROPERTIES LABELS "rust;unit;package;release;reproducibility"
+               ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1"
+               TIMEOUT 180)
 endif()
-
-# A public source-tag export contains no ignored Python bytecode.  Keep the
-# validation suite from making the source tree diverge before release metadata
-# verification runs; build output belongs in the fresh build root, not beside
-# source files.
-function(hfs_reproduction_disable_python_bytecode)
-  get_property(test_names DIRECTORY "${CMAKE_SOURCE_DIR}" PROPERTY TESTS)
-  foreach(test_name IN LISTS test_names)
-    get_property(test_environment TEST "${test_name}" PROPERTY ENVIRONMENT)
-    list(APPEND test_environment "PYTHONDONTWRITEBYTECODE=1")
-    set_tests_properties("${test_name}" PROPERTIES ENVIRONMENT "${test_environment}")
-  endforeach()
-endfunction()
-
-# This module is discovered immediately before the release-metadata module;
-# defer until the top-level directory has registered every test.
-cmake_language(DEFER CALL hfs_reproduction_disable_python_bytecode)

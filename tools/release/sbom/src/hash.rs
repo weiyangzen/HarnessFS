@@ -1,157 +1,162 @@
 use std::fmt::Write;
+use std::os::raw::{c_int, c_long, c_uint, c_void};
+use std::ptr;
+
+#[repr(C)] struct EvpMd([u8; 0]);
+#[repr(C)] struct EvpMdCtx([u8; 0]);
+#[repr(C)] struct EvpPkey([u8; 0]);
+#[repr(C)] struct EvpPkeyCtx([u8; 0]);
+#[repr(C)] struct Bio([u8; 0]);
+#[repr(C)] struct BioMethod([u8; 0]);
+
+#[cfg(test)] const EVP_PKEY_RSA: c_int = 6;
+const EVP_PKEY_ED25519: c_int = 1087;
+const BIO_CTRL_INFO: c_int = 3;
+
+extern "C" {
+    fn EVP_MD_CTX_new() -> *mut EvpMdCtx;
+    fn EVP_MD_CTX_free(ctx: *mut EvpMdCtx);
+    fn EVP_DigestInit_ex(ctx: *mut EvpMdCtx, md_type: *const EvpMd, engine: *mut c_void) -> c_int;
+    fn EVP_DigestUpdate(ctx: *mut EvpMdCtx, d: *const c_void, cnt: usize) -> c_int;
+    fn EVP_DigestFinal_ex(ctx: *mut EvpMdCtx, md: *mut u8, s: *mut c_uint) -> c_int;
+    fn EVP_sha256() -> *const EvpMd;
+    fn EVP_sha1() -> *const EvpMd;
+    fn EVP_DigestSignInit(ctx: *mut EvpMdCtx, pctx: *mut *mut EvpPkeyCtx, md: *const EvpMd, e: *mut c_void, pkey: *mut EvpPkey) -> c_int;
+    fn EVP_DigestSign(ctx: *mut EvpMdCtx, sigret: *mut u8, siglen: *mut usize, tbs: *const u8, tbslen: usize) -> c_int;
+    fn EVP_DigestVerifyInit(ctx: *mut EvpMdCtx, pctx: *mut *mut EvpPkeyCtx, md: *const EvpMd, e: *mut c_void, pkey: *mut EvpPkey) -> c_int;
+    fn EVP_DigestVerify(ctx: *mut EvpMdCtx, sigret: *const u8, siglen: usize, tbs: *const u8, tbslen: usize) -> c_int;
+    fn EVP_PKEY_free(pkey: *mut EvpPkey);
+    fn EVP_PKEY_get_base_id(pkey: *const EvpPkey) -> c_int;
+    #[cfg(test)] fn EVP_PKEY_CTX_new_id(id: c_int, engine: *mut c_void) -> *mut EvpPkeyCtx;
+    #[cfg(test)] fn EVP_PKEY_CTX_free(ctx: *mut EvpPkeyCtx);
+    #[cfg(test)] fn EVP_PKEY_keygen_init(ctx: *mut EvpPkeyCtx) -> c_int;
+    #[cfg(test)] fn EVP_PKEY_CTX_set_rsa_keygen_bits(ctx: *mut EvpPkeyCtx, bits: c_int) -> c_int;
+    #[cfg(test)] fn EVP_PKEY_keygen(ctx: *mut EvpPkeyCtx, ppkey: *mut *mut EvpPkey) -> c_int;
+    fn BIO_new(method: *const BioMethod) -> *mut Bio;
+    fn BIO_free(bio: *mut Bio) -> c_int;
+    fn BIO_s_mem() -> *const BioMethod;
+    fn BIO_new_mem_buf(buf: *const c_void, len: c_int) -> *mut Bio;
+    fn BIO_ctrl(bio: *mut Bio, cmd: c_int, larg: c_long, parg: *mut c_void) -> c_long;
+    fn PEM_read_bio_PrivateKey(bio: *mut Bio, x: *mut *mut EvpPkey, cb: *const c_void, u: *mut c_void) -> *mut EvpPkey;
+    fn PEM_read_bio_PUBKEY(bio: *mut Bio, x: *mut *mut EvpPkey, cb: *const c_void, u: *mut c_void) -> *mut EvpPkey;
+    fn PEM_write_bio_PUBKEY(bio: *mut Bio, x: *const EvpPkey) -> c_int;
+    #[cfg(test)] fn PEM_write_bio_PrivateKey(bio: *mut Bio, x: *const EvpPkey, enc: *const c_void, kstr: *const u8, klen: c_int, cb: *const c_void, u: *mut c_void) -> c_int;
+}
 
 pub fn hex(bytes: &[u8]) -> String {
     let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(&mut output, "{byte:02x}").expect("writing to String cannot fail");
-    }
+    for byte in bytes { write!(&mut output, "{byte:02x}").expect("writing to String cannot fail"); }
     output
 }
 
-pub fn sha256(data: &[u8]) -> [u8; 32] {
-    const INITIAL: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-    ];
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-        0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
-    let mut padded = data.to_vec();
-    let bit_len = (padded.len() as u64).wrapping_mul(8);
-    padded.push(0x80);
-    while padded.len() % 64 != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
+pub fn sha256(data: &[u8]) -> [u8; 32] { let mut out = [0u8; 32]; evp_digest(unsafe { EVP_sha256() }, data, &mut out); out }
+pub fn sha1(data: &[u8]) -> [u8; 20] { let mut out = [0u8; 20]; evp_digest(unsafe { EVP_sha1() }, data, &mut out); out }
 
-    let mut state = INITIAL;
-    for chunk in padded.chunks_exact(64) {
-        let mut words = [0u32; 64];
-        for (index, word) in words[..16].iter_mut().enumerate() {
-            *word = u32::from_be_bytes(chunk[index * 4..index * 4 + 4].try_into().unwrap());
-        }
-        for index in 16..64 {
-            let s0 = words[index - 15].rotate_right(7)
-                ^ words[index - 15].rotate_right(18)
-                ^ (words[index - 15] >> 3);
-            let s1 = words[index - 2].rotate_right(17)
-                ^ words[index - 2].rotate_right(19)
-                ^ (words[index - 2] >> 10);
-            words[index] = words[index - 16]
-                .wrapping_add(s0)
-                .wrapping_add(words[index - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
-        for index in 0..64 {
-            let big1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let choice = (e & f) ^ ((!e) & g);
-            let temp1 = h
-                .wrapping_add(big1)
-                .wrapping_add(choice)
-                .wrapping_add(K[index])
-                .wrapping_add(words[index]);
-            let big0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let majority = (a & b) ^ (a & c) ^ (b & c);
-            let temp2 = big0.wrapping_add(majority);
-            h = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(temp1);
-            d = c;
-            c = b;
-            b = a;
-            a = temp1.wrapping_add(temp2);
-        }
-        for (slot, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *slot = slot.wrapping_add(value);
-        }
+fn evp_digest(md: *const EvpMd, data: &[u8], out: &mut [u8]) {
+    unsafe {
+        let ctx = EVP_MD_CTX_new();
+        assert!(!ctx.is_null(), "EVP_MD_CTX_new failed");
+        let mut out_len: c_uint = 0;
+        let ok = EVP_DigestInit_ex(ctx, md, ptr::null_mut()) == 1
+            && (data.is_empty() || EVP_DigestUpdate(ctx, data.as_ptr().cast(), data.len()) == 1)
+            && EVP_DigestFinal_ex(ctx, out.as_mut_ptr(), &mut out_len) == 1 && out_len as usize == out.len();
+        EVP_MD_CTX_free(ctx);
+        assert!(ok, "OpenSSL EVP digest computation failed");
     }
-    let mut output = [0u8; 32];
-    for (chunk, word) in output.chunks_exact_mut(4).zip(state) {
-        chunk.copy_from_slice(&word.to_be_bytes());
-    }
-    output
 }
 
-pub fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut padded = data.to_vec();
-    let bit_len = (padded.len() as u64).wrapping_mul(8);
-    padded.push(0x80);
-    while padded.len() % 64 != 56 {
-        padded.push(0);
+unsafe fn bio_to_vec(bio: *mut Bio) -> Result<Vec<u8>, String> {
+    let mut ptr_out: *const u8 = ptr::null();
+    let len = BIO_ctrl(bio, BIO_CTRL_INFO, 0, (&mut ptr_out as *mut *const u8).cast());
+    if len <= 0 || ptr_out.is_null() { Err("OpenSSL BIO buffer empty".into()) }
+    else { Ok(std::slice::from_raw_parts(ptr_out, len as usize).to_vec()) }
+}
+
+unsafe fn load_pem_key(pem: &[u8], private: bool, err_msg: &str) -> Result<*mut EvpPkey, String> {
+    let len = c_int::try_from(pem.len()).map_err(|_| "PEM key too large".to_string())?;
+    let bio = BIO_new_mem_buf(pem.as_ptr().cast(), len);
+    if bio.is_null() { return Err("BIO_new_mem_buf failed".into()); }
+    let pkey = if private { PEM_read_bio_PrivateKey(bio, ptr::null_mut(), ptr::null(), ptr::null_mut()) }
+        else { PEM_read_bio_PUBKEY(bio, ptr::null_mut(), ptr::null(), ptr::null_mut()) };
+    BIO_free(bio);
+    if pkey.is_null() { Err(err_msg.into()) } else { Ok(pkey) }
+}
+
+pub fn derive_public_key_pem(private_key_pem: &[u8]) -> Result<Vec<u8>, String> {
+    unsafe {
+        let pkey = load_pem_key(private_key_pem, true, "OpenSSL EVP public-key derivation failed: invalid private key")?;
+        let bio_out = BIO_new(BIO_s_mem());
+        if bio_out.is_null() { EVP_PKEY_free(pkey); return Err("BIO_new failed".into()); }
+        let res = if PEM_write_bio_PUBKEY(bio_out, pkey) == 1 { bio_to_vec(bio_out) } else { Err("OpenSSL EVP PEM_write_bio_PUBKEY failed".into()) };
+        BIO_free(bio_out);
+        EVP_PKEY_free(pkey);
+        res
     }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-    let mut state = [
-        0x67452301u32,
-        0xefcdab89,
-        0x98badcfe,
-        0x10325476,
-        0xc3d2e1f0,
-    ];
-    for chunk in padded.chunks_exact(64) {
-        let mut words = [0u32; 80];
-        for (index, word) in words[..16].iter_mut().enumerate() {
-            *word = u32::from_be_bytes(chunk[index * 4..index * 4 + 4].try_into().unwrap());
-        }
-        for index in 16..80 {
-            words[index] = (words[index - 3]
-                ^ words[index - 8]
-                ^ words[index - 14]
-                ^ words[index - 16])
-                .rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = state;
-        for (index, word) in words.iter().enumerate() {
-            let (function, constant) = match index {
-                0..=19 => ((b & c) | ((!b) & d), 0x5a827999),
-                20..=39 => (b ^ c ^ d, 0x6ed9eba1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdc),
-                _ => (b ^ c ^ d, 0xca62c1d6),
-            };
-            let next = a
-                .rotate_left(5)
-                .wrapping_add(function)
-                .wrapping_add(e)
-                .wrapping_add(constant)
-                .wrapping_add(*word);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = next;
-        }
-        for (slot, value) in state.iter_mut().zip([a, b, c, d, e]) {
-            *slot = slot.wrapping_add(value);
-        }
+}
+
+pub fn sign_detached(private_key_pem: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
+    unsafe {
+        let pkey = load_pem_key(private_key_pem, true, "OpenSSL EVP signing failed: invalid private key")?;
+        let ctx = EVP_MD_CTX_new();
+        if ctx.is_null() { EVP_PKEY_free(pkey); return Err("EVP_MD_CTX_new failed".into()); }
+        let md = if EVP_PKEY_get_base_id(pkey) == EVP_PKEY_ED25519 { ptr::null() } else { EVP_sha256() };
+        let mut sig_len: usize = 0;
+        let res = if EVP_DigestSignInit(ctx, ptr::null_mut(), md, ptr::null_mut(), pkey) == 1
+            && EVP_DigestSign(ctx, ptr::null_mut(), &mut sig_len, message.as_ptr(), message.len()) == 1 && sig_len > 0
+        {
+            let mut sig = vec![0u8; sig_len];
+            if EVP_DigestSign(ctx, sig.as_mut_ptr(), &mut sig_len, message.as_ptr(), message.len()) == 1 {
+                sig.truncate(sig_len); Ok(sig)
+            } else { Err("OpenSSL EVP_DigestSign failed".into()) }
+        } else { Err("OpenSSL EVP_DigestSignInit failed".into()) };
+        EVP_MD_CTX_free(ctx);
+        EVP_PKEY_free(pkey);
+        res
     }
-    let mut output = [0u8; 20];
-    for (chunk, word) in output.chunks_exact_mut(4).zip(state) {
-        chunk.copy_from_slice(&word.to_be_bytes());
+}
+
+pub fn verify_detached(public_key_pem: &[u8], message: &[u8], signature: &[u8]) -> Result<(), String> {
+    if signature.is_empty() { return Err("provenance signature rejected: empty signature".into()); }
+    unsafe {
+        let pkey = load_pem_key(public_key_pem, false, "provenance signature rejected: invalid PEM public key")?;
+        let ctx = EVP_MD_CTX_new();
+        if ctx.is_null() { EVP_PKEY_free(pkey); return Err("EVP_MD_CTX_new failed".into()); }
+        let md = if EVP_PKEY_get_base_id(pkey) == EVP_PKEY_ED25519 { ptr::null() } else { EVP_sha256() };
+        let ok = EVP_DigestVerifyInit(ctx, ptr::null_mut(), md, ptr::null_mut(), pkey) == 1
+            && EVP_DigestVerify(ctx, signature.as_ptr(), signature.len(), message.as_ptr(), message.len()) == 1;
+        EVP_MD_CTX_free(ctx);
+        EVP_PKEY_free(pkey);
+        if ok { Ok(()) } else { Err("provenance signature rejected by OpenSSL EVP_DigestVerify".into()) }
     }
-    output
+}
+
+#[cfg(test)]
+pub fn generate_rsa2048_private_key_pem() -> Result<Vec<u8>, String> {
+    unsafe {
+        let pctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, ptr::null_mut());
+        if pctx.is_null() { return Err("EVP_PKEY_CTX_new_id failed".into()); }
+        let mut pkey: *mut EvpPkey = ptr::null_mut();
+        let ok = EVP_PKEY_keygen_init(pctx) == 1 && EVP_PKEY_CTX_set_rsa_keygen_bits(pctx, 2048) > 0
+            && EVP_PKEY_keygen(pctx, &mut pkey) == 1 && !pkey.is_null();
+        EVP_PKEY_CTX_free(pctx);
+        if !ok { return Err("EVP_PKEY_keygen failed".into()); }
+        let bio = BIO_new(BIO_s_mem());
+        if bio.is_null() { EVP_PKEY_free(pkey); return Err("BIO_new failed".into()); }
+        let res = if PEM_write_bio_PrivateKey(bio, pkey, ptr::null(), ptr::null(), 0, ptr::null(), ptr::null_mut()) == 1 {
+            bio_to_vec(bio)
+        } else { Err("PEM_write_bio_PrivateKey failed".into()) };
+        BIO_free(bio);
+        EVP_PKEY_free(pkey);
+        res
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn standard_vectors() {
         assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
-        assert_eq!(
-            hex(&sha256(b"abc")),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
+        assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }
