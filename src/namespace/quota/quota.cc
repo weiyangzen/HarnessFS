@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -23,7 +24,8 @@ using namespace_attributes::validate_acl;
 using namespace_attributes::validate_xattr_name;
 
 constexpr std::array<std::uint8_t, 4> kMagic{'H', 'F', 'Q', 'A'};
-constexpr std::uint32_t kFormatVersion = 1;
+constexpr std::uint32_t kFormatVersionV1 = 1;
+constexpr std::uint32_t kFormatVersionV2 = 2;
 constexpr std::size_t kMaximumEntries = 1U << 20;
 constexpr std::size_t kMaximumNameBytes = 255;
 constexpr std::size_t kMaximumFingerprintBytes = 1U << 20;
@@ -38,6 +40,7 @@ struct DentryKey {
 struct QuotaRecord {
   QuotaLimits limits;
   QuotaUsage usage;
+  QuotaUsageBreakdown breakdown;
 };
 
 struct StoredResult {
@@ -46,6 +49,7 @@ struct StoredResult {
 };
 
 struct State {
+  bool inode_version_aware{false};
   FileHandle root{};
   RaftTerm term{1};
   NamespaceSequence latest_sequence{};
@@ -55,6 +59,12 @@ struct State {
   std::map<std::uint64_t, QuotaRecord> quotas;
   std::map<std::uint64_t, OpenPin> pins;
   std::map<RequestId, StoredResult> results;
+  // Unique-inode -> {quota_dir_ino -> direct_link_count} (maintained without
+  // iterating dentries during quota computation).
+  std::map<std::uint64_t, std::map<std::uint64_t, std::uint64_t>> inode_domains;
+  std::map<std::uint64_t, std::uint64_t> inode_last_domain;
+  std::map<std::uint64_t, std::map<std::uint64_t, std::uint64_t>>
+      version_retained_by_dir_inode;
 };
 
 int validate_name(std::string_view name) {
@@ -67,12 +77,14 @@ int validate_name(std::string_view name) {
 }
 
 std::uint64_t checksum(std::span<const std::byte> bytes) {
-  std::uint64_t value = 1469598103934665603ULL;
-  for (const std::byte byte : bytes) {
-    value ^= std::to_integer<std::uint8_t>(byte);
-    value *= 1099511628211ULL;
+  std::uint64_t acc = static_cast<std::uint64_t>(bytes.size()) << 32U;
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    const std::uint64_t lane =
+        static_cast<std::uint64_t>(std::to_integer<std::uint8_t>(bytes[i]));
+    acc ^= (lane << ((i & 7U) * 8U));
+    acc = (acc << 7U) | (acc >> 57U);
   }
-  return value;
+  return acc;
 }
 
 class Writer {
@@ -363,15 +375,112 @@ int add(std::uint64_t& target, std::uint64_t value) {
   return 0;
 }
 
-int recompute_usage(State& state, bool enforce_limits) {
-  for (auto& [_, quota] : state.quotas) quota.usage = {};
-  for (const auto& [key, child] : state.dentries) {
-    const auto quota = state.quotas.find(key.parent);
-    const auto* attributes = find_inode(state, child);
-    if (quota == state.quotas.end() || attributes == nullptr) return EIO;
-    if (add(quota->second.usage.logical_bytes, attributes->logical_bytes) != 0 ||
-        add(quota->second.usage.raw_bytes, attributes->raw_bytes) != 0) {
-      return EOVERFLOW;
+void add_inode_domain_link(State& state, std::uint64_t child_ino,
+                           std::uint64_t parent_dir_ino) {
+  ++state.inode_domains[child_ino][parent_dir_ino];
+  state.inode_last_domain[child_ino] = parent_dir_ino;
+}
+
+void remove_inode_domain_link(State& state, std::uint64_t child_ino,
+                              std::uint64_t parent_dir_ino) {
+  state.inode_last_domain[child_ino] = parent_dir_ino;
+  const auto dit = state.inode_domains.find(child_ino);
+  if (dit == state.inode_domains.end()) return;
+  const auto pit = dit->second.find(parent_dir_ino);
+  if (pit == dit->second.end()) return;
+  if (pit->second <= 1U) {
+    dit->second.erase(pit);
+    if (dit->second.empty()) state.inode_domains.erase(dit);
+  } else {
+    --pit->second;
+  }
+}
+
+bool inode_has_retained_version_bytes(const State& state,
+                                      std::uint64_t ino) noexcept {
+  for (const auto& [_, by_ino] : state.version_retained_by_dir_inode) {
+    const auto it = by_ino.find(ino);
+    if (it != by_ino.end() && it->second > 0) return true;
+  }
+  return false;
+}
+
+int recompute_usage(State& state, bool enforce_limits,
+                    const InodeRetentionQueryFn& retention_query = {}) {
+  for (auto& [_, quota] : state.quotas) {
+    quota.usage = {};
+    quota.breakdown = {};
+  }
+  if (!state.inode_version_aware) {
+    for (const auto& [key, child] : state.dentries) {
+      const auto quota = state.quotas.find(key.parent);
+      const auto* attributes = find_inode(state, child);
+      if (quota == state.quotas.end() || attributes == nullptr) return EIO;
+      if (add(quota->second.usage.logical_bytes, attributes->logical_bytes) != 0 ||
+          add(quota->second.usage.raw_bytes, attributes->raw_bytes) != 0) {
+        return EOVERFLOW;
+      }
+      quota->second.breakdown.live_logical_bytes =
+          quota->second.usage.logical_bytes;
+      quota->second.breakdown.live_raw_bytes = quota->second.usage.raw_bytes;
+    }
+  } else {
+    // V2 unique-inode + retained-version-delta accounting: NEVER iterates
+    // dentries. Charges each unique inode at most once per owning quota
+    // directory, and keeps open-unlinked or retention-held inodes charged!
+    for (const auto& [ino, attr] : state.inodes) {
+      if (attr.kind == InodeKind::directory) continue;
+      const auto dom_it = state.inode_domains.find(ino);
+      if (dom_it != state.inode_domains.end() && !dom_it->second.empty()) {
+        for (const auto& [dir_ino, link_cnt] : dom_it->second) {
+          (void)link_cnt;
+          const auto qit = state.quotas.find(dir_ino);
+          if (qit == state.quotas.end()) return EIO;
+          if (add(qit->second.breakdown.live_logical_bytes,
+                  attr.logical_bytes) != 0 ||
+              add(qit->second.breakdown.live_raw_bytes, attr.raw_bytes) != 0) {
+            return EOVERFLOW;
+          }
+        }
+      } else {
+        const auto last_it = state.inode_last_domain.find(ino);
+        const std::uint64_t owner_dir =
+            last_it != state.inode_last_domain.end() ? last_it->second
+                                                     : state.root.inode;
+        const auto qit = state.quotas.find(owner_dir);
+        if (qit == state.quotas.end()) return EIO;
+        if (attr.open_pins > 0) {
+          if (add(qit->second.breakdown.live_logical_bytes,
+                  attr.logical_bytes) != 0 ||
+              add(qit->second.breakdown.live_raw_bytes, attr.raw_bytes) != 0) {
+            return EOVERFLOW;
+          }
+        } else if (retention_query && retention_query(ino).any() &&
+                   !inode_has_retained_version_bytes(state, ino)) {
+          if (add(qit->second.breakdown.version_retained_raw_bytes,
+                  attr.raw_bytes) != 0) {
+            return EOVERFLOW;
+          }
+        }
+      }
+    }
+    for (const auto& [dir_ino, by_ino] : state.version_retained_by_dir_inode) {
+      const auto qit = state.quotas.find(dir_ino);
+      if (qit == state.quotas.end()) return EIO;
+      for (const auto& [_, ret_bytes] : by_ino) {
+        if (add(qit->second.breakdown.version_retained_raw_bytes, ret_bytes) !=
+            0) {
+          return EOVERFLOW;
+        }
+      }
+    }
+    for (auto& [_, quota] : state.quotas) {
+      quota.usage.logical_bytes = quota.breakdown.live_logical_bytes;
+      quota.usage.raw_bytes = quota.breakdown.live_raw_bytes;
+      if (add(quota.usage.raw_bytes,
+              quota.breakdown.version_retained_raw_bytes) != 0) {
+        return EOVERFLOW;
+      }
     }
   }
   if (enforce_limits) {
@@ -420,13 +529,24 @@ int touch(AttributeRecord& attributes, NamespaceSequence sequence) {
   return 0;
 }
 
-void reclaim_unlinked(State& state, std::uint64_t inode) {
+bool reclaim_unlinked(State& state, std::uint64_t inode,
+                      const InodeRetentionQueryFn& retention_query = {}) {
   const auto found = state.inodes.find(inode);
   if (found != state.inodes.end() && found->second.nlink == 0 &&
       found->second.open_pins == 0 && found->second.handle != state.root) {
+    if (state.inode_version_aware) {
+      if ((retention_query && retention_query(inode).any()) ||
+          inode_has_retained_version_bytes(state, inode)) {
+        return false;
+      }
+    }
     state.quotas.erase(inode);
+    state.inode_domains.erase(inode);
+    state.inode_last_domain.erase(inode);
     state.inodes.erase(found);
+    return true;
   }
+  return false;
 }
 
 std::optional<std::uint64_t> directory_parent(const State& state,
@@ -451,7 +571,7 @@ bool is_descendant_or_self(const State& state, std::uint64_t candidate,
 Bytes encode_state(const State& state) {
   Writer writer;
   writer.raw(kMagic);
-  writer.u32(kFormatVersion);
+  writer.u32(state.inode_version_aware ? kFormatVersionV2 : kFormatVersionV1);
   writer.handle(state.root);
   writer.u64(state.term);
   writer.u64(state.latest_sequence);
@@ -472,6 +592,11 @@ Bytes encode_state(const State& state) {
     writer.u64(inode);
     writer.limits(quota.limits);
     writer.usage(quota.usage);
+    if (state.inode_version_aware) {
+      writer.u64(quota.breakdown.live_logical_bytes);
+      writer.u64(quota.breakdown.live_raw_bytes);
+      writer.u64(quota.breakdown.version_retained_raw_bytes);
+    }
   }
   writer.u64(state.pins.size());
   for (const auto& [id, pin] : state.pins) {
@@ -484,11 +609,37 @@ Bytes encode_state(const State& state) {
     writer.bytes(result.fingerprint);
     writer.reply(result.reply);
   }
+  if (state.inode_version_aware) {
+    writer.u64(state.inode_domains.size());
+    for (const auto& [ino, doms] : state.inode_domains) {
+      writer.u64(ino);
+      writer.u64(doms.size());
+      for (const auto& [dir_ino, cnt] : doms) {
+        writer.u64(dir_ino);
+        writer.u64(cnt);
+      }
+    }
+    writer.u64(state.inode_last_domain.size());
+    for (const auto& [ino, last_dir] : state.inode_last_domain) {
+      writer.u64(ino);
+      writer.u64(last_dir);
+    }
+    writer.u64(state.version_retained_by_dir_inode.size());
+    for (const auto& [dir_ino, by_ino] : state.version_retained_by_dir_inode) {
+      writer.u64(dir_ino);
+      writer.u64(by_ino.size());
+      for (const auto& [ino, bytes] : by_ino) {
+        writer.u64(ino);
+        writer.u64(bytes);
+      }
+    }
+  }
   writer.u64(checksum(writer.view()));
   return std::move(writer).take();
 }
 
-int validate_state(const State& state) {
+int validate_state(const State& state,
+                   const InodeRetentionQueryFn& retention_query = {}) {
   const auto* root = find_inode(state, state.root);
   if (root == nullptr || root->kind != InodeKind::directory || state.term == 0 ||
       state.next_pin == 0 || !namespace_handles::structurally_valid(state.root)) {
@@ -530,7 +681,7 @@ int validate_state(const State& state) {
   }
   State expected = state;
   recompute_nlinks(expected);
-  if (recompute_usage(expected, true) != 0) return EIO;
+  if (recompute_usage(expected, true, retention_query) != 0) return EIO;
   for (const auto& [number, attributes] : state.inodes) {
     if (attributes.nlink != expected.inodes[number].nlink) return EIO;
   }
@@ -540,7 +691,9 @@ int validate_state(const State& state) {
   return 0;
 }
 
-namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
+namespace_core::Result<State> decode_state(
+    std::span<const std::byte> bytes,
+    const InodeRetentionQueryFn& retention_query = {}) {
   if (bytes.size() < 16) return namespace_core::Result<State>::failure(EIO);
   const std::size_t payload_size = bytes.size() - sizeof(std::uint64_t);
   std::uint64_t stored_checksum{};
@@ -559,11 +712,13 @@ namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
   }
   std::uint32_t format{};
   State state;
-  if (!reader.u32(format) || format != kFormatVersion ||
+  if (!reader.u32(format) ||
+      (format != kFormatVersionV1 && format != kFormatVersionV2) ||
       !reader.handle(state.root) || !reader.u64(state.term) ||
       !reader.u64(state.latest_sequence) || !reader.u64(state.next_pin)) {
     return namespace_core::Result<State>::failure(EIO);
   }
+  state.inode_version_aware = (format == kFormatVersionV2);
   std::uint64_t count{};
   if (!reader.u64(count) || count == 0 || count > kMaximumEntries)
     return namespace_core::Result<State>::failure(EIO);
@@ -590,8 +745,20 @@ namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
     std::uint64_t number{};
     QuotaRecord quota;
     if (!reader.u64(number) || !reader.limits(quota.limits) ||
-        !reader.usage(quota.usage) ||
-        !state.quotas.emplace(number, quota).second)
+        !reader.usage(quota.usage)) {
+      return namespace_core::Result<State>::failure(EIO);
+    }
+    if (state.inode_version_aware) {
+      if (!reader.u64(quota.breakdown.live_logical_bytes) ||
+          !reader.u64(quota.breakdown.live_raw_bytes) ||
+          !reader.u64(quota.breakdown.version_retained_raw_bytes)) {
+        return namespace_core::Result<State>::failure(EIO);
+      }
+    } else {
+      quota.breakdown.live_logical_bytes = quota.usage.logical_bytes;
+      quota.breakdown.live_raw_bytes = quota.usage.raw_bytes;
+    }
+    if (!state.quotas.emplace(number, quota).second)
       return namespace_core::Result<State>::failure(EIO);
   }
   if (!reader.u64(count) || count > kMaximumEntries)
@@ -615,7 +782,37 @@ namespace_core::Result<State> decode_state(std::span<const std::byte> bytes) {
         !state.results.emplace(request, std::move(result)).second)
       return namespace_core::Result<State>::failure(EIO);
   }
-  if (!reader.finished() || validate_state(state) != 0)
+  if (state.inode_version_aware) {
+    if (!reader.u64(count) || count > kMaximumEntries) return namespace_core::Result<State>::failure(EIO);
+    for (std::uint64_t i = 0; i < count; ++i) {
+      std::uint64_t ino{}, dcnt{};
+      if (!reader.u64(ino) || !reader.u64(dcnt) || dcnt > kMaximumEntries) return namespace_core::Result<State>::failure(EIO);
+      auto& dom = state.inode_domains[ino];
+      for (std::uint64_t j = 0; j < dcnt; ++j) {
+        std::uint64_t dir_ino{}, lcnt{};
+        if (!reader.u64(dir_ino) || !reader.u64(lcnt) || lcnt == 0 || !dom.emplace(dir_ino, lcnt).second)
+          return namespace_core::Result<State>::failure(EIO);
+      }
+    }
+    if (!reader.u64(count) || count > kMaximumEntries) return namespace_core::Result<State>::failure(EIO);
+    for (std::uint64_t i = 0; i < count; ++i) {
+      std::uint64_t ino{}, last_dir{};
+      if (!reader.u64(ino) || !reader.u64(last_dir) || !state.inode_last_domain.emplace(ino, last_dir).second)
+        return namespace_core::Result<State>::failure(EIO);
+    }
+    if (!reader.u64(count) || count > kMaximumEntries) return namespace_core::Result<State>::failure(EIO);
+    for (std::uint64_t i = 0; i < count; ++i) {
+      std::uint64_t dir_ino{}, icnt{};
+      if (!reader.u64(dir_ino) || !reader.u64(icnt) || icnt > kMaximumEntries) return namespace_core::Result<State>::failure(EIO);
+      auto& by_ino = state.version_retained_by_dir_inode[dir_ino];
+      for (std::uint64_t j = 0; j < icnt; ++j) {
+        std::uint64_t ino{}, rbytes{};
+        if (!reader.u64(ino) || !reader.u64(rbytes) || !by_ino.emplace(ino, rbytes).second)
+          return namespace_core::Result<State>::failure(EIO);
+      }
+    }
+  }
+  if (!reader.finished() || validate_state(state, retention_query) != 0)
     return namespace_core::Result<State>::failure(EIO);
   return namespace_core::Result<State>::success(std::move(state));
 }
@@ -734,6 +931,7 @@ MutationResult failure(int error) {
 struct NamespaceLedger::Impl {
   State state;
   std::shared_ptr<namespace_core::Storage> storage;
+  InodeRetentionQueryFn retention_query;
   mutable std::mutex mutex;
 
   template <class Apply>
@@ -775,9 +973,15 @@ NamespaceLedger::NamespaceLedger(std::unique_ptr<Impl> impl)
 
 NamespaceLedger::~NamespaceLedger() = default;
 
-namespace_core::Result<std::shared_ptr<NamespaceLedger>> NamespaceLedger::open(
+namespace {
+
+namespace_core::Result<std::shared_ptr<NamespaceLedger>> open_with_mode(
     FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
-    RaftTerm initial_term) {
+    RaftTerm initial_term, bool inode_version_aware,
+    InodeRetentionQueryFn retention_query,
+    const std::function<std::shared_ptr<NamespaceLedger>(State,
+                                                         std::shared_ptr<namespace_core::Storage>,
+                                                         InodeRetentionQueryFn)>& make_ledger) {
   if (!storage || initial_term == 0 ||
       !namespace_handles::structurally_valid(root))
     return namespace_core::Result<std::shared_ptr<NamespaceLedger>>::failure(
@@ -788,6 +992,7 @@ namespace_core::Result<std::shared_ptr<NamespaceLedger>> NamespaceLedger::open(
         loaded.error());
   State state;
   if (loaded.value().empty()) {
+    state.inode_version_aware = inode_version_aware;
     state.root = root;
     state.term = initial_term;
     state.inodes.emplace(
@@ -800,18 +1005,61 @@ namespace_core::Result<std::shared_ptr<NamespaceLedger>> NamespaceLedger::open(
       return namespace_core::Result<std::shared_ptr<NamespaceLedger>>::failure(
           error);
   } else {
-    auto decoded = decode_state(loaded.value());
+    auto decoded = decode_state(loaded.value(), retention_query);
     if (!decoded || decoded.value().root != root)
       return namespace_core::Result<std::shared_ptr<NamespaceLedger>>::failure(
           decoded ? ESTALE : decoded.error());
     state = std::move(decoded).value();
   }
-  auto impl = std::make_unique<Impl>();
-  impl->state = std::move(state);
-  impl->storage = std::move(storage);
   return namespace_core::Result<std::shared_ptr<NamespaceLedger>>::success(
-      std::shared_ptr<NamespaceLedger>(
-          new NamespaceLedger(std::move(impl))));
+      make_ledger(std::move(state), std::move(storage),
+                  std::move(retention_query)));
+}
+
+}  // namespace
+
+namespace_core::Result<std::shared_ptr<NamespaceLedger>> NamespaceLedger::open(
+    FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
+    RaftTerm initial_term) {
+  return open_with_mode(
+      root, std::move(storage), initial_term, false, {},
+      [](State s, std::shared_ptr<namespace_core::Storage> st,
+         InodeRetentionQueryFn rq) {
+        auto impl = std::make_unique<Impl>();
+        impl->state = std::move(s);
+        impl->storage = std::move(st);
+        impl->retention_query = std::move(rq);
+        return std::shared_ptr<NamespaceLedger>(
+            new NamespaceLedger(std::move(impl)));
+      });
+}
+
+namespace_core::Result<std::shared_ptr<NamespaceLedger>>
+NamespaceLedger::open_inode_version_aware(
+    FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
+    RaftTerm initial_term, InodeRetentionQueryFn retention_query) {
+  return open_with_mode(
+      root, std::move(storage), initial_term, true, std::move(retention_query),
+      [](State s, std::shared_ptr<namespace_core::Storage> st,
+         InodeRetentionQueryFn rq) {
+        auto impl = std::make_unique<Impl>();
+        impl->state = std::move(s);
+        impl->storage = std::move(st);
+        impl->retention_query = std::move(rq);
+        return std::shared_ptr<NamespaceLedger>(
+            new NamespaceLedger(std::move(impl)));
+      });
+}
+
+void NamespaceLedger::set_retention_query(
+    InodeRetentionQueryFn retention_query) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->retention_query = std::move(retention_query);
+}
+
+bool NamespaceLedger::is_inode_version_aware() const noexcept {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->state.inode_version_aware;
 }
 
 FileHandle NamespaceLedger::root() const noexcept {
@@ -874,10 +1122,14 @@ MutationResult NamespaceLedger::apply_create(RaftTerm term,
     }
     state.inodes.emplace(command.child.inode, attributes);
     state.dentries.emplace(key, command.child);
-    if (command.kind == InodeKind::directory)
+    if (command.kind == InodeKind::directory) {
       state.quotas.emplace(command.child.inode, QuotaRecord{});
+    } else if (state.inode_version_aware) {
+      add_inode_domain_link(state, command.child.inode, command.parent.inode);
+    }
     recompute_nlinks(state);
-    if (const int error = recompute_usage(state, true); error != 0)
+    if (const int error = recompute_usage(state, true, impl_->retention_query);
+        error != 0)
       return failure(error);
     if (const int error = touch(state.inodes[command.parent.inode], sequence);
         error != 0) return failure(error);
@@ -901,7 +1153,8 @@ MutationResult NamespaceLedger::apply_set_attributes(
         found->second, command.change, sequence);
     if (!changed) return failure(changed.error());
     found->second = std::move(changed).value();
-    if (const int error = recompute_usage(state, true); error != 0)
+    if (const int error = recompute_usage(state, true, impl_->retention_query);
+        error != 0)
       return failure(error);
     MutationResult result;
     result.attributes = found->second;
@@ -925,8 +1178,12 @@ MutationResult NamespaceLedger::apply_link(RaftTerm term,
     const DentryKey key{command.parent.inode, command.name};
     if (state.dentries.contains(key)) return failure(EEXIST);
     state.dentries.emplace(key, command.inode);
+    if (state.inode_version_aware) {
+      add_inode_domain_link(state, command.inode.inode, command.parent.inode);
+    }
     recompute_nlinks(state);
-    if (const int error = recompute_usage(state, true); error != 0)
+    if (const int error = recompute_usage(state, true, impl_->retention_query);
+        error != 0)
       return failure(error);
     if (const int error = touch(source->second, sequence); error != 0)
       return failure(error);
@@ -960,8 +1217,12 @@ MutationResult NamespaceLedger::apply_unlink(RaftTerm term,
                       return item.first.parent == child.inode;
                     })) return failure(ENOTEMPTY);
     state.dentries.erase(entry);
+    if (state.inode_version_aware && attributes.kind != InodeKind::directory) {
+      remove_inode_domain_link(state, child.inode, command.parent.inode);
+    }
     recompute_nlinks(state);
-    if (const int error = recompute_usage(state, true); error != 0)
+    if (const int error = recompute_usage(state, true, impl_->retention_query);
+        error != 0)
       return failure(error);
     if (const int error = touch(state.inodes[child.inode], sequence); error != 0)
       return failure(error);
@@ -969,9 +1230,11 @@ MutationResult NamespaceLedger::apply_unlink(RaftTerm term,
         error != 0) return failure(error);
     MutationResult result;
     if (state.inodes[child.inode].nlink != 0 ||
-        state.inodes[child.inode].open_pins != 0)
+        state.inodes[child.inode].open_pins != 0 ||
+        (state.inode_version_aware && impl_->retention_query &&
+         impl_->retention_query(child.inode).any()))
       result.attributes = state.inodes[child.inode];
-    reclaim_unlinked(state, child.inode);
+    (void)reclaim_unlinked(state, child.inode, impl_->retention_query);
     return result;
   });
 }
@@ -1023,15 +1286,33 @@ MutationResult NamespaceLedger::apply_rename(RaftTerm term,
                       })) return failure(ENOTEMPTY);
     }
     state.dentries.erase(old_key);
+    if (state.inode_version_aware && source_kind != InodeKind::directory) {
+      remove_inode_domain_link(state, source.inode, command.old_parent.inode);
+    }
     if (command.mode == RenameMode::exchange) {
       state.dentries.erase(new_key);
       state.dentries.emplace(old_key, *target);
+      if (state.inode_version_aware &&
+          state.inodes[target->inode].kind != InodeKind::directory) {
+        remove_inode_domain_link(state, target->inode,
+                                 command.new_parent.inode);
+        add_inode_domain_link(state, target->inode, command.old_parent.inode);
+      }
     } else if (target) {
       state.dentries.erase(new_key);
+      if (state.inode_version_aware &&
+          state.inodes[target->inode].kind != InodeKind::directory) {
+        remove_inode_domain_link(state, target->inode,
+                                 command.new_parent.inode);
+      }
     }
     state.dentries.emplace(new_key, source);
+    if (state.inode_version_aware && source_kind != InodeKind::directory) {
+      add_inode_domain_link(state, source.inode, command.new_parent.inode);
+    }
     recompute_nlinks(state);
-    if (const int error = recompute_usage(state, true); error != 0)
+    if (const int error = recompute_usage(state, true, impl_->retention_query);
+        error != 0)
       return failure(error);
     if (const int error = touch(state.inodes[source.inode], sequence); error != 0)
       return failure(error);
@@ -1046,7 +1327,7 @@ MutationResult NamespaceLedger::apply_rename(RaftTerm term,
           error != 0) return failure(error);
     }
     if (target && command.mode != RenameMode::exchange)
-      reclaim_unlinked(state, target->inode);
+      (void)reclaim_unlinked(state, target->inode, impl_->retention_query);
     return MutationResult{};
   });
 }
@@ -1092,7 +1373,14 @@ MutationResult NamespaceLedger::apply_close(RaftTerm term,
       return failure(error);
     MutationResult result;
     if (inode->second.nlink != 0) result.attributes = inode->second;
-    reclaim_unlinked(state, inode_handle.inode);
+    (void)reclaim_unlinked(state, inode_handle.inode, impl_->retention_query);
+    if (state.inode_version_aware) {
+      if (const int error =
+              recompute_usage(state, false, impl_->retention_query);
+          error != 0) {
+        return failure(error);
+      }
+    }
     return result;
   });
 }
@@ -1115,6 +1403,54 @@ MutationResult NamespaceLedger::apply_set_quota(
     result.quota = QuotaStatus{command.directory, quota.limits, quota.usage};
     return result;
   });
+}
+
+MutationResult NamespaceLedger::apply_version_retained_delta(
+    RaftTerm term, NamespaceSequence sequence, RequestId request,
+    FileHandle directory, FileHandle inode, std::int64_t retained_raw_delta_bytes) {
+  Writer fp;
+  fp.u8(0xf1U); fp.request(request); fp.handle(directory); fp.handle(inode);
+  fp.u64(static_cast<std::uint64_t>(retained_raw_delta_bytes));
+  return impl_->apply(term, sequence, request, std::move(fp).take(), [&](State& state) {
+    if (!state.inode_version_aware) return failure(ENOTSUP);
+    if (const int error = require_directory(state, directory); error != 0) return failure(error);
+    auto& slot = state.version_retained_by_dir_inode[directory.inode][inode.inode];
+    if (retained_raw_delta_bytes >= 0) {
+      if (add(slot, static_cast<std::uint64_t>(retained_raw_delta_bytes)) != 0) return failure(EOVERFLOW);
+    } else {
+      const auto sub = static_cast<std::uint64_t>(-(retained_raw_delta_bytes + 1)) + 1ULL;
+      if (sub > slot) return failure(EINVAL);
+      slot -= sub;
+      if (slot == 0) {
+        auto& by_ino = state.version_retained_by_dir_inode[directory.inode];
+        by_ino.erase(inode.inode);
+        if (by_ino.empty()) state.version_retained_by_dir_inode.erase(directory.inode);
+      }
+    }
+    if (const int error = recompute_usage(state, true, impl_->retention_query); error != 0) return failure(error);
+    (void)reclaim_unlinked(state, inode.inode, impl_->retention_query);
+    MutationResult result;
+    const auto& q = state.quotas.at(directory.inode);
+    result.quota = QuotaStatus{directory, q.limits, q.usage};
+    return result;
+  });
+}
+
+int NamespaceLedger::try_reclaim_unlinked(std::uint64_t inode) {
+  std::lock_guard lock(impl_->mutex);
+  const auto it = impl_->state.inodes.find(inode);
+  if (it == impl_->state.inodes.end()) return ENOENT;
+  if (it->second.nlink != 0 || it->second.open_pins != 0 ||
+      (impl_->state.inode_version_aware &&
+       ((impl_->retention_query && impl_->retention_query(inode).any()) ||
+        inode_has_retained_version_bytes(impl_->state, inode)))) return EBUSY;
+  State staged = impl_->state;
+  if (!reclaim_unlinked(staged, inode, impl_->retention_query)) return EBUSY;
+  if (staged.inode_version_aware)
+    if (const int err = recompute_usage(staged, false, impl_->retention_query); err != 0) return err;
+  if (const int err = impl_->storage->replace(encode_state(staged)); err != 0) return err;
+  impl_->state = std::move(staged);
+  return 0;
 }
 
 namespace_core::Result<FileHandle> NamespaceLedger::lookup(
@@ -1178,6 +1514,15 @@ namespace_core::Result<QuotaStatus> NamespaceLedger::get_quota(
   const auto& quota = impl_->state.quotas.at(directory.inode);
   return namespace_core::Result<QuotaStatus>::success(
       {directory, quota.limits, quota.usage});
+}
+
+namespace_core::Result<QuotaUsageBreakdown>
+NamespaceLedger::get_quota_breakdown(FileHandle directory) const {
+  std::lock_guard lock(impl_->mutex);
+  if (const int error = require_directory(impl_->state, directory); error != 0)
+    return namespace_core::Result<QuotaUsageBreakdown>::failure(error);
+  const auto& quota = impl_->state.quotas.at(directory.inode);
+  return namespace_core::Result<QuotaUsageBreakdown>::success(quota.breakdown);
 }
 
 }  // namespace harnessfs::namespace_quota

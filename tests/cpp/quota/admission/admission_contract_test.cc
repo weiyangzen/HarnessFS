@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace admission = harnessfs::quota::admission;
-namespace capacity = harnessfs::client::statfs;
+namespace capacity = harnessfs::platform::cluster;
 namespace handles = harnessfs::namespace_handles;
 namespace namespace_quota = harnessfs::namespace_quota;
 namespace reserve = harnessfs::quota::reserve;

@@ -1,20 +1,30 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
-#include <harnessfs/client/statfs/statfs.hpp>
 #include <harnessfs/namespace/quota/quota.hpp>
+#include <harnessfs/platform/cluster/capacity_snapshot.hpp>
+#include <harnessfs/platform/wal/wal_log.hpp>
 #include <harnessfs/quota/reserve/reserve.hpp>
 
 namespace harnessfs::quota::admission {
 
 using DirectoryId = namespace_handles::FileHandle;
 using OperationId = std::array<std::uint8_t, 16>;
+
+inline constexpr std::size_t kDefaultMaxCompletedOperations = 4096;
+
+using AutoVersionShedFn = std::function<std::uint64_t(
+    std::string_view device_id, std::uint64_t bytes_needed)>;
 
 struct Amounts {
   std::uint64_t logical_bytes{};
@@ -43,14 +53,9 @@ struct QuotaSnapshot {
   QuotaAccount account;
   Amounts held;
 
-  friend bool operator==(const QuotaSnapshot&, const QuotaSnapshot&) =
-      default;
+  friend bool operator==(const QuotaSnapshot&, const QuotaSnapshot&) = default;
 };
 
-// charge is the exact incremental quota charge and physical_charges are the
-// exact bytes that staging will consume. raw_bytes must equal their sum. A
-// write may have zero logical growth, but it must reserve positive raw bytes
-// so an admission can always make observable staging progress.
 struct WriteRequest {
   OperationId operation{};
   DirectoryId directory{};
@@ -61,9 +66,6 @@ struct WriteRequest {
   friend bool operator==(const WriteRequest&, const WriteRequest&) = default;
 };
 
-// Reclamation has its own operation ID and is idempotent. It is the only path
-// that drains committed quota/capacity; a write's uncertain outcome never
-// guesses that bytes were unused.
 struct ReclaimRequest {
   OperationId operation{};
   DirectoryId directory{};
@@ -83,12 +85,8 @@ enum class Lifecycle : std::uint8_t {
 };
 
 enum class Outcome : std::uint8_t {
-  // A durable commit converts the hold into committed usage exactly once.
   committed = 0,
-  // A definitive pre-publication failure releases the complete hold. Retrying
-  // that operation ID replays the released terminal state.
   definitive_failure,
-  // A timeout/lost reply retains the hold until the outcome is resolved.
   unknown,
 };
 
@@ -109,6 +107,7 @@ enum class Errc : std::uint8_t {
   unknown_operation,
   terminal_operation,
   accounting_underflow,
+  wal_io_error,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
@@ -129,6 +128,7 @@ enum class Errc : std::uint8_t {
     case Errc::unknown_operation: return "unknown-operation";
     case Errc::terminal_operation: return "terminal-operation";
     case Errc::accounting_underflow: return "accounting-underflow";
+    case Errc::wal_io_error: return "wal-io-error";
   }
   return "unknown";
 }
@@ -158,6 +158,13 @@ struct ReclaimDecision {
   }
 };
 
+struct CoordinatorOptions {
+  std::filesystem::path wal_dir{};
+  platform::wal::WalOptions wal_options{};
+  std::size_t max_completed_operations{kDefaultMaxCompletedOperations};
+  AutoVersionShedFn auto_shed_versions_fn{};
+};
+
 struct OpenResult {
   std::shared_ptr<class Coordinator> coordinator;
   Errc error{Errc::none};
@@ -167,18 +174,20 @@ struct OpenResult {
   }
 };
 
-// Coordinator is the mandatory pre-staging gate. admit() atomically holds
-// quota and physical bytes, begin_staging() is the explicit stage boundary,
-// and resolve() documents whether retries retain or release that one charge.
-// All methods are thread-safe and an operation fingerprint cannot be changed.
 class Coordinator final {
  public:
   [[nodiscard]] static OpenResult open(
       std::vector<QuotaAccount> quotas,
-      std::vector<reserve::DeviceConfig> devices);
+      std::vector<reserve::DeviceConfig> devices,
+      CoordinatorOptions options = {});
   [[nodiscard]] static OpenResult open(
       DirectoryId directory,
-      const client::statfs::CapacitySnapshot& capacity);
+      const platform::cluster::CapacitySnapshot& capacity,
+      CoordinatorOptions options = {});
+  [[nodiscard]] static OpenResult open_durable(
+      const std::filesystem::path& wal_dir, std::vector<QuotaAccount> quotas,
+      std::vector<reserve::DeviceConfig> devices,
+      CoordinatorOptions options = {});
   ~Coordinator();
 
   Coordinator(const Coordinator&) = delete;
@@ -196,9 +205,25 @@ class Coordinator final {
       OperationId operation) const;
   [[nodiscard]] std::vector<reserve::DeviceSnapshot> devices() const;
 
-  // Repair uses the same physical ledger but never a user quota. These calls
-  // are intentionally class-fixed so foreground code cannot request access to
-  // the frozen urgent reserve through the coordinator.
+  // Device version_retained_raw_bytes tracking included inside physical device
+  // used_bytes so versioning never encroaches on 90% critical watermark or
+  // urgent_repair_reserve_bytes.
+  [[nodiscard]] reserve::Status retain_device_version_bytes(
+      std::string_view device_id, std::uint64_t bytes,
+      bool allow_auto_shed = true);
+  [[nodiscard]] reserve::Status reclaim_device_version_bytes(
+      std::string_view device_id, std::uint64_t bytes);
+  [[nodiscard]] std::uint64_t device_version_retained_bytes(
+      std::string_view device_id) const;
+  void set_auto_shed_versions_fn(AutoVersionShedFn fn);
+
+  // Bounded map pruning & durable hfs_wal checkpointing.
+  std::size_t prune_completed(std::size_t keep_at_most = 0);
+  [[nodiscard]] Errc checkpoint_wal();
+  [[nodiscard]] std::size_t active_write_count() const;
+  [[nodiscard]] std::size_t tracked_write_count() const;
+  [[nodiscard]] std::size_t tracked_reclaim_count() const;
+
   [[nodiscard]] reserve::Status hold_urgent_repair(
       const std::vector<reserve::DeviceCharge>& charges);
   [[nodiscard]] reserve::Status commit_urgent_repair(
@@ -212,8 +237,6 @@ class Coordinator final {
   std::unique_ptr<Impl> impl_;
 };
 
-// The namespace adapter preserves the full directory incarnation and imports
-// both logical/raw usage and limits from the Raft-committed quota ledger.
 [[nodiscard]] QuotaAccount from_namespace_quota(
     const namespace_quota::QuotaStatus& status,
     std::uint64_t quota_generation);

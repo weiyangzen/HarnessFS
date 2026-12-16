@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,36 @@ struct QuotaUsage {
   std::uint64_t raw_bytes{};
   friend bool operator==(const QuotaUsage&, const QuotaUsage&) = default;
 };
+
+struct QuotaUsageBreakdown {
+  std::uint64_t live_logical_bytes{};
+  std::uint64_t live_raw_bytes{};
+  std::uint64_t version_retained_raw_bytes{};
+
+  [[nodiscard]] constexpr std::uint64_t total_raw_bytes() const noexcept {
+    return live_raw_bytes + version_retained_raw_bytes;
+  }
+  friend constexpr bool operator==(const QuotaUsageBreakdown&,
+                                   const QuotaUsageBreakdown&) = default;
+};
+
+struct InodeRetentionHoldFlags {
+  bool held_by_snapshot{false};
+  bool held_by_version{false};
+  bool held_by_open_version_pin{false};
+  bool held_by_overlay{false};
+  bool held_by_unlink_archive{false};
+
+  [[nodiscard]] constexpr bool any() const noexcept {
+    return held_by_snapshot || held_by_version || held_by_open_version_pin ||
+           held_by_overlay || held_by_unlink_archive;
+  }
+  friend constexpr bool operator==(const InodeRetentionHoldFlags&,
+                                   const InodeRetentionHoldFlags&) = default;
+};
+
+using InodeRetentionQueryFn =
+    std::function<InodeRetentionHoldFlags(std::uint64_t inode)>;
 
 struct QuotaStatus {
   FileHandle directory{};
@@ -144,7 +175,6 @@ struct DirectoryEntry {
       default;
 };
 
-// A single reply shape makes persisted retry results exact for every mutation.
 struct MutationResult {
   int error{};
   NamespaceSequence committed_sequence{};
@@ -158,18 +188,28 @@ struct MutationResult {
       default;
 };
 
-// Durable aggregate for all namespace operations that affect attributes or
-// direct-directory quota. A successful mutation, every resulting quota delta,
-// its attributes, and its retry result are one encoded replacement.
 class NamespaceLedger final {
  public:
   [[nodiscard]] static namespace_core::Result<std::shared_ptr<NamespaceLedger>>
   open(FileHandle root, std::shared_ptr<namespace_core::Storage> storage,
        RaftTerm initial_term = 1);
+
+  // V2 unique-inode + retained-version-delta accounting mode (never iterates
+  // dentries for quota calculation, charges hard-links once per quota domain,
+  // retains charge on open-unlinked inodes, separates live vs version-retained
+  // raw bytes, and blocks reclaim_unlinked while external holds remain).
+  [[nodiscard]] static namespace_core::Result<std::shared_ptr<NamespaceLedger>>
+  open_inode_version_aware(FileHandle root,
+                           std::shared_ptr<namespace_core::Storage> storage,
+                           RaftTerm initial_term = 1,
+                           InodeRetentionQueryFn retention_query = {});
   ~NamespaceLedger();
 
   NamespaceLedger(const NamespaceLedger&) = delete;
   NamespaceLedger& operator=(const NamespaceLedger&) = delete;
+
+  void set_retention_query(InodeRetentionQueryFn retention_query);
+  [[nodiscard]] bool is_inode_version_aware() const noexcept;
 
   [[nodiscard]] FileHandle root() const noexcept;
   [[nodiscard]] RaftTerm leader_term() const noexcept;
@@ -201,6 +241,15 @@ class NamespaceLedger final {
       RaftTerm term, NamespaceSequence sequence,
       const SetQuotaCommand& command);
 
+  [[nodiscard]] MutationResult apply_version_retained_delta(
+      RaftTerm term, NamespaceSequence sequence, RequestId request,
+      FileHandle directory, FileHandle inode,
+      std::int64_t retained_raw_delta_bytes);
+
+  // Explicit unlinked-inode reclamation sweep honoring open pins and all 5
+  // versioning/snapshot/overlay/unlink-archive retention holds.
+  [[nodiscard]] int try_reclaim_unlinked(std::uint64_t inode);
+
   [[nodiscard]] namespace_core::Result<FileHandle> lookup(
       FileHandle parent, std::string_view name) const;
   [[nodiscard]] namespace_core::Result<AttributeRecord> getattr(
@@ -211,6 +260,8 @@ class NamespaceLedger final {
       FileHandle directory) const;
   [[nodiscard]] namespace_core::Result<QuotaStatus> get_quota(
       FileHandle directory) const;
+  [[nodiscard]] namespace_core::Result<QuotaUsageBreakdown>
+  get_quota_breakdown(FileHandle directory) const;
 
  private:
   struct Impl;
