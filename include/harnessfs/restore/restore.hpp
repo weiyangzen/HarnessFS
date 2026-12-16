@@ -1,6 +1,8 @@
 #pragma once
 
 #include <harnessfs/backup/sink/sink.hpp>
+#include <harnessfs/restore/backup_restore.hpp>
+#include <harnessfs/restore/quorum_salvage.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -275,6 +277,18 @@ class Engine final {
       const BootstrapRequest&, Cluster& source, Cluster& replacement) const;
 };
 
+using OffClusterRestoreEngine = backup_restore::OffClusterRestoreEngine;
+using ReplacementCluster = backup_restore::ReplacementCluster;
+using DirectoryBackupRepository = backup_restore::DirectoryBackupRepository;
+using QuorumSalvageEngine = quorum_salvage::QuorumSalvageEngine;
+using SalvagedCluster = quorum_salvage::SalvagedCluster;
+using SalvageMode = quorum_salvage::SalvageMode;
+using MountRecoveryMode = quorum_salvage::MountRecoveryMode;
+using SalvageInventoryReport = quorum_salvage::SalvageInventoryReport;
+using OperatorFenceAttestation = quorum_salvage::OperatorFenceAttestation;
+using OperatorRecoveryCommit = quorum_salvage::OperatorRecoveryCommit;
+
 [[nodiscard]] bool community_restore_control_contract() noexcept;
+[[nodiscard]] bool unified_restore_engines_contract() noexcept;
 
 }  // namespace harnessfs::restore

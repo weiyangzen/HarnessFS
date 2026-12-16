@@ -578,4 +578,16 @@ Result<BootstrapReport> Engine::bootstrap(
        replacement.status().topology_nodes});
 }
 
+bool unified_restore_engines_contract() noexcept {
+  return backup_restore::kMinimumCommunityTopology ==
+             kMinimumCommunityTopology &&
+         backup_restore::kMaximumCommunityTopology ==
+             kMaximumCommunityTopology &&
+         backup_restore::kMetadataRpoTargetSeconds ==
+             kMetadataRpoTargetSeconds &&
+         quorum_salvage::to_errno(quorum_salvage::Errc::read_only_recovery) ==
+             EROFS &&
+         quorum_salvage::to_errno(quorum_salvage::Errc::epoch_fenced) == ESTALE;
+}
+
 }  // namespace harnessfs::restore
