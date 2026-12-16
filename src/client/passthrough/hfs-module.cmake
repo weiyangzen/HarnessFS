@@ -1,8 +1,15 @@
 if(HFS_ENABLE_CPP)
+  find_package(Threads REQUIRED)
+  set(_hfs_passthrough_locked_deps)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND _hfs_passthrough_locked_deps libfuse3)
+  endif()
   hfs_add_cpp_module(
     NAME client_passthrough
     TYPE STATIC_LIBRARY
     SOURCES passthrough.cc
+    MODULE_DEPENDENCIES client_core crypto platform_ports
+    LOCKED_DEPENDENCIES ${_hfs_passthrough_locked_deps}
   )
   target_include_directories(
     hfs_client_passthrough
@@ -10,18 +17,5 @@ if(HFS_ENABLE_CPP)
       "${HFS_REPOSITORY_ROOT}/include"
       "${HFS_ACTIVE_MODULE_DIRECTORY}"
   )
-  hfs_add_cpp_module(
-    NAME client_fast_path_dispatch
-    TYPE STATIC_LIBRARY
-    ROOT_RELATIVE
-    SOURCES src/client/fast_path_dispatch/HFS-C-0043.cc
-    MODULE_DEPENDENCIES client_passthrough
-  )
-  target_include_directories(
-    hfs_client_fast_path_dispatch
-    PUBLIC
-      "${HFS_REPOSITORY_ROOT}/include"
-      "${HFS_REPOSITORY_ROOT}/src/client/fast_path_dispatch"
-      "${HFS_REPOSITORY_ROOT}/src/client/passthrough"
-  )
+  target_link_libraries(hfs_client_passthrough PUBLIC Threads::Threads)
 endif()
