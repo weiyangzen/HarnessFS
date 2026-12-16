@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -212,6 +213,8 @@ struct IntentRecord {
 [[nodiscard]] Errc validate(
     const IntentId& intent_id, const ReachabilityProof& proof,
     const QuorumAuthorization& authorization) noexcept;
+[[nodiscard]] Result<IntentRecord> decode_legacy_hfs_gcp_v1_record(
+    std::span<const std::uint8_t> bytes);
 
 class MetadataQuorum {
  public:

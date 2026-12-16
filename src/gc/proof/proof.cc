@@ -1,5 +1,9 @@
 #include <harnessfs/gc/proof/proof.hpp>
 
+#include <harnessfs/format/v2.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/crc32c.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -21,9 +25,15 @@ namespace harnessfs::gc::proof {
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
-constexpr std::array<std::uint8_t, 8> kMagic{
-    'H', 'F', 'S', 'G', 'C', 'P', 1, 0};
-constexpr std::size_t kRecordSize = 604;
+constexpr std::array<std::uint8_t, 4> kIntentJournalV2Magic{'H', 'F', 'G', 'I'};
+constexpr format::SchemaVersion kIntentJournalV2Version{2, 0};
+constexpr std::size_t kIntentPayloadV2Size = 592;
+constexpr std::size_t kIntentFrameV2Size =
+    format::detail::kFramePrefixSize + kIntentPayloadV2Size +
+    format::detail::kFrameChecksumSize;  // 608 B
+constexpr std::size_t kLegacyV1RecordSize = format::kLegacyGcProofRecordSize;
+constexpr std::string_view kProofFpDomain{"HFS-GC-PROOF-FP-v2\0", 19};
+constexpr std::string_view kAuthFpDomain{"HFS-GC-AUTH-FP-v2\0", 18};
 
 template <class Value>
 bool all_zero(const Value& value) noexcept {
@@ -52,53 +62,16 @@ std::uint8_t population(std::uint64_t value) noexcept {
   return result;
 }
 
-class DigestBuilder {
- public:
-  DigestBuilder() noexcept
-      : lanes_{0xcbf29ce484222325ULL, 0x9e3779b97f4a7c15ULL,
-               0x6a09e667f3bcc909ULL, 0xbb67ae8584caa73bULL} {}
-
-  void u8(std::uint8_t value) noexcept {
-    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
-      lanes_[lane] ^= static_cast<std::uint64_t>(value) + lane * 0x51U;
-      lanes_[lane] *= 1099511628211ULL + lane * 2U;
-      lanes_[lane] ^= lanes_[(lane + 1U) % lanes_.size()] >> 23U;
-    }
-  }
-  void u64(std::uint64_t value) noexcept {
-    for (unsigned shift = 0; shift != 64; shift += 8) {
-      u8(static_cast<std::uint8_t>(value >> shift));
-    }
-  }
-  template <std::size_t Size>
-  void fixed(const std::array<std::uint8_t, Size>& value) noexcept {
-    for (auto byte : value) u8(byte);
-  }
-  [[nodiscard]] Digest256 finish() const noexcept {
-    Digest256 result{};
-    for (std::size_t lane = 0; lane != lanes_.size(); ++lane) {
-      for (unsigned byte = 0; byte != 8; ++byte) {
-        result[lane * 8 + byte] =
-            static_cast<std::uint8_t>(lanes_[lane] >> (byte * 8));
-      }
-    }
-    return result;
-  }
-
- private:
-  std::array<std::uint64_t, 4> lanes_;
-};
-
-void digest_target(DigestBuilder& digest,
-                   const ObjectGeneration& target) noexcept {
-  digest.fixed(target.content_id);
-  digest.u64(target.generation);
+void hash_target(platform::crypto::Blake3Hasher& hasher,
+                 const ObjectGeneration& target) noexcept {
+  hasher.update(target.content_id);
+  hasher.update_le64(target.generation);
 }
 
-void digest_fence(DigestBuilder& digest,
-                  const ReferenceFence& fence) noexcept {
-  digest.u64(fence.checked_at_sequence);
-  digest.u64(fence.references);
+void hash_fence(platform::crypto::Blake3Hasher& hasher,
+                const ReferenceFence& fence) noexcept {
+  hasher.update_le64(fence.checked_at_sequence);
+  hasher.update_le64(fence.references);
 }
 
 class Writer {
@@ -151,18 +124,6 @@ class Reader {
   std::span<const std::uint8_t> bytes_;
   std::size_t offset_{};
 };
-
-std::uint32_t crc32c(std::span<const std::uint8_t> bytes) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (auto byte : bytes) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const auto mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
 
 void append_target(Writer& output, const ObjectGeneration& target) {
   output.fixed(target.content_id);
@@ -282,13 +243,14 @@ bool read_receipt(Reader& input, DeletionReceipt& receipt) noexcept {
       !input.fixed(reserved) || !all_zero(reserved)) {
     return false;
   }
-  receipt.outcome = static_cast<ReceiptOutcome>(outcome);
+  receipt.outcome = (outcome == 0 && receipt.receipt_sequence == 0)
+                        ? ReceiptOutcome::deleted
+                        : static_cast<ReceiptOutcome>(outcome);
   return true;
 }
 
-Bytes encode(const IntentRecord& record) {
+Bytes encode_body(const IntentRecord& record) {
   Writer output;
-  output.fixed(kMagic);
   output.u8(static_cast<std::uint8_t>(record.phase));
   for (unsigned index = 0; index != 7; ++index) output.u8(0);
   output.fixed(record.intent_id);
@@ -296,11 +258,14 @@ Bytes encode(const IntentRecord& record) {
   append_proof(output, record.proof);
   append_authorization(output, record.authorization);
   append_receipt(output, record.receipt);
-  const auto checksum = crc32c(output.bytes());
-  for (unsigned shift = 0; shift != 32; shift += 8) {
-    output.u8(static_cast<std::uint8_t>(checksum >> shift));
-  }
   return output.bytes();
+}
+
+Bytes encode(const IntentRecord& record) {
+  const auto body = encode_body(record);
+  return format::detail::encode_framed_with(
+      kIntentJournalV2Magic, kIntentJournalV2Version, body.size(),
+      [&](format::Writer& w) { w.raw(body); });
 }
 
 bool valid_receipt(const IntentRecord& record) noexcept {
@@ -343,25 +308,8 @@ Errc validate_record(const IntentRecord& record) noexcept {
   return valid_receipt(record) ? Errc::none : Errc::corrupt_state;
 }
 
-Result<IntentRecord> decode(std::span<const std::uint8_t> bytes) {
-  if (bytes.size() != kRecordSize ||
-      !std::equal(kMagic.begin(), kMagic.begin() + 6, bytes.begin()) ||
-      bytes[7] != 0) {
-    return Result<IntentRecord>::failure(Errc::corrupt_state);
-  }
-  if (bytes[6] != 1) {
-    return Result<IntentRecord>::failure(Errc::unsupported_version);
-  }
-  const auto stored_checksum =
-      static_cast<std::uint32_t>(bytes[kRecordSize - 4]) |
-      static_cast<std::uint32_t>(bytes[kRecordSize - 3]) << 8U |
-      static_cast<std::uint32_t>(bytes[kRecordSize - 2]) << 16U |
-      static_cast<std::uint32_t>(bytes[kRecordSize - 1]) << 24U;
-  if (crc32c(bytes.first(kRecordSize - 4)) != stored_checksum) {
-    return Result<IntentRecord>::failure(Errc::corrupt_state);
-  }
-  Reader input(bytes.subspan(kMagic.size(),
-                             kRecordSize - kMagic.size() - 4));
+Result<IntentRecord> decode_body(std::span<const std::uint8_t> payload) {
+  Reader input(payload);
   IntentRecord record;
   std::uint8_t phase{};
   std::array<std::uint8_t, 7> reserved{};
@@ -378,6 +326,26 @@ Result<IntentRecord> decode(std::span<const std::uint8_t> bytes) {
   return error == Errc::none
              ? Result<IntentRecord>::success(record)
              : Result<IntentRecord>::failure(error);
+}
+
+Result<IntentRecord> decode(std::span<const std::uint8_t> bytes) {
+  if (bytes.size() >= format::kLegacyGcProofMagic.size() &&
+      std::equal(format::kLegacyGcProofMagic.begin(),
+                 format::kLegacyGcProofMagic.begin() + 6, bytes.begin())) {
+    return decode_legacy_hfs_gcp_v1_record(bytes);
+  }
+  auto frame = format::detail::decode_frame(
+      bytes, kIntentJournalV2Magic, {2, 0, 0}, kIntentPayloadV2Size);
+  if (!frame) {
+    if (frame.error().code == format::FormatErrc::unsupported_version) {
+      return Result<IntentRecord>::failure(Errc::unsupported_version);
+    }
+    return Result<IntentRecord>::failure(Errc::corrupt_state);
+  }
+  if (frame.value().payload.size() != kIntentPayloadV2Size) {
+    return Result<IntentRecord>::failure(Errc::corrupt_state);
+  }
+  return decode_body(frame.value().payload);
 }
 
 std::string hex(const IntentId& id) {
@@ -433,39 +401,58 @@ bool trips(FaultHook& hook, CutPoint point) {
 }  // namespace
 
 Digest256 fingerprint(const ReachabilityProof& proof) noexcept {
-  DigestBuilder digest;
-  digest_target(digest, proof.target);
-  digest.u64(proof.tombstone_sequence);
-  digest.u64(proof.cluster_epoch);
-  digest.u64(proof.membership_epoch);
-  digest.u64(proof.metadata_term);
-  digest.u64(proof.frozen_sequence);
-  digest.u64(proof.reader_epoch);
-  digest.u64(proof.grace_drained_epoch);
-  digest_fence(digest, proof.snapshots);
-  digest_fence(digest, proof.open_pins);
-  digest_fence(digest, proof.directory_versions);
-  digest_fence(digest, proof.manifests);
-  digest_fence(digest, proof.locators);
-  digest.fixed(proof.frozen_state_digest);
-  return digest.finish();
+  platform::crypto::Blake3Hasher hasher;
+  hasher.update(kProofFpDomain);
+  hash_target(hasher, proof.target);
+  hasher.update_le64(proof.tombstone_sequence);
+  hasher.update_le64(proof.cluster_epoch);
+  hasher.update_le64(proof.membership_epoch);
+  hasher.update_le64(proof.metadata_term);
+  hasher.update_le64(proof.frozen_sequence);
+  hasher.update_le64(proof.reader_epoch);
+  hasher.update_le64(proof.grace_drained_epoch);
+  hash_fence(hasher, proof.snapshots);
+  hash_fence(hasher, proof.open_pins);
+  hash_fence(hasher, proof.directory_versions);
+  hash_fence(hasher, proof.manifests);
+  hash_fence(hasher, proof.locators);
+  hasher.update(proof.frozen_state_digest);
+  return hasher.finalize();
 }
 
 Digest256 fingerprint(
     const QuorumAuthorization& authorization) noexcept {
-  DigestBuilder digest;
-  digest.fixed(authorization.intent_id);
-  digest.fixed(authorization.proof_digest);
-  digest.u64(authorization.cluster_epoch);
-  digest.u64(authorization.membership_epoch);
-  digest.u64(authorization.metadata_term);
-  digest.u64(authorization.commit_sequence);
-  digest.u64(authorization.voter_bitmap);
-  digest.u8(authorization.voter_count);
-  digest.u8(authorization.configuration_voters);
-  digest.u8(authorization.quorum_size);
-  digest.fixed(authorization.configuration_digest);
-  return digest.finish();
+  platform::crypto::Blake3Hasher hasher;
+  hasher.update(kAuthFpDomain);
+  hasher.update(authorization.intent_id);
+  hasher.update(authorization.proof_digest);
+  hasher.update_le64(authorization.cluster_epoch);
+  hasher.update_le64(authorization.membership_epoch);
+  hasher.update_le64(authorization.metadata_term);
+  hasher.update_le64(authorization.commit_sequence);
+  hasher.update_le64(authorization.voter_bitmap);
+  const std::array<std::uint8_t, 3> counts{
+      authorization.voter_count,
+      authorization.configuration_voters,
+      authorization.quorum_size,
+  };
+  hasher.update(counts);
+  hasher.update(authorization.configuration_digest);
+  return hasher.finalize();
+}
+
+Result<IntentRecord> decode_legacy_hfs_gcp_v1_record(
+    std::span<const std::uint8_t> bytes) {
+  auto legacy = format::decode_legacy_hfs_gcp_v1(bytes);
+  if (!legacy) {
+    if (legacy.error().code == format::FormatErrc::unsupported_version) {
+      return Result<IntentRecord>::failure(Errc::unsupported_version);
+    }
+    return Result<IntentRecord>::failure(Errc::corrupt_state);
+  }
+  return decode_body(bytes.subspan(
+      format::kLegacyGcProofMagic.size(),
+      kLegacyV1RecordSize - format::kLegacyGcProofMagic.size() - 4));
 }
 
 Errc validate(const Tombstone& tombstone,
@@ -589,12 +576,14 @@ Result<std::optional<IntentRecord>> FileIntentJournal::load(
     return Result<std::optional<IntentRecord>>::failure(Errc::io_error, errno);
   }
   struct stat metadata {};
-  std::array<std::uint8_t, kRecordSize> bytes{};
-  const bool valid_file = ::fstat(descriptor, &metadata) == 0 &&
-                          S_ISREG(metadata.st_mode) &&
-                          metadata.st_size ==
-                              static_cast<off_t>(bytes.size()) &&
-                          read_exact(descriptor, bytes);
+  const bool stat_ok = ::fstat(descriptor, &metadata) == 0 &&
+                       S_ISREG(metadata.st_mode) &&
+                       (metadata.st_size ==
+                            static_cast<off_t>(kIntentFrameV2Size) ||
+                        metadata.st_size ==
+                            static_cast<off_t>(kLegacyV1RecordSize));
+  Bytes bytes(stat_ok ? static_cast<std::size_t>(metadata.st_size) : 0U);
+  const bool valid_file = stat_ok && read_exact(descriptor, bytes);
   const int read_error = valid_file ? 0 : errno;
   const bool closed = ::close(descriptor) == 0;
   if (!valid_file || !closed) {
@@ -634,7 +623,9 @@ Status FileIntentJournal::store(const IntentRecord& record) {
     }
   }
   const auto bytes = encode(record);
-  if (bytes.size() != kRecordSize) return Status::failure(Errc::corrupt_state);
+  if (bytes.size() != kIntentFrameV2Size) {
+    return Status::failure(Errc::corrupt_state);
+  }
   const auto name = state_name(record.intent_id);
   const auto temporary = ".gc-intent.tmp-" + std::to_string(::getpid()) +
                          "-" + std::to_string(impl_->serial.fetch_add(1));
@@ -642,7 +633,11 @@ Status FileIntentJournal::store(const IntentRecord& record) {
       impl_->directory, temporary.c_str(),
       O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
   if (descriptor < 0) return Status::failure(Errc::io_error, errno);
+#if defined(__APPLE__)
+  bool written = write_exact(descriptor, bytes) && ::fsync(descriptor) == 0;
+#else
   bool written = write_exact(descriptor, bytes) && ::fdatasync(descriptor) == 0;
+#endif
   int saved_error = written ? 0 : errno;
   if (::close(descriptor) != 0 && written) {
     written = false;
