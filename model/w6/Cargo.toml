@@ -1,0 +1,17 @@
+[package]
+name = "harnessfs-model-w6"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+publish = false
+description = "Wave-6 executable bounded finite-state model checker (12 invariants), certificate generator, and live NDJSON trace conformance verifier"
+license = "Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "hfs_model_w6_checker"
+path = "src/main.rs"
+
+[dependencies]
