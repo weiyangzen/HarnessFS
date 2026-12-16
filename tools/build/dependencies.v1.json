@@ -97,5 +97,82 @@
       "source": "https://github.com/axboe/liburing/archive/refs/tags/liburing-2.5.tar.gz",
       "source_obligation": "Preserve MIT/LGPL-2.1-only notices and provide corresponding source notice when statically linking liburing."
     }
-  ]
+  ],
+  "wave6": {
+    "schema_version": 1,
+    "policy": {
+      "cpp_resolution": "deny-unregistered",
+      "rust_resolution": "local-lockfile-offline",
+      "network_during_profiles": false,
+      "erasure_field": "GF(2^8)",
+      "reused_erasure_library": "libisal",
+      "forbid_gf2_16": true,
+      "forbid_threshold_crypto_bft": true,
+      "forbidden_library_patterns": [
+        "gf2_16",
+        "gf16",
+        "gf256_16",
+        "gf2p16",
+        "leopard",
+        "jerasure",
+        "cauchy_16",
+        "reed_solomon_16",
+        "frost",
+        "bls",
+        "threshold",
+        "tss",
+        "dkg",
+        "tendermint",
+        "cometbft",
+        "hotstuff",
+        "pbft",
+        "bft"
+      ]
+    },
+    "reused_cpp": [
+      {
+        "name": "libisal",
+        "version": "2.31.0",
+        "target": "ISAL::isal",
+        "license": "BSD-3-Clause",
+        "sha256": "e218b7b2e241cfb8e8b68f54a6e5eed80968cc387c4b1af03708b54e9fb236f1",
+        "erasure_field": "GF(2^8)",
+        "wave6_role": "Product RAID-6 d-dimensional GF(2^8) axis coding (HRAID-002); reuses pinned Intel ISA-L with zero GF(2^16) library bloat."
+      }
+    ],
+    "cpp": [
+      {
+        "name": "zlib",
+        "provider": "cmake-module",
+        "package": "ZLIB",
+        "version": "1.3.1",
+        "version_mode": "major",
+        "target": "ZLIB::ZLIB",
+        "link_mode": "any",
+        "platform": "all",
+        "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+        "license": "Zlib",
+        "source": "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz",
+        "source_obligation": "Preserve the Zlib copyright notice and disclaimer when linking zlib for Git packfile inflation and deflation (EXT-GIT / GIT-004 / GIT-005).",
+        "wave6_role": "Git packfile zlib object inflation/deflation (EXT-GIT / GIT-004 / GIT-005)"
+      },
+      {
+        "name": "sha1dc",
+        "provider": "static-archive",
+        "package": "sha1dc",
+        "version": "1.0.3",
+        "version_mode": "exact",
+        "target": "SHA1DC::sha1dc",
+        "link_mode": "static",
+        "platform": "all",
+        "archive_names": ["libsha1dc.a"],
+        "header": "sha1dc/sha1.h",
+        "sha256": "77a1c2b2a4fbe4f78de288fa4831ca63938c3cb84a73a92c79f436238bd9ac07",
+        "license": "MIT",
+        "source": "https://github.com/cr-marcstevens/sha1collisiondetection/archive/refs/tags/stable-v1.0.3.tar.gz",
+        "source_obligation": "Preserve the MIT license and Marc Stevens / Dan Shumow copyright notice when statically linking sha1collisiondetection for hardened collision-detecting Git SHA-1 (EXT-GIT / GIT-003).",
+        "wave6_role": "Collision-detecting hardened SHA-1 for GitObjectBindingV2 (EXT-GIT / GIT-003)"
+      }
+    ]
+  }
 }
