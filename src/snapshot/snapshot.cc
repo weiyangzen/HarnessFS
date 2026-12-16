@@ -1,4 +1,5 @@
 #include <harnessfs/snapshot/snapshot.hpp>
+#include <harnessfs/platform/crypto/crc32c.hpp>
 
 #include <algorithm>
 #include <array>
@@ -30,11 +31,14 @@ enum class RecordKind : std::uint8_t {
   erase,
   prune,
   maintenance,
+  reclaim,
 };
 
 struct Version {
   NamespaceSequence sequence{};
   MetadataImage image;
+  bool is_retained{false};
+  std::size_t serialized_bytes{};
 };
 
 struct PruneCandidate {
@@ -167,18 +171,6 @@ class Reader {
   std::size_t offset_{};
 };
 
-std::uint32_t crc32c(std::span<const std::uint8_t> input) noexcept {
-  std::uint32_t crc = 0xffff'ffffU;
-  for (std::uint8_t byte : input) {
-    crc ^= byte;
-    for (unsigned bit = 0; bit != 8; ++bit) {
-      const std::uint32_t mask = 0U - (crc & 1U);
-      crc = (crc >> 1U) ^ (0x82f6'3b78U & mask);
-    }
-  }
-  return ~crc;
-}
-
 std::uint32_t get_u32(std::span<const std::uint8_t> bytes,
                       std::size_t offset) noexcept {
   std::uint32_t value = 0;
@@ -209,14 +201,14 @@ Bytes encode_record(RecordKind kind, std::uint64_t operation_index,
   writer.raw(payload);
   Bytes result = std::move(writer).finish();
   Writer checksum;
-  checksum.u32(crc32c(result));
+  checksum.u32(platform::crypto::crc32c(result));
   const Bytes suffix = std::move(checksum).finish();
   result.insert(result.end(), suffix.begin(), suffix.end());
   return result;
 }
 
 bool valid_config(const SnapshotConfig& config) noexcept {
-  return config.storage_nodes >= 2 && config.storage_nodes <= 4 &&
+  return config.storage_nodes >= 2 &&
          config.topology_epoch != 0 && config.maximum_snapshots != 0 &&
          config.maximum_metadata_keys != 0 &&
          config.maximum_metadata_versions != 0 &&
@@ -367,6 +359,16 @@ Bytes encode_maintenance(MaintenanceKind kind, std::uint64_t epoch) {
   return std::move(writer).finish();
 }
 
+Bytes encode_reclaim(MaintenanceKind kind, std::uint64_t epoch,
+                     std::string_view key, NamespaceSequence sequence) {
+  Writer writer;
+  writer.u8(static_cast<std::uint8_t>(kind));
+  writer.u64(epoch);
+  writer.string(key);
+  writer.u64(sequence);
+  return std::move(writer).finish();
+}
+
 }  // namespace
 
 struct MemoryJournal::Impl {
@@ -412,13 +414,17 @@ struct SnapshotCatalog::Impl {
   mutable std::mutex mutex;
   std::map<std::string, std::vector<Version>, std::less<>> versions;
   std::map<std::string, SnapshotPin, std::less<>> snapshots;
+  std::map<std::string, std::size_t, std::less<>> snapshot_record_bytes;
   std::map<NamespaceSequence, std::size_t> pinned_sequences;
+  std::map<manifest::BlockRef, std::size_t> retained_block_counts;
+  std::set<std::string, std::less<>> retained_historical_keys;
   std::array<std::uint64_t, 5> maintenance_epochs{};
   NamespaceSequence latest_sequence{};
   SnapshotId next_snapshot_id{1};
   std::uint64_t operation_index{};
   std::size_t metadata_versions{};
   std::size_t journal_bytes{};
+  std::size_t live_journal_bytes{};
 
   [[nodiscard]] Status validate_image(const MetadataImage& image) const {
     if (!valid_text(image.key, config.maximum_key_bytes) ||
@@ -473,44 +479,120 @@ struct SnapshotCatalog::Impl {
   [[nodiscard]] bool retained(const std::vector<Version>& history,
                               std::size_t index) const noexcept {
     if (index >= history.size()) return false;
-    if (index + 1 == history.size()) return true;
+    if (index + 1 == history.size()) {
+      if (history[index].image.present) return true;
+      if (index == 0) return false;
+      return pinned_sequences.lower_bound(history[index].sequence) !=
+             pinned_sequences.end();
+    }
     const auto selected = pinned_sequences.lower_bound(history[index].sequence);
     return selected != pinned_sequences.end() &&
            selected->first < history[index + 1].sequence;
   }
 
+  void set_version_retained(Version& version, bool should_retain) {
+    if (version.is_retained == should_retain) return;
+    version.is_retained = should_retain;
+    for (const auto& block : version.image.manifest_blocks) {
+      if (should_retain) {
+        ++retained_block_counts[block];
+      } else {
+        const auto it = retained_block_counts.find(block);
+        if (it != retained_block_counts.end() && --it->second == 0) {
+          retained_block_counts.erase(it);
+        }
+      }
+    }
+  }
+
+  void update_key_retentions(const std::string& key,
+                             std::vector<Version>& history) {
+    bool has_non_tail_retained = false;
+    for (std::size_t index = 0; index != history.size(); ++index) {
+      const bool should = retained(history, index);
+      set_version_retained(history[index], should);
+      if (should && index + 1 < history.size()) {
+        has_non_tail_retained = true;
+      }
+    }
+    if (has_non_tail_retained) {
+      retained_historical_keys.insert(key);
+    } else {
+      retained_historical_keys.erase(key);
+    }
+  }
+
+  void refresh_retentions_on_unpin() {
+    std::vector<std::string> keys(retained_historical_keys.begin(),
+                                  retained_historical_keys.end());
+    for (const auto& key : keys) {
+      const auto it = versions.find(key);
+      if (it == versions.end()) {
+        retained_historical_keys.erase(key);
+        continue;
+      }
+      update_key_retentions(key, it->second);
+    }
+  }
+
   [[nodiscard]] Status append_record(RecordKind kind,
                                      std::span<const std::uint8_t> payload,
-                                     std::size_t* record_bytes = nullptr) {
+                                     std::size_t* record_bytes = nullptr,
+                                     bool is_maintenance = false) {
     if (operation_index == std::numeric_limits<std::uint64_t>::max() ||
         payload.size() > std::numeric_limits<std::uint32_t>::max()) {
       return failure(SnapshotErrc::counter_exhausted);
     }
     const Bytes record = encode_record(kind, operation_index + 1, payload);
-    if (record.size() > config.maximum_journal_bytes -
+    if (!is_maintenance &&
+        record.size() > config.maximum_journal_bytes -
                             std::min(config.maximum_journal_bytes,
-                                     journal_bytes)) {
+                                     live_journal_bytes)) {
       return failure(SnapshotErrc::resource_limit);
     }
     const Status status = journal->append(record);
     if (!status) return status;
     ++operation_index;
     journal_bytes += record.size();
+    if (!is_maintenance) {
+      live_journal_bytes += record.size();
+    }
     if (record_bytes != nullptr) *record_bytes = record.size();
     return {};
   }
 
-  void install_publish(NamespaceCommit commit) {
+  void install_publish(NamespaceCommit commit, std::size_t record_size) {
     latest_sequence = commit.sequence;
-    for (auto& image : commit.changes) {
-      auto& history = versions[image.key];
-      history.push_back({commit.sequence, std::move(image)});
+    const std::size_t count = commit.changes.size();
+    const std::size_t base_bytes = count == 0 ? 0 : record_size / count;
+    const std::size_t rem_bytes = count == 0 ? 0 : record_size % count;
+    for (std::size_t i = 0; i != count; ++i) {
+      auto& image = commit.changes[i];
+      const std::string key = image.key;
+      auto& history = versions[key];
+      history.push_back(
+          {commit.sequence, std::move(image), false,
+           base_bytes + (i == 0 ? rem_bytes : 0)});
+      if (history.size() >= 2) {
+        const std::size_t prev_idx = history.size() - 2;
+        const bool prev_ret = retained(history, prev_idx);
+        set_version_retained(history[prev_idx], prev_ret);
+        if (prev_ret) {
+          retained_historical_keys.insert(key);
+        }
+      }
+      const bool tail_ret = retained(history, history.size() - 1);
+      set_version_retained(history.back(), tail_ret);
       ++metadata_versions;
     }
   }
 
   [[nodiscard]] Status remove_candidates(
       const std::vector<PruneCandidate>& candidates, bool replay) {
+    std::map<std::string_view, std::set<NamespaceSequence>> pending_by_key;
+    for (const auto& candidate : candidates) {
+      pending_by_key[candidate.key].insert(candidate.sequence);
+    }
     for (const auto& candidate : candidates) {
       const auto found = versions.find(candidate.key);
       if (found == versions.end()) {
@@ -529,29 +611,69 @@ struct SnapshotCatalog::Impl {
       }
       const auto index = static_cast<std::size_t>(version - found->second.begin());
       if (retained(found->second, index)) {
-        return failure(replay ? SnapshotErrc::corrupt_journal
-                              : SnapshotErrc::retained,
-                       0, candidate.sequence);
+        bool allow_trailing_tombstone = false;
+        if (index + 1 == found->second.size() &&
+            !found->second[index].image.present) {
+          const auto& key_pending = pending_by_key[candidate.key];
+          allow_trailing_tombstone = true;
+          for (std::size_t j = 0; j < index; ++j) {
+            if (!key_pending.contains(found->second[j].sequence)) {
+              allow_trailing_tombstone = false;
+              break;
+            }
+          }
+        }
+        if (!allow_trailing_tombstone) {
+          return failure(replay ? SnapshotErrc::corrupt_journal
+                                : SnapshotErrc::retained,
+                         0, candidate.sequence);
+        }
       }
     }
+    std::set<std::string, std::less<>> touched_keys;
     for (const auto& candidate : candidates) {
       auto found = versions.find(candidate.key);
+      if (found == versions.end()) continue;
       const auto version = std::lower_bound(
           found->second.begin(), found->second.end(), candidate.sequence,
           [](const Version& entry, NamespaceSequence sequence) {
             return entry.sequence < sequence;
           });
+      if (version == found->second.end() ||
+          version->sequence != candidate.sequence) {
+        continue;
+      }
+      set_version_retained(*version, false);
+      live_journal_bytes -=
+          std::min(live_journal_bytes, version->serialized_bytes);
       found->second.erase(version);
       --metadata_versions;
-      if (found->second.empty()) versions.erase(found);
+      if (found->second.empty()) {
+        retained_historical_keys.erase(found->first);
+        touched_keys.erase(found->first);
+        versions.erase(found);
+      } else {
+        touched_keys.insert(found->first);
+      }
+    }
+    for (const auto& key : touched_keys) {
+      if (const auto found = versions.find(key); found != versions.end()) {
+        update_key_retentions(found->first, found->second);
+      }
     }
     return {};
   }
 
   [[nodiscard]] Status replay_record(RecordKind kind,
-                                     std::span<const std::uint8_t> payload) {
+                                     std::span<const std::uint8_t> payload,
+                                     std::size_t record_size) {
     Reader reader(payload);
     if (kind == RecordKind::publish) {
+      if (record_size > config.maximum_journal_bytes -
+                            std::min(config.maximum_journal_bytes,
+                                     live_journal_bytes)) {
+        return failure(SnapshotErrc::resource_limit);
+      }
       NamespaceCommit commit;
       std::uint32_t count = 0;
       if (!reader.u64(commit.sequence) || !reader.u32(count) ||
@@ -583,10 +705,16 @@ struct SnapshotCatalog::Impl {
       if (!valid || reader.remaining() != 0) {
         return failure(SnapshotErrc::corrupt_journal);
       }
-      install_publish(std::move(commit));
+      live_journal_bytes += record_size;
+      install_publish(std::move(commit), record_size);
       return {};
     }
     if (kind == RecordKind::create) {
+      if (record_size > config.maximum_journal_bytes -
+                            std::min(config.maximum_journal_bytes,
+                                     live_journal_bytes)) {
+        return failure(SnapshotErrc::resource_limit);
+      }
       SnapshotPin pin;
       if (!reader.u64(pin.id) || !reader.u64(pin.namespace_sequence) ||
           !reader.string(pin.name, config.maximum_name_bytes) ||
@@ -600,6 +728,8 @@ struct SnapshotCatalog::Impl {
       pin.committed_record = operation_index;
       ++next_snapshot_id;
       ++pinned_sequences[pin.namespace_sequence];
+      live_journal_bytes += record_size;
+      snapshot_record_bytes[pin.name] = record_size;
       snapshots.emplace(pin.name, std::move(pin));
       return {};
     }
@@ -618,7 +748,15 @@ struct SnapshotCatalog::Impl {
       if (selected == pinned_sequences.end() || selected->second == 0) {
         return failure(SnapshotErrc::corrupt_journal);
       }
-      if (--selected->second == 0) pinned_sequences.erase(selected);
+      if (const auto srb = snapshot_record_bytes.find(name);
+          srb != snapshot_record_bytes.end()) {
+        live_journal_bytes -= std::min(live_journal_bytes, srb->second);
+        snapshot_record_bytes.erase(srb);
+      }
+      if (--selected->second == 0) {
+        pinned_sequences.erase(selected);
+        refresh_retentions_on_unpin();
+      }
       snapshots.erase(found);
       return {};
     }
@@ -655,6 +793,25 @@ struct SnapshotCatalog::Impl {
       maintenance_epochs[kind_index(maintenance)] = epoch;
       return {};
     }
+    if (kind == RecordKind::reclaim) {
+      std::uint8_t raw_kind = 0;
+      std::uint64_t epoch = 0;
+      PruneCandidate candidate;
+      if (!reader.u8(raw_kind) || !reader.u64(epoch) ||
+          !reader.string(candidate.key, config.maximum_key_bytes) ||
+          !reader.u64(candidate.sequence) || reader.remaining() != 0) {
+        return failure(SnapshotErrc::corrupt_journal);
+      }
+      const auto maintenance = static_cast<MaintenanceKind>(raw_kind);
+      if (!valid_kind(maintenance) || epoch == 0 ||
+          epoch <= maintenance_epochs[kind_index(maintenance)]) {
+        return failure(SnapshotErrc::corrupt_journal);
+      }
+      const auto removed = remove_candidates({std::move(candidate)}, true);
+      if (!removed) return removed;
+      maintenance_epochs[kind_index(maintenance)] = epoch;
+      return {};
+    }
     if (kind == RecordKind::maintenance) {
       std::uint8_t raw_kind = 0;
       std::uint64_t epoch = 0;
@@ -686,7 +843,7 @@ Result<std::unique_ptr<SnapshotCatalog>> SnapshotCatalog::open(
   }
   auto loaded = journal->load();
   if (!loaded) return result_failure<std::unique_ptr<SnapshotCatalog>>(loaded.error());
-  if (loaded.value().size() > config.maximum_journal_bytes) {
+  if (loaded.value().size() > kMaximumJournalBytes) {
     return Result<std::unique_ptr<SnapshotCatalog>>::failure(
         SnapshotErrc::resource_limit);
   }
@@ -703,6 +860,7 @@ Result<std::unique_ptr<SnapshotCatalog>> SnapshotCatalog::open(
     }
     impl->operation_index = 1;
     impl->journal_bytes = record.size();
+    impl->live_journal_bytes = record.size();
     return Result<std::unique_ptr<SnapshotCatalog>>::success(
         std::unique_ptr<SnapshotCatalog>(
             new SnapshotCatalog(std::move(impl))));
@@ -739,7 +897,8 @@ Result<std::unique_ptr<SnapshotCatalog>> SnapshotCatalog::open(
           SnapshotErrc::corrupt_journal, 0, offset);
     }
     const auto expected = get_u32(bytes, offset + record_size - 4);
-    if (crc32c(bytes.subspan(offset, record_size - 4)) != expected) {
+    if (platform::crypto::crc32c(bytes.subspan(offset, record_size - 4)) !=
+        expected) {
       return Result<std::unique_ptr<SnapshotCatalog>>::failure(
           SnapshotErrc::corrupt_journal, 0, offset);
     }
@@ -765,13 +924,14 @@ Result<std::unique_ptr<SnapshotCatalog>> SnapshotCatalog::open(
         return Result<std::unique_ptr<SnapshotCatalog>>::failure(
             SnapshotErrc::invalid_config);
       }
+      impl->live_journal_bytes = record_size;
       saw_config = true;
     } else {
       if (kind == RecordKind::config) {
         return Result<std::unique_ptr<SnapshotCatalog>>::failure(
             SnapshotErrc::corrupt_journal);
       }
-      const Status replayed = impl->replay_record(kind, payload);
+      const Status replayed = impl->replay_record(kind, payload, record_size);
       if (!replayed) {
         return result_failure<std::unique_ptr<SnapshotCatalog>>(replayed.error);
       }
@@ -793,9 +953,11 @@ Status SnapshotCatalog::publish(const NamespaceCommit& commit) {
   const Status valid = impl_->validate_publish(commit, false);
   if (!valid) return valid;
   const Bytes payload = encode_publish(commit);
-  const Status appended = impl_->append_record(RecordKind::publish, payload);
+  std::size_t record_size = 0;
+  const Status appended =
+      impl_->append_record(RecordKind::publish, payload, &record_size);
   if (!appended) return appended;
-  impl_->install_publish(commit);
+  impl_->install_publish(commit, record_size);
   return {};
 }
 
@@ -827,6 +989,7 @@ Result<SnapshotCreation> SnapshotCatalog::create(
   if (!appended) return result_failure<SnapshotCreation>(appended.error);
   ++impl_->next_snapshot_id;
   ++impl_->pinned_sequences[pin.namespace_sequence];
+  impl_->snapshot_record_bytes[pin.name] = journal_bytes;
   impl_->snapshots.emplace(pin.name, pin);
   return Result<SnapshotCreation>::success(
       {std::move(pin), 0, journal_bytes});
@@ -837,10 +1000,20 @@ Status SnapshotCatalog::erase(std::string_view name) {
   const auto found = impl_->snapshots.find(name);
   if (found == impl_->snapshots.end()) return failure(SnapshotErrc::not_found);
   const Bytes payload = encode_erase(found->second);
-  const Status appended = impl_->append_record(RecordKind::erase, payload);
+  const Status appended =
+      impl_->append_record(RecordKind::erase, payload, nullptr, true);
   if (!appended) return appended;
+  if (const auto srb = impl_->snapshot_record_bytes.find(name);
+      srb != impl_->snapshot_record_bytes.end()) {
+    impl_->live_journal_bytes -=
+        std::min(impl_->live_journal_bytes, srb->second);
+    impl_->snapshot_record_bytes.erase(srb);
+  }
   auto selected = impl_->pinned_sequences.find(found->second.namespace_sequence);
-  if (--selected->second == 0) impl_->pinned_sequences.erase(selected);
+  if (--selected->second == 0) {
+    impl_->pinned_sequences.erase(selected);
+    impl_->refresh_retentions_on_unpin();
+  }
   impl_->snapshots.erase(found);
   return {};
 }
@@ -850,6 +1023,21 @@ std::optional<SnapshotPin> SnapshotCatalog::pin(std::string_view name) const {
   const auto found = impl_->snapshots.find(name);
   if (found == impl_->snapshots.end()) return std::nullopt;
   return found->second;
+}
+
+std::vector<SnapshotPin> SnapshotCatalog::list_snapshots() const {
+  std::lock_guard lock(impl_->mutex);
+  std::vector<SnapshotPin> result;
+  result.reserve(impl_->snapshots.size());
+  for (const auto& [name, pin] : impl_->snapshots) {
+    (void)name;
+    result.push_back(pin);
+  }
+  std::sort(result.begin(), result.end(),
+            [](const SnapshotPin& a, const SnapshotPin& b) {
+              return a.id < b.id;
+            });
+  return result;
 }
 
 Result<VersionView> SnapshotCatalog::read(
@@ -898,17 +1086,7 @@ bool SnapshotCatalog::version_retained(
 bool SnapshotCatalog::manifest_retained(
     const manifest::BlockRef& block) const {
   std::lock_guard lock(impl_->mutex);
-  for (const auto& [key, history] : impl_->versions) {
-    (void)key;
-    for (std::size_t index = 0; index != history.size(); ++index) {
-      if (!impl_->retained(history, index)) continue;
-      const auto& blocks = history[index].image.manifest_blocks;
-      if (std::find(blocks.begin(), blocks.end(), block) != blocks.end()) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return impl_->retained_block_counts.contains(block);
 }
 
 Result<CompactionReport> SnapshotCatalog::compact(
@@ -924,20 +1102,29 @@ Result<CompactionReport> SnapshotCatalog::compact(
                           before_sequence, 0, 0, 0};
   std::vector<PruneCandidate> candidates;
   for (const auto& [key, history] : impl_->versions) {
+    std::size_t key_removed_non_tail = 0;
     for (std::size_t index = 0; index != history.size(); ++index) {
       if (history[index].sequence >= before_sequence) continue;
       ++report.versions_considered;
+      const bool is_tail = (index + 1 == history.size());
+      if (is_tail && !history[index].image.present && history.size() >= 2 &&
+          key_removed_non_tail + 1 == history.size()) {
+        candidates.push_back({key, history[index].sequence});
+        continue;
+      }
       if (impl_->retained(history, index)) {
         ++report.retained_versions;
       } else {
         candidates.push_back({key, history[index].sequence});
+        if (!is_tail) ++key_removed_non_tail;
       }
     }
   }
   const Bytes payload = encode_prune(MaintenanceKind::compaction,
                                      maintenance_epoch, before_sequence,
                                      candidates);
-  const Status appended = impl_->append_record(RecordKind::prune, payload);
+  const Status appended =
+      impl_->append_record(RecordKind::prune, payload, nullptr, true);
   if (!appended) return result_failure<CompactionReport>(appended.error);
   const Status removed = impl_->remove_candidates(candidates, false);
   if (!removed) return result_failure<CompactionReport>(removed.error);
@@ -973,8 +1160,9 @@ Status SnapshotCatalog::reclaim_version(
   const std::vector<PruneCandidate> candidates{
       {std::string(metadata_key), version_sequence}};
   const Bytes payload =
-      encode_prune(kind, maintenance_epoch, version_sequence + 1, candidates);
-  const Status appended = impl_->append_record(RecordKind::prune, payload);
+      encode_reclaim(kind, maintenance_epoch, metadata_key, version_sequence);
+  const Status appended =
+      impl_->append_record(RecordKind::reclaim, payload, nullptr, true);
   if (!appended) return appended;
   const Status removed = impl_->remove_candidates(candidates, false);
   if (!removed) return removed;
@@ -991,7 +1179,7 @@ Status SnapshotCatalog::maintenance_barrier(
   }
   const Bytes payload = encode_maintenance(kind, maintenance_epoch);
   const Status appended =
-      impl_->append_record(RecordKind::maintenance, payload);
+      impl_->append_record(RecordKind::maintenance, payload, nullptr, true);
   if (!appended) return appended;
   impl_->maintenance_epochs[kind_index(kind)] = maintenance_epoch;
   return {};
@@ -1017,7 +1205,7 @@ std::uint8_t SnapshotCatalog::storage_nodes() const noexcept {
 }
 
 std::size_t SnapshotCatalog::required_metadata_replicas() const noexcept {
-  return impl_->config.storage_nodes == 2 ? 2 : 3;
+  return impl_->config.storage_nodes <= 2 ? impl_->config.storage_nodes : 3;
 }
 
 std::uint64_t SnapshotCatalog::maintenance_epoch(

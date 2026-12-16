@@ -101,9 +101,9 @@ struct Status {
   }
 };
 
-// Community metadata topologies contain two through four storage nodes. The
-// limits are persisted in the first journal record so a restart cannot replay
-// the same snapshot state under a different topology or resource contract.
+// Storage topologies require at least two storage nodes. The limits are
+// persisted in the first journal record so a restart cannot replay the same
+// snapshot state under a different topology or resource contract.
 struct SnapshotConfig {
   std::uint8_t storage_nodes{2};
   std::uint64_t topology_epoch{1};
@@ -229,6 +229,7 @@ class SnapshotCatalog final {
 
   [[nodiscard]] std::optional<SnapshotPin> pin(
       std::string_view name) const;
+  [[nodiscard]] std::vector<SnapshotPin> list_snapshots() const;
   [[nodiscard]] Result<VersionView> read(
       std::string_view snapshot_name, std::string_view metadata_key) const;
 

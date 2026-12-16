@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -211,6 +212,122 @@ void selected_sequence_is_an_exact_linearizable_precondition() {
   REQUIRE(value(catalog->read("exact", "inode:1").value()) == "four");
 }
 
+void more_than_four_storage_nodes_and_list_snapshots() {
+  for (std::uint8_t nodes : {std::uint8_t{6}, std::uint8_t{12}}) {
+    auto journal = std::make_shared<snapshot::MemoryJournal>();
+    auto catalog = open(journal, nodes);
+    REQUIRE(catalog->storage_nodes() == nodes);
+    REQUIRE(catalog->required_metadata_replicas() == 3);
+    REQUIRE(catalog->publish({1, {image("inode:1", "one")}}));
+    REQUIRE(catalog->create("beta", 1));
+    REQUIRE(catalog->create("alpha", 1));
+    REQUIRE(catalog->publish({2, {image("inode:2", "two")}}));
+    REQUIRE(catalog->create("gamma", 2));
+    const auto snaps = catalog->list_snapshots();
+    REQUIRE(snaps.size() == 3);
+    REQUIRE(snaps[0].name == "beta" && snaps[1].name == "alpha" &&
+            snaps[2].name == "gamma");
+    REQUIRE(catalog->erase("alpha"));
+    const auto after = catalog->list_snapshots();
+    REQUIRE(after.size() == 2);
+    REQUIRE(after[0].name == "beta" && after[1].name == "gamma");
+  }
+}
+
+void trailing_tombstones_reclaim_cleanly_without_leaking() {
+  auto journal = std::make_shared<snapshot::MemoryJournal>();
+  auto catalog = open(journal, 3);
+  REQUIRE(catalog->publish({1, {image("k1", "v1")}}));
+  snapshot::MetadataImage tomb1{"k1", false, {}, {}};
+  REQUIRE(catalog->publish({2, {tomb1}}));
+  auto c1 = catalog->compact(3, 1);
+  REQUIRE(c1 && c1.value().versions_removed == 2);
+  REQUIRE(catalog->metadata_version_count() == 0);
+
+  REQUIRE(catalog->publish({3, {image("k2", "v2")}}));
+  REQUIRE(catalog->create("before", 3));
+  snapshot::MetadataImage tomb2{"k2", false, {}, {}};
+  REQUIRE(catalog->publish({4, {tomb2}}));
+  REQUIRE(catalog->create("after", 4));
+  REQUIRE(catalog->erase("before"));
+  auto c2 = catalog->compact(5, 2);
+  REQUIRE(c2 && c2.value().versions_removed == 2);
+  REQUIRE(catalog->metadata_version_count() == 0);
+  auto after_read = catalog->read("after", "k2");
+  REQUIRE(!after_read &&
+          after_read.error().code == snapshot::SnapshotErrc::not_found);
+}
+
+void erase_and_compact_never_wedge_at_maximum_journal_bytes() {
+  auto journal = std::make_shared<snapshot::MemoryJournal>();
+  snapshot::SnapshotConfig cfg;
+  cfg.storage_nodes = 3;
+  cfg.topology_epoch = 77;
+  cfg.maximum_journal_bytes = 2048;
+  auto opened = snapshot::SnapshotCatalog::open(journal, cfg);
+  REQUIRE(opened);
+  auto catalog = std::move(opened).value();
+
+  snapshot::NamespaceSequence seq = 1;
+  REQUIRE(catalog->publish({seq, {image("k0", std::string(120, 'a'))}}));
+  REQUIRE(catalog->create("pin0", seq));
+  ++seq;
+  while (true) {
+    auto st = catalog->publish(
+        {seq, {image("k0", std::string(120, static_cast<char>('a' + (seq % 20))))}});
+    if (!st) {
+      REQUIRE(st.error.code == snapshot::SnapshotErrc::resource_limit);
+      break;
+    }
+    ++seq;
+  }
+  REQUIRE(catalog->erase("pin0"));
+  auto compacted = catalog->compact(seq, 1);
+  REQUIRE(compacted && compacted.value().versions_removed > 0);
+  REQUIRE(catalog->maintenance_barrier(snapshot::MaintenanceKind::repair, 1));
+  REQUIRE(catalog->publish({seq, {image("k0", "after-compact")}}));
+  catalog.reset();
+  auto reopened = snapshot::SnapshotCatalog::open(journal, cfg);
+  REQUIRE(reopened);
+}
+
+void uint64_max_reclaim_roundtrips_through_journal() {
+  auto journal = std::make_shared<snapshot::MemoryJournal>();
+  auto catalog = open(journal, 3);
+  constexpr auto kMaxSeq = std::numeric_limits<snapshot::NamespaceSequence>::max();
+  snapshot::MetadataImage tomb{"max-key", false, {}, {}};
+  REQUIRE(catalog->publish({kMaxSeq, {tomb}}));
+  REQUIRE(catalog->reclaim_version(
+      "max-key", kMaxSeq, snapshot::MaintenanceKind::repair, 1));
+  REQUIRE(catalog->metadata_version_count() == 0);
+  catalog.reset();
+  auto reopened = open(journal, 3);
+  REQUIRE(reopened->metadata_version_count() == 0);
+  REQUIRE(reopened->maintenance_epoch(snapshot::MaintenanceKind::repair) == 1);
+}
+
+void incremental_manifest_index_updates_on_erase_and_compact() {
+  auto journal = std::make_shared<snapshot::MemoryJournal>();
+  auto catalog = open(journal, 4, 20'000);
+  std::vector<snapshot::MetadataImage> init_imgs;
+  std::vector<snapshot::MetadataImage> next_imgs;
+  for (std::size_t i = 0; i != 500; ++i) {
+    const auto tag = static_cast<std::uint8_t>((i % 200) + 1);
+    init_imgs.push_back(
+        image("m:" + std::to_string(i), "v1", {block(tag, i + 1)}));
+    next_imgs.push_back(
+        image("m:" + std::to_string(i), "v2", {block(tag, i + 1001)}));
+  }
+  REQUIRE(catalog->publish({1, std::move(init_imgs)}));
+  REQUIRE(catalog->create("snap1", 1));
+  REQUIRE(catalog->publish({2, std::move(next_imgs)}));
+  REQUIRE(catalog->manifest_retained(block(1, 1)));
+  REQUIRE(catalog->manifest_retained(block(1, 1001)));
+  REQUIRE(catalog->erase("snap1"));
+  REQUIRE(!catalog->manifest_retained(block(1, 1)));
+  REQUIRE(catalog->manifest_retained(block(1, 1001)));
+}
+
 using Test = std::pair<const char*, void (*)()>;
 
 }  // namespace
@@ -224,6 +341,16 @@ int main() {
        pins_at_distinct_sequences_retain_only_their_visible_versions},
       {"tombstone view", tombstones_do_not_change_an_older_snapshot_view},
       {"exact selection", selected_sequence_is_an_exact_linearizable_precondition},
+      {"multi-node topology and list_snapshots",
+       more_than_four_storage_nodes_and_list_snapshots},
+      {"trailing tombstone compaction",
+       trailing_tombstones_reclaim_cleanly_without_leaking},
+      {"journal wedge exemption",
+       erase_and_compact_never_wedge_at_maximum_journal_bytes},
+      {"uint64 max reclaim roundtrip",
+       uint64_max_reclaim_roundtrips_through_journal},
+      {"incremental manifest block index",
+       incremental_manifest_index_updates_on_erase_and_compact},
   };
   for (const auto& [name, test] : tests) {
     try {
