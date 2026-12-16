@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -114,9 +116,6 @@ struct CommitReceipt {
   bool committed{};
 };
 
-// This byte-oriented interface is the off-cluster protocol boundary. A
-// transport can map it to S3, SSH, removable storage, or an RPC without giving
-// that service access to live cluster state.
 class Protocol {
  public:
   virtual ~Protocol() = default;
@@ -156,9 +155,6 @@ struct VerificationReport {
     const Protocol&, const exporter::RootVerifier& trust,
     bool reject_extra_objects = true);
 
-// A durable server implementation can use the same commit/verification
-// algorithm. This in-memory implementation is the protocol oracle and fault
-// harness; all content and manifests are immutable by digest.
 class MemorySink final : public Protocol {
  public:
   explicit MemorySink(const exporter::RootVerifier& trust);
@@ -186,6 +182,39 @@ class MemorySink final : public Protocol {
   std::unique_ptr<Impl> impl_;
 };
 
+// Durable mounted-directory Protocol sink with sibling `.staging/` outside
+// `objects/` and `manifests/`, RepositoryLock flock mutual exclusion,
+// parent-dir sync, and startup orphan sweep.
+class DirectorySink final : public Protocol {
+ public:
+  [[nodiscard]] static Result<std::unique_ptr<DirectorySink>> open(
+      std::filesystem::path repository, const exporter::RootVerifier& trust,
+      bool create);
+  ~DirectorySink() override;
+  DirectorySink(const DirectorySink&) = delete;
+  DirectorySink& operator=(const DirectorySink&) = delete;
+
+  [[nodiscard]] Result<RepositoryStatus> status() const override;
+  [[nodiscard]] Result<std::optional<Bytes>> get_object(
+      const Digest256&) const override;
+  [[nodiscard]] Result<std::optional<Bytes>> get_manifest(
+      const Digest256&) const override;
+  [[nodiscard]] Result<std::vector<Digest256>> list_objects() const override;
+  [[nodiscard]] Result<std::vector<Digest256>> list_manifests() const override;
+  [[nodiscard]] Result<PutReceipt> put_object(
+      const Digest256&, std::span<const std::uint8_t>) override;
+  [[nodiscard]] Result<CommitReceipt> commit(
+      const Digest256&, std::span<const std::uint8_t>) override;
+
+  [[nodiscard]] std::filesystem::path staging_directory() const;
+  [[nodiscard]] std::size_t swept_orphans_on_open() const noexcept;
+
+ private:
+  struct Impl;
+  explicit DirectorySink(std::unique_ptr<Impl>);
+  std::unique_ptr<Impl> impl_;
+};
+
 struct UploadReport {
   Digest256 manifest_digest{};
   std::size_t objects_written{};
@@ -196,8 +225,6 @@ struct UploadReport {
 
 class Uploader {
  public:
-  // Repeating upload after any unavailable/lost_reply result is safe. Remote
-  // immutable objects are the progress journal, including a lost commit reply.
   [[nodiscard]] Result<UploadReport> upload(
       std::span<const std::uint8_t> manifest,
       const exporter::ObjectSink& source, Protocol& remote) const;

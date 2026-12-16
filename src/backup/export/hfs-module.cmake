@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME backup_export
     TYPE STATIC_LIBRARY
     SOURCES export.cc
-    MODULE_DEPENDENCIES backup_inventory repair_verify codec
+    MODULE_DEPENDENCIES backup_inventory platform_ports wal crypto
   )
   target_include_directories(
     hfs_backup_export

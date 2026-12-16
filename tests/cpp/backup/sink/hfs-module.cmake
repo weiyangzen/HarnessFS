@@ -3,7 +3,7 @@ hfs_add_cpp_module(
   TYPE TEST
   SOURCES backup_chain_sink_contract_test.cc
   MODULE_DEPENDENCIES backup_sink backup_chain backup_export backup_inventory
-                      manifest
+                      platform_ports wal crypto
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)

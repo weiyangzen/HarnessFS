@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <map>
 #include <set>
 
 namespace harnessfs::backup::chain {
@@ -21,8 +22,7 @@ bool zero(const std::array<std::uint8_t, Size>& value) noexcept {
 }
 
 bool known(inventory::ObjectKind kind) noexcept {
-  return kind >= inventory::ObjectKind::metadata_checkpoint &&
-         kind <= inventory::ObjectKind::content;
+  return inventory::is_known_object_kind(kind);
 }
 
 bool valid_id(const LogicalObjectId& id) noexcept {
@@ -407,14 +407,32 @@ Result<Snapshot> load_snapshot(const exporter::ObjectSink& source,
       document.value().parent_root != root.value().parent_root) {
     return Result<Snapshot>::failure(Errc::invalid_root);
   }
+  std::map<Digest256, Bytes> payloads;
   for (std::size_t index = 0; index != document.value().entries.size();
        ++index) {
-    auto object = get_verified(source, document.value().entries[index].content_digest);
+    auto object =
+        get_verified(source, document.value().entries[index].content_digest);
     if (!object || object.value().size() !=
                        document.value().entries[index].byte_length) {
       return Result<Snapshot>::failure(
           object ? Errc::incomplete : object.error().code, index);
     }
+    payloads.emplace(document.value().entries[index].content_digest,
+                     std::move(object).value());
+  }
+  auto dag_ok = exporter::verify_structural_dag(
+      document.value().state, document.value().entries,
+      [&](const Digest256& d) -> exporter::Result<Bytes> {
+        const auto it = payloads.find(d);
+        if (it == payloads.end()) {
+          return exporter::Result<Bytes>::failure(
+              exporter::Errc::missing_object);
+        }
+        return exporter::Result<Bytes>::success(it->second);
+      });
+  if (!dag_ok) {
+    return Result<Snapshot>::failure(Errc::invalid_root, 0,
+                                     dag_ok.error().detail);
   }
   return Result<Snapshot>::success(
       {selected_root, std::move(root).value(), std::move(document).value()});

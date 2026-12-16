@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP)
     NAME backup_inventory
     TYPE STATIC_LIBRARY
     SOURCES inventory.cc
-    MODULE_DEPENDENCIES manifest
+    MODULE_DEPENDENCIES platform_ports wal crypto
   )
   target_include_directories(
     hfs_backup_inventory

@@ -1,14 +1,18 @@
 #include <harnessfs/backup/sink/sink.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -51,33 +55,24 @@ inventory::Uuid cluster_id() {
 class Crypto final : public exporter::RootSigner,
                      public exporter::RootVerifier {
  public:
-  Crypto(std::string id = "trusted-backup-key", std::uint8_t key = 0x6d)
-      : id_(std::move(id)), key_(key) {}
-
-  std::string_view signer_id() const noexcept override { return id_; }
-
-  exporter::Result<inventory::Bytes> sign(
-      std::span<const std::uint8_t> canonical) const override {
-    inventory::Bytes input{key_};
-    input.insert(input.end(), canonical.begin(), canonical.end());
-    const auto signed_digest = inventory::digest(input);
-    return exporter::Result<inventory::Bytes>::success(
-        {signed_digest.begin(), signed_digest.end()});
+  Crypto(std::string id = "trusted-backup-key", std::uint8_t key = 0x6d) {
+    std::array<inventory::Byte, 32> seed{};
+    for (std::size_t i = 0; i != 32; ++i) seed[i] = static_cast<inventory::Byte>((key * 19U) ^ (i * 11U + 7U));
+    signer_ = exporter::Ed25519RootSigner::from_seed(id, seed, 1).value();
+    REQUIRE(verifier_.trust_signer(id, signer_->public_key(), 1));
   }
-
-  bool verify(std::string_view signer,
-              std::span<const std::uint8_t> canonical,
+  std::string_view signer_id() const noexcept override { return signer_->signer_id(); }
+  exporter::Result<inventory::Bytes> sign(std::span<const std::uint8_t> canonical) const override {
+    return signer_->sign(canonical);
+  }
+  bool verify(std::string_view signer, std::span<const std::uint8_t> canonical,
               std::span<const std::uint8_t> signature) const noexcept override {
-    auto expected = sign(canonical);
-    return signer == id_ && expected &&
-           signature.size() == expected.value().size() &&
-           std::equal(expected.value().begin(), expected.value().end(),
-                      signature.begin());
+    return verifier_.verify(signer, canonical, signature);
   }
 
  private:
-  std::string id_;
-  std::uint8_t key_;
+  std::unique_ptr<exporter::Ed25519RootSigner> signer_;
+  exporter::Ed25519RootVerifier verifier_;
 };
 
 inventory::BoundState state(std::uint64_t sequence) {
@@ -477,6 +472,29 @@ void independent_verifier_rejects_missing_and_corrupt_objects() {
   }
 }
 
+void durable_directory_sink_and_staging_sweep() {
+  ChainFixture fixture;
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("hfs-dir-sink-" + std::to_string(static_cast<long long>(::getpid())));
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  {
+    auto dsink = sink::DirectorySink::open(dir / "repo", fixture.repository.crypto, true);
+    REQUIRE(dsink);
+    sink::Uploader uploader;
+    REQUIRE(uploader.upload(fixture.full_bytes, fixture.repository.source, *dsink.value()));
+    REQUIRE(uploader.upload(fixture.incremental_bytes, fixture.repository.source, *dsink.value()));
+    std::ofstream(dsink.value()->staging_directory() / ".tmp-crash") << "leftover";
+    auto ver = sink::verify_repository(*dsink.value(), fixture.repository.crypto);
+    REQUIRE(ver && ver.value().roots.size() == 2);
+  }
+  auto reopened = sink::DirectorySink::open(dir / "repo", fixture.repository.crypto, false);
+  REQUIRE(reopened && reopened.value()->swept_orphans_on_open() == 1);
+  REQUIRE(sink::verify_repository(*reopened.value(), fixture.repository.crypto));
+  reopened.value().reset();
+  std::filesystem::remove_all(dir, ec);
+}
+
 using Test = std::pair<const char*, void (*)()>;
 
 }  // namespace
@@ -485,6 +503,7 @@ int main() {
   const std::vector<Test> tests{
       {"canonical manifests", canonical_full_and_incremental_manifests},
       {"resumable protocol", lost_replies_resume_and_every_root_reconstructs},
+      {"durable directory sink", durable_directory_sink_and_staging_sweep},
       {"sink object contract", object_integrity_completeness_and_deduplication},
       {"chain rejection matrix",
        gaps_forks_substitutions_rollback_and_signers_are_rejected},

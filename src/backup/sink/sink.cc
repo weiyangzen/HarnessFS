@@ -188,6 +188,7 @@ Result<VerificationReport> verify_repository(
     allowed_objects.insert(value.selected_root);
     allowed_objects.insert(value.inventory_digest);
     report.object_references += 2;
+    std::map<Digest256, Bytes> step_payloads;
     for (const auto& entry : reconstructed) {
       auto object = load(repository, entry.content_digest, false);
       if (!object) {
@@ -201,6 +202,21 @@ Result<VerificationReport> verify_repository(
       unique_content.insert(entry.content_digest);
       ++report.object_references;
       report.bytes_verified += object.value().size();
+      step_payloads.emplace(entry.content_digest, std::move(object).value());
+    }
+    auto dag_ok = exporter::verify_structural_dag(
+        snapshot.value().root.state, reconstructed,
+        [&](const Digest256& d) -> exporter::Result<Bytes> {
+          const auto it = step_payloads.find(d);
+          if (it == step_payloads.end()) {
+            return exporter::Result<Bytes>::failure(
+                exporter::Errc::missing_object);
+          }
+          return exporter::Result<Bytes>::success(it->second);
+        });
+    if (!dag_ok) {
+      return Result<VerificationReport>::failure(
+          Errc::corrupt_object, index, dag_ok.error().detail);
     }
     report.roots.push_back({item.digest,
                             value.selected_root,

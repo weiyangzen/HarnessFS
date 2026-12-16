@@ -2,8 +2,8 @@ hfs_add_cpp_module(
   NAME backup_export_contract
   TYPE TEST
   SOURCES backup_export_contract_test.cc
-  MODULE_DEPENDENCIES backup_export backup_inventory backup_repository
-                      repair_verify codec manifest
+  MODULE_DEPENDENCIES backup_repository backup_sink backup_chain backup_export
+                      backup_inventory platform_ports wal crypto
 )
 
 if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
