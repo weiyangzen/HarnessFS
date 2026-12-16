@@ -6,6 +6,7 @@
 #include <optional>
 
 #include <harnessfs/client/core/core.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
 
 namespace harnessfs::client::supervisor {
 
@@ -62,8 +63,10 @@ class KernelCacheControl {
 // invalidation prevents complete cache eviction.
 class CapabilityCache final {
  public:
-  CapabilityCache(std::shared_ptr<KernelCacheControl> kernel,
-                  std::shared_ptr<core::InodeCache> inode_cache = {});
+  CapabilityCache(
+      std::shared_ptr<KernelCacheControl> kernel,
+      std::shared_ptr<core::InodeCache> inode_cache = {},
+      platform::ports::MetricsAndBudgetPort* metrics_and_budget = nullptr);
   ~CapabilityCache();
   CapabilityCache(CapabilityCache&&) noexcept;
   CapabilityCache& operator=(CapabilityCache&&) noexcept;
@@ -80,6 +83,7 @@ class CapabilityCache final {
   // EBUSY means the recall is safely blocked behind in-flight users and may be
   // retried with the same sequence.  A successful return is the recall ACK.
   [[nodiscard]] core::Error recall(std::uint64_t sequence, CacheKey key);
+  [[nodiscard]] core::Error invalidate_inode(std::uint64_t object);
   [[nodiscard]] core::Result<std::size_t> expire(MonotonicTime now);
   [[nodiscard]] core::Error callback_lost();
 
@@ -140,8 +144,9 @@ enum class RestartCause {
 // requests and descriptors may observe EIO and must be retried by the harness.
 class FailStopSupervisor final {
  public:
-  FailStopSupervisor(std::shared_ptr<MountDriver> driver,
-                     SupervisorConfig config);
+  FailStopSupervisor(
+      std::shared_ptr<MountDriver> driver, SupervisorConfig config,
+      platform::ports::MetricsAndBudgetPort* metrics_and_budget = nullptr);
   ~FailStopSupervisor();
   FailStopSupervisor(FailStopSupervisor&&) noexcept;
   FailStopSupervisor& operator=(FailStopSupervisor&&) noexcept;

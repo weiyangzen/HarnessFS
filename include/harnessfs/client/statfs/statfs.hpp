@@ -7,6 +7,8 @@
 #include <vector>
 
 #include <harnessfs/client/core/core.hpp>
+#include <harnessfs/platform/cluster/capacity_snapshot.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
 
 namespace harnessfs::client::statfs {
 
@@ -73,6 +75,9 @@ struct CapacitySnapshot {
   friend bool operator==(const CapacitySnapshot&, const CapacitySnapshot&) =
       default;
 };
+
+[[nodiscard]] platform::cluster::CapacitySnapshot to_cluster_snapshot(
+    const CapacitySnapshot& snapshot);
 
 struct MountOptions {
   std::uint32_t block_size{4096};
@@ -252,8 +257,9 @@ struct TrackerResult {
 // converges exactly to compute(authoritative_snapshot).
 class CapacityTracker final {
  public:
-  [[nodiscard]] static TrackerResult open(CapacitySnapshot initial,
-                                          MountOptions options = {});
+  [[nodiscard]] static TrackerResult open(
+      CapacitySnapshot initial, MountOptions options = {},
+      platform::ports::MetricsAndBudgetPort* metrics_and_budget = nullptr);
   ~CapacityTracker();
 
   CapacityTracker(const CapacityTracker&) = delete;
@@ -261,6 +267,9 @@ class CapacityTracker final {
 
   [[nodiscard]] CapacitySnapshot snapshot() const;
   [[nodiscard]] CapacityReport report() const;
+  [[nodiscard]] platform::cluster::CapacitySnapshot cluster_snapshot() const;
+  [[nodiscard]] platform::ports::CapacityObservation capacity_observation()
+      const;
 
   [[nodiscard]] int record_allocation(
       std::uint64_t event_sequence, LayoutKind layout,
@@ -276,8 +285,7 @@ class CapacityTracker final {
 
  private:
   struct Impl;
-  CapacityTracker(CapacitySnapshot initial, MountOptions options,
-                  CapacityReport report);
+  explicit CapacityTracker(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
 };
 

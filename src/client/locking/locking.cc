@@ -1,17 +1,27 @@
 #include <harnessfs/client/locking/locking.hpp>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cerrno>
 #include <deque>
+#include <functional>
 #include <limits>
-#include <map>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace harnessfs::client::locking {
 namespace {
+
+constexpr std::size_t kInodeShardCount = 64;
+constexpr std::size_t kRequestShardCount = 64;
+constexpr std::size_t kRequestBudgetBytes = 128;
 
 struct Interval {
   std::uint64_t start{};
@@ -55,15 +65,28 @@ bool valid_file(FileIdentity file) {
   return file.inode != 0 && file.generation != 0;
 }
 
+struct FileIdentityHash {
+  std::size_t operator()(FileIdentity file) const noexcept {
+    const std::size_t h1 = std::hash<std::uint64_t>{}(file.inode);
+    const std::size_t h2 = std::hash<std::uint64_t>{}(file.generation);
+    return h1 ^ (h2 << 1U);
+  }
+};
+
 }  // namespace
 
 struct SessionLockManager::Impl {
-  enum class SessionState { connected, grace, fenced };
+  enum class SessionState : std::uint8_t { connected, grace, fenced };
 
-  struct Session {
-    std::uint64_t fence{};
+  struct SessionEntry {
+    mutable std::shared_mutex mu;
+    std::atomic<SessionState> atomic_state{SessionState::connected};
+    std::atomic<std::uint64_t> atomic_fence{1};
+    std::uint64_t fence{1};
     SessionState state{SessionState::connected};
     MonotonicTime deadline{};
+    std::mutex touched_mu;
+    std::unordered_set<FileIdentity, FileIdentityHash> touched_inodes;
   };
 
   struct Lock {
@@ -79,184 +102,336 @@ struct SessionLockManager::Impl {
     LockAttempt attempt{};
     Interval range{};
     LockState state{LockState::waiting};
+    std::size_t budget_bytes{};
   };
 
-  explicit Impl(MonotonicTime grace) : reclaim_grace(grace) {}
+  struct InodeState {
+    mutable std::mutex mu;
+    std::vector<Lock> locks;
+    std::unordered_map<std::uint64_t, Request> requests;
+    std::deque<std::uint64_t> pending;
 
-  Session* exact(SessionToken token) {
-    const auto found = sessions.find(token.session);
-    if (found == sessions.end() || found->second.fence != token.fence ||
-        found->second.state == SessionState::fenced) {
-      return nullptr;
+    bool conflicts(const Request& req) const {
+      return std::any_of(locks.begin(), locks.end(), [&](const Lock& held) {
+        if (!overlaps(held.range, req.range)) return false;
+        if (held.session == req.session && held.owner == req.attempt.owner) {
+          return false;
+        }
+        return held.mode == LockMode::exclusive ||
+               req.attempt.mode == LockMode::exclusive;
+      });
     }
-    return &found->second;
-  }
 
-  const Session* exact(SessionToken token) const {
-    const auto found = sessions.find(token.session);
-    if (found == sessions.end() || found->second.fence != token.fence ||
-        found->second.state == SessionState::fenced) {
-      return nullptr;
+    bool has_earlier_waiter(const Request& req) const {
+      return std::any_of(pending.begin(), pending.end(), [&](std::uint64_t id) {
+        const auto found = requests.find(id);
+        return found != requests.end() &&
+               overlaps(found->second.range, req.range);
+      });
     }
-    return &found->second;
-  }
 
-  bool conflicts(const Request& request) const {
-    return std::any_of(locks.begin(), locks.end(), [&](const Lock& held) {
-      if (held.file != request.attempt.file ||
-          !overlaps(held.range, request.range)) {
-        return false;
+    static std::vector<Lock> subtract(const Lock& held,
+                                      const Interval& removed) {
+      if (!overlaps(held.range, removed)) return {held};
+      std::vector<Lock> pieces;
+      if (held.range.start < removed.start) {
+        Lock left = held;
+        left.range.end = removed.start;
+        pieces.push_back(left);
       }
-      if (held.session == request.session &&
-          held.owner == request.attempt.owner) {
-        return false;
+      if (removed.end &&
+          (!held.range.end || *removed.end < *held.range.end)) {
+        Lock right = held;
+        right.range.start = *removed.end;
+        pieces.push_back(right);
       }
-      return held.mode == LockMode::exclusive ||
-             request.attempt.mode == LockMode::exclusive;
-    });
-  }
-
-  bool has_earlier_waiter(const Request& request) const {
-    return std::any_of(pending.begin(), pending.end(), [&](std::uint64_t id) {
-      const auto found = requests.find(id);
-      return found != requests.end() &&
-             found->second.attempt.file == request.attempt.file &&
-             overlaps(found->second.range, request.range);
-    });
-  }
-
-  static std::vector<Lock> subtract(const Lock& held, const Interval& removed) {
-    if (!overlaps(held.range, removed)) return {held};
-    std::vector<Lock> pieces;
-    if (held.range.start < removed.start) {
-      Lock left = held;
-      left.range.end = removed.start;
-      pieces.push_back(left);
+      return pieces;
     }
-    if (removed.end &&
-        (!held.range.end || *removed.end < *held.range.end)) {
-      Lock right = held;
-      right.range.start = *removed.end;
-      pieces.push_back(right);
-    }
-    return pieces;
-  }
 
-  void canonicalize() {
-    std::sort(locks.begin(), locks.end(), [](const Lock& left,
-                                             const Lock& right) {
-      return std::tuple{left.file.inode, left.file.generation, left.session,
-                        left.owner, static_cast<int>(left.mode),
-                        left.range.start} <
-             std::tuple{right.file.inode, right.file.generation, right.session,
-                        right.owner, static_cast<int>(right.mode),
-                        right.range.start};
-    });
-    std::vector<Lock> merged;
-    for (const Lock& lock : locks) {
-      if (!merged.empty()) {
-        Lock& prior = merged.back();
-        if (prior.file == lock.file && prior.session == lock.session &&
-            prior.owner == lock.owner && prior.mode == lock.mode &&
-            touches(prior.range, lock.range)) {
-          prior.range = joined(prior.range, lock.range);
+    void canonicalize() {
+      std::sort(locks.begin(), locks.end(),
+                [](const Lock& left, const Lock& right) {
+                  return std::tuple{left.session, left.owner,
+                                    static_cast<int>(left.mode),
+                                    left.range.start} <
+                         std::tuple{right.session, right.owner,
+                                    static_cast<int>(right.mode),
+                                    right.range.start};
+                });
+      std::vector<Lock> merged;
+      merged.reserve(locks.size());
+      for (const Lock& lock : locks) {
+        if (!merged.empty()) {
+          Lock& prior = merged.back();
+          if (prior.session == lock.session && prior.owner == lock.owner &&
+              prior.mode == lock.mode && touches(prior.range, lock.range)) {
+            prior.range = joined(prior.range, lock.range);
+            continue;
+          }
+        }
+        merged.push_back(lock);
+      }
+      locks = std::move(merged);
+    }
+
+    void grant(Request& req) {
+      std::vector<Lock> replacement;
+      replacement.reserve(locks.size() + 2);
+      for (const Lock& held : locks) {
+        if (held.session == req.session && held.owner == req.attempt.owner) {
+          auto pieces = subtract(held, req.range);
+          replacement.insert(replacement.end(), pieces.begin(), pieces.end());
+        } else {
+          replacement.push_back(held);
+        }
+      }
+      replacement.push_back({req.session, req.attempt.file, req.attempt.owner,
+                             req.range, req.attempt.mode});
+      locks = std::move(replacement);
+      canonicalize();
+      req.state = LockState::granted;
+    }
+
+    void promote(Impl& owner) {
+      std::vector<Interval> blocked;
+      std::size_t idx = 0;
+      while (idx < pending.size()) {
+        const std::uint64_t id = pending[idx];
+        const auto found = requests.find(id);
+        if (found == requests.end()) {
+          pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(idx));
+          owner.pending_total.fetch_sub(1, std::memory_order_relaxed);
           continue;
         }
-      }
-      merged.push_back(lock);
-    }
-    locks = std::move(merged);
-  }
-
-  void grant(Request& request) {
-    std::vector<Lock> replacement;
-    for (const Lock& held : locks) {
-      if (held.session == request.session &&
-          held.file == request.attempt.file &&
-          held.owner == request.attempt.owner) {
-        auto pieces = subtract(held, request.range);
-        replacement.insert(replacement.end(), pieces.begin(), pieces.end());
-      } else {
-        replacement.push_back(held);
-      }
-    }
-    replacement.push_back({request.session, request.attempt.file,
-                           request.attempt.owner, request.range,
-                           request.attempt.mode});
-    locks = std::move(replacement);
-    canonicalize();
-    request.state = LockState::granted;
-  }
-
-  void promote() {
-    while (!pending.empty()) {
-      const std::uint64_t id = pending.front();
-      const auto found = requests.find(id);
-      if (found == requests.end()) {
-        pending.pop_front();
-        continue;
-      }
-      const auto session = sessions.find(found->second.session);
-      if (session == sessions.end() ||
-          session->second.state != SessionState::connected) {
-        requests.erase(found);
-        pending.pop_front();
-        continue;
-      }
-      if (conflicts(found->second)) break;
-      grant(found->second);
-      pending.pop_front();
-    }
-  }
-
-  void erase_session_requests(std::uint64_t session,
-                              bool erase_granted) {
-    pending.erase(
-        std::remove_if(pending.begin(), pending.end(), [&](std::uint64_t id) {
-          const auto found = requests.find(id);
-          if (found == requests.end()) return true;
-          if (found->second.session != session) return false;
+        if (!owner.is_session_connected_atomic(found->second.session)) {
+          const std::size_t charge = found->second.budget_bytes;
           requests.erase(found);
-          return true;
-        }),
-        pending.end());
-    if (erase_granted) {
-      for (auto iterator = requests.begin(); iterator != requests.end();) {
-        if (iterator->second.session == session) {
-          iterator = requests.erase(iterator);
-        } else {
-          ++iterator;
+          pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(idx));
+          owner.pending_total.fetch_sub(1, std::memory_order_relaxed);
+          owner.erase_request_locator(id);
+          owner.release_budget(charge);
+          continue;
+        }
+        bool overlaps_earlier = false;
+        for (const auto& iv : blocked) {
+          if (overlaps(iv, found->second.range)) {
+            overlaps_earlier = true;
+            break;
+          }
+        }
+        if (overlaps_earlier || conflicts(found->second)) {
+          blocked.push_back(found->second.range);
+          ++idx;
+          continue;
+        }
+        grant(found->second);
+        pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(idx));
+        owner.pending_total.fetch_sub(1, std::memory_order_relaxed);
+      }
+    }
+
+    void erase_session_requests(Impl& owner, std::uint64_t session,
+                                bool erase_granted) {
+      for (auto it = pending.begin(); it != pending.end();) {
+        const std::uint64_t id = *it;
+        const auto found = requests.find(id);
+        if (found == requests.end()) {
+          it = pending.erase(it);
+          owner.pending_total.fetch_sub(1, std::memory_order_relaxed);
+          continue;
+        }
+        if (found->second.session != session) {
+          ++it;
+          continue;
+        }
+        const std::size_t charge = found->second.budget_bytes;
+        requests.erase(found);
+        it = pending.erase(it);
+        owner.pending_total.fetch_sub(1, std::memory_order_relaxed);
+        owner.erase_request_locator(id);
+        owner.release_budget(charge);
+      }
+      if (erase_granted) {
+        for (auto it = requests.begin(); it != requests.end();) {
+          if (it->second.session == session) {
+            const std::uint64_t id = it->first;
+            const std::size_t charge = it->second.budget_bytes;
+            it = requests.erase(it);
+            owner.erase_request_locator(id);
+            owner.release_budget(charge);
+          } else {
+            ++it;
+          }
         }
       }
     }
-  }
+  };
 
-  void fence(std::uint64_t session) {
-    auto found = sessions.find(session);
-    if (found == sessions.end()) return;
-    found->second.state = SessionState::fenced;
-    if (found->second.fence != std::numeric_limits<std::uint64_t>::max()) {
-      ++found->second.fence;
+  struct InodeShard {
+    mutable std::mutex mu;
+    std::unordered_map<FileIdentity, std::shared_ptr<InodeState>,
+                       FileIdentityHash>
+        map;
+  };
+
+  struct RequestLocator {
+    std::uint64_t session{};
+    std::shared_ptr<InodeState> inode;
+  };
+
+  struct RequestShard {
+    mutable std::mutex mu;
+    std::unordered_map<std::uint64_t, RequestLocator> map;
+  };
+
+  Impl(MonotonicTime grace,
+       platform::ports::MetricsAndBudgetPort* budget_port)
+      : reclaim_grace(grace), metrics_and_budget(budget_port) {}
+
+  ~Impl() {
+    if (metrics_and_budget != nullptr) {
+      const std::size_t rem = reserved_bytes.exchange(0);
+      if (rem > 0) {
+        metrics_and_budget->memory_budget().release_bytes(rem);
+      }
     }
-    locks.erase(std::remove_if(locks.begin(), locks.end(),
-                               [session](const Lock& held) {
-                                 return held.session == session;
-                               }),
-                locks.end());
-    erase_session_requests(session, true);
   }
 
-  mutable std::mutex mutex;
+  [[nodiscard]] bool try_reserve_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return true;
+    const auto st =
+        metrics_and_budget->memory_budget().try_reserve_bytes(bytes);
+    if (!st.ok()) return false;
+    reserved_bytes.fetch_add(bytes, std::memory_order_relaxed);
+    return true;
+  }
+
+  void release_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return;
+    std::size_t cur = reserved_bytes.load(std::memory_order_relaxed);
+    while (cur > 0) {
+      const std::size_t drop = std::min(cur, bytes);
+      if (reserved_bytes.compare_exchange_weak(cur, cur - drop,
+                                               std::memory_order_relaxed)) {
+        metrics_and_budget->memory_budget().release_bytes(drop);
+        return;
+      }
+    }
+  }
+
+  std::shared_ptr<SessionEntry> find_session(std::uint64_t session) const {
+    std::shared_lock<std::shared_mutex> lock(sessions_mu);
+    const auto it = sessions.find(session);
+    return it == sessions.end() ? nullptr : it->second;
+  }
+
+  bool is_session_connected_atomic(std::uint64_t session) const {
+    const auto entry = find_session(session);
+    return entry != nullptr &&
+           entry->atomic_state.load(std::memory_order_acquire) ==
+               SessionState::connected;
+  }
+
+  static bool exact_locked(SessionToken token, const SessionEntry& entry) {
+    return entry.fence == token.fence && entry.state != SessionState::fenced;
+  }
+
+  std::shared_ptr<InodeState> find_inode(FileIdentity file) const {
+    const auto& shard = inode_shards[file.inode % kInodeShardCount];
+    std::lock_guard<std::mutex> lock(shard.mu);
+    const auto it = shard.map.find(file);
+    return it == shard.map.end() ? nullptr : it->second;
+  }
+
+  std::shared_ptr<InodeState> get_or_create_inode(FileIdentity file) {
+    auto& shard = inode_shards[file.inode % kInodeShardCount];
+    std::lock_guard<std::mutex> lock(shard.mu);
+    auto& slot = shard.map[file];
+    if (!slot) {
+      slot = std::make_shared<InodeState>();
+    }
+    return slot;
+  }
+
+  void insert_request_locator(std::uint64_t id, std::uint64_t session,
+                              std::shared_ptr<InodeState> inode) {
+    auto& shard = req_shards[id % kRequestShardCount];
+    std::lock_guard<std::mutex> lock(shard.mu);
+    shard.map.emplace(id, RequestLocator{session, std::move(inode)});
+  }
+
+  std::optional<RequestLocator> find_request_locator(std::uint64_t id) const {
+    const auto& shard = req_shards[id % kRequestShardCount];
+    std::lock_guard<std::mutex> lock(shard.mu);
+    const auto it = shard.map.find(id);
+    if (it == shard.map.end()) return std::nullopt;
+    return it->second;
+  }
+
+  void erase_request_locator(std::uint64_t id) {
+    auto& shard = req_shards[id % kRequestShardCount];
+    std::lock_guard<std::mutex> lock(shard.mu);
+    shard.map.erase(id);
+  }
+
+  bool allocate_request_id(std::uint64_t& out) {
+    std::uint64_t cur = next_request.load(std::memory_order_relaxed);
+    while (true) {
+      if (cur == 0 || cur == std::numeric_limits<std::uint64_t>::max()) {
+        return false;
+      }
+      if (next_request.compare_exchange_weak(cur, cur + 1,
+                                             std::memory_order_relaxed)) {
+        out = cur;
+        return true;
+      }
+    }
+  }
+
+  // Must be called with unique_lock(entry.mu) held.
+  void fence_locked(std::uint64_t session, SessionEntry& entry) {
+    entry.state = SessionState::fenced;
+    entry.atomic_state.store(SessionState::fenced, std::memory_order_release);
+    if (entry.fence != std::numeric_limits<std::uint64_t>::max()) {
+      ++entry.fence;
+      entry.atomic_fence.store(entry.fence, std::memory_order_release);
+    }
+    std::vector<FileIdentity> files;
+    {
+      std::lock_guard<std::mutex> tl(entry.touched_mu);
+      files.assign(entry.touched_inodes.begin(), entry.touched_inodes.end());
+      entry.touched_inodes.clear();
+    }
+    for (const FileIdentity file : files) {
+      const auto ino = find_inode(file);
+      if (!ino) continue;
+      std::lock_guard<std::mutex> il(ino->mu);
+      ino->locks.erase(
+          std::remove_if(ino->locks.begin(), ino->locks.end(),
+                         [session](const Lock& held) {
+                           return held.session == session;
+                         }),
+          ino->locks.end());
+      ino->erase_session_requests(*this, session, true);
+      ino->promote(*this);
+    }
+  }
+
   MonotonicTime reclaim_grace{};
-  std::map<std::uint64_t, Session> sessions;
-  std::vector<Lock> locks;
-  std::map<std::uint64_t, Request> requests;
-  std::deque<std::uint64_t> pending;
-  std::uint64_t next_request{1};
+  platform::ports::MetricsAndBudgetPort* metrics_and_budget{nullptr};
+  std::atomic<std::size_t> reserved_bytes{0};
+  mutable std::shared_mutex sessions_mu;
+  std::unordered_map<std::uint64_t, std::shared_ptr<SessionEntry>> sessions;
+  std::array<InodeShard, kInodeShardCount> inode_shards;
+  std::array<RequestShard, kRequestShardCount> req_shards;
+  std::atomic<std::uint64_t> next_request{1};
+  std::atomic<std::size_t> pending_total{0};
 };
 
-SessionLockManager::SessionLockManager(MonotonicTime reclaim_grace)
-    : impl_(std::make_unique<Impl>(reclaim_grace)) {}
+SessionLockManager::SessionLockManager(
+    MonotonicTime reclaim_grace,
+    platform::ports::MetricsAndBudgetPort* metrics_and_budget)
+    : impl_(std::make_unique<Impl>(reclaim_grace, metrics_and_budget)) {}
 
 SessionLockManager::~SessionLockManager() = default;
 SessionLockManager::SessionLockManager(SessionLockManager&&) noexcept = default;
@@ -266,103 +441,127 @@ SessionLockManager& SessionLockManager::operator=(
 core::Result<SessionToken> SessionLockManager::connect(std::uint64_t session,
                                                        MonotonicTime now) {
   if (session == 0) return core::Result<SessionToken>::failure(EINVAL);
-  std::lock_guard lock(impl_->mutex);
-  auto found = impl_->sessions.find(session);
-  if (found == impl_->sessions.end()) {
-    impl_->sessions.emplace(
-        session, Impl::Session{1, Impl::SessionState::connected, 0});
-    return core::Result<SessionToken>::success({session, 1});
+  std::shared_ptr<Impl::SessionEntry> entry;
+  {
+    std::unique_lock<std::shared_mutex> sl(impl_->sessions_mu);
+    auto [it, inserted] = impl_->sessions.emplace(session, nullptr);
+    if (inserted) {
+      it->second = std::make_shared<Impl::SessionEntry>();
+      return core::Result<SessionToken>::success({session, 1});
+    }
+    entry = it->second;
   }
-  if (found->second.state == Impl::SessionState::connected) {
+  std::unique_lock<std::shared_mutex> lock(entry->mu);
+  if (entry->state == Impl::SessionState::connected) {
     return core::Result<SessionToken>::failure(EALREADY);
   }
-  if (found->second.state == Impl::SessionState::grace &&
-      now < found->second.deadline) {
+  if (entry->state == Impl::SessionState::grace && now < entry->deadline) {
     return core::Result<SessionToken>::failure(EBUSY);
   }
-  if (found->second.state == Impl::SessionState::grace) {
-    impl_->fence(session);
-    impl_->promote();
-    found = impl_->sessions.find(session);
+  if (entry->state == Impl::SessionState::grace) {
+    impl_->fence_locked(session, *entry);
   }
-  if (found->second.fence == std::numeric_limits<std::uint64_t>::max()) {
+  if (entry->fence == std::numeric_limits<std::uint64_t>::max()) {
     return core::Result<SessionToken>::failure(EOVERFLOW);
   }
-  // fence() already rotated a grace token; a previously fenced session may
-  // also have been rotated by client_died().  Reuse that never-issued value.
-  found->second.state = Impl::SessionState::connected;
-  found->second.deadline = 0;
-  return core::Result<SessionToken>::success(
-      {session, found->second.fence});
+  entry->state = Impl::SessionState::connected;
+  entry->atomic_state.store(Impl::SessionState::connected,
+                            std::memory_order_release);
+  entry->deadline = 0;
+  return core::Result<SessionToken>::success({session, entry->fence});
 }
 
 core::Error SessionLockManager::disconnect(SessionToken token,
                                            MonotonicTime now) {
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return {ESTALE};
-  if (session->state != Impl::SessionState::connected) return {EALREADY};
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return {ESTALE};
+  std::unique_lock<std::shared_mutex> lock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) return {ESTALE};
+  if (entry->state != Impl::SessionState::connected) return {EALREADY};
   if (impl_->reclaim_grace >
       std::numeric_limits<MonotonicTime>::max() - now) {
     return {EOVERFLOW};
   }
-  impl_->erase_session_requests(token.session, false);
-  // Removing this session's queued request may expose a later FIFO waiter even
-  // though granted locks remain protected by grace.
-  impl_->promote();
   if (impl_->reclaim_grace == 0) {
-    impl_->fence(token.session);
-    impl_->promote();
+    impl_->fence_locked(token.session, *entry);
     return {};
   }
-  session->state = Impl::SessionState::grace;
-  session->deadline = now + impl_->reclaim_grace;
+  entry->state = Impl::SessionState::grace;
+  entry->atomic_state.store(Impl::SessionState::grace,
+                            std::memory_order_release);
+  entry->deadline = now + impl_->reclaim_grace;
+  std::vector<FileIdentity> files;
+  {
+    std::lock_guard<std::mutex> tl(entry->touched_mu);
+    files.assign(entry->touched_inodes.begin(), entry->touched_inodes.end());
+  }
+  for (const FileIdentity file : files) {
+    const auto ino = impl_->find_inode(file);
+    if (!ino) continue;
+    std::lock_guard<std::mutex> il(ino->mu);
+    ino->erase_session_requests(*impl_, token.session, false);
+    ino->promote(*impl_);
+  }
   return {};
 }
 
 core::Result<SessionToken> SessionLockManager::reclaim(SessionToken token,
                                                        MonotonicTime now) {
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return core::Result<SessionToken>::failure(ESTALE);
-  if (session->state != Impl::SessionState::grace) {
-    return core::Result<SessionToken>::failure(EINVAL);
-  }
-  if (now >= session->deadline) {
-    impl_->fence(token.session);
-    impl_->promote();
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return core::Result<SessionToken>::failure(ESTALE);
+  std::unique_lock<std::shared_mutex> lock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) {
     return core::Result<SessionToken>::failure(ESTALE);
   }
-  if (session->fence == std::numeric_limits<std::uint64_t>::max()) {
+  if (entry->state != Impl::SessionState::grace) {
+    return core::Result<SessionToken>::failure(EINVAL);
+  }
+  if (now >= entry->deadline) {
+    impl_->fence_locked(token.session, *entry);
+    return core::Result<SessionToken>::failure(ESTALE);
+  }
+  if (entry->fence == std::numeric_limits<std::uint64_t>::max()) {
     return core::Result<SessionToken>::failure(EOVERFLOW);
   }
-  ++session->fence;
-  session->state = Impl::SessionState::connected;
-  session->deadline = 0;
-  return core::Result<SessionToken>::success(
-      {token.session, session->fence});
+  ++entry->fence;
+  entry->atomic_fence.store(entry->fence, std::memory_order_release);
+  entry->state = Impl::SessionState::connected;
+  entry->atomic_state.store(Impl::SessionState::connected,
+                            std::memory_order_release);
+  entry->deadline = 0;
+  return core::Result<SessionToken>::success({token.session, entry->fence});
 }
 
 core::Error SessionLockManager::client_died(SessionToken token) {
-  std::lock_guard lock(impl_->mutex);
-  if (impl_->exact(token) == nullptr) return {ESTALE};
-  impl_->fence(token.session);
-  impl_->promote();
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return {ESTALE};
+  std::unique_lock<std::shared_mutex> lock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) return {ESTALE};
+  impl_->fence_locked(token.session, *entry);
   return {};
 }
 
 std::size_t SessionLockManager::expire(MonotonicTime now) {
-  std::lock_guard lock(impl_->mutex);
-  std::vector<std::uint64_t> expired;
-  for (const auto& [id, session] : impl_->sessions) {
-    if (session.state == Impl::SessionState::grace &&
-        now >= session.deadline) {
-      expired.push_back(id);
+  std::vector<std::pair<std::uint64_t, std::shared_ptr<Impl::SessionEntry>>>
+      candidates;
+  {
+    std::shared_lock<std::shared_mutex> sl(impl_->sessions_mu);
+    for (const auto& [id, entry] : impl_->sessions) {
+      if (entry->atomic_state.load(std::memory_order_acquire) ==
+          Impl::SessionState::grace) {
+        candidates.emplace_back(id, entry);
+      }
     }
   }
-  for (std::uint64_t id : expired) impl_->fence(id);
-  if (!expired.empty()) impl_->promote();
-  return expired.size();
+  std::size_t expired_count = 0;
+  for (const auto& [id, entry] : candidates) {
+    std::unique_lock<std::shared_mutex> lock(entry->mu);
+    if (entry->state == Impl::SessionState::grace && now >= entry->deadline) {
+      impl_->fence_locked(id, *entry);
+      ++expired_count;
+    }
+  }
+  return expired_count;
 }
 
 core::Result<LockResult> SessionLockManager::request(
@@ -374,44 +573,67 @@ core::Result<LockResult> SessionLockManager::request(
   if (!interval) {
     return core::Result<LockResult>::failure(interval.error().number);
   }
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return core::Result<LockResult>::failure(ESTALE);
-  if (session->state != Impl::SessionState::connected) {
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return core::Result<LockResult>::failure(ESTALE);
+  std::shared_lock<std::shared_mutex> slock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) {
+    return core::Result<LockResult>::failure(ESTALE);
+  }
+  if (entry->state != Impl::SessionState::connected) {
     return core::Result<LockResult>::failure(ENOTCONN);
   }
+  {
+    std::lock_guard<std::mutex> tl(entry->touched_mu);
+    entry->touched_inodes.insert(attempt.file);
+  }
+  const auto ino = impl_->get_or_create_inode(attempt.file);
+  std::lock_guard<std::mutex> il(ino->mu);
   Impl::Request candidate{token.session, attempt, interval.value(),
-                          LockState::waiting};
-  const bool blocked = impl_->conflicts(candidate) ||
-                       impl_->has_earlier_waiter(candidate);
+                          LockState::waiting, kRequestBudgetBytes};
+  const bool blocked =
+      ino->conflicts(candidate) || ino->has_earlier_waiter(candidate);
   if (blocked && !attempt.wait) {
     return core::Result<LockResult>::failure(EWOULDBLOCK);
   }
-  if (impl_->next_request == 0 ||
-      impl_->next_request == std::numeric_limits<std::uint64_t>::max()) {
+  if (!impl_->try_reserve_budget(kRequestBudgetBytes)) {
+    return core::Result<LockResult>::failure(EAGAIN);
+  }
+  std::uint64_t id = 0;
+  if (!impl_->allocate_request_id(id)) {
+    impl_->release_budget(kRequestBudgetBytes);
     return core::Result<LockResult>::failure(EOVERFLOW);
   }
-  const std::uint64_t id = impl_->next_request++;
-  auto [stored, inserted] = impl_->requests.emplace(id, std::move(candidate));
+  auto [stored, inserted] = ino->requests.emplace(id, std::move(candidate));
   (void)inserted;
   if (blocked) {
-    impl_->pending.push_back(id);
+    ino->pending.push_back(id);
+    impl_->pending_total.fetch_add(1, std::memory_order_relaxed);
   } else {
-    impl_->grant(stored->second);
+    ino->grant(stored->second);
   }
+  impl_->insert_request_locator(id, token.session, ino);
   return core::Result<LockResult>::success({id, stored->second.state});
 }
 
 core::Result<LockState> SessionLockManager::poll(SessionToken token,
                                                  std::uint64_t request) const {
-  std::lock_guard lock(impl_->mutex);
-  const Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return core::Result<LockState>::failure(ESTALE);
-  if (session->state != Impl::SessionState::connected) {
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return core::Result<LockState>::failure(ESTALE);
+  std::shared_lock<std::shared_mutex> slock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) {
+    return core::Result<LockState>::failure(ESTALE);
+  }
+  if (entry->state != Impl::SessionState::connected) {
     return core::Result<LockState>::failure(ENOTCONN);
   }
-  const auto found = impl_->requests.find(request);
-  if (found == impl_->requests.end() || found->second.session != token.session) {
+  const auto loc = impl_->find_request_locator(request);
+  if (!loc || loc->session != token.session || !loc->inode) {
+    return core::Result<LockState>::failure(ENOENT);
+  }
+  std::lock_guard<std::mutex> il(loc->inode->mu);
+  const auto found = loc->inode->requests.find(request);
+  if (found == loc->inode->requests.end() ||
+      found->second.session != token.session) {
     return core::Result<LockState>::failure(ENOENT);
   }
   return core::Result<LockState>::success(found->second.state);
@@ -419,35 +641,55 @@ core::Result<LockState> SessionLockManager::poll(SessionToken token,
 
 core::Error SessionLockManager::forget_request(SessionToken token,
                                                std::uint64_t request) {
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return {ESTALE};
-  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
-  const auto found = impl_->requests.find(request);
-  if (found == impl_->requests.end() || found->second.session != token.session) {
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return {ESTALE};
+  std::shared_lock<std::shared_mutex> slock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) return {ESTALE};
+  if (entry->state != Impl::SessionState::connected) return {ENOTCONN};
+  const auto loc = impl_->find_request_locator(request);
+  if (!loc || loc->session != token.session || !loc->inode) return {ENOENT};
+  std::lock_guard<std::mutex> il(loc->inode->mu);
+  const auto found = loc->inode->requests.find(request);
+  if (found == loc->inode->requests.end() ||
+      found->second.session != token.session) {
     return {ENOENT};
   }
   if (found->second.state == LockState::waiting) return {EBUSY};
-  impl_->requests.erase(found);
+  const std::size_t charge = found->second.budget_bytes;
+  loc->inode->requests.erase(found);
+  impl_->erase_request_locator(request);
+  impl_->release_budget(charge);
   return {};
 }
 
 core::Error SessionLockManager::cancel(SessionToken token,
                                        std::uint64_t request) {
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return {ESTALE};
-  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
-  const auto found = impl_->requests.find(request);
-  if (found == impl_->requests.end() || found->second.session != token.session) {
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return {ESTALE};
+  std::shared_lock<std::shared_mutex> slock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) return {ESTALE};
+  if (entry->state != Impl::SessionState::connected) return {ENOTCONN};
+  const auto loc = impl_->find_request_locator(request);
+  if (!loc || loc->session != token.session || !loc->inode) return {ENOENT};
+  std::lock_guard<std::mutex> il(loc->inode->mu);
+  const auto found = loc->inode->requests.find(request);
+  if (found == loc->inode->requests.end() ||
+      found->second.session != token.session) {
     return {ENOENT};
   }
   if (found->second.state == LockState::granted) return {EALREADY};
-  impl_->pending.erase(
-      std::remove(impl_->pending.begin(), impl_->pending.end(), request),
-      impl_->pending.end());
-  impl_->requests.erase(found);
-  impl_->promote();
+  const std::size_t charge = found->second.budget_bytes;
+  auto& p = loc->inode->pending;
+  const auto old_sz = p.size();
+  p.erase(std::remove(p.begin(), p.end(), request), p.end());
+  if (p.size() < old_sz) {
+    impl_->pending_total.fetch_sub(old_sz - p.size(),
+                                   std::memory_order_relaxed);
+  }
+  loc->inode->requests.erase(found);
+  impl_->erase_request_locator(request);
+  impl_->release_budget(charge);
+  loc->inode->promote(*impl_);
   return {};
 }
 
@@ -456,64 +698,89 @@ core::Error SessionLockManager::unlock(SessionToken token, FileIdentity file,
   if (!valid_file(file) || owner == 0) return {EINVAL};
   auto interval = normalize(range);
   if (!interval) return interval.error();
-  std::lock_guard lock(impl_->mutex);
-  Impl::Session* session = impl_->exact(token);
-  if (session == nullptr) return {ESTALE};
-  if (session->state != Impl::SessionState::connected) return {ENOTCONN};
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return {ESTALE};
+  std::shared_lock<std::shared_mutex> slock(entry->mu);
+  if (!Impl::exact_locked(token, *entry)) return {ESTALE};
+  if (entry->state != Impl::SessionState::connected) return {ENOTCONN};
+  const auto ino = impl_->find_inode(file);
+  if (!ino) return {ENOENT};
+  std::lock_guard<std::mutex> il(ino->mu);
   bool removed = false;
   std::vector<Impl::Lock> replacement;
-  for (const Impl::Lock& held : impl_->locks) {
-    if (held.session == token.session && held.file == file &&
-        held.owner == owner && overlaps(held.range, interval.value())) {
+  replacement.reserve(ino->locks.size());
+  for (const Impl::Lock& held : ino->locks) {
+    if (held.session == token.session && held.owner == owner &&
+        overlaps(held.range, interval.value())) {
       removed = true;
-      auto pieces = Impl::subtract(held, interval.value());
+      auto pieces = Impl::InodeState::subtract(held, interval.value());
       replacement.insert(replacement.end(), pieces.begin(), pieces.end());
     } else {
       replacement.push_back(held);
     }
   }
   if (!removed) return {ENOENT};
-  impl_->locks = std::move(replacement);
-  impl_->canonicalize();
-  impl_->promote();
+  ino->locks = std::move(replacement);
+  ino->canonicalize();
+  ino->promote(*impl_);
   return {};
 }
 
 std::vector<HeldLock> SessionLockManager::locks() const {
-  std::lock_guard lock(impl_->mutex);
-  std::vector<HeldLock> result;
-  result.reserve(impl_->locks.size());
-  for (const Impl::Lock& held : impl_->locks) {
-    const auto session = impl_->sessions.find(held.session);
-    if (session == impl_->sessions.end() ||
-        session->second.state == Impl::SessionState::fenced) {
-      continue;
-    }
-    result.push_back({{held.session, session->second.fence}, held.file,
-                      held.owner, external(held.range), held.mode});
+  std::unordered_map<std::uint64_t, std::shared_ptr<Impl::SessionEntry>>
+      session_snap;
+  {
+    std::shared_lock<std::shared_mutex> sl(impl_->sessions_mu);
+    session_snap = impl_->sessions;
   }
-  std::sort(result.begin(), result.end(), [](const HeldLock& left,
-                                             const HeldLock& right) {
-    return std::tuple{left.file.inode, left.file.generation, left.range.start,
-                      left.session.session, left.owner,
-                      static_cast<int>(left.mode)} <
-           std::tuple{right.file.inode, right.file.generation,
-                      right.range.start, right.session.session, right.owner,
-                      static_cast<int>(right.mode)};
-  });
+  std::vector<std::shared_ptr<Impl::InodeState>> inodes;
+  for (const auto& shard : impl_->inode_shards) {
+    std::lock_guard<std::mutex> lock(shard.mu);
+    for (const auto& [_, ino] : shard.map) {
+      inodes.push_back(ino);
+    }
+  }
+  std::vector<HeldLock> result;
+  for (const auto& ino : inodes) {
+    std::lock_guard<std::mutex> il(ino->mu);
+    for (const Impl::Lock& held : ino->locks) {
+      const auto sit = session_snap.find(held.session);
+      if (sit == session_snap.end()) continue;
+      if (sit->second->atomic_state.load(std::memory_order_acquire) ==
+          Impl::SessionState::fenced) {
+        continue;
+      }
+      const std::uint64_t fence =
+          sit->second->atomic_fence.load(std::memory_order_acquire);
+      result.push_back({{held.session, fence},
+                        held.file,
+                        held.owner,
+                        external(held.range),
+                        held.mode});
+    }
+  }
+  std::sort(result.begin(), result.end(),
+            [](const HeldLock& left, const HeldLock& right) {
+              return std::tuple{left.file.inode, left.file.generation,
+                                left.range.start, left.session.session,
+                                left.owner, static_cast<int>(left.mode)} <
+                     std::tuple{right.file.inode, right.file.generation,
+                                right.range.start, right.session.session,
+                                right.owner, static_cast<int>(right.mode)};
+            });
   return result;
 }
 
 std::size_t SessionLockManager::pending_count() const noexcept {
-  std::lock_guard lock(impl_->mutex);
-  return impl_->pending.size();
+  return impl_->pending_total.load(std::memory_order_relaxed);
 }
 
 bool SessionLockManager::connected(SessionToken token) const noexcept {
-  std::lock_guard lock(impl_->mutex);
-  const Impl::Session* session = impl_->exact(token);
-  return session != nullptr &&
-         session->state == Impl::SessionState::connected;
+  const auto entry = impl_->find_session(token.session);
+  if (!entry) return false;
+  std::shared_lock<std::shared_mutex> lock(entry->mu);
+  return Impl::exact_locked(token, *entry) &&
+         entry->state == Impl::SessionState::connected;
 }
 
 }  // namespace harnessfs::client::locking

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
+#include <harnessfs/platform/ports/rpc_transport_port.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -19,6 +22,7 @@ using Bytes = std::vector<Byte>;
 enum class Layout : std::uint8_t {
   hot = 1,
   cold = 2,
+  cold_product_raid = 3,
 };
 
 enum class Errc : std::uint8_t {
@@ -35,6 +39,9 @@ enum class Errc : std::uint8_t {
   assembly_failed,
   result_size_mismatch,
   arithmetic_overflow,
+  overloaded,
+  cancelled,
+  deadline_exceeded,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(Errc error) noexcept {
@@ -52,9 +59,20 @@ enum class Errc : std::uint8_t {
     case Errc::assembly_failed: return "assembly_failed";
     case Errc::result_size_mismatch: return "result_size_mismatch";
     case Errc::arithmetic_overflow: return "arithmetic_overflow";
+    case Errc::overloaded: return "overloaded";
+    case Errc::cancelled: return "cancelled";
+    case Errc::deadline_exceeded: return "deadline_exceeded";
   }
   return "unknown";
 }
+
+enum class ProductDecodeReadiness : std::uint8_t {
+  pending = 0,
+  systematic_verified = 1,
+  peeling_resolved = 2,
+  full_rank_certificate = 3,
+  unrecoverable = 4,
+};
 
 struct Error {
   Errc code{Errc::none};
@@ -117,6 +135,13 @@ struct Candidate {
   // ceil(logical / required_shards) shard size for COLD).
   std::uint64_t expected_bytes{};
   std::function<AttemptReply(std::uint64_t start_time_us)> read;
+  // Optional fields for async RpcTransportPort dispatch (appended with
+  // defaults to preserve 4-argument positional aggregate initialization).
+  platform::ports::Uuid peer_uuid{};
+  platform::ports::RpcLane lane{platform::ports::RpcLane::data};
+  std::uint16_t message_type{1};
+  std::uint64_t required_features{1};
+  Bytes request_payload{};
 };
 
 // Verification is deliberately separate from transport. A callback must
@@ -133,6 +158,8 @@ struct Verification {
 using Verify = std::function<Verification(const Candidate&, const AttemptReply&)>;
 using Assemble = std::function<std::optional<Bytes>(
     std::span<const Verification> verified_shards)>;
+using CheckProductCertificate =
+    std::function<ProductDecodeReadiness(std::span<const Verification>)>;
 
 struct ReadRequest {
   Layout layout{Layout::hot};
@@ -140,9 +167,16 @@ struct ReadRequest {
   std::uint8_t required_shards{1};
   std::vector<Candidate> candidates;
   Verify verify;
-  // Required for COLD. The assembler must verify the reconstructed logical
-  // checksum before returning a value.
+  // Required for COLD / COLD_PRODUCT_RAID. The assembler must verify the
+  // reconstructed logical checksum before returning a value.
   Assemble assemble;
+  // Required for Layout::cold_product_raid (V22-GRILL-R2-06): cancels in-flight
+  // reads ONLY after systematic verify, peeling resolution, or full-rank cert.
+  CheckProductCertificate check_product_certificate{};
+  platform::ports::RpcTransportPort* transport{nullptr};
+  platform::ports::Uuid client_id{};
+  std::uint64_t request_timeout_us{5'000'000};
+  bool concurrent_callbacks{false};
 };
 
 struct Policy {
@@ -157,6 +191,9 @@ struct Policy {
   std::uint64_t maximum_hedge_delay_us{50'000};
   // Fraction of the primary EWMA used as the next hedge delay.
   std::uint32_t ewma_delay_fraction_ppm{500'000};
+  platform::ports::MetricsAndBudgetPort* metrics_and_budget{nullptr};
+  platform::ports::RpcTransportPort* transport{nullptr};
+  bool concurrent_callbacks{false};
 };
 
 struct ReadResult {

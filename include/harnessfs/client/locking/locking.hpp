@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <harnessfs/client/core/core.hpp>
+#include <harnessfs/platform/ports/metrics_and_budget_port.hpp>
 
 namespace harnessfs::client::locking {
 
@@ -77,7 +78,9 @@ struct HeldLock {
 // locks and pending requests before a conflicting waiter can be promoted.
 class SessionLockManager final {
  public:
-  explicit SessionLockManager(MonotonicTime reclaim_grace);
+  explicit SessionLockManager(
+      MonotonicTime reclaim_grace,
+      platform::ports::MetricsAndBudgetPort* metrics_and_budget = nullptr);
   ~SessionLockManager();
   SessionLockManager(SessionLockManager&&) noexcept;
   SessionLockManager& operator=(SessionLockManager&&) noexcept;

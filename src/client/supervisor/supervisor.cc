@@ -2,15 +2,23 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <mutex>
+#include <set>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace harnessfs::client::supervisor {
 namespace {
+
+constexpr std::size_t kEntryBudgetBytes = 128;
+constexpr std::size_t kUseBudgetBytes = 64;
+constexpr std::size_t kSupervisorRequestBudgetBytes = 96;
 
 bool valid(CacheKey key) {
   return key.object != 0 && key.generation != 0;
@@ -21,12 +29,32 @@ bool valid(CacheAuthority authority) {
          authority.fence != 0;
 }
 
+// Ordered by (object, kind, generation) so per-inode invalidation and lookup
+// can use entries.lower_bound({CapabilityKind::lookup, object, 0}) in O(log N + k_inode).
 struct CacheKeyLess {
   bool operator()(CacheKey left, CacheKey right) const noexcept {
-    return std::tuple{static_cast<int>(left.kind), left.object,
+    return std::tuple{left.object, static_cast<int>(left.kind),
                       left.generation} <
-           std::tuple{static_cast<int>(right.kind), right.object,
+           std::tuple{right.object, static_cast<int>(right.kind),
                       right.generation};
+  }
+};
+
+struct CacheKeyHash {
+  std::size_t operator()(CacheKey key) const noexcept {
+    const std::size_t h1 = std::hash<std::uint64_t>{}(key.object);
+    const std::size_t h2 = std::hash<std::uint64_t>{}(key.generation);
+    const std::size_t h3 = std::hash<int>{}(static_cast<int>(key.kind));
+    return h1 ^ (h2 << 1U) ^ (h3 << 2U);
+  }
+};
+
+struct ExpiryLess {
+  bool operator()(const std::pair<MonotonicTime, CacheKey>& left,
+                  const std::pair<MonotonicTime, CacheKey>& right)
+      const noexcept {
+    if (left.first != right.first) return left.first < right.first;
+    return CacheKeyLess{}(left.second, right.second);
   }
 };
 
@@ -36,7 +64,65 @@ struct CapabilityCache::Impl {
   struct Entry {
     CapabilityGrant grant;
     bool recalling{};
+    std::size_t budget_bytes{};
   };
+
+  struct UseRecord {
+    CacheKey key;
+    std::size_t budget_bytes{};
+  };
+
+  using EntryMap = std::map<CacheKey, Entry, CacheKeyLess>;
+
+  ~Impl() {
+    if (metrics_and_budget != nullptr && reserved_bytes > 0) {
+      metrics_and_budget->memory_budget().release_bytes(reserved_bytes);
+      reserved_bytes = 0;
+    }
+  }
+
+  [[nodiscard]] bool try_reserve_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return true;
+    const auto st =
+        metrics_and_budget->memory_budget().try_reserve_bytes(bytes);
+    if (!st.ok()) return false;
+    reserved_bytes += bytes;
+    return true;
+  }
+
+  void release_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return;
+    const std::size_t drop = std::min(bytes, reserved_bytes);
+    if (drop > 0) {
+      metrics_and_budget->memory_budget().release_bytes(drop);
+      reserved_bytes -= drop;
+    }
+  }
+
+  EntryMap::iterator erase_entry(EntryMap::iterator it) {
+    expiry_index.erase({it->second.grant.expires_at, it->first});
+    const std::size_t charge = it->second.budget_bytes;
+    auto next = entries.erase(it);
+    release_budget(charge);
+    return next;
+  }
+
+  void erase_entry_by_key(CacheKey key) {
+    const auto it = entries.find(key);
+    if (it != entries.end()) {
+      (void)erase_entry(it);
+    }
+  }
+
+  void clear_entries() {
+    std::size_t total = 0;
+    for (const auto& [_, entry] : entries) {
+      total += entry.budget_bytes;
+    }
+    entries.clear();
+    expiry_index.clear();
+    release_budget(total);
+  }
 
   core::Error invalidate(CacheKey key) {
     if (kernel == nullptr) return {ENODEV};
@@ -49,7 +135,7 @@ struct CapabilityCache::Impl {
 
   core::Error abort() {
     callback_healthy = false;
-    entries.clear();
+    clear_entries();
     pending_recall.reset();
     if (inode_cache != nullptr) inode_cache->clear();
     if (kernel == nullptr) return {ENODEV};
@@ -59,16 +145,18 @@ struct CapabilityCache::Impl {
   }
 
   bool used(CacheKey key) const {
-    return std::any_of(uses.begin(), uses.end(), [key](const auto& item) {
-      return item.second == key;
-    });
+    return active_use_counts.find(key) != active_use_counts.end();
   }
 
   mutable std::mutex mutex;
   std::shared_ptr<KernelCacheControl> kernel;
   std::shared_ptr<core::InodeCache> inode_cache;
-  std::map<CacheKey, Entry, CacheKeyLess> entries;
-  std::map<std::uint64_t, CacheKey> uses;
+  platform::ports::MetricsAndBudgetPort* metrics_and_budget{nullptr};
+  std::size_t reserved_bytes{0};
+  EntryMap entries;
+  std::set<std::pair<MonotonicTime, CacheKey>, ExpiryLess> expiry_index;
+  std::unordered_map<std::uint64_t, UseRecord> uses;
+  std::unordered_map<CacheKey, std::size_t, CacheKeyHash> active_use_counts;
   std::optional<std::pair<std::uint64_t, CacheKey>> pending_recall;
   CacheAuthority authority{};
   std::uint64_t next_ticket{1};
@@ -79,10 +167,12 @@ struct CapabilityCache::Impl {
 
 CapabilityCache::CapabilityCache(
     std::shared_ptr<KernelCacheControl> kernel,
-    std::shared_ptr<core::InodeCache> inode_cache)
+    std::shared_ptr<core::InodeCache> inode_cache,
+    platform::ports::MetricsAndBudgetPort* metrics_and_budget)
     : impl_(std::make_unique<Impl>()) {
   impl_->kernel = std::move(kernel);
   impl_->inode_cache = std::move(inode_cache);
+  impl_->metrics_and_budget = metrics_and_budget;
 }
 
 CapabilityCache::~CapabilityCache() = default;
@@ -98,7 +188,7 @@ core::Error CapabilityCache::restore_callback(CacheAuthority authority) {
     return impl_->authority == authority ? core::Error{} : core::Error{EBUSY};
   }
   if (!impl_->uses.empty()) return {EBUSY};
-  impl_->entries.clear();
+  impl_->clear_entries();
   if (impl_->inode_cache != nullptr) impl_->inode_cache->clear();
   impl_->authority = authority;
   impl_->callback_healthy = true;
@@ -123,10 +213,22 @@ core::Error CapabilityCache::install(const CapabilityGrant& grant,
   }
   if (grant.authority != impl_->authority) return {ESTALE};
   const auto found = impl_->entries.find(grant.key);
-  if (found != impl_->entries.end() && found->second.recalling) {
-    return {EBUSY};
+  if (found != impl_->entries.end()) {
+    if (found->second.recalling) return {EBUSY};
+    if (found->second.grant.expires_at != grant.expires_at) {
+      impl_->expiry_index.erase({found->second.grant.expires_at, grant.key});
+      impl_->expiry_index.emplace(grant.expires_at, grant.key);
+    }
+    found->second.grant = grant;
+    found->second.recalling = false;
+    return {};
   }
-  impl_->entries.insert_or_assign(grant.key, Impl::Entry{grant, false});
+  if (!impl_->try_reserve_budget(kEntryBudgetBytes)) {
+    return {EAGAIN};
+  }
+  impl_->entries.emplace(grant.key,
+                         Impl::Entry{grant, false, kEntryBudgetBytes});
+  impl_->expiry_index.emplace(grant.expires_at, grant.key);
   return {};
 }
 
@@ -149,7 +251,7 @@ core::Result<CacheUse> CapabilityCache::begin_use(CacheKey key,
   }
   if (now >= found->second.grant.expires_at) {
     const core::Error invalidation = impl_->invalidate(key);
-    impl_->entries.erase(found);
+    (void)impl_->erase_entry(found);
     if (invalidation) {
       const core::Error abort_error = impl_->abort();
       return core::Result<CacheUse>::failure(
@@ -161,8 +263,12 @@ core::Result<CacheUse> CapabilityCache::begin_use(CacheKey key,
       impl_->next_ticket == std::numeric_limits<std::uint64_t>::max()) {
     return core::Result<CacheUse>::failure(EOVERFLOW);
   }
+  if (!impl_->try_reserve_budget(kUseBudgetBytes)) {
+    return core::Result<CacheUse>::failure(EAGAIN);
+  }
   const std::uint64_t ticket = impl_->next_ticket++;
-  impl_->uses.emplace(ticket, key);
+  impl_->uses.emplace(ticket, Impl::UseRecord{key, kUseBudgetBytes});
+  ++impl_->active_use_counts[key];
   return core::Result<CacheUse>::success({ticket, key});
 }
 
@@ -170,8 +276,18 @@ core::Error CapabilityCache::finish_use(CacheUse use) {
   std::lock_guard lock(impl_->mutex);
   const auto found = impl_->uses.find(use.ticket);
   if (found == impl_->uses.end()) return {ENOENT};
-  if (found->second != use.key) return {EINVAL};
+  if (found->second.key != use.key) return {EINVAL};
+  const std::size_t charge = found->second.budget_bytes;
+  const auto count_it = impl_->active_use_counts.find(use.key);
+  if (count_it != impl_->active_use_counts.end()) {
+    if (count_it->second <= 1) {
+      impl_->active_use_counts.erase(count_it);
+    } else {
+      --count_it->second;
+    }
+  }
   impl_->uses.erase(found);
+  impl_->release_budget(charge);
   return {};
 }
 
@@ -192,7 +308,7 @@ core::Error CapabilityCache::recall(std::uint64_t sequence, CacheKey key) {
   if (impl_->used(key)) return {EBUSY};
 
   const core::Error invalidation = impl_->invalidate(key);
-  impl_->entries.erase(key);
+  impl_->erase_entry_by_key(key);
   if (invalidation) {
     const core::Error abort_error = impl_->abort();
     return abort_error ? abort_error : invalidation;
@@ -202,30 +318,57 @@ core::Error CapabilityCache::recall(std::uint64_t sequence, CacheKey key) {
   return {};
 }
 
+core::Error CapabilityCache::invalidate_inode(std::uint64_t object) {
+  if (object == 0) return {EINVAL};
+  std::lock_guard lock(impl_->mutex);
+  if (!impl_->callback_healthy || impl_->connection_was_aborted) {
+    return {ENOTCONN};
+  }
+  bool busy = false;
+  auto it = impl_->entries.lower_bound(
+      CacheKey{CapabilityKind::lookup, object, 0});
+  while (it != impl_->entries.end() && it->first.object == object) {
+    if (impl_->used(it->first)) {
+      it->second.recalling = true;
+      busy = true;
+      ++it;
+      continue;
+    }
+    const CacheKey key = it->first;
+    const core::Error invalidation = impl_->invalidate(key);
+    it = impl_->erase_entry(it);
+    if (invalidation) {
+      const core::Error abort_error = impl_->abort();
+      return abort_error ? abort_error : invalidation;
+    }
+  }
+  return busy ? core::Error{EBUSY} : core::Error{};
+}
+
 core::Result<std::size_t> CapabilityCache::expire(MonotonicTime now) {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->callback_healthy || impl_->connection_was_aborted) {
     return core::Result<std::size_t>::failure(ENOTCONN);
   }
-  std::vector<CacheKey> expired;
-  for (const auto& [key, entry] : impl_->entries) {
-    if (now >= entry.grant.expires_at) expired.push_back(key);
-  }
-  for (CacheKey key : expired) {
+  std::size_t expired_count = 0;
+  while (!impl_->expiry_index.empty() &&
+         impl_->expiry_index.begin()->first <= now) {
+    const CacheKey key = impl_->expiry_index.begin()->second;
     if (impl_->used(key)) {
       const core::Error abort_error = impl_->abort();
       return core::Result<std::size_t>::failure(
           abort_error ? abort_error.number : EIO);
     }
     const core::Error invalidation = impl_->invalidate(key);
-    impl_->entries.erase(key);
+    impl_->erase_entry_by_key(key);
     if (invalidation) {
       const core::Error abort_error = impl_->abort();
       return core::Result<std::size_t>::failure(
           abort_error ? abort_error.number : invalidation.number);
     }
+    ++expired_count;
   }
-  return core::Result<std::size_t>::success(expired.size());
+  return core::Result<std::size_t>::success(expired_count);
 }
 
 core::Error CapabilityCache::callback_lost() {
@@ -239,7 +382,7 @@ core::Error CapabilityCache::callback_lost() {
     const core::Error error = impl_->invalidate(key);
     if (error && !first_error) first_error = error;
   }
-  impl_->entries.clear();
+  impl_->clear_entries();
   impl_->pending_recall.reset();
   if (impl_->inode_cache != nullptr) impl_->inode_cache->clear();
   incomplete = incomplete || static_cast<bool>(first_error);
@@ -274,6 +417,35 @@ std::size_t CapabilityCache::in_flight() const noexcept {
 }
 
 struct FailStopSupervisor::Impl {
+  using RequestList = std::list<std::pair<std::uint64_t, MonotonicTime>>;
+
+  ~Impl() { clear_requests(); }
+
+  [[nodiscard]] bool try_reserve_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return true;
+    const auto st =
+        metrics_and_budget->memory_budget().try_reserve_bytes(bytes);
+    if (!st.ok()) return false;
+    reserved_bytes += bytes;
+    return true;
+  }
+
+  void release_budget(std::size_t bytes) noexcept {
+    if (metrics_and_budget == nullptr || bytes == 0) return;
+    const std::size_t drop = std::min(bytes, reserved_bytes);
+    if (drop > 0) {
+      metrics_and_budget->memory_budget().release_bytes(drop);
+      reserved_bytes -= drop;
+    }
+  }
+
+  void clear_requests() noexcept {
+    const std::size_t count = request_fifo.size();
+    request_fifo.clear();
+    request_index.clear();
+    release_budget(count * kSupervisorRequestBudgetBytes);
+  }
+
   core::Error advance(MonotonicTime now) {
     if (has_time && now < last_time) return {EINVAL};
     has_time = true;
@@ -314,7 +486,7 @@ struct FailStopSupervisor::Impl {
     ++mount_epoch;
     instance = started.value();
     heartbeat_at = now;
-    requests.clear();
+    clear_requests();
     state = SupervisorState::running;
     return {};
   }
@@ -322,8 +494,8 @@ struct FailStopSupervisor::Impl {
   void count_eio_requests() {
     const std::size_t room =
         std::numeric_limits<std::size_t>::max() - failed_with_eio;
-    failed_with_eio += std::min(room, requests.size());
-    requests.clear();
+    failed_with_eio += std::min(room, request_fifo.size());
+    clear_requests();
   }
 
   core::Error fail_stop(RestartCause reason, MonotonicTime now,
@@ -360,10 +532,13 @@ struct FailStopSupervisor::Impl {
   mutable std::mutex mutex;
   std::shared_ptr<MountDriver> driver;
   SupervisorConfig config{};
+  platform::ports::MetricsAndBudgetPort* metrics_and_budget{nullptr};
+  std::size_t reserved_bytes{0};
   SupervisorState state{SupervisorState::stopped};
   RestartCause cause{RestartCause::none};
   std::optional<MountInstance> instance;
-  std::map<std::uint64_t, MonotonicTime> requests;
+  RequestList request_fifo;
+  std::unordered_map<std::uint64_t, RequestList::iterator> request_index;
   std::uint64_t mount_epoch{};
   MonotonicTime heartbeat_at{};
   MonotonicTime restart_at{};
@@ -372,11 +547,13 @@ struct FailStopSupervisor::Impl {
   bool has_time{};
 };
 
-FailStopSupervisor::FailStopSupervisor(std::shared_ptr<MountDriver> driver,
-                                       SupervisorConfig config)
+FailStopSupervisor::FailStopSupervisor(
+    std::shared_ptr<MountDriver> driver, SupervisorConfig config,
+    platform::ports::MetricsAndBudgetPort* metrics_and_budget)
     : impl_(std::make_unique<Impl>()) {
   impl_->driver = std::move(driver);
   impl_->config = config;
+  impl_->metrics_and_budget = metrics_and_budget;
 }
 
 FailStopSupervisor::~FailStopSupervisor() = default;
@@ -406,7 +583,7 @@ core::Error FailStopSupervisor::stop(MonotonicTime now) {
     return {};
   }
   if (impl_->state == SupervisorState::fail_stopped) return {EIO};
-  if (!impl_->requests.empty()) return {EBUSY};
+  if (!impl_->request_fifo.empty()) return {EBUSY};
   const core::Error stop_error = impl_->driver->stop_mount(*impl_->instance);
   if (stop_error) {
     const core::Error abort_error =
@@ -432,7 +609,7 @@ core::Error FailStopSupervisor::remount(MonotonicTime now) {
   if (impl_->state != SupervisorState::running || !impl_->instance) {
     return {ENOTCONN};
   }
-  if (!impl_->requests.empty()) return {EBUSY};
+  if (!impl_->request_fifo.empty()) return {EBUSY};
   const core::Error stop_error = impl_->driver->stop_mount(*impl_->instance);
   if (stop_error) {
     const core::Error abort_error =
@@ -471,7 +648,14 @@ core::Error FailStopSupervisor::request_started(std::uint64_t mount_epoch,
   if (time_error) return time_error;
   const core::Error state_error = impl_->verify_running(mount_epoch);
   if (state_error) return state_error;
-  if (!impl_->requests.emplace(request, now).second) return {EALREADY};
+  if (impl_->request_index.find(request) != impl_->request_index.end()) {
+    return {EALREADY};
+  }
+  if (!impl_->try_reserve_budget(kSupervisorRequestBudgetBytes)) {
+    return {EAGAIN};
+  }
+  auto it = impl_->request_fifo.emplace(impl_->request_fifo.end(), request, now);
+  impl_->request_index.emplace(request, it);
   return {};
 }
 
@@ -483,7 +667,11 @@ core::Error FailStopSupervisor::request_finished(std::uint64_t mount_epoch,
   if (time_error) return time_error;
   const core::Error state_error = impl_->verify_running(mount_epoch);
   if (state_error) return state_error;
-  if (impl_->requests.erase(request) == 0) return {ENOENT};
+  const auto it = impl_->request_index.find(request);
+  if (it == impl_->request_index.end()) return {ENOENT};
+  impl_->request_fifo.erase(it->second);
+  impl_->request_index.erase(it);
+  impl_->release_budget(kSupervisorRequestBudgetBytes);
   return {};
 }
 
@@ -528,12 +716,10 @@ core::Error FailStopSupervisor::poll(MonotonicTime now) {
   RestartCause reason = RestartCause::none;
   if (now - impl_->heartbeat_at >= impl_->config.heartbeat_timeout) {
     reason = RestartCause::heartbeat_timeout;
-  } else {
-    const bool hung = std::any_of(
-        impl_->requests.begin(), impl_->requests.end(), [&](const auto& item) {
-          return now - item.second >= impl_->config.request_timeout;
-        });
-    if (hung) reason = RestartCause::request_timeout;
+  } else if (!impl_->request_fifo.empty() &&
+             now - impl_->request_fifo.front().second >=
+                 impl_->config.request_timeout) {
+    reason = RestartCause::request_timeout;
   }
   if (reason == RestartCause::none) return {};
   const core::Error stopped = impl_->fail_stop(reason, now, false);
@@ -563,7 +749,7 @@ std::optional<MountInstance> FailStopSupervisor::instance() const noexcept {
 
 std::size_t FailStopSupervisor::outstanding_requests() const noexcept {
   std::lock_guard lock(impl_->mutex);
-  return impl_->requests.size();
+  return impl_->request_fifo.size();
 }
 
 std::size_t FailStopSupervisor::requests_failed_with_eio() const noexcept {
