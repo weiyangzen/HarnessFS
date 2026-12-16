@@ -1,0 +1,65 @@
+{
+  "schema_version": 2,
+  "release_line": "2.2.0",
+  "milestone": "PLT-016",
+  "dedicated_service_user": "harnessfs",
+  "dedicated_git_ssh_user": "hfs-git",
+  "product_executables": [
+    "/usr/bin/hfs",
+    "/usr/bin/hfsd"
+  ],
+  "two_binary_contract_enforced": true,
+  "hfsd_modes": [
+    "server",
+    "mount",
+    "server --git-gateway"
+  ],
+  "git_gateway_default_enabled": false,
+  "required_format_features_community": "0x000000000000000F",
+  "required_format_features_full_v22": "0x0000000000000E3F",
+  "retired_format_features_forbidden": "0x00000000000001C0",
+  "cli_schemas": [
+    "hfs.cli.v2",
+    "hfs.cli.v2.1"
+  ],
+  "git_stdio_stdout_json_exempt": true,
+  "systemd_units": [
+    "/usr/lib/systemd/system/harnessfs.service",
+    "/usr/lib/systemd/system/harnessfs-mount@.service"
+  ],
+  "systemd_dropins": [
+    "/usr/lib/systemd/system/harnessfs.service.d/harnessfs-git-gateway.conf"
+  ],
+  "openssh_dropins": [
+    "/etc/ssh/sshd_config.d/harnessfs-git-sshd.conf"
+  ],
+  "udev_rules": [
+    "/usr/lib/udev/rules.d/99-harnessfs-disks.rules"
+  ],
+  "qualification_manifest": "/usr/share/harnessfs/qualification_profiles.json",
+  "debian_depends": [
+    "libc6",
+    "libstdc++6",
+    "fuse3",
+    "libssl3t64 | libssl3",
+    "zlib1g",
+    "libisal2",
+    "liburing2"
+  ],
+  "forbidden_product_artifacts": [
+    "hfs.ko",
+    "extra-daemon",
+    "git-daemon",
+    "sidecar",
+    "web-server",
+    "mount-binary",
+    "supervisor-binary",
+    "external-db",
+    "etcd",
+    "consul",
+    "postgresql",
+    "redis",
+    "sqlite-server",
+    "python-daemon"
+  ]
+}

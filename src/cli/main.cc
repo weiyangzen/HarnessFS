@@ -1,4 +1,5 @@
 #include "json_v2.hpp"
+#include "src/daemon/w6/w6_cli_dispatch.hpp"
 
 #include <harnessfs/control/control.hpp>
 
@@ -12,6 +13,11 @@
 
 int main(int argc, char** argv) {
   const auto state_directory = harnessfs::cli::cli_state_dir();
+  int w6_rc = 0;
+  if (harnessfs::daemon::w6::try_dispatch_w6_cli(
+          argc, argv, state_directory, std::cin, std::cout, std::cerr, w6_rc)) {
+    return w6_rc;
+  }
   auto control = harnessfs::control::make_local_control_plane(state_directory);
   harnessfs::control::CommandRegistry commands;
   std::string registration_error;

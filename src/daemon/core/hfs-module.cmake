@@ -95,6 +95,7 @@ if(HFS_ENABLE_CPP)
     MODULE_DEPENDENCIES
       daemon_core
       daemon_server
+      daemon_w6
       one_host
       client_core
       client_mount

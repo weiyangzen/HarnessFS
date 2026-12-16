@@ -1,5 +1,6 @@
 #include "server_assembly.hpp"
 #include "src/daemon/mount_assembly/mount_assembly.hpp"
+#include "src/daemon/w6/w6_daemon_runtime.hpp"
 
 #include "harnessfs/rpc/service/daemon.hpp"
 #include <harnessfs/client/core/core.hpp>
@@ -47,11 +48,13 @@ Dispatcher status_dispatcher() {
 }
 
 void usage(std::ostream& os = std::cout) {
-  os << "usage: hfsd [--help] [--version] [--self-test]\n"
+  os << "usage: hfsd [--help] [--version] [--self-test] [--w6-self-test]\n"
         "       hfsd --server [--state-dir DIR] [--disk PATH] [--cluster ID]\n"
         "            [--node-id ID] [--listen HOST:PORT]\n"
         "            [--bootstrap-listen HOST:PORT] [--metrics-listen HOST:PORT]\n"
-        "            [--memory-limit-bytes N] [--reactor-cores N] [--git-gateway]\n"
+        "            [--memory-limit-bytes N] [--reactor-cores N]\n"
+        "            [--git-gateway] [--git-gateway-listen HOST:PORT]\n"
+        "            [--git-gateway-tls] [--git-gateway-repo PATH]\n"
         "       hfsd --mount PATH --device DEVICE --cluster ID --ready-fd FD\n"
         "            [--state-dir DIR] [--allow-other]\n"
         "            [--allowed-uid-range MIN-MAX] [--root-squash]\n";
@@ -101,11 +104,19 @@ int run_server(int argc, char** argv) {
       harnessfs::daemon::core::default_memory_limit_bytes();
   cfg.reactor_cores = 1;
   cfg.start_bootstrap_endpoint = true;
+  harnessfs::daemon::w6::W6DaemonConfig w6_cfg{};
+  w6_cfg.enable_git_gateway = false;
+  w6_cfg.git_gateway_tls13 = false;
 
   for (int i = 2; i < argc; ++i) {
     const std::string_view opt(argv[i]);
     if (opt == "--git-gateway") {
       cfg.git_gateway = true;
+      w6_cfg.enable_git_gateway = true;
+      continue;
+    }
+    if (opt == "--git-gateway-tls") {
+      w6_cfg.git_gateway_tls13 = true;
       continue;
     }
     auto next_val = [&](std::string_view name, std::string_view& val) -> bool {
@@ -153,6 +164,19 @@ int run_server(int argc, char** argv) {
         return 2;
       }
       cfg.reactor_cores = static_cast<std::uint32_t>(parsed);
+    } else if (opt == "--git-gateway-listen") {
+      if (!next_val(opt, val) ||
+          !harnessfs::daemon::w6::parse_host_port(
+              val, w6_cfg.git_gateway_bind, w6_cfg.git_gateway_port)) {
+        std::cerr << "hfsd: invalid --git-gateway-listen (expected HOST:PORT)\n";
+        return 2;
+      }
+    } else if (opt == "--git-gateway-repo") {
+      if (!next_val(opt, val) || val.empty() || val.front() != '/') {
+        std::cerr << "hfsd: invalid --git-gateway-repo (expected leading '/')\n";
+        return 2;
+      }
+      w6_cfg.git_gateway_repo_path = std::string(val);
     } else {
       std::cerr << "hfsd: unknown --server option: " << opt << '\n';
       usage(std::cerr);
@@ -169,6 +193,14 @@ int run_server(int argc, char** argv) {
     return 1;
   }
 
+  if (w6_cfg.enable_git_gateway) {
+    w6_cfg.state_dir = cfg.state_dir.empty() ? std::filesystem::path("/var/lib/harnessfs")
+                                             : cfg.state_dir;
+    if (!cfg.cluster_id.empty()) w6_cfg.cluster_id = cfg.cluster_id;
+    if (!cfg.node_id.empty()) w6_cfg.node_id = cfg.node_id;
+    w6_cfg.initial_committed_feature_mask = harnessfs::format::w6::kFullV22Mask;
+  }
+
   auto [assembly, err] =
       harnessfs::daemon::mount_assembly::FullServerAssembly::create(
           std::move(full_cfg));
@@ -181,11 +213,31 @@ int run_server(int argc, char** argv) {
     return 1;
   }
 
+  std::unique_ptr<harnessfs::daemon::w6::W6DaemonRuntime> w6_runtime;
+  if (w6_cfg.enable_git_gateway) {
+    auto w6_res = harnessfs::daemon::w6::W6DaemonRuntime::create(std::move(w6_cfg));
+    if (!w6_res) {
+      std::cerr << "hfsd: Wave-6 runtime init failed: "
+                << w6_res.error().message << '\n';
+      assembly->stop();
+      return 1;
+    }
+    w6_runtime = std::move(w6_res.value());
+    std::string gw_err;
+    if (!w6_runtime->start_git_gateway(gw_err)) {
+      std::cerr << "hfsd: --git-gateway start failed: " << gw_err << '\n';
+      assembly->stop();
+      return 1;
+    }
+  }
+
   int sig = 0;
   if (sigwait(&signals, &sig) != 0) {
+    if (w6_runtime) w6_runtime->stop_git_gateway();
     assembly->stop();
     return 1;
   }
+  if (w6_runtime) w6_runtime->stop_git_gateway();
   assembly->stop();
   return 0;
 }
@@ -338,7 +390,12 @@ int main(int argc, char** argv) {
       if (arg1 == "--self-test") {
         const int rc = harnessfs::daemon::core::run_self_test(std::cout, std::cerr);
         if (rc != 0) return rc;
-        return harnessfs::daemon::mount_assembly::run_full_self_test(std::cout, std::cerr);
+        const int mrc = harnessfs::daemon::mount_assembly::run_full_self_test(std::cout, std::cerr);
+        if (mrc != 0) return mrc;
+        return harnessfs::daemon::w6::W6DaemonRuntime::run_w6_self_test(std::cout, std::cerr);
+      }
+      if (arg1 == "--w6-self-test") {
+        return harnessfs::daemon::w6::W6DaemonRuntime::run_w6_self_test(std::cout, std::cerr);
       }
     }
     usage(std::cerr);

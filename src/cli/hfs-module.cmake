@@ -21,6 +21,7 @@ if(HFS_ENABLE_CPP)
       cluster
       format
       platform_ports
+      daemon_w6
   )
 
   target_include_directories(
