@@ -273,6 +273,10 @@ class PublicationCore {
   [[nodiscard]] Result<Bytes> read(std::uint64_t inode,
                                    std::uint64_t logical_offset,
                                    std::size_t length) const;
+  [[nodiscard]] Result<Bytes> read_generation(std::uint64_t inode,
+                                              std::uint64_t data_generation,
+                                              std::uint64_t logical_offset,
+                                              std::size_t length) const;
   [[nodiscard]] bool extent_reachable(const ObjectKey& extent) const;
   [[nodiscard]] bool manifest_root_reachable(const ObjectId& root) const;
 

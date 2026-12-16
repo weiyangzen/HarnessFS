@@ -74,7 +74,7 @@ std::vector<std::uint64_t> StagedGeneration::missing_domains() const {
 
 Bytes encode_manifest(const Manifest& manifest) {
   Encoder encoder;
-  constexpr std::array<Byte, 4> magic{'H', 'F', 'S', 'M'};
+  constexpr std::array<Byte, 4> magic{'H', 'F', 'F', 'M'};
   encoder.raw(magic);
   encoder.u16(kManifestFormatVersion);
   encoder.raw(manifest.root);
@@ -469,7 +469,86 @@ Result<Bytes> PublicationCore::read(std::uint64_t inode,
   }
   Bytes result(static_cast<std::size_t>(result_length), 0);
   const auto read_end = logical_offset + result_length;
-  for (const auto& leaf : manifest.leaves) {
+  auto it = std::upper_bound(
+      manifest.leaves.begin(), manifest.leaves.end(), logical_offset,
+      [](std::uint64_t off, const ManifestLeaf& leaf) {
+        return off < leaf.logical_offset;
+      });
+  if (it != manifest.leaves.begin()) {
+    auto prev = std::prev(it);
+    if (prev->logical_offset + prev->logical_length > logical_offset) {
+      it = prev;
+    }
+  }
+  for (; it != manifest.leaves.end() && it->logical_offset < read_end; ++it) {
+    const auto& leaf = *it;
+    const auto leaf_end = leaf.logical_offset + leaf.logical_length;
+    const auto overlap_start = std::max(logical_offset, leaf.logical_offset);
+    const auto overlap_end = std::min(read_end, leaf_end);
+    if (overlap_start >= overlap_end) {
+      continue;
+    }
+    const auto object = impl_->extents.find(leaf.extent);
+    if (object == impl_->extents.end()) {
+      return Result<Bytes>::failure(PublicationErrc::unknown_extent,
+                                    leaf.extent.object_generation);
+    }
+    const auto source_offset = overlap_start - leaf.logical_offset;
+    const auto destination_offset = overlap_start - logical_offset;
+    const auto count = overlap_end - overlap_start;
+    std::copy_n(object->second.payload.begin() +
+                    static_cast<std::ptrdiff_t>(source_offset),
+                static_cast<std::ptrdiff_t>(count),
+                result.begin() +
+                    static_cast<std::ptrdiff_t>(destination_offset));
+  }
+  return Result<Bytes>::success(std::move(result));
+}
+
+Result<Bytes> PublicationCore::read_generation(std::uint64_t inode,
+                                              std::uint64_t data_generation,
+                                              std::uint64_t logical_offset,
+                                              std::size_t length) const {
+  if (!impl_) {
+    return Result<Bytes>::failure(PublicationErrc::no_visible_generation,
+                                  inode);
+  }
+  std::shared_lock lock(impl_->mutex);
+  const auto versions = impl_->generations.find(inode);
+  if (versions == impl_->generations.end()) {
+    return Result<Bytes>::failure(PublicationErrc::no_visible_generation,
+                                  inode);
+  }
+  const auto gen_it = versions->second.find(data_generation);
+  if (gen_it == versions->second.end()) {
+    return Result<Bytes>::failure(PublicationErrc::no_visible_generation,
+                                  inode);
+  }
+  const auto& manifest = gen_it->second.manifest;
+  if (logical_offset >= manifest.logical_size || length == 0) {
+    return Result<Bytes>::success({});
+  }
+  const auto available = manifest.logical_size - logical_offset;
+  const auto requested = static_cast<std::uint64_t>(length);
+  const auto result_length = std::min(available, requested);
+  if (result_length > std::numeric_limits<std::size_t>::max()) {
+    return Result<Bytes>::failure(PublicationErrc::resource_limit, inode);
+  }
+  Bytes result(static_cast<std::size_t>(result_length), 0);
+  const auto read_end = logical_offset + result_length;
+  auto it = std::upper_bound(
+      manifest.leaves.begin(), manifest.leaves.end(), logical_offset,
+      [](std::uint64_t off, const ManifestLeaf& leaf) {
+        return off < leaf.logical_offset;
+      });
+  if (it != manifest.leaves.begin()) {
+    auto prev = std::prev(it);
+    if (prev->logical_offset + prev->logical_length > logical_offset) {
+      it = prev;
+    }
+  }
+  for (; it != manifest.leaves.end() && it->logical_offset < read_end; ++it) {
+    const auto& leaf = *it;
     const auto leaf_end = leaf.logical_offset + leaf.logical_length;
     const auto overlap_start = std::max(logical_offset, leaf.logical_offset);
     const auto overlap_end = std::min(read_end, leaf_end);

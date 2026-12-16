@@ -69,7 +69,7 @@ Result<T> mutation_failure(const mutation::MutationError& error) {
 }  // namespace
 
 struct DurabilityCoordinator::Impl {
-  enum class State : std::uint8_t { pending, committed };
+  enum class State : std::uint8_t { pending, committed, aborted };
 
   struct OperationRecord {
     mutation::MutationRequest request;
@@ -82,12 +82,37 @@ struct DurabilityCoordinator::Impl {
     State state{State::pending};
     Boundary boundary{Boundary::fsync};
     BoundaryResult result;
+    std::uint64_t expires_at_ns{0};
   };
 
   Impl(mutation::MutationCoordinator value, mutation::MutationConfig initial)
       : coordinator(std::move(value)), config(initial) {
     image.base_cluster_epoch = config.publication.cluster_epoch;
     image.current_cluster_epoch = config.publication.cluster_epoch;
+  }
+
+  std::size_t evict_expired_locked(std::uint64_t now_ns) {
+    if (now_ns == 0) return 0;
+    std::vector<std::uint64_t> expired_inodes;
+    for (const auto& [ino, op] : pending_inodes) {
+      auto oit = operations.find(op);
+      if (oit != operations.end() &&
+          oit->second.state == State::pending &&
+          oit->second.expires_at_ns != 0 &&
+          now_ns >= oit->second.expires_at_ns) {
+        expired_inodes.push_back(ino);
+      }
+    }
+    for (const auto ino : expired_inodes) {
+      const auto op = pending_inodes.at(ino);
+      auto oit = operations.find(op);
+      if (oit != operations.end()) {
+        (void)coordinator.abort(op);
+        oit->second.state = State::aborted;
+      }
+      pending_inodes.erase(ino);
+    }
+    return expired_inodes.size();
   }
 
   mutation::MutationCoordinator coordinator;
@@ -138,6 +163,16 @@ Result<PreparedPublication> DurabilityCoordinator::stage(
     core::WriteAuthority authority,
     std::span<const std::uint64_t> required_domains,
     Metadata dirty_metadata, OpenMode mode) {
+  return stage_with_lease(operation, std::move(request), authority,
+                          required_domains, dirty_metadata, mode, 0, 0);
+}
+
+Result<PreparedPublication> DurabilityCoordinator::stage_with_lease(
+    mutation::OperationId operation, mutation::MutationRequest request,
+    core::WriteAuthority authority,
+    std::span<const std::uint64_t> required_domains,
+    Metadata dirty_metadata, OpenMode mode, std::uint64_t now_ns,
+    std::uint64_t lease_ns) {
   if (!impl_) {
     return Result<PreparedPublication>::failure(
         DurabilityErrc::invalid_config);
@@ -149,9 +184,14 @@ Result<PreparedPublication> DurabilityCoordinator::stage(
   }
   const auto domains = domain_set(required_domains);
   std::lock_guard lock(impl_->mutex);
+  impl_->evict_expired_locked(now_ns);
   const auto repeated = impl_->operations.find(operation);
   if (repeated != impl_->operations.end()) {
     const auto& record = repeated->second;
+    if (record.state == Impl::State::aborted) {
+      return Result<PreparedPublication>::failure(
+          DurabilityErrc::operation_conflict, request.inode);
+    }
     if (record.request != request ||
         record.required_domains != domains ||
         record.dirty_metadata != dirty_metadata || record.mode != mode) {
@@ -196,13 +236,46 @@ Result<PreparedPublication> DurabilityCoordinator::stage(
       mode,
       false,
       false};
+  const std::uint64_t exp =
+      (now_ns != 0 && lease_ns != 0)
+          ? (lease_ns > std::numeric_limits<std::uint64_t>::max() - now_ns
+                 ? std::numeric_limits<std::uint64_t>::max()
+                 : now_ns + lease_ns)
+          : 0;
   impl_->operations.emplace(
       operation,
       Impl::OperationRecord{request, authority, domains, dirty_metadata, mode,
                             prepared, {}, Impl::State::pending,
-                            Boundary::fsync, {}});
+                            Boundary::fsync, {}, exp});
   impl_->pending_inodes.emplace(request.inode, operation);
   return Result<PreparedPublication>::success(std::move(prepared));
+}
+
+Result<bool> DurabilityCoordinator::abort(mutation::OperationId operation) {
+  if (!impl_) {
+    return Result<bool>::failure(DurabilityErrc::invalid_config);
+  }
+  std::lock_guard lock(impl_->mutex);
+  const auto found = impl_->operations.find(operation);
+  if (found == impl_->operations.end()) {
+    return Result<bool>::failure(DurabilityErrc::unknown_operation);
+  }
+  if (found->second.state != Impl::State::pending) {
+    return Result<bool>::success(false);
+  }
+  auto aborted = impl_->coordinator.abort(operation);
+  if (!aborted) {
+    return mutation_failure<bool>(aborted.error());
+  }
+  found->second.state = Impl::State::aborted;
+  impl_->pending_inodes.erase(found->second.prepared.inode);
+  return Result<bool>::success(true);
+}
+
+std::size_t DurabilityCoordinator::evict_expired_pending(std::uint64_t now_ns) {
+  if (!impl_) return 0;
+  std::lock_guard lock(impl_->mutex);
+  return impl_->evict_expired_locked(now_ns);
 }
 
 Result<bool> DurabilityCoordinator::submit_receipt(
@@ -383,6 +456,18 @@ core::Result<core::Bytes> DurabilityCoordinator::read(
   }
   std::lock_guard lock(impl_->mutex);
   return impl_->coordinator.read(inode, logical_offset, length);
+}
+
+core::Result<core::Bytes> DurabilityCoordinator::read_generation(
+    std::uint64_t inode, std::uint64_t data_generation,
+    std::uint64_t logical_offset, std::size_t length) const {
+  if (!impl_) {
+    return core::Result<core::Bytes>::failure(
+        core::PublicationErrc::invalid_config);
+  }
+  std::lock_guard lock(impl_->mutex);
+  return impl_->coordinator.read_generation(inode, data_generation,
+                                            logical_offset, length);
 }
 
 RecoveryImage DurabilityCoordinator::recovery_image() const {

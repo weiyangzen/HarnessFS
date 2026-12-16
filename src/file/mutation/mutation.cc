@@ -338,12 +338,20 @@ struct MutationCoordinator::Impl {
       std::uint64_t offset, std::uint64_t length) {
     const auto end = offset + length;
     std::vector<core::ManifestLeaf> result;
-    for (const auto& leaf : leaves) {
+    result.reserve(leaves.size());
+    auto it = std::upper_bound(
+        leaves.begin(), leaves.end(), offset,
+        [](std::uint64_t off, const core::ManifestLeaf& l) {
+          return off < l.logical_offset;
+        });
+    if (it != leaves.begin()) {
+      auto prev = std::prev(it);
+      if (prev->logical_offset + prev->logical_length > offset) it = prev;
+    }
+    result.insert(result.end(), leaves.begin(), it);
+    for (; it != leaves.end() && it->logical_offset < end; ++it) {
+      const auto& leaf = *it;
       const auto leaf_end = leaf.logical_offset + leaf.logical_length;
-      if (leaf_end <= offset || leaf.logical_offset >= end) {
-        result.push_back(leaf);
-        continue;
-      }
       if (leaf.logical_offset < offset) {
         auto prefix = copy_slice(inode, leaf.logical_offset,
                                  offset - leaf.logical_offset,
@@ -367,6 +375,7 @@ struct MutationCoordinator::Impl {
         result.push_back(std::move(suffix).value());
       }
     }
+    result.insert(result.end(), it, leaves.end());
     return Result<std::vector<core::ManifestLeaf>>::success(std::move(result));
   }
 
@@ -374,25 +383,36 @@ struct MutationCoordinator::Impl {
       std::uint64_t inode, const std::vector<core::ManifestLeaf>& leaves,
       std::uint64_t point) {
     std::vector<core::ManifestLeaf> result;
-    for (const auto& leaf : leaves) {
-      const auto end = leaf.logical_offset + leaf.logical_length;
-      if (leaf.logical_offset >= point || end <= point) {
-        result.push_back(leaf);
-        continue;
+    result.reserve(leaves.size() + 1);
+    auto it = std::upper_bound(
+        leaves.begin(), leaves.end(), point,
+        [](std::uint64_t pt, const core::ManifestLeaf& l) {
+          return pt < l.logical_offset;
+        });
+    if (it != leaves.begin()) {
+      auto prev = std::prev(it);
+      if (prev->logical_offset + prev->logical_length > point &&
+          prev->logical_offset < point) {
+        result.insert(result.end(), leaves.begin(), prev);
+        const auto end = prev->logical_offset + prev->logical_length;
+        auto left = copy_slice(inode, prev->logical_offset,
+                               point - prev->logical_offset,
+                               prev->logical_offset);
+        auto right = copy_slice(inode, point, end - point, point);
+        if (!left || !right) {
+          const auto& error = !left ? left.error() : right.error();
+          return Result<std::vector<core::ManifestLeaf>>::failure(
+              error.code, error.subject, error.expected, error.actual,
+              error.publication);
+        }
+        result.push_back(std::move(left).value());
+        result.push_back(std::move(right).value());
+        result.insert(result.end(), it, leaves.end());
+        return Result<std::vector<core::ManifestLeaf>>::success(
+            std::move(result));
       }
-      auto left = copy_slice(inode, leaf.logical_offset,
-                             point - leaf.logical_offset,
-                             leaf.logical_offset);
-      auto right = copy_slice(inode, point, end - point, point);
-      if (!left || !right) {
-        const auto& error = !left ? left.error() : right.error();
-        return Result<std::vector<core::ManifestLeaf>>::failure(
-            error.code, error.subject, error.expected, error.actual,
-            error.publication);
-      }
-      result.push_back(std::move(left).value());
-      result.push_back(std::move(right).value());
     }
+    result = leaves;
     return Result<std::vector<core::ManifestLeaf>>::success(std::move(result));
   }
 
@@ -924,6 +944,18 @@ core::Result<core::Bytes> MutationCoordinator::read(
   }
   std::lock_guard lock(impl_->mutex);
   return impl_->publication.read(inode, logical_offset, length);
+}
+
+core::Result<core::Bytes> MutationCoordinator::read_generation(
+    std::uint64_t inode, std::uint64_t data_generation,
+    std::uint64_t logical_offset, std::size_t length) const {
+  if (!impl_) {
+    return core::Result<core::Bytes>::failure(
+        core::PublicationErrc::invalid_config);
+  }
+  std::lock_guard lock(impl_->mutex);
+  return impl_->publication.read_generation(inode, data_generation,
+                                            logical_offset, length);
 }
 
 core::Bytes MutationCoordinator::canonical_publication_bytes() const {

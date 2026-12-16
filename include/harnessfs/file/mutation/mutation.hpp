@@ -281,6 +281,9 @@ class MutationCoordinator {
   [[nodiscard]] core::Result<core::Bytes> read(
       std::uint64_t inode, std::uint64_t logical_offset,
       std::size_t length) const;
+  [[nodiscard]] core::Result<core::Bytes> read_generation(
+      std::uint64_t inode, std::uint64_t data_generation,
+      std::uint64_t logical_offset, std::size_t length) const;
   [[nodiscard]] core::Bytes canonical_publication_bytes() const;
   [[nodiscard]] std::uint64_t namespace_sequence() const noexcept;
 

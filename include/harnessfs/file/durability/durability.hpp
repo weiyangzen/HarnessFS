@@ -257,6 +257,15 @@ class DurabilityCoordinator {
       core::WriteAuthority authority,
       std::span<const std::uint64_t> required_domains,
       Metadata dirty_metadata, OpenMode mode = OpenMode::ordinary);
+  [[nodiscard]] Result<PreparedPublication> stage_with_lease(
+      mutation::OperationId operation, mutation::MutationRequest request,
+      core::WriteAuthority authority,
+      std::span<const std::uint64_t> required_domains,
+      Metadata dirty_metadata, OpenMode mode, std::uint64_t now_ns,
+      std::uint64_t lease_ns);
+
+  [[nodiscard]] Result<bool> abort(mutation::OperationId operation);
+  [[nodiscard]] std::size_t evict_expired_pending(std::uint64_t now_ns);
 
   [[nodiscard]] Result<bool> submit_receipt(GenerationReceipt receipt);
 
@@ -269,6 +278,9 @@ class DurabilityCoordinator {
   [[nodiscard]] core::Result<core::Bytes> read(
       std::uint64_t inode, std::uint64_t logical_offset,
       std::size_t length) const;
+  [[nodiscard]] core::Result<core::Bytes> read_generation(
+      std::uint64_t inode, std::uint64_t data_generation,
+      std::uint64_t logical_offset, std::size_t length) const;
   [[nodiscard]] RecoveryImage recovery_image() const;
   [[nodiscard]] std::uint64_t cluster_epoch() const;
 

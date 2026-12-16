@@ -54,6 +54,7 @@ enum class ManifestErrc : std::uint8_t {
   no_committed_manifest,
   checksum_mismatch,
   counter_exhausted,
+  corrupt_data,
 };
 
 [[nodiscard]] constexpr std::string_view to_string(
@@ -80,6 +81,7 @@ enum class ManifestErrc : std::uint8_t {
       return "no_committed_manifest";
     case ManifestErrc::checksum_mismatch: return "checksum_mismatch";
     case ManifestErrc::counter_exhausted: return "counter_exhausted";
+    case ManifestErrc::corrupt_data: return "corrupt_data";
   }
   return "unknown";
 }
@@ -231,9 +233,8 @@ struct ManifestView {
   friend bool operator==(const ManifestView&, const ManifestView&) = default;
 };
 
-// Portable BLAKE3-256 used for both the immutable block identity and its
-// per-block payload checksum.
-[[nodiscard]] Digest256 blake3_256(std::span<const Byte> bytes) noexcept;
+// Portable BLAKE3-256 delegated to platform::crypto (no duplicate hash impl).
+using harnessfs::platform::crypto::blake3_256;
 
 // Canonical versioned encoding. decode_manifest_block rejects malformed,
 // oversized, noncanonical, or checksum-mismatched bytes before returning a

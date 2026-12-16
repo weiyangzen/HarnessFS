@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <set>
 #include <shared_mutex>
+#include <unordered_map>
 #include <utility>
 
 namespace harnessfs::manifest {
@@ -142,12 +143,12 @@ ManifestErrc validate_block(const ManifestBlock& block) noexcept {
   bool first = true;
   std::set<BlockRef> unique;
   for (const auto& child : block.children) {
-    if (all_zero(child.object_id) || child.generation != block.generation ||
+    if (all_zero(child.object_id) || child.generation == 0 ||
         child.logical_begin >= child.logical_end ||
         child.logical_begin < block.logical_begin ||
         child.logical_end > block.logical_end ||
         (!first && child.logical_begin < previous_end) ||
-        (child.block_index == block.block_index) || !unique.insert(child).second) {
+        !unique.insert(child).second) {
       return ManifestErrc::noncanonical;
     }
     first = false;
@@ -194,174 +195,7 @@ BlockRef reference_for(const ManifestBlock& block,
           block.logical_begin, block.logical_end};
 }
 
-// ---- Minimal portable BLAKE3 ------------------------------------------------
-
-using Words8 = std::array<std::uint32_t, 8>;
-using Words16 = std::array<std::uint32_t, 16>;
-
-constexpr Words8 kBlake3Iv{0x6A09E667U, 0xBB67AE85U, 0x3C6EF372U,
-                           0xA54FF53AU, 0x510E527FU, 0x9B05688CU,
-                           0x1F83D9ABU, 0x5BE0CD19U};
-constexpr std::uint32_t kChunkStart = 1U;
-constexpr std::uint32_t kChunkEnd = 2U;
-constexpr std::uint32_t kParent = 4U;
-constexpr std::uint32_t kRoot = 8U;
-constexpr std::size_t kBlakeBlockBytes = 64;
-constexpr std::size_t kBlakeChunkBytes = 1024;
-
-constexpr std::array<std::array<std::uint8_t, 16>, 7> kMessageSchedule{{
-    {{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}},
-    {{2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8}},
-    {{3, 4, 10, 12, 13, 2, 7, 14, 6, 5, 9, 0, 11, 15, 8, 1}},
-    {{10, 7, 12, 9, 14, 3, 13, 15, 4, 0, 11, 2, 5, 8, 1, 6}},
-    {{12, 13, 9, 11, 15, 10, 14, 8, 7, 2, 5, 3, 0, 1, 6, 4}},
-    {{9, 14, 11, 5, 8, 12, 15, 1, 13, 3, 0, 10, 2, 6, 4, 7}},
-    {{11, 15, 5, 0, 1, 9, 8, 6, 14, 10, 2, 12, 3, 4, 7, 13}},
-}};
-
-void mix(Words16& state, std::size_t a, std::size_t b, std::size_t c,
-         std::size_t d, std::uint32_t x, std::uint32_t y) noexcept {
-  state[a] = state[a] + state[b] + x;
-  state[d] = std::rotr(state[d] ^ state[a], 16);
-  state[c] += state[d];
-  state[b] = std::rotr(state[b] ^ state[c], 12);
-  state[a] = state[a] + state[b] + y;
-  state[d] = std::rotr(state[d] ^ state[a], 8);
-  state[c] += state[d];
-  state[b] = std::rotr(state[b] ^ state[c], 7);
-}
-
-Words16 compress(const Words8& chaining_value, const Words16& block,
-                 std::uint64_t counter, std::uint32_t block_length,
-                 std::uint32_t flags) noexcept {
-  Words16 state{};
-  std::copy(chaining_value.begin(), chaining_value.end(), state.begin());
-  std::copy_n(kBlake3Iv.begin(), 4, state.begin() + 8);
-  state[12] = static_cast<std::uint32_t>(counter);
-  state[13] = static_cast<std::uint32_t>(counter >> 32U);
-  state[14] = block_length;
-  state[15] = flags;
-
-  for (const auto& schedule : kMessageSchedule) {
-    mix(state, 0, 4, 8, 12, block[schedule[0]], block[schedule[1]]);
-    mix(state, 1, 5, 9, 13, block[schedule[2]], block[schedule[3]]);
-    mix(state, 2, 6, 10, 14, block[schedule[4]], block[schedule[5]]);
-    mix(state, 3, 7, 11, 15, block[schedule[6]], block[schedule[7]]);
-    mix(state, 0, 5, 10, 15, block[schedule[8]], block[schedule[9]]);
-    mix(state, 1, 6, 11, 12, block[schedule[10]], block[schedule[11]]);
-    mix(state, 2, 7, 8, 13, block[schedule[12]], block[schedule[13]]);
-    mix(state, 3, 4, 9, 14, block[schedule[14]], block[schedule[15]]);
-  }
-  for (std::size_t index = 0; index != 8; ++index) {
-    state[index] ^= state[index + 8];
-    state[index + 8] ^= chaining_value[index];
-  }
-  return state;
-}
-
-Words16 load_words(std::span<const Byte> block) noexcept {
-  Words16 words{};
-  for (std::size_t index = 0; index != block.size(); ++index) {
-    words[index / 4] |= static_cast<std::uint32_t>(block[index])
-                        << (8U * (index % 4));
-  }
-  return words;
-}
-
-struct BlakeOutput {
-  Words8 input_cv;
-  Words16 block_words;
-  std::uint64_t counter{};
-  std::uint32_t block_length{};
-  std::uint32_t flags{};
-};
-
-Words8 chaining_value(const BlakeOutput& output) noexcept {
-  const auto compressed =
-      compress(output.input_cv, output.block_words, output.counter,
-               output.block_length, output.flags);
-  Words8 result{};
-  std::copy_n(compressed.begin(), result.size(), result.begin());
-  return result;
-}
-
-BlakeOutput chunk_output(std::span<const Byte> chunk,
-                         std::uint64_t chunk_index) noexcept {
-  Words8 cv = kBlake3Iv;
-  const std::size_t blocks = std::max<std::size_t>(
-      1, (chunk.size() + kBlakeBlockBytes - 1) / kBlakeBlockBytes);
-  for (std::size_t index = 0; index + 1 < blocks; ++index) {
-    const auto words =
-        load_words(chunk.subspan(index * kBlakeBlockBytes, kBlakeBlockBytes));
-    const auto state = compress(cv, words, chunk_index, kBlakeBlockBytes,
-                                index == 0 ? kChunkStart : 0);
-    std::copy_n(state.begin(), cv.size(), cv.begin());
-  }
-  const std::size_t offset = (blocks - 1) * kBlakeBlockBytes;
-  const auto final_block = chunk.subspan(offset);
-  return {cv, load_words(final_block), chunk_index,
-          static_cast<std::uint32_t>(final_block.size()),
-          kChunkEnd | (blocks == 1 ? kChunkStart : 0)};
-}
-
-BlakeOutput parent_output(const Words8& left, const Words8& right) noexcept {
-  Words16 block{};
-  std::copy(left.begin(), left.end(), block.begin());
-  std::copy(right.begin(), right.end(), block.begin() + 8);
-  return {kBlake3Iv, block, 0, kBlakeBlockBytes, kParent};
-}
-
-std::size_t left_subtree_chunks(std::size_t chunks) noexcept {
-  std::size_t result = 1;
-  while (result <= (chunks - 1) / 2) result *= 2;
-  return result;
-}
-
-Words8 subtree_cv(std::span<const Byte> input, std::size_t first_chunk,
-                  std::size_t chunks) noexcept {
-  if (chunks == 1) {
-    const auto offset = first_chunk * kBlakeChunkBytes;
-    const auto length = std::min(kBlakeChunkBytes, input.size() - offset);
-    return chaining_value(
-        chunk_output(input.subspan(offset, length), first_chunk));
-  }
-  const auto left_chunks = left_subtree_chunks(chunks);
-  return chaining_value(parent_output(
-      subtree_cv(input, first_chunk, left_chunks),
-      subtree_cv(input, first_chunk + left_chunks, chunks - left_chunks)));
-}
-
-BlakeOutput root_output(std::span<const Byte> input, std::size_t first_chunk,
-                        std::size_t chunks) noexcept {
-  if (chunks == 1) {
-    const auto offset = first_chunk * kBlakeChunkBytes;
-    const auto length = input.empty()
-                            ? 0
-                            : std::min(kBlakeChunkBytes, input.size() - offset);
-    return chunk_output(input.subspan(offset, length), first_chunk);
-  }
-  const auto left_chunks = left_subtree_chunks(chunks);
-  return parent_output(subtree_cv(input, first_chunk, left_chunks),
-                       subtree_cv(input, first_chunk + left_chunks,
-                                  chunks - left_chunks));
-}
-
 }  // namespace
-
-Digest256 blake3_256(std::span<const Byte> bytes) noexcept {
-  const std::size_t chunks =
-      std::max<std::size_t>(1, (bytes.size() + kBlakeChunkBytes - 1) /
-                                   kBlakeChunkBytes);
-  const auto output = root_output(bytes, 0, chunks);
-  const auto words = compress(output.input_cv, output.block_words, 0,
-                              output.block_length, output.flags | kRoot);
-  Digest256 digest{};
-  for (std::size_t index = 0; index != digest.size(); ++index) {
-    digest[index] = static_cast<Byte>(
-        words[index / 4] >> (8U * static_cast<unsigned>(index % 4)));
-  }
-  return digest;
-}
 
 Result<EncodedBlock> encode_manifest_block(const ManifestBlock& block,
                                            std::uint32_t maximum_bytes) {
@@ -497,12 +331,32 @@ struct ManifestStore::Impl {
   struct StoredBlock {
     Bytes bytes;
     BlockProtection protection;
+    std::optional<ManifestBlock> verified_block;
+  };
+
+  struct ReceiptKey {
+    Digest256 object_id{};
+    std::uint64_t generation{};
+    std::uint64_t block_index{};
+
+    friend bool operator==(const ReceiptKey&, const ReceiptKey&) = default;
+  };
+
+  struct ReceiptKeyHash {
+    std::size_t operator()(const ReceiptKey& k) const noexcept {
+      std::uint64_t h = 0;
+      std::memcpy(&h, k.object_id.data(), sizeof(h));
+      h ^= k.generation * 0x9e3779b97f4a7c15ULL;
+      h ^= k.block_index * 0xbf58476d1ce4e5b9ULL;
+      return static_cast<std::size_t>(h);
+    }
   };
 
   struct Graph {
     ManifestError error;
     std::vector<LogicalExtent> extents;
     std::set<BlockRef> visited;
+    std::set<BlockRef> active;
   };
 
   Impl(ManifestConfig initial_config, Protection initial_policy)
@@ -512,6 +366,8 @@ struct ManifestStore::Impl {
   Protection policy;
   mutable std::shared_mutex mutex;
   std::map<BlockRef, StoredBlock> blocks;
+  std::unordered_map<ReceiptKey, StoredBlock*, ReceiptKeyHash> receipt_index;
+  std::map<BlockRef, std::size_t> reachable_counts;
   std::map<std::uint64_t, InodeManifest> inodes;
   std::uint64_t namespace_sequence{};
 
@@ -540,18 +396,47 @@ struct ManifestStore::Impl {
   }
 
   StoredBlock* receipt_block(const DurableReceipt& receipt) noexcept {
-    for (auto& [reference, stored] : blocks) {
-      if (reference.object_id == receipt.object_id &&
-          reference.generation == receipt.data_generation &&
-          reference.block_index == receipt.extent_index) {
-        return &stored;
-      }
-    }
-    return nullptr;
+    const auto found = receipt_index.find(
+        {receipt.object_id, receipt.data_generation, receipt.extent_index});
+    return found == receipt_index.end() ? nullptr : found->second;
   }
 
-  void walk(const BlockRef& reference, std::uint64_t root_generation,
-            std::size_t depth, bool require_protection, Graph& graph) const {
+  [[nodiscard]] Result<bool> apply_receipt(const DurableReceipt& receipt) {
+    std::unique_lock lock(mutex);
+    auto* stored = receipt_block(receipt);
+    if (stored == nullptr) {
+      return Result<bool>::failure(ManifestErrc::unexpected_receipt);
+    }
+    const auto& state = stored->protection;
+    const BlockRef reference = state.reference;
+    const std::size_t shard = receipt.shard_index;
+    const std::uint8_t expected_m = policy == Protection::rep2 ? 1 : 2;
+    if (receipt.cluster_uuid != config.cluster_uuid ||
+        receipt.object_id != reference.object_id ||
+        receipt.data_generation != reference.generation ||
+        receipt.extent_index != reference.block_index ||
+        receipt.layout_epoch != config.layout_epoch || receipt.k != 1 ||
+        receipt.m != expected_m || shard >= state.targets.size() ||
+        receipt.payload_length != state.payload_length ||
+        receipt.payload_blake3 != reference.object_id ||
+        (shard < state.targets.size() &&
+         (receipt.storage_node_uuid != state.targets[shard].storage_node_uuid ||
+          receipt.device_uuid != state.targets[shard].device_uuid))) {
+      return Result<bool>::failure(ManifestErrc::receipt_mismatch, reference,
+                                   width(), shard);
+    }
+    auto& slot = stored->protection.receipts[shard];
+    if (!slot) {
+      slot = receipt;
+      return Result<bool>::success(true);
+    }
+    if (*slot == receipt) return Result<bool>::success(false);
+    return Result<bool>::failure(ManifestErrc::receipt_conflict, reference,
+                                 slot->seal_sequence, receipt.seal_sequence);
+  }
+
+  void walk(const BlockRef& reference, std::size_t depth,
+            bool require_protection, Graph& graph) const {
     if (graph.error.code != ManifestErrc::none) return;
     if (depth > config.maximum_tree_depth ||
         graph.visited.size() >= config.maximum_manifest_blocks) {
@@ -559,21 +444,13 @@ struct ManifestStore::Impl {
                      config.maximum_manifest_blocks, graph.visited.size(), {}};
       return;
     }
+    if (graph.active.contains(reference)) {
+      graph.error = {ManifestErrc::malformed_graph, reference, 0, 0, {}};
+      return;
+    }
     const auto found = blocks.find(reference);
     if (found == blocks.end()) {
       graph.error = {ManifestErrc::unreachable_root, reference, 0, 0, {}};
-      return;
-    }
-    if (!graph.visited.insert(reference).second ||
-        reference.generation != root_generation) {
-      graph.error = {ManifestErrc::malformed_graph, reference, root_generation,
-                     reference.generation, {}};
-      return;
-    }
-    const auto verified = verify_manifest_block(
-        found->second.bytes, reference, config.maximum_block_bytes);
-    if (!verified) {
-      graph.error = verified.error();
       return;
     }
     if (require_protection && !found->second.protection.fully_protected()) {
@@ -582,15 +459,36 @@ struct ManifestStore::Impl {
                      found->second.protection.missing_replicas()};
       return;
     }
-    const auto& block = verified.value();
-    if (block.kind == BlockKind::leaf) {
-      graph.extents.insert(graph.extents.end(), block.extents.begin(),
-                           block.extents.end());
-      return;
+    const ManifestBlock* block_ptr = nullptr;
+    std::optional<ManifestBlock> decoded_fallback;
+    if (found->second.verified_block.has_value()) {
+      block_ptr = &*found->second.verified_block;
+    } else {
+      auto verified = verify_manifest_block(found->second.bytes, reference,
+                                            config.maximum_block_bytes);
+      if (!verified) {
+        graph.error = verified.error();
+        return;
+      }
+      decoded_fallback = std::move(verified).value();
+      block_ptr = &*decoded_fallback;
     }
-    for (const auto& child : block.children) {
-      walk(child, root_generation, depth + 1, require_protection, graph);
+    graph.visited.insert(reference);
+    graph.active.insert(reference);
+    if (block_ptr->kind == BlockKind::leaf) {
+      graph.extents.insert(graph.extents.end(), block_ptr->extents.begin(),
+                           block_ptr->extents.end());
+    } else {
+      for (const auto& child : block_ptr->children) {
+        if (child.object_id == reference.object_id) {
+          graph.error = {ManifestErrc::malformed_graph, child, 0, 0, {}};
+          break;
+        }
+        walk(child, depth + 1, require_protection, graph);
+        if (graph.error.code != ManifestErrc::none) break;
+      }
     }
+    graph.active.erase(reference);
   }
 
   [[nodiscard]] Graph graph(const BlockRef& root,
@@ -601,7 +499,7 @@ struct ManifestStore::Impl {
       result.error = {ManifestErrc::unreachable_root, root, 0, 0, {}};
       return result;
     }
-    walk(root, root.generation, 1, require_protection, result);
+    walk(root, 1, require_protection, result);
     if (result.error.code != ManifestErrc::none) return result;
     std::uint64_t previous_end = 0;
     bool first = true;
@@ -714,21 +612,32 @@ Result<BlockRef> ManifestStore::stage_encoded_block(
                              std::vector<std::optional<DurableReceipt>>(
                                  impl_->width())};
   const auto reference = decoded.value().reference;
-  impl_->blocks.emplace(reference,
-                        Impl::StoredBlock{decoded.value().bytes,
-                                          std::move(protection)});
+  auto [it, inserted] = impl_->blocks.emplace(
+      reference,
+      Impl::StoredBlock{decoded.value().bytes, std::move(protection),
+                        decoded.value().block});
+  if (inserted) {
+    impl_->receipt_index.emplace(
+        Impl::ReceiptKey{reference.object_id, reference.generation,
+                         reference.block_index},
+        &it->second);
+  }
   return Result<BlockRef>::success(reference);
 }
 
 Result<bool> ManifestStore::record_receipt(const DurableReceipt& receipt) {
   if (!impl_) return Result<bool>::failure(ManifestErrc::invalid_config);
-  const auto canonical = format::encode_receipt(receipt);
-  if (!canonical) {
-    return Result<bool>::failure(
-        ManifestErrc::invalid_receipt, {}, 0,
-        static_cast<std::uint64_t>(canonical.error().code));
+  if (receipt.version != format::kReceiptVersion ||
+      all_zero(receipt.cluster_uuid) || all_zero(receipt.object_id) ||
+      receipt.data_generation == 0 || receipt.layout_epoch == 0 ||
+      all_zero(receipt.storage_node_uuid) || all_zero(receipt.device_uuid) ||
+      !format::detail::known_layout(receipt.k, receipt.m, receipt.shard_index) ||
+      receipt.payload_length == 0 ||
+      receipt.payload_length > format::kMaximumLogicalRecord ||
+      all_zero(receipt.payload_blake3) || receipt.seal_sequence == 0) {
+    return Result<bool>::failure(ManifestErrc::invalid_receipt);
   }
-  return record_receipt(canonical.value());
+  return impl_->apply_receipt(receipt);
 }
 
 Result<bool> ManifestStore::record_receipt(
@@ -740,39 +649,7 @@ Result<bool> ManifestStore::record_receipt(
         ManifestErrc::invalid_receipt, {}, 0,
         static_cast<std::uint64_t>(decoded.error().code));
   }
-  const auto& receipt = decoded.value();
-  std::unique_lock lock(impl_->mutex);
-  auto* stored = impl_->receipt_block(receipt);
-  if (stored == nullptr) {
-    return Result<bool>::failure(ManifestErrc::unexpected_receipt);
-  }
-  const auto& state = stored->protection;
-  const BlockRef reference = state.reference;
-  const std::size_t shard = receipt.shard_index;
-  const std::uint8_t expected_m =
-      impl_->policy == Protection::rep2 ? 1 : 2;
-  if (receipt.cluster_uuid != impl_->config.cluster_uuid ||
-      receipt.object_id != reference.object_id ||
-      receipt.data_generation != reference.generation ||
-      receipt.extent_index != reference.block_index ||
-      receipt.layout_epoch != impl_->config.layout_epoch || receipt.k != 1 ||
-      receipt.m != expected_m || shard >= state.targets.size() ||
-      receipt.payload_length != state.payload_length ||
-      receipt.payload_blake3 != reference.object_id ||
-      (shard < state.targets.size() &&
-       (receipt.storage_node_uuid != state.targets[shard].storage_node_uuid ||
-        receipt.device_uuid != state.targets[shard].device_uuid))) {
-    return Result<bool>::failure(ManifestErrc::receipt_mismatch, reference,
-                                 impl_->width(), shard);
-  }
-  auto& slot = stored->protection.receipts[shard];
-  if (!slot) {
-    slot = receipt;
-    return Result<bool>::success(true);
-  }
-  if (*slot == receipt) return Result<bool>::success(false);
-  return Result<bool>::failure(ManifestErrc::receipt_conflict, reference,
-                               slot->seal_sequence, receipt.seal_sequence);
+  return impl_->apply_receipt(decoded.value());
 }
 
 std::optional<BlockProtection> ManifestStore::block_state(
@@ -820,6 +697,22 @@ Result<InodeManifest> ManifestStore::commit_inode(
   }
   InodeManifest committed{inode, root.generation, root,
                           ++impl_->namespace_sequence};
+  if (current != impl_->inodes.end()) {
+    const auto old_graph = impl_->graph(current->second.root, false);
+    for (const auto& ref : old_graph.visited) {
+      auto rc = impl_->reachable_counts.find(ref);
+      if (rc != impl_->reachable_counts.end()) {
+        if (rc->second <= 1) {
+          impl_->reachable_counts.erase(rc);
+        } else {
+          --rc->second;
+        }
+      }
+    }
+  }
+  for (const auto& ref : graph.visited) {
+    ++impl_->reachable_counts[ref];
+  }
   impl_->inodes[inode] = committed;
   return Result<InodeManifest>::success(committed);
 }
@@ -857,14 +750,7 @@ Result<ManifestView> ManifestStore::read_inode(std::uint64_t inode) const {
 bool ManifestStore::reachable(const BlockRef& block) const {
   if (!impl_) return false;
   std::shared_lock lock(impl_->mutex);
-  for (const auto& [inode, committed] : impl_->inodes) {
-    static_cast<void>(inode);
-    auto graph = impl_->graph(committed.root, false);
-    if (graph.error.code == ManifestErrc::none && graph.visited.contains(block)) {
-      return true;
-    }
-  }
-  return false;
+  return impl_->reachable_counts.contains(block);
 }
 
 std::uint64_t ManifestStore::namespace_sequence() const noexcept {
