@@ -96,9 +96,9 @@ struct ClusterStatus {
   std::uint32_t total_nodes{};
   std::uint32_t healthy_voters{};
   std::uint32_t total_voters{};
-  std::string policy{"raid6"};
-  std::string cold_layout{"2+2"};
-  std::string hot_layout{"REP3"};
+  std::string policy{"raid5"};
+  std::string cold_layout{"2+1"};
+  std::string hot_layout{"REP2"};
   bool writable{};
   bool self_healing{};
   std::string self_healing_reason;
@@ -185,6 +185,31 @@ class ControlPlane {
 [[nodiscard]] std::string hash_plan(const Plan& plan);
 [[nodiscard]] std::string format_plan(const Plan& plan);
 [[nodiscard]] std::string format_status(const ClusterStatus& status);
+[[nodiscard]] std::string format_cluster_uuid_v2(std::string_view cluster_id);
+
+inline constexpr std::string_view kTrustedHfsdPath = "/usr/bin/hfsd";
+inline constexpr std::string_view kTrustedFusermount3Primary = "/usr/bin/fusermount3";
+inline constexpr std::string_view kTrustedFusermount3Fallback = "/bin/fusermount3";
+
+enum class TrustedBinaryRole : std::uint8_t { hfsd = 1, fusermount3 = 2 };
+
+// Verifies path is an allowlisted fixed trusted absolute path (when
+// require_allowlist is true), a non-symlink regular executable (O_NOFOLLOW /
+// lstat), and neither group-writable nor world-writable. Never consults PATH
+// or HFS_HFSD.
+[[nodiscard]] Error validate_trusted_executable(
+    const std::filesystem::path& path, TrustedBinaryRole role,
+    bool require_allowlist = true);
+
+[[nodiscard]] Result<std::filesystem::path> resolve_trusted_hfsd();
+[[nodiscard]] Result<std::filesystem::path> resolve_trusted_fusermount3();
+
+// Forks and runs ::execve with a minimal sanitized environment (stripping
+// HFS_HFSD, caller PATH, LD_PRELOAD, DYLD_INSERT_LIBRARIES, etc.).
+[[nodiscard]] Result<int> safe_execve_wait(
+    const std::filesystem::path& executable,
+    std::span<const std::string> args, TrustedBinaryRole role,
+    bool require_allowlist = true);
 
 using Arguments = std::span<const std::string_view>;
 using CommandHandler =

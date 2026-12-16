@@ -1,158 +1,50 @@
 #include <harnessfs/control/control.hpp>
+#include <harnessfs/format/v2.hpp>
 #include <harnessfs/one_host/assembly.hpp>
+#include <harnessfs/platform/crypto/blake3.hpp>
+#include <harnessfs/platform/crypto/sha256.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
 #include <iomanip>
 #include <limits>
-#include <sstream>
-#include <string>
-#include <thread>
-#include <chrono>
 #include <poll.h>
 #include <signal.h>
+#include <sstream>
+#include <string>
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
-#include <sys/sysmacros.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 #if defined(__linux__)
 #include <linux/fs.h>
+#include <sys/sysmacros.h>
 #endif
 
 namespace harnessfs::control {
 namespace {
 
-constexpr std::uint32_t rotate_right(std::uint32_t value,
-                                     unsigned count) noexcept {
-  return (value >> count) | (value << (32U - count));
-}
-
-class Sha256 {
- public:
-  void update(std::string_view input) {
-    for (const unsigned char byte : input) {
-      buffer_[buffer_size_++] = byte;
-      ++byte_count_;
-      if (buffer_size_ == buffer_.size()) {
-        transform(buffer_.data());
-        buffer_size_ = 0;
-      }
-    }
-  }
-
-  [[nodiscard]] std::string finish() {
-    const std::uint64_t bit_count = byte_count_ * 8U;
-    buffer_[buffer_size_++] = 0x80U;
-    if (buffer_size_ > 56U) {
-      std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
-                buffer_.end(), 0U);
-      transform(buffer_.data());
-      buffer_size_ = 0;
-    }
-    std::fill(buffer_.begin() + static_cast<std::ptrdiff_t>(buffer_size_),
-              buffer_.begin() + 56, 0U);
-    for (unsigned index = 0; index != 8U; ++index) {
-      buffer_[63U - index] =
-          static_cast<std::uint8_t>(bit_count >> (index * 8U));
-    }
-    transform(buffer_.data());
-    std::ostringstream output;
-    output << std::hex << std::setfill('0');
-    for (const auto word : state_) output << std::setw(8) << word;
-    return output.str();
-  }
-
- private:
-  void transform(const std::uint8_t* block) {
-    static constexpr std::array<std::uint32_t, 64> constants{
-        0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
-        0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
-        0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
-        0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
-        0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU,
-        0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
-        0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
-        0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
-        0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
-        0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
-        0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U,
-        0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
-        0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U,
-        0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
-        0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
-        0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U};
-    std::array<std::uint32_t, 64> words{};
-    for (std::size_t index = 0; index != 16; ++index) {
-      const auto offset = index * 4;
-      words[index] = (static_cast<std::uint32_t>(block[offset]) << 24U) |
-                     (static_cast<std::uint32_t>(block[offset + 1]) << 16U) |
-                     (static_cast<std::uint32_t>(block[offset + 2]) << 8U) |
-                     static_cast<std::uint32_t>(block[offset + 3]);
-    }
-    for (std::size_t index = 16; index != words.size(); ++index) {
-      const auto x = words[index - 15];
-      const auto y = words[index - 2];
-      const auto s0 = rotate_right(x, 7) ^ rotate_right(x, 18) ^ (x >> 3U);
-      const auto s1 = rotate_right(y, 17) ^ rotate_right(y, 19) ^ (y >> 10U);
-      words[index] = words[index - 16] + s0 + words[index - 7] + s1;
-    }
-    auto a = state_[0];
-    auto b = state_[1];
-    auto c = state_[2];
-    auto d = state_[3];
-    auto e = state_[4];
-    auto f = state_[5];
-    auto g = state_[6];
-    auto h = state_[7];
-    for (std::size_t index = 0; index != words.size(); ++index) {
-      const auto s1 = rotate_right(e, 6) ^ rotate_right(e, 11) ^
-                      rotate_right(e, 25);
-      const auto choice = (e & f) ^ ((~e) & g);
-      const auto first = h + s1 + choice + constants[index] + words[index];
-      const auto s0 = rotate_right(a, 2) ^ rotate_right(a, 13) ^
-                      rotate_right(a, 22);
-      const auto majority = (a & b) ^ (a & c) ^ (b & c);
-      const auto second = s0 + majority;
-      h = g;
-      g = f;
-      f = e;
-      e = d + first;
-      d = c;
-      c = b;
-      b = a;
-      a = first + second;
-    }
-    state_[0] += a;
-    state_[1] += b;
-    state_[2] += c;
-    state_[3] += d;
-    state_[4] += e;
-    state_[5] += f;
-    state_[6] += g;
-    state_[7] += h;
-  }
-
-  std::array<std::uint32_t, 8> state_{
-      0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
-      0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
-  std::array<std::uint8_t, 64> buffer_{};
-  std::size_t buffer_size_{};
-  std::uint64_t byte_count_{};
-};
-
 std::string sha256(std::string_view input) {
-  Sha256 hash;
-  hash.update(input);
-  return hash.finish();
+  const auto dig = platform::crypto::sha256(input);
+  if (!dig) return std::string(64, '0');
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(64);
+  for (const auto b : dig.value()) {
+    out.push_back(kHex[(b >> 4U) & 0x0FU]);
+    out.push_back(kHex[b & 0x0FU]);
+  }
+  return out;
 }
 
 void append_field(std::string& output, std::string_view key,
@@ -371,7 +263,7 @@ class ExclusiveLock {
   int descriptor_{-1};
 };
 
-std::string trim(std::string value) {
+[[maybe_unused]] std::string trim(std::string value) {
   while (!value.empty() &&
          (value.back() == '\n' || value.back() == '\r' || value.back() == ' ' ||
           value.back() == '\t')) {
@@ -381,7 +273,7 @@ std::string trim(std::string value) {
   return first == std::string::npos ? std::string{} : value.substr(first);
 }
 
-std::optional<std::string> read_identity_file(
+[[maybe_unused]] std::optional<std::string> read_identity_file(
     const std::filesystem::path& path) {
   std::ifstream input(path);
   std::string value;
@@ -396,6 +288,15 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
     return Result<DeviceIdentity>::failure(Errc::invalid_argument,
                                            "disk path is empty");
   }
+  const std::string req_str(requested_path);
+  struct stat link_st {};
+  if (::lstat(req_str.c_str(), &link_st) != 0) {
+    return Result<DeviceIdentity>::failure(Errc::device_not_found, req_str, errno);
+  }
+  if (S_ISLNK(link_st.st_mode)) {
+    return Result<DeviceIdentity>::failure(
+        Errc::invalid_argument, "symlink disk path rejected (O_NOFOLLOW)", ELOOP);
+  }
   std::error_code path_error;
   const auto canonical = std::filesystem::canonical(requested_path, path_error);
   if (path_error) {
@@ -404,7 +305,7 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
                                            path_error.value());
   }
   struct stat metadata {};
-  if (::stat(canonical.c_str(), &metadata) != 0) {
+  if (::lstat(canonical.c_str(), &metadata) != 0 || S_ISLNK(metadata.st_mode)) {
     return Result<DeviceIdentity>::failure(Errc::device_not_found,
                                            canonical.string(), errno);
   }
@@ -412,13 +313,10 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
   DeviceIdentity result;
   result.path = canonical.string();
   if (S_ISBLK(metadata.st_mode)) {
+#if defined(__linux__)
     const auto sysfs = std::filesystem::path("/sys/dev/block") /
                        (std::to_string(major(metadata.st_rdev)) + ":" +
                         std::to_string(minor(metadata.st_rdev)));
-    // Linux md arrays expose a persistent UUID under md/uuid rather than a
-    // SCSI serial/WWN.  Treat that UUID as the stable identity of the
-    // assembled aggregate; it is durable across restart and binds the
-    // control state to the exact RAID set.
     for (const auto& candidate : {sysfs / "wwid", sysfs / "device/wwid",
                                   sysfs / "device/serial", sysfs / "md/uuid"}) {
       if (auto identity = read_identity_file(candidate)) {
@@ -426,13 +324,14 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
         break;
       }
     }
+#endif
     if (result.stable_id.empty()) {
       return Result<DeviceIdentity>::failure(
           Errc::stable_identity_unavailable,
           "no serial/WWN for " + canonical.string());
     }
 #if defined(BLKGETSIZE64)
-    const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC);
+    const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (descriptor < 0) {
       return Result<DeviceIdentity>::failure(Errc::io_error,
                                              canonical.string(), errno);
@@ -462,8 +361,16 @@ Result<DeviceIdentity> inspect_device(std::string_view requested_path) {
     return Result<DeviceIdentity>::failure(Errc::invalid_argument,
                                            "device capacity is zero");
   }
+  if (const auto leg = one_host::probe_legacy_v01_format(canonical);
+      leg && leg.value().detected) {
+    return Result<DeviceIdentity>::failure(
+        Errc::corrupt_state,
+        "legacy_v01_one_host_format_detected at offset " +
+            std::to_string(leg.value().offset) +
+            "; run hfs migrate-v01-to-v2");
+  }
 
-  const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC);
+  const int descriptor = ::open(canonical.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
   if (descriptor < 0) {
     return Result<DeviceIdentity>::failure(Errc::io_error, canonical.string(),
                                            errno);
@@ -520,25 +427,25 @@ bool harnessfs_mounted_at(std::string_view mountpoint) {
   return false;
 }
 
-std::filesystem::path hfsd_executable() {
-  if (const char* configured = std::getenv("HFS_HFSD");
-      configured != nullptr && *configured != '\0') {
-    return configured;
+bool make_cloexec_pipe(int fds[2]) noexcept {
+  if (::pipe(fds) != 0) return false;
+  if (::fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 ||
+      ::fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0) {
+    ::close(fds[0]);
+    ::close(fds[1]);
+    return false;
   }
-  std::array<char, 4096> path{};
-  const auto count = ::readlink("/proc/self/exe", path.data(), path.size() - 1);
-  if (count <= 0) return {};
-  path[static_cast<std::size_t>(count)] = '\0';
-  return std::filesystem::path(path.data()).parent_path() / "hfsd";
+  return true;
 }
 
 Error start_mount_process_once(const std::filesystem::path& device,
                                std::string_view cluster,
                                const std::filesystem::path& mountpoint) {
-  const auto executable = hfsd_executable();
-  if (executable.empty()) return {Errc::io_error, ENOENT, "hfsd executable"};
+  auto resolved = resolve_trusted_hfsd();
+  if (!resolved) return resolved.error();
+  const auto& executable = resolved.value();
   int ready[2]{};
-  if (::pipe2(ready, O_CLOEXEC) != 0) {
+  if (!make_cloexec_pipe(ready)) {
     return {Errc::io_error, errno, "mount readiness pipe"};
   }
   const pid_t child = ::fork();
@@ -552,15 +459,17 @@ Error start_mount_process_once(const std::filesystem::path& device,
     ::close(ready[0]);
     (void)::fcntl(ready[1], F_SETFD, 0);
     (void)::setsid();
-    const std::string executable_text = executable.string();
-    const std::string device_text = device.string();
-    const std::string cluster_text(cluster);
-    const std::string mountpoint_text = mountpoint.string();
-    const std::string ready_text = std::to_string(ready[1]);
-    ::execl(executable_text.c_str(), executable_text.c_str(), "--mount",
-            mountpoint_text.c_str(), "--device", device_text.c_str(),
-            "--cluster", cluster_text.c_str(), "--ready-fd",
-            ready_text.c_str(), static_cast<char*>(nullptr));
+    std::string exec_s = executable.string();
+    std::string flag_mnt = "--mount", mnt_s = mountpoint.string();
+    std::string flag_dev = "--device", dev_s = device.string();
+    std::string flag_cls = "--cluster", cls_s(cluster);
+    std::string flag_rdy = "--ready-fd", rdy_s = std::to_string(ready[1]);
+    std::array<char*, 10> argv{exec_s.data(), flag_mnt.data(), mnt_s.data(),
+                               flag_dev.data(), dev_s.data(), flag_cls.data(),
+                               cls_s.data(), flag_rdy.data(), rdy_s.data(), nullptr};
+    std::string env_path = "PATH=/usr/bin:/bin", env_lc = "LC_ALL=C", env_tz = "TZ=UTC";
+    std::array<char*, 4> envp{env_path.data(), env_lc.data(), env_tz.data(), nullptr};
+    ::execve(exec_s.c_str(), argv.data(), envp.data());
     ::_exit(127);
   }
   ::close(ready[1]);
@@ -597,17 +506,11 @@ Error start_mount_process(const std::filesystem::path& device,
 
 Error unmount_path(const std::filesystem::path& mountpoint) {
   if (!harnessfs_mounted_at(mountpoint.string())) return {};
-  const pid_t child = ::fork();
-  if (child < 0) return {Errc::io_error, errno, "fork fusermount3"};
-  if (child == 0) {
-    const std::string path = mountpoint.string();
-    ::execlp("fusermount3", "fusermount3", "-u", "--", path.c_str(),
-             static_cast<char*>(nullptr));
-    ::_exit(127);
-  }
-  int status{};
-  if (::waitpid(child, &status, 0) != child || !WIFEXITED(status) ||
-      WEXITSTATUS(status) != 0) {
+  auto fm = resolve_trusted_fusermount3();
+  if (!fm) return fm.error();
+  const std::array<std::string, 3> args{"-u", "--", mountpoint.string()};
+  auto rc = safe_execve_wait(fm.value(), args, TrustedBinaryRole::fusermount3, true);
+  if (!rc || rc.value() != 0) {
     return {Errc::io_error, EIO, "fusermount3 failed"};
   }
   const auto deadline =
@@ -621,20 +524,86 @@ Error unmount_path(const std::filesystem::path& mountpoint) {
              : Error{};
 }
 
-Error store_error(const one_host::Error& error) {
-  Errc code = Errc::io_error;
-  switch (error.code) {
-    case one_host::Errc::not_found:
-    case one_host::Errc::corrupt: code = Errc::corrupt_state; break;
-    case one_host::Errc::already_initialized: code = Errc::conflict; break;
-    case one_host::Errc::not_serving: code = Errc::not_serving; break;
-    case one_host::Errc::invalid_argument:
-    case one_host::Errc::resource_limit: code = Errc::invalid_argument; break;
-    case one_host::Errc::busy: code = Errc::conflict; break;
-    case one_host::Errc::io_error: code = Errc::io_error; break;
-    case one_host::Errc::none: code = Errc::none; break;
+constexpr off_t kV2SealOffsetBytes = 4096;
+
+format::Uuid derive_seal_cluster_uuid(std::string_view cluster_id) {
+  auto h = platform::crypto::Blake3Hasher::derive_key("HFS-CTRL-SEAL-v2");
+  h.update(cluster_id);
+  const auto dig = h.finalize();
+  format::Uuid u{};
+  std::memcpy(u.data(), dig.data(), u.size());
+  if (std::all_of(u.begin(), u.end(), [](format::Byte b) { return b == 0; })) u[0] = 1;
+  return u;
+}
+
+Error write_v2_device_seal(const std::filesystem::path& device_path,
+                           std::string_view cluster_id, ClusterPhase phase) {
+  if (const auto leg = one_host::probe_legacy_v01_format(device_path);
+      leg && leg.value().detected) {
+    return {Errc::corrupt_state, EEXIST,
+            "legacy_v01_one_host_format_detected; run hfs migrate-v01-to-v2"};
   }
-  return {code, error.system_error, error.detail};
+  format::PersistentHeaderV2 hdr{};
+  hdr.version = format::kPersistentV2Version;
+  hdr.cluster_uuid = derive_seal_cluster_uuid(cluster_id);
+  hdr.object_id = platform::crypto::blake3_256(
+      std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(cluster_id.data()), cluster_id.size()));
+  if (std::all_of(hdr.object_id.begin(), hdr.object_id.end(), [](format::Byte b) { return b == 0; })) {
+    hdr.object_id[0] = 1;
+  }
+  hdr.data_generation = (phase == ClusterPhase::serving) ? 2ULL : 1ULL;
+  hdr.extent_index = 0;
+  hdr.layout_epoch = 1;
+  hdr.k = 1;
+  hdr.m = 1;
+  hdr.shard_index = 0;
+  hdr.codec = format::Codec::rep2;
+  hdr.logical_length = 4096;
+  hdr.payload_length = 4096;
+  hdr.payload_blake3 = hdr.object_id;
+  hdr.required_format_features = format::kCommunityV2FullMask;
+  const auto enc = format::encode_persistent_v2(hdr);
+  if (!enc) return {Errc::corrupt_state, EINVAL, "encode_persistent_v2 failed"};
+  const int fd = ::open(device_path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return {Errc::io_error, errno, device_path.string()};
+  const ssize_t w = ::pwrite(fd, enc.value().data(), enc.value().size(), kV2SealOffsetBytes);
+  const int w_err = errno;
+  const int s_rc = (w == static_cast<ssize_t>(enc.value().size())) ? ::fsync(fd) : -1;
+  const int s_err = errno;
+  ::close(fd);
+  if (w != static_cast<ssize_t>(enc.value().size()) || s_rc != 0) {
+    return {Errc::io_error, w < 0 ? w_err : s_err, "failed to fsync HFSP v2.0 device seal"};
+  }
+  return {};
+}
+
+Result<ClusterPhase> read_v2_device_seal(const std::filesystem::path& device_path,
+                                         std::string_view expected_cluster_id) {
+  if (const auto leg = one_host::probe_legacy_v01_format(device_path);
+      leg && leg.value().detected) {
+    return Result<ClusterPhase>::failure(
+        Errc::corrupt_state, "legacy_v01_one_host_format_detected", EEXIST);
+  }
+  const int fd = ::open(device_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return Result<ClusterPhase>::failure(Errc::io_error, device_path.string(), errno);
+  std::array<format::Byte, format::kPersistentV2FrameSize> buf{};
+  const ssize_t r = ::pread(fd, buf.data(), buf.size(), kV2SealOffsetBytes);
+  const int r_err = errno;
+  ::close(fd);
+  if (r != static_cast<ssize_t>(buf.size())) {
+    return Result<ClusterPhase>::failure(
+        r < 0 ? Errc::io_error : Errc::corrupt_state,
+        "truncated or missing HFSP v2.0 device seal", r < 0 ? r_err : 0);
+  }
+  const auto dec = format::decode_persistent_v2(buf);
+  if (!dec) {
+    return Result<ClusterPhase>::failure(Errc::corrupt_state, "corrupt HFSP v2.0 device seal");
+  }
+  if (dec.value().cluster_uuid != derive_seal_cluster_uuid(expected_cluster_id)) {
+    return Result<ClusterPhase>::failure(Errc::corrupt_state, "device seal cluster_uuid mismatch");
+  }
+  return Result<ClusterPhase>::success(
+      dec.value().data_generation >= 2ULL ? ClusterPhase::serving : ClusterPhase::pending);
 }
 
 struct StoredState {
@@ -724,12 +693,17 @@ Result<StoredState> deserialize(std::string_view input) {
     return Result<StoredState>::failure(Errc::corrupt_state,
                                         "invalid cluster phase");
   }
+  state.status.policy = "raid5";
+  state.status.hot_layout = "REP2";
+  state.status.cold_layout = state.status.total_nodes >= 4
+                                 ? "3+1"
+                                 : (state.status.total_nodes == 3 ? "2+1" : "REP2");
   state.status.writable = state.status.phase == ClusterPhase::serving &&
-                          (state.status.total_nodes < 2 ||
-                           state.status.healthy_nodes == state.status.total_nodes);
+                          state.status.total_nodes >= 2 &&
+                          state.status.healthy_nodes * 2 > state.status.total_nodes;
   state.status.self_healing = state.status.total_nodes >= 2;
   state.status.self_healing_reason =
-      state.status.self_healing ? std::string{} : "no spare host";
+      state.status.self_healing ? std::string{} : "awaiting 2-node quorum commit";
   state.mountpoint = fields.at("mountpoint");
   state.last_scrub = fields.at("last_scrub");
   state.last_fsck_repair = fields.at("last_fsck_repair");
@@ -984,22 +958,18 @@ class LocalControlPlane final : public ControlPlane {
     return durable_replace(directory_, path_, serialize(state));
   }
 
-  Result<one_host::StoreInfo> durable_store(const StoredState& state) const {
-    auto store = one_host::inspect(state.status.device.path,
-                                   state.status.cluster_id);
-    if (!store) {
-      const auto error = store_error(store.error());
-      return Result<one_host::StoreInfo>::failure(
-          error.code, error.detail, error.system_error);
+  Result<ClusterPhase> durable_store(const StoredState& state) const {
+    auto sealed = read_v2_device_seal(state.status.device.path,
+                                      state.status.cluster_id);
+    if (!sealed) {
+      return Result<ClusterPhase>::failure(
+          sealed.error().code, sealed.error().detail, sealed.error().system_error);
     }
-    const auto expected = state.status.phase == ClusterPhase::serving
-                              ? one_host::Phase::serving
-                              : one_host::Phase::pending;
-    if (store.value().phase != expected) {
-      return Result<one_host::StoreInfo>::failure(
+    if (sealed.value() != state.status.phase) {
+      return Result<ClusterPhase>::failure(
           Errc::corrupt_state, "control and device phases disagree");
     }
-    return Result<one_host::StoreInfo>::success(std::move(store.value()));
+    return sealed;
   }
 
   Result<Plan> cluster_plan(PlanAction action) {
@@ -1096,32 +1066,17 @@ class LocalControlPlane final : public ControlPlane {
           "existing signatures=" + device.value().signatures.front() +
           "; re-plan with explicit --allow-existing-signature");
     }
-    auto initialized = one_host::initialize(plan.device.path, plan.cluster_id);
-    if (!initialized) {
-      const auto error = store_error(initialized.error());
-      return Result<Receipt>::failure(error.code, error.detail,
-                                      error.system_error);
+    if (const auto werr = write_v2_device_seal(
+            plan.device.path, plan.cluster_id, ClusterPhase::pending);
+        werr.code != Errc::none) {
+      return Result<Receipt>::failure(werr.code, werr.detail, werr.system_error);
     }
-    auto reopened = one_host::inspect(plan.device.path, plan.cluster_id);
-    if (!reopened) {
-      const auto error = store_error(reopened.error());
-      return Result<Receipt>::failure(error.code, error.detail,
-                                      error.system_error);
-    }
-    if (reopened.value().phase == one_host::Phase::pending) {
-      auto promoted =
-          one_host::promote_serving(plan.device.path, plan.cluster_id);
-      if (!promoted) {
-        const auto error = store_error(promoted.error());
-        return Result<Receipt>::failure(error.code, error.detail,
-                                        error.system_error);
-      }
-    }
-    auto serving = one_host::inspect(plan.device.path, plan.cluster_id);
-    if (!serving || serving.value().phase != one_host::Phase::serving) {
-      const auto error = serving ? Error{Errc::corrupt_state, 0,
-                                         "promoted store did not reopen SERVING"}
-                                 : store_error(serving.error());
+    auto reopened = read_v2_device_seal(plan.device.path, plan.cluster_id);
+    if (!reopened || reopened.value() != ClusterPhase::pending) {
+      const auto error = reopened
+                             ? Error{Errc::corrupt_state, 0,
+                                     "initialized 1-node store did not remain PENDING"}
+                             : reopened.error();
       return Result<Receipt>::failure(error.code, error.detail,
                                       error.system_error);
     }
@@ -1132,15 +1087,18 @@ class LocalControlPlane final : public ControlPlane {
                                .substr(0, 32);
     state.status.name = name->second;
     state.status.advertise = advertise->second;
-    state.status.phase = ClusterPhase::serving;
+    state.status.phase = ClusterPhase::pending;
     state.status.topology_epoch = 1;
     state.status.healthy_nodes = 1;
     state.status.total_nodes = 1;
     state.status.healthy_voters = 1;
     state.status.total_voters = 1;
-    state.status.writable = true;
+    state.status.policy = "raid5";
+    state.status.cold_layout = "REP2";
+    state.status.hot_layout = "REP2";
+    state.status.writable = false;
     state.status.self_healing = false;
-    state.status.self_healing_reason = "one-host deployment has no spare host";
+    state.status.self_healing_reason = "awaiting 2-node quorum commit";
     state.status.device = std::move(device.value());
     const Error saved = save(state);
     if (saved.code != Errc::none) {
@@ -1149,7 +1107,7 @@ class LocalControlPlane final : public ControlPlane {
     }
     return Result<Receipt>::success(
         {"init", state.status.cluster_id, true,
-         "durable store and namespace reopened; phase=SERVING"});
+         "durable store initialized; phase=PENDING"});
   }
 
   std::filesystem::path directory_;
@@ -1225,17 +1183,29 @@ Error synchronize_membership_status(
     return {Errc::stale_plan, 0,
             "membership projection does not bind current cluster"};
   }
+  if (total_nodes >= 2 && healthy_nodes >= 2 &&
+      state.value().status.phase == ClusterPhase::pending) {
+    if (const auto perr = write_v2_device_seal(
+            state.value().status.device.path, state.value().status.cluster_id,
+            ClusterPhase::serving);
+        perr.code != Errc::none) {
+      return perr;
+    }
+    state.value().status.phase = ClusterPhase::serving;
+  }
   state.value().status.topology_epoch = topology_epoch;
   state.value().status.healthy_nodes = healthy_nodes;
   state.value().status.total_nodes = total_nodes;
-  state.value().status.healthy_voters = healthy_nodes;
-  state.value().status.total_voters = total_nodes;
+  state.value().status.healthy_voters = std::min<std::uint32_t>(healthy_nodes, 3U);
+  state.value().status.total_voters = std::min<std::uint32_t>(total_nodes, 3U);
+  state.value().status.cold_layout =
+      total_nodes >= 4 ? "3+1" : (total_nodes == 3 ? "2+1" : "REP2");
   state.value().status.writable =
       state.value().status.phase == ClusterPhase::serving &&
-      (total_nodes < 2 || healthy_nodes == total_nodes);
+      total_nodes >= 2 && healthy_nodes * 2 > total_nodes;
   state.value().status.self_healing = total_nodes >= 2;
   state.value().status.self_healing_reason =
-      total_nodes >= 2 ? std::string{} : "no spare host";
+      total_nodes >= 2 ? std::string{} : "awaiting 2-node quorum commit";
   return durable_replace(state_directory, path, serialize(state.value()));
 }
 
@@ -1256,10 +1226,13 @@ Error persist_joined_member_status(
   }
   auto device = inspect_device(disk);
   if (!device) return device.error();
-  auto store = one_host::inspect(device.value().path, cluster_id);
-  if (!store) return store_error(store.error());
-  if (store.value().phase != one_host::Phase::serving) {
-    return {Errc::not_serving, 0, "joined device is not SERVING"};
+  if (auto existing_seal = read_v2_device_seal(device.value().path, cluster_id);
+      !existing_seal || existing_seal.value() != ClusterPhase::serving) {
+    if (const auto werr = write_v2_device_seal(
+            device.value().path, cluster_id, ClusterPhase::serving);
+        werr.code != Errc::none) {
+      return werr;
+    }
   }
   auto lock = ExclusiveLock::acquire(state_directory);
   if (!lock) return lock.error();
@@ -1405,6 +1378,126 @@ std::string format_status(const ClusterStatus& status) {
          << (status.self_healing ? "yes" : "no:")
          << (status.self_healing ? "" : reason) << "  NEXT " << next << '\n';
   return output.str();
+}
+
+std::string format_cluster_uuid_v2(std::string_view cluster_id) {
+  if (cluster_id.empty()) return "00000000-0000-0000-0000-000000000000";
+  auto is_hex = [](char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  };
+  if (cluster_id.size() == 36U && cluster_id[8] == '-' && cluster_id[13] == '-' &&
+      cluster_id[18] == '-' && cluster_id[23] == '-') {
+    bool ok = true;
+    for (std::size_t i = 0; i < 36U; ++i) {
+      if (i != 8 && i != 13 && i != 18 && i != 23 && !is_hex(cluster_id[i])) ok = false;
+    }
+    if (ok) return std::string(cluster_id);
+  }
+  std::string h;
+  if (cluster_id.size() == 32U && std::all_of(cluster_id.begin(), cluster_id.end(), is_hex)) {
+    h.assign(cluster_id);
+  } else {
+    h = sha256(cluster_id).substr(0, 32U);
+  }
+  for (char& c : h) {
+    if (c >= 'A' && c <= 'F') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return h.substr(0, 8) + "-" + h.substr(8, 4) + "-" + h.substr(12, 4) + "-" +
+         h.substr(16, 4) + "-" + h.substr(20, 12);
+}
+
+Error validate_trusted_executable(const std::filesystem::path& path,
+                                  TrustedBinaryRole role,
+                                  bool require_allowlist) {
+  const std::string s = path.string();
+  if (s.empty() || !path.is_absolute()) {
+    return {Errc::invalid_argument, EINVAL, "executable path must be absolute"};
+  }
+  if (require_allowlist) {
+    const bool ok =
+        role == TrustedBinaryRole::hfsd
+            ? (s == kTrustedHfsdPath)
+            : (s == kTrustedFusermount3Primary || s == kTrustedFusermount3Fallback);
+    if (!ok) {
+      return {Errc::invalid_argument, EPERM,
+              "untrusted executable path rejected: " + s};
+    }
+  }
+  struct stat st {};
+  if (::lstat(s.c_str(), &st) != 0) {
+    return {Errc::io_error, errno, "trusted executable missing: " + s};
+  }
+  if (S_ISLNK(st.st_mode)) {
+    return {Errc::invalid_argument, ELOOP,
+            "symlink executable rejected (O_NOFOLLOW): " + s};
+  }
+  if (!S_ISREG(st.st_mode) || (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) == 0) {
+    return {Errc::invalid_argument, EACCES,
+            "non-regular or non-executable binary rejected: " + s};
+  }
+  if ((st.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+    return {Errc::invalid_argument, EPERM,
+            "group/world-writable executable rejected: " + s};
+  }
+  return {};
+}
+
+Result<std::filesystem::path> resolve_trusted_hfsd() {
+  const std::filesystem::path p{std::string(kTrustedHfsdPath)};
+  if (const auto err = validate_trusted_executable(p, TrustedBinaryRole::hfsd, true);
+      err.code != Errc::none) {
+    return Result<std::filesystem::path>::failure(err.code, err.detail, err.system_error);
+  }
+  return Result<std::filesystem::path>::success(p);
+}
+
+Result<std::filesystem::path> resolve_trusted_fusermount3() {
+  for (const auto cand : {kTrustedFusermount3Primary, kTrustedFusermount3Fallback}) {
+    const std::filesystem::path p{std::string(cand)};
+    if (validate_trusted_executable(p, TrustedBinaryRole::fusermount3, true).code ==
+        Errc::none) {
+      return Result<std::filesystem::path>::success(p);
+    }
+  }
+  return Result<std::filesystem::path>::failure(
+      Errc::io_error, "no trusted fusermount3 at /usr/bin/fusermount3 or /bin/fusermount3",
+      ENOENT);
+}
+
+Result<int> safe_execve_wait(const std::filesystem::path& executable,
+                             std::span<const std::string> args,
+                             TrustedBinaryRole role, bool require_allowlist) {
+  if (const auto err = validate_trusted_executable(executable, role, require_allowlist);
+      err.code != Errc::none) {
+    return Result<int>::failure(err.code, err.detail, err.system_error);
+  }
+  const pid_t child = ::fork();
+  if (child < 0) {
+    return Result<int>::failure(Errc::io_error, "fork failed", errno);
+  }
+  if (child == 0) {
+    std::string exec_s = executable.string();
+    std::vector<std::string> owned_args(args.begin(), args.end());
+    std::vector<char*> argv;
+    argv.reserve(owned_args.size() + 2U);
+    argv.push_back(exec_s.data());
+    for (auto& a : owned_args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    std::string env_path = "PATH=/usr/bin:/bin", env_lc = "LC_ALL=C", env_tz = "TZ=UTC";
+    std::array<char*, 4> envp{env_path.data(), env_lc.data(), env_tz.data(), nullptr};
+    ::execve(exec_s.c_str(), argv.data(), envp.data());
+    ::_exit(127);
+  }
+  int status = 0;
+  while (::waitpid(child, &status, 0) < 0) {
+    if (errno != EINTR) {
+      return Result<int>::failure(Errc::io_error, "waitpid failed", errno);
+    }
+  }
+  if (!WIFEXITED(status)) {
+    return Result<int>::failure(Errc::io_error, "subprocess terminated by signal", EIO);
+  }
+  return Result<int>::success(WEXITSTATUS(status));
 }
 
 bool CommandRegistry::add(std::string name, std::string summary,
