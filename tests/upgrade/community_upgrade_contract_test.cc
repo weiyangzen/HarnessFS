@@ -2,7 +2,7 @@
 #include "tests/upgrade/test_support.hpp"
 
 #include <harnessfs/format/formats.hpp>
-#include <harnessfs/rpc/version/version.hpp>
+#include <harnessfs/upgrade/feature_gate.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -42,10 +42,19 @@ void test_declared_compatibility_matrix() {
   CHECK(to_string(kCurrentMinor) == "1.1");
   CHECK(supported_source({1, 0}));
   CHECK(!supported_source({0, 9}));
-  CHECK(!supported_source({1, 1}));
+  CHECK(supported_source({1, 1}));
+  CHECK(supported_source({2, 0}));
+  CHECK(!supported_source({2, 1}));
+  CHECK(!supported_source({2, 2}));
   CHECK(supported_target({1, 1}));
+  CHECK(supported_target({2, 0}));
+  CHECK(!supported_target({2, 1}));
+  CHECK(supported_target({2, 2}));
   CHECK(understood_format_features(kPreviousMinor) == 0);
   CHECK(understood_format_features(kCurrentMinor) == kCurrentFormatFeature);
+  CHECK(understood_format_features(kCommunityV2Version) ==
+        kCommunityV2FeatureMask);
+  CHECK(understood_format_features(kWave6V22Version) == kWave6V22FullMask);
 
   const auto root = std::filesystem::path(__FILE__).parent_path()
                         .parent_path()
@@ -62,13 +71,13 @@ void test_declared_compatibility_matrix() {
 
 void test_real_wire_and_persistent_codecs_span_the_skew() {
   namespace format = harnessfs::format;
-  namespace rpc_version = harnessfs::rpc::version;
   CHECK((format::kPersistentVersion == format::SchemaVersion{1, 0}));
   CHECK((format::kWireVersion == format::SchemaVersion{1, 1}));
-  const auto negotiated = rpc_version::negotiate(
-      rpc_version::kSupported, {{1, 0}, {1, 0}});
-  CHECK(negotiated);
-  CHECK((negotiated.selected == rpc_version::Version{1, 0}));
+  const auto negotiated =
+      negotiate_peer_wire(kCurrentMinor, kCurrentFormatFeature, kPreviousMinor, 0);
+  CHECK(negotiated.compatible);
+  CHECK((negotiated.selected == format::SchemaVersion{1, 0}));
+  CHECK(negotiated.mutually_supported_features == 0);
 
   const auto persistent = format::decode_persistent(kPersistentV10);
   CHECK(persistent);

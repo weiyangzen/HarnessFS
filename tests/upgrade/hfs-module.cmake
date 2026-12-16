@@ -3,7 +3,7 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
     NAME community_upgrade_contract
     TYPE TEST
     SOURCES community_upgrade_contract_test.cc
-    MODULE_DEPENDENCIES community_upgrade format rpc_version
+    MODULE_DEPENDENCIES community_upgrade format
   )
   target_include_directories(
     hfs_community_upgrade_contract
@@ -21,6 +21,19 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
     PRIVATE "${HFS_REPOSITORY_ROOT}"
   )
 
+  hfs_add_cpp_module(
+    NAME rolling_upgrade_v2_simulation
+    TYPE TEST
+    SOURCES rolling_upgrade_v2_simulation_test.cc
+    MODULE_DEPENDENCIES upgrade format platform_ports
+  )
+  target_include_directories(
+    hfs_rolling_upgrade_v2_simulation
+    PRIVATE
+      "${HFS_REPOSITORY_ROOT}"
+      "${HFS_REPOSITORY_ROOT}/include"
+  )
+
   set_tests_properties(
     cpp.community_upgrade_contract
     PROPERTIES LABELS "cpp;upgrade;compatibility;rollback" TIMEOUT 30
@@ -29,6 +42,12 @@ if(HFS_ENABLE_CPP AND HFS_BUILD_TESTING)
     cpp.community_upgrade_fault_matrix
     PROPERTIES
       LABELS "cpp;fault;upgrade;version-skew;rollback;snapshot;gc"
+      TIMEOUT 60
+  )
+  set_tests_properties(
+    cpp.rolling_upgrade_v2_simulation
+    PROPERTIES
+      LABELS "cpp;upgrade;version-skew;rollback;feature-gate"
       TIMEOUT 60
   )
   add_test(

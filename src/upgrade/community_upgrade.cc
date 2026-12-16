@@ -1,4 +1,5 @@
-#include "compatibility/community_upgrade.hpp"
+#include <harnessfs/format/quorum_cert_v21.hpp>
+#include <harnessfs/upgrade/rolling_upgrade.hpp>
 
 #include <algorithm>
 #include <iomanip>
@@ -80,10 +81,15 @@ Result<bool> validate_topology(const ClusterView& view) {
     return fail<bool>(Errc::invalid_topology,
                       "Community requires 2-4 storage nodes and a bounded voter set");
   }
+  if ((view.active_format_features & kRetiredV21FeatureBits) != 0) {
+    return fail<bool>(Errc::invalid_topology,
+                      "active format features contain retired bits");
+  }
   std::set<std::string_view> identities;
   for (const auto& node : view.nodes) {
     if (!bounded_identity(node.identity) ||
         !identities.emplace(node.identity).second ||
+        (node.understood_features & kRetiredV21FeatureBits) != 0 ||
         (node.understood_features &
          ~understood_format_features(node.version)) != 0) {
       return fail<bool>(Errc::invalid_topology,
@@ -102,25 +108,7 @@ Result<bool> validate_topology(const ClusterView& view) {
 }
 
 std::string plan_id(const UpgradePlan& plan) {
-  // Length framing gives an unambiguous stable plan binding. The identifier is
-  // not an artifact signature; signed-package verification is separate proof.
-  std::ostringstream canonical;
-  canonical << "community-upgrade-plan-v1\n" << plan.topology_epoch << '\n'
-            << plan.source.major << '.' << plan.source.minor << '\n'
-            << plan.target.major << '.' << plan.target.minor << '\n'
-            << plan.package_identity.size() << ':' << plan.package_identity
-            << '\n' << plan.canary.size() << ':' << plan.canary << '\n'
-            << plan.initial_format_features << '\n';
-  for (const auto& identity : plan.node_order) {
-    canonical << identity.size() << ':' << identity << '\n';
-  }
-  const auto bytes = std::move(canonical).str();
-  std::ostringstream encoded;
-  encoded << "community-upgrade-v1:" << std::hex << std::setfill('0');
-  for (const unsigned char byte : bytes) {
-    encoded << std::setw(2) << static_cast<unsigned>(byte);
-  }
-  return std::move(encoded).str();
+  return compute_upgrade_plan_id(plan);
 }
 
 bool valid_record(const UpgradeRecord& record) {
@@ -129,6 +117,8 @@ bool valid_record(const UpgradeRecord& record) {
       record.plan.id != plan_id(record.plan) ||
       !supported_source(record.plan.source) ||
       !supported_target(record.plan.target) ||
+      !valid_sequential_upgrade_step(record.plan.source, record.plan.target) ||
+      (record.plan.initial_format_features & kRetiredV21FeatureBits) != 0 ||
       record.plan.node_order.empty() ||
       record.plan.node_order.size() > kMaximumParticipants ||
       record.node_index >= record.plan.node_order.size() ||
@@ -172,21 +162,45 @@ Result<UpgradeRecord> hook_failure(CutPoint, const UpgradeRecord& record) {
 
 }  // namespace
 
+std::string compute_upgrade_plan_id(const UpgradePlan& plan) {
+  std::ostringstream canonical;
+  canonical << "community-upgrade-plan-v1\n" << plan.topology_epoch << '\n'
+            << plan.source.major << '.' << plan.source.minor << '\n'
+            << plan.target.major << '.' << plan.target.minor << '\n'
+            << plan.package_identity.size() << ':' << plan.package_identity
+            << '\n' << plan.canary.size() << ':' << plan.canary << '\n'
+            << plan.initial_format_features << '\n';
+  for (const auto& identity : plan.node_order) {
+    canonical << identity.size() << ':' << identity << '\n';
+  }
+  const auto bytes = std::move(canonical).str();
+  std::ostringstream encoded;
+  encoded << "community-upgrade-v1:" << std::hex << std::setfill('0');
+  for (const unsigned char byte : bytes) {
+    encoded << std::setw(2) << static_cast<unsigned>(byte);
+  }
+  return std::move(encoded).str();
+}
+
 std::string to_string(Version version) {
   return std::to_string(version.major) + "." + std::to_string(version.minor);
 }
 
 bool supported_source(Version version) noexcept {
-  return version == kPreviousMinor;
+  return version == kPreviousMinor || version == kCurrentMinor ||
+         version == kCommunityV2Version;
 }
 
 bool supported_target(Version version) noexcept {
-  return version == kCurrentMinor;
+  return version == kCurrentMinor || version == kCommunityV2Version ||
+         version == kWave6V22Version;
 }
 
 std::uint64_t understood_format_features(Version version) noexcept {
   if (version == kPreviousMinor) return 0;
   if (version == kCurrentMinor) return kCurrentFormatFeature;
+  if (version == kCommunityV2Version) return kCommunityV2FeatureMask;
+  if (version == kWave6V22Version) return kWave6V22FullMask;
   return 0;
 }
 
@@ -296,7 +310,12 @@ Result<UpgradePlan> Coordinator::plan(
   }
   if (!supported_source(source.value())) {
     return fail<UpgradePlan>(Errc::unsupported_source,
-                             "only the declared previous minor is supported");
+                             "only declared prior releases are supported");
+  }
+  if (!valid_sequential_upgrade_step(source.value(), target)) {
+    return fail<UpgradePlan>(
+        Errc::unsupported_target,
+        "sequential upgrade cannot skip an intermediate release or downgrade");
   }
   if (!bounded_identity(package_identity) || !bounded_identity(canary) ||
       find_node(view, canary) == nullptr) {
@@ -356,7 +375,8 @@ Result<UpgradeRecord> Coordinator::start(
       return fail<UpgradeRecord>(Errc::unsafe_state,
                                  "the durable upgrade record is invalid");
     }
-    if (existing.value()->phase != Phase::rolled_back) {
+    if (existing.value()->phase != Phase::rolled_back &&
+        existing.value()->phase != Phase::complete) {
       return fail<UpgradeRecord>(Errc::operation_in_progress,
                                  "an upgrade record already exists");
     }
@@ -373,7 +393,14 @@ Result<UpgradeRecord> Coordinator::start(
   }
   const auto fresh = Coordinator::plan(inspected.value(), plan.target,
                                        plan.package_identity, plan.canary);
-  if (!fresh || fresh.value() != plan) {
+  if (!fresh || fresh.value().topology_epoch != plan.topology_epoch ||
+      fresh.value().source != plan.source ||
+      fresh.value().target != plan.target ||
+      fresh.value().package_identity != plan.package_identity ||
+      fresh.value().canary != plan.canary ||
+      fresh.value().initial_format_features != plan.initial_format_features ||
+      plan.node_order.front() != plan.canary ||
+      !same_participants(inspected.value(), plan)) {
     return fail<UpgradeRecord>(Errc::stale_plan,
                                "topology or safety evidence changed since planning");
   }
@@ -627,15 +654,18 @@ Result<UpgradeRecord> Coordinator::commit_format_features(
     return fail<UpgradeRecord>(Errc::unsafe_state,
                                "the durable upgrade record is invalid");
   }
+  const auto target_supported = understood_format_features(record.plan.target);
+  const auto desired_features = record.plan.initial_format_features | features;
   if (record.phase != Phase::complete || confirmation != record.plan.id ||
-      features == 0 || (features & ~kCurrentFormatFeature) != 0) {
+      features == 0 || (features & kRetiredV21FeatureBits) != 0 ||
+      (features & ~target_supported) != 0 ||
+      !format::feature_implications_satisfied(desired_features)) {
     return fail<UpgradeRecord>(Errc::feature_gate_rejected,
                                "feature activation needs a completed confirmed upgrade");
   }
   const auto inspected = cluster_->inspect();
   const auto topology = inspected ? validate_topology(inspected.value())
                                   : fail<bool>(Errc::port_failure, "inspect");
-  const auto desired_features = record.plan.initial_format_features | features;
   if (!inspected || !topology || !inspected.value().evidence.complete() ||
       inspected.value().topology_epoch != record.plan.topology_epoch ||
       !same_participants(inspected.value(), record.plan) ||
@@ -647,7 +677,7 @@ Result<UpgradeRecord> Coordinator::commit_format_features(
   }
   for (const auto& node : inspected.value().nodes) {
     if (node.version != record.plan.target || !node.online ||
-        (node.understood_features & features) != features) {
+        (node.understood_features & desired_features) != desired_features) {
       return fail<UpgradeRecord>(
           Errc::feature_gate_rejected,
           "every node must run and understand the target format feature");
