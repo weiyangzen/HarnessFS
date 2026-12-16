@@ -120,7 +120,7 @@ if platform.system() == "Darwin":
     )
     shim_inc = ["-isystem", str(bdir / "darwin_shim")]
 
-inc = ["-I.", "-Iinclude", "-Isrc/daemon/queues", "-Itools/release/reproduce", *ossl_inc.split(), *shim_inc]
+inc = ["-I.", "-Iinclude", "-Isrc/cli", "-Isrc/daemon/core", "-Isrc/daemon/queues", "-Isrc/client/passthrough", "-Isrc/client/io_uring", "-Isrc/client/hedged_read", "-Itools/release/reproduce", *ossl_inc.split(), *shim_inc]
 libs = [*ossl_lib.split(), "-pthread"]
 warn = ["-Wall", "-Wextra", "-Wpedantic", "-Werror"]
 
